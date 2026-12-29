@@ -65,6 +65,7 @@ priv struct Kinds {
     prefix_unary_expression: u32
     postfix_unary_expression: u32
     assignment_expression: u32
+    conditional_expression: u32
     string_literal: u32
     verbatim_string_literal: u32
     raw_string_literal: u32
@@ -116,6 +117,8 @@ priv struct Kinds {
     f_accessors: u32
     f_left: u32
     f_right: u32
+    f_consequence: u32
+    f_alternative: u32
 }
 
 priv struct ParamList { types: Vec<Vec<u8>>, names: Vec<Vec<u8>>, flags: Vec<Vec<u8>> }
@@ -298,6 +301,7 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         prefix_unary_expression: p.kind_id("prefix_unary_expression")?,
         postfix_unary_expression: p.kind_id("postfix_unary_expression")?,
         assignment_expression: p.kind_id("assignment_expression")?,
+        conditional_expression: p.kind_id("conditional_expression")?,
         string_literal: p.kind_id("string_literal")?,
         verbatim_string_literal: p.kind_id("verbatim_string_literal")?,
         raw_string_literal: p.kind_id("raw_string_literal")?,
@@ -349,6 +353,8 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         f_accessors: p.field_id("accessors")?,
         f_left: p.field_id("left")?,
         f_right: p.field_id("right")?,
+        f_consequence: p.field_id("consequence")?,
+        f_alternative: p.field_id("alternative")?,
     }
 }
 

@@ -1,0 +1,88 @@
+ClientRequest -MAPS_TO-> requests  :8
+FakeEntry.Collection -CREATES-> FakeCollection  :102
+Order -MAPS_TO-> orders  :12
+OrderItem -MAPS_TO-> orderItems  :17
+OrderRepository.Detach -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.Entry  :88
+OrderRepository.GetAsync -CALLS-> outside ext:Microsoft.EntityFrameworkCore.CollectionEntry.LoadAsync  :75
+OrderRepository.GetAsync -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.Entry  :75
+OrderRepository.GetAsync -CALLS-> outside ext:Microsoft.EntityFrameworkCore.EntityEntry.Collection  :75
+OrderRepository.GetAsync -READS-> orderItems  :75
+OrderRepository.MarkUnchanged -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.Entry  :84
+OrderRepository.Update -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.Entry  :80
+OrderRepository.Update -WRITES-> orders  :80
+OrderRepository.UpdateUnknown -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.Entry  :92
+PlainContext.Entry -CREATES-> FakeEntry  :112
+PlainContext.FindAsync -CALLS-> outside ext:System.Threading.Tasks.Task.FromResult  :110
+PlainUse.Add -CALLS-> PlainContext.Add  :121
+PlainUse.AddBad -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.Add  :132
+PlainUse.AddBad -CREATES-> ClientRequest  :132
+PlainUse.Find -CALLS-> PlainContext.FindAsync  :117
+PlainUse.Find -CALLS-> outside ext:System.Guid.NewGuid  :117
+PlainUse.Load -CALLS-> FakeCollection.LoadAsync  :125
+PlainUse.Load -CALLS-> FakeEntry.Collection  :125
+PlainUse.Load -CALLS-> PlainContext.Entry  :125
+PlainUse.Update -CALLS-> PlainContext.Entry  :129
+RequestManager.AddUnknown -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.Add  :65
+RequestManager.CreateRequestForCommandAsync -CALLS-> RequestManager.ExistAsync  :48
+RequestManager.CreateRequestForCommandAsync -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.Add  :55
+RequestManager.CreateRequestForCommandAsync -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.SaveChangesAsync  :56
+RequestManager.CreateRequestForCommandAsync -CREATES-> ClientRequest  :51
+RequestManager.CreateRequestForCommandAsync -WRITES-> requests  :55
+RequestManager.ExistAsync -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.FindAsync  :43
+RequestManager.ExistAsync -READS-> requests  :43
+RequestManager.UnknownFind -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.FindAsync  :60
+Shop.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :4
+Shop.cs -IMPORTS-> outside ext:System  :1
+Shop.cs -IMPORTS-> outside ext:System.Collections.Generic  :2
+Shop.cs -IMPORTS-> outside ext:System.Threading.Tasks  :3
+ShopContext -EXTENDS-> outside ext:DbContext  :25
+fact ShopContext.OnModelCreating calls left out = 6
+field OrderRepository._context: ShopContext  :70
+field RequestManager._context: ShopContext  :38
+file Shop.cs  -:0  [Shop.Data]
+function ClientRequest.Id  Shop.cs:9
+function FakeCollection.LoadAsync  Shop.cs:106
+function FakeEntry.Collection  Shop.cs:102  [Func<Order, ICollection<OrderItem>>]
+function FakeEntry.State  Shop.cs:101
+function Order.Id  Shop.cs:13
+function Order.OrderItems  Shop.cs:14
+function OrderItem.Id  Shop.cs:18
+function OrderRepository.Detach  Shop.cs:87  [Order]
+function OrderRepository.GetAsync  Shop.cs:74  [Order]
+function OrderRepository.MarkUnchanged  Shop.cs:83  [Order]
+function OrderRepository.OrderRepository  Shop.cs:72  [ShopContext]
+function OrderRepository.PlainAssignment  Shop.cs:95  [Order]
+function OrderRepository.Update  Shop.cs:79  [Order]
+function OrderRepository.UpdateUnknown  Shop.cs:91  [UnknownEntity]
+function PlainContext.Add  Shop.cs:111  [object]
+function PlainContext.Entry  Shop.cs:112  [object]
+function PlainContext.FindAsync  Shop.cs:110  [Guid]
+function PlainUse.Add  Shop.cs:120  [PlainContext;Order]
+function PlainUse.AddBad  Shop.cs:131  [ShopContext;bool]
+function PlainUse.Find  Shop.cs:116  [PlainContext]
+function PlainUse.Load  Shop.cs:124  [PlainContext;Order]
+function PlainUse.Update  Shop.cs:128  [PlainContext;Order]
+function RequestManager.AddUnknown  Shop.cs:64  [object]
+function RequestManager.CreateRequestForCommandAsync  Shop.cs:47  [Guid]
+function RequestManager.ExistAsync  Shop.cs:42  [Guid]
+function RequestManager.RequestManager  Shop.cs:40  [ShopContext]
+function RequestManager.UnknownFind  Shop.cs:59  [Guid]
+function ShopContext.OnModelCreating  Shop.cs:30  [ModelBuilder]
+function ShopContext.OrderItems  Shop.cs:28
+function ShopContext.Orders  Shop.cs:27
+function ShopContext.Requests  Shop.cs:26
+function UnknownEntity.Id  Shop.cs:22
+table orderItems  -:17  [ef-core]
+table orders  -:12  [ef-core]
+table requests  -:8  [ef-core]
+type ClientRequest  Shop.cs:8
+type FakeCollection  Shop.cs:105
+type FakeEntry  Shop.cs:100
+type Order  Shop.cs:12
+type OrderItem  Shop.cs:17
+type OrderRepository  Shop.cs:69
+type PlainContext  Shop.cs:109
+type PlainUse  Shop.cs:115
+type RequestManager  Shop.cs:37
+type ShopContext  Shop.cs:25
+type UnknownEntity  Shop.cs:21

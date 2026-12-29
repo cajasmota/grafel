@@ -19,6 +19,8 @@
   params: []
   methods:
     "Set": "Microsoft.EntityFrameworkCore.DbSet<T>"
+    "FindAsync": "System.Threading.Tasks.Task<T>"
+    "Entry": "Microsoft.EntityFrameworkCore.EntityEntry<T>"
     "Add": "void"
     "AddAsync": "System.Threading.Tasks.Task"
     "AddRange": "void"
@@ -28,3 +30,33 @@
     "RemoveRange": "void"
     "SaveChanges": "System.Int32"
     "SaveChangesAsync": "System.Threading.Tasks.Task<System.Int32>"
+"Microsoft.EntityFrameworkCore.EntityEntry":
+  params:
+    - "T"
+  methods:
+    "Collection": "Microsoft.EntityFrameworkCore.CollectionEntry<T>"
+    "Reference": "Microsoft.EntityFrameworkCore.ReferenceEntry<T>"
+  members:
+    "State": "Microsoft.EntityFrameworkCore.EntityState"
+"Microsoft.EntityFrameworkCore.CollectionEntry":
+  params:
+    - "T"
+  methods:
+    "LoadAsync": "System.Threading.Tasks.Task"
+    "Load": "void"
+    "Query": "System.Linq.IQueryable<T>"
+"Microsoft.EntityFrameworkCore.ReferenceEntry":
+  params:
+    - "T"
+  methods:
+    "LoadAsync": "System.Threading.Tasks.Task"
+    "Load": "void"
+    "Query": "System.Linq.IQueryable<T>"
+"Microsoft.EntityFrameworkCore.EntityState":
+  params: []
+  members:
+    "Modified": "write"
+    "Added": "write"
+    "Deleted": "write"
+    "Unchanged": "no"
+    "Detached": "no"
