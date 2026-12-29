@@ -12,6 +12,7 @@ priv fn with_bases(r: R, name: str, mut out: Vec<str>) {
 pub struct Stats { types: u64, links: u64, rules: Map<str, u64> = [] }
 
 priv struct Plan { file_node: Vec<u32> }
+priv struct RuleTable { rules: Vec<grafel.rules.Rule>, roots: Vec<str> }
 
 /// The type text without type arguments, nullable marks, spaces or a global:: prefix.
 fn base_name(s: str) -> str {
@@ -231,15 +232,163 @@ priv fn emit_links(r: R, plan: Plan, mut f: grafel.lean.Facts) -> u64 {
     links
 }
 
-priv fn load_rules() -> Vec<grafel.rules.Rule> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
-    let rules: Vec<grafel.rules.Rule> = []
-    if !std.sys.Fs.exists("rules/csharp")? { return rules }
+priv fn load_rules() -> Vec<RuleTable> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let tables: Vec<RuleTable> = []
+    if !std.sys.Fs.exists("rules/csharp")? { return tables }
     for e in std.sys.Fs.list("rules/csharp")? {
         if e.name != "library.json" && e.name != "ef.json" && e.name.ends_with(".json") {
-            for r in move grafel.rules.parse_rules(e.name, std.sys.Fs.read("rules/csharp/${e.name}")?)? { rules.push(move r) }
+            let rules = grafel.rules.parse_rules(e.name, std.sys.Fs.read("rules/csharp/${e.name}")?)?
+            let roots = rule_roots(rules.view_of())
+            tables.push(RuleTable { rules, roots })
         }
     }
-    rules
+    tables
+}
+
+priv fn every_rule(tables: [RuleTable]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for ti in 0..tables.len() {
+        let table = tables[ti]
+        for ri in 0..table.rules.len() { out.push(table.rules[ri].clone()) }
+    }
+    out
+}
+
+priv fn type_root(s: str) -> str {
+    let t = s.trim().clone()
+    for i in 0..t.len() {
+        if t.byte(i) == '.' { return t[0..i].clone() }
+    }
+    t
+}
+
+/// The namespaces the rules' framework types belong to.
+priv fn rule_roots(rules: [grafel.rules.Rule]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..rules.len() {
+        let rule = rules[i]
+        let names: Vec<str> = []
+        if rule.call_type != "" { names.push(rule.call_type.clone()) }
+        for j in 0..rule.receiver_types.len() { names.push(rule.receiver_types[j].clone()) }
+        for name in names {
+            let root = type_root(name)
+            if root == "" || root == "System" { continue }
+            if !out.contains(root.clone()) { out.push(root) }
+        }
+    }
+    out
+}
+
+priv fn project_uses_root(r: R, root: str) -> bool {
+    for fi in 0..r.files.len() {
+        for imp in r.files[fi].imports {
+            let t = imp.target.clone()
+            if t == root || t.starts_with("$root.") { return true }
+        }
+    }
+    for g in r.global_usings {
+        let t = g.0.clone()
+        if t == root || t.starts_with("$root.") { return true }
+    }
+    false
+}
+
+/// A convention rule applies only when the project imports a namespace of its own table.
+priv fn gate_rules(tables: [RuleTable], r: R) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for ti in 0..tables.len() {
+        let table = tables[ti]
+        let framed = false
+        for ri in 0..table.roots.len() {
+            if project_uses_root(r, table.roots[ri].clone()) { framed = true; break }
+        }
+        for i in 0..table.rules.len() {
+            let rule = table.rules[i]
+            if !framed && rule.class_ends.len() > 0 && rule.implements.len() == 0 { continue }
+            out.push(rule.clone())
+        }
+    }
+    out
+}
+
+priv fn without_convention(rules: [grafel.rules.Rule]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for i in 0..rules.len() {
+        let rule = rules[i]
+        if rule.class_ends.len() > 0 && rule.implements.len() == 0 { continue }
+        out.push(rule.clone())
+    }
+    out
+}
+
+priv fn has_handler_super(r: R, t: u32) -> bool {
+    let todo: Vec<u32> = [t]
+    let seen: Vec<u32> = []
+    let at: u64 = 0
+    while at < todo.len() {
+        let cur = todo[at]
+        at += 1
+        if seen.contains(cur) { continue }
+        seen.push(cur)
+        let bases = r.tys[cur.to_u64()].bases
+        for i in 0..bases.len() {
+            let name = base_name(bases[i].text.clone())
+            let short = last_segment(name.clone())
+            let target = find_type(r, name.clone(), r.tys[cur.to_u64()].ns.clone(), r.tys[cur.to_u64()].file, cur)
+            if target != NONE {
+                if r.tys[target.to_u64()].kind == "interface" {
+                    if short.ends_with("Handler") { return true }
+                } else {
+                    todo.push(target)
+                }
+            } else if short.ends_with("Handler") {
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv fn topic_param(r: R, t: u32, mem: MemberRow, j: u64) -> str {
+    if j >= mem.params.len() { return "" }
+    let raw = mem.params[j].clone()
+    let simple = grafel.linkrules.simple_type_name(raw.clone())
+    if simple == "" { return "" }
+    let target = find_type(r, raw, r.tys[t.to_u64()].ns.clone(), r.tys[t.to_u64()].file, t)
+    if target == NONE { return "" }
+    simple
+}
+
+priv fn apply_one_method(r: R, rules: [grafel.rules.Rule], plan: Plan, fi: u32, t: u32, mem: MemberRow,
+    class_notes: [grafel.emit.Note], names: [str], class_name: str,
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let applied = grafel.linkrules.apply_method(rules, mem.name.clone(), class_name.clone(),
+        class_notes, names,
+        { j => topic_param(r, t, mem, j) },
+        mem.node, mem.l, { e, en, take => { let _ = e; let _ = en; let _ = take; .None } }, mut counts)?;
+    write_applied(mut f, mut seen, plan, fi, applied)?
+}
+
+fn apply_method_rules_checked(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule],
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let notes = r.files[fi.to_u64()].notes.clone()
+    for i in r.files[fi.to_u64()].tys_from..r.files[fi.to_u64()].tys_to {
+        if r.tys[i].kind == "interface" { continue }
+        let class_notes = notes_of(notes, r.tys[i].s, r.tys[i].e)
+        let names = class_super_names(r, i.to_u32())
+        let class_name = r.tys[i].name.clone()
+        let skip_convention = has_handler_super(r, i.to_u32())
+        let rs: [grafel.rules.Rule] = if skip_convention { without_convention(rules) } else { rules }
+        for mi in 0..r.tys[i].members.len() {
+            let mem = r.tys[i].members[mi]
+            if mem.form != "method" && mem.form != "extension" { continue }
+            apply_one_method(r, rs, plan, fi, i.to_u32(), mem, class_notes.clone(), names.clone(), class_name.clone(), mut f, mut seen, mut counts)?
+        }
+    }
 }
 
 priv fn load_library() -> Map<str, grafel.rules.LibType> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
@@ -332,7 +481,96 @@ priv fn emit_method_groups(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.R
     }
 }
 
-priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi: u32, x: grafel.wire.Row,
+priv fn emits_link(rule: grafel.rules.Rule, kind: str) -> bool {
+    for i in 0..rule.emit.len() {
+        if rule.emit[i].link == kind { return true }
+    }
+    false
+}
+
+priv fn handler_interface_names(rules: [grafel.rules.Rule]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..rules.len() {
+        let rule = rules[i]
+        if rule.on != "method" || !emits_link(rule, "SUBSCRIBES_TO") { continue }
+        for j in 0..rule.implements.len() {
+            let name = last_segment(base_name(rule.implements[j].clone()))
+            if name != "" && !out.contains(name.clone()) { out.push(name) }
+        }
+    }
+    out
+}
+
+priv fn handler_method_names(rules: [grafel.rules.Rule]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..rules.len() {
+        let rule = rules[i]
+        if rule.on != "method" || !emits_link(rule, "SUBSCRIBES_TO") { continue }
+        for j in 0..rule.method_name.len() {
+            let name = rule.method_name[j].clone()
+            if name != "" && !out.contains(name.clone()) { out.push(name) }
+        }
+    }
+    out
+}
+
+priv fn handler_call_arg(rules: [grafel.rules.Rule], method: str) -> Option<u32> {
+    for i in 0..rules.len() {
+        let rule = rules[i]
+        if rule.on != "call" || !rule.has_handler_arg { continue }
+        if rule.call_method == method || grafel.text.in_list(rule.methods, method.clone()) {
+            return .Some(rule.handler_arg)
+        }
+    }
+    .None
+}
+
+priv fn has_direct_handler_interface(r: R, rules: [grafel.rules.Rule], t: u32) -> bool {
+    let names = class_super_names(r, t)
+    let interfaces = handler_interface_names(rules)
+    for i in 0..names.len() {
+        let short = last_segment(base_name(names[i].clone()))
+        if interfaces.contains(short) { return true }
+    }
+    false
+}
+
+priv fn handler_method_node(r: R, rules: [grafel.rules.Rule], t: u32) -> u32 {
+    let method_names = handler_method_names(rules)
+    let todo: Vec<u32> = [t]
+    let seen: Vec<u32> = []
+    let at: u64 = 0
+    while at < todo.len() {
+        let cur = todo[at]
+        at += 1
+        if seen.contains(cur) { continue }
+        seen.push(cur)
+        for mi in 0..r.tys[cur.to_u64()].members.len() {
+            let mem = r.tys[cur.to_u64()].members[mi]
+            if mem.form != "method" && mem.form != "extension" { continue }
+            if grafel.text.in_list(method_names, mem.name.clone()) {
+                return mem.node
+            }
+        }
+        for bi in 0..r.tys[cur.to_u64()].bases.len() {
+            let name = base_name(r.tys[cur.to_u64()].bases[bi].text.clone())
+            let target = find_type(r, name, r.tys[cur.to_u64()].ns.clone(), r.tys[cur.to_u64()].file, cur)
+            if target != NONE && r.tys[target.to_u64()].kind != "interface" { todo.push(target) }
+        }
+    }
+    NONE
+}
+
+/// The handler method an `AddSubscription<Event, Handler>()` call names, or NONE.
+priv fn add_subscription_node(r: R, rules: [grafel.rules.Rule], ts: [grafel.types.Typ]) -> u32 {
+    if ts.len() < 2 { return NONE }
+    if ts[0].p == NONE || ts[1].p == NONE || ts[0].dim > 0 || ts[1].dim > 0 { return NONE }
+    if has_direct_handler_interface(r, rules, ts[1].p) { return NONE }
+    if r.tys[ts[1].p.to_u64()].kind == "interface" { return NONE }
+    handler_method_node(r, rules, ts[1].p)
+}
+
+priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], name_rules: [grafel.rules.Rule], fi: u32, x: grafel.wire.Row,
     streams: Map<u32, Vec<str>>,
     mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
@@ -401,6 +639,13 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi
             let typ = grafel.linkrules.type_name(ts[ti].clone(), { id => r.tys[id.to_u64()].name.clone() })
             kws.push(("type_arg_$ti", grafel.linkrules.CallArg { typ, strs: [], name: "", node: NONE }))
         }
+        let handler_arg = handler_call_arg(name_rules, name.clone())
+        if handler_arg is .Some(ai) && args.len() == ai.to_u64() {
+            let node = add_subscription_node(r, name_rules, ts)
+            if node != NONE {
+                args.push(grafel.linkrules.CallArg { typ: "", strs: [], name: "", node })
+            }
+        }
         if name == "Append" && targs == "" && marten_is_event_store(c.clone()) {
             for ai in 0..args.len() { args[ai].typ = "" }
         }
@@ -452,7 +697,7 @@ priv fn emit_ef_ops(plan: Plan, fi: u32, cfg: grafel.linkrules.ModelTable, model
     }
 }
 
-priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule],
+priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule], name_rules: [grafel.rules.Rule],
     cfg: grafel.linkrules.ModelTable, model: EfModel,
     mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut ef_seen: Map<(u64,u64),bool>, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>)
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
@@ -478,7 +723,7 @@ priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule],
             if k == 'V' || k == 'W' || k == 'H' { add_local(mut w, rows[i]) }
         }
         apply_file_rules(r, fi, plan, rules, mut f, mut seen, mut counts)?
-        apply_method_rules(r, fi, plan, rules, mut f, mut seen, mut counts)?
+        apply_method_rules_checked(r, fi, plan, rules, mut f, mut seen, mut counts)?
         let has_append = false
         for i in 0..rows.len() {
             if rows[i].k == 'C' && text(rows[i].a) == "Append" { has_append = true }
@@ -489,7 +734,7 @@ priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule],
             let k = rows[i].k
             if k == 'N' { emit_creation(r, mut w, plan, fi, rows[i], mut f)? }
             else if k == 'C' {
-                emit_call_row(r, mut w, plan, rules, fi, rows[i], streams, mut f, mut seen, mut unk, mut counts)?
+                emit_call_row(r, mut w, plan, rules, name_rules, fi, rows[i], streams, mut f, mut seen, mut unk, mut counts)?
                 if cfg.id != "" {
                     let from = owner_node(r, plan, fi, rows[i].s)
                     match ef_call_op(r, mut w, fi, rows[i], from, cfg.clone(), model.clone())? {
@@ -516,9 +761,11 @@ priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule],
 priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, grafel.rules.BadRule } {
     grafel.wire.check_facts(dir)?
     let lib = load_library()?
-    let rules = load_rules()?
+    let all_tables = load_rules()?
     let cfg = load_model()?
     let r = load(dir, move lib)?
+    let name_rules = every_rule(all_tables.view_of())
+    let rules = gate_rules(all_tables, r)
     build_short_types(mut r, rules)
     fill_supers(mut r)
     let model = build_ef_model(r, cfg.clone(), dir)?
@@ -532,7 +779,7 @@ priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, g
     let ef_seen: Map<(u64,u64),bool> = []
     let counts: Map<str, u64> = []
     emit_ef_tables(r, plan, cfg.clone(), model.clone(), mut f, mut seen, mut counts)?
-    emit_rows(dir, mut r, plan, rules, cfg, model, mut f, mut seen, mut ef_seen, mut unk, mut counts)?
+    emit_rows(dir, mut r, plan, rules, name_rules, cfg, model, mut f, mut seen, mut ef_seen, mut unk, mut counts)?
     grafel.lean.Facts.left_out(mut f, unk)
     grafel.lean.Facts.flush(mut f, out, 1)?
     Stats { types, links, rules: counts }

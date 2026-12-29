@@ -22,7 +22,6 @@ VisitHandlers.Handle -CALLS-> outside ext:Marten.IDocumentSession.SaveChangesAsy
 VisitHandlers.Handle -CALLS-> outside ext:Marten.IEventStore.AggregateStreamAsync  :26
 VisitHandlers.Handle -CALLS-> outside ext:Marten.IEventStore.Append  :27
 VisitHandlers.Handle -READS-> mt_events:visit  :26
-VisitHandlers.Handle -SUBSCRIBES_TO-> ApproveVisit  :25
 VisitHandlers.Handle -WRITES-> mt_events:visit  :27
 VisitHandlers.Insert -CALLS-> outside ext:Marten.IDocumentSession.Insert  :56
 VisitHandlers.Insert -WRITES-> mt_doc_claimview  :56
@@ -78,7 +77,6 @@ table mt_doc_claimview  -:36  [marten-reads]
 table mt_doc_visit  -:100  [marten-reads]
 table mt_events:claimview  -:48  [marten-stream-reads]
 table mt_events:visit  -:26  [marten-stream-reads]
-topic ApproveVisit  -:25  [wolverine-handler]
 type ApproveVisit  Handlers.cs:16
 type ClaimView  Handlers.cs:12
 type FakeSession  Handlers.cs:115

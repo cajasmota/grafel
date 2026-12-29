@@ -16,13 +16,35 @@
   emit:
     - {kind: http_endpoint_definition, name: "http:{verb}:{path}", in: IMPLEMENTS}
 
-# A handler or consumer class: the message type it takes is the topic it subscribes to.
+# A class that implements the integration-event handler interface.
+- id: wolverine-integration-handler
+  on: method
+  implements: [IIntegrationEventHandler]
+  method_name: [Handle, HandleAsync]
+  vars:
+    topic: {param: 0, take: type}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: SUBSCRIBES_TO}
+
+# A handler or consumer class in a project that imports Wolverine:
+# the message type it takes is the topic it subscribes to.
 - id: wolverine-handler
   on: method
   class_ends: [Handler, Handlers, Consumer, Consumers]
   method_name: [Handle, HandleAsync, Consume, ConsumeAsync]
   vars:
     topic: {param: 0, take: type}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: SUBSCRIBES_TO}
+
+# A handler registered by `AddSubscription<Event, Handler>()` receives the event:
+# the event type is the topic and the link starts at the handler's method.
+- id: wolverine-add-subscription
+  on: call
+  method: AddSubscription
+  handler_arg: 0
+  vars:
+    topic: {keyword: type_arg_0, take: type}
   emit:
     - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: SUBSCRIBES_TO}
 

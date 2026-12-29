@@ -130,26 +130,6 @@ fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f
     }
 }
 
-fn apply_method_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
-    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
-{
-    let notes = r.files[fi.to_u64()].notes.clone()
-    for i in r.files[fi.to_u64()].tys_from..r.files[fi.to_u64()].tys_to {
-        let class_notes = notes_of(notes, r.tys[i].s, r.tys[i].e)
-        let names = class_super_names(r, i.to_u32())
-        let class_name = r.tys[i].name.clone()
-        for mi in 0..r.tys[i].members.len() {
-            let mem = r.tys[i].members[mi]
-            if mem.form != "method" && mem.form != "extension" { continue }
-            let applied = grafel.linkrules.apply_method(rules, mem.name.clone(), class_name.clone(),
-                class_notes.clone(), names.clone(),
-                { j => if j < mem.params.len() { grafel.linkrules.simple_type_name(mem.params[j].clone()) } else { "" } },
-                mem.node, mem.l, { e, en, take => { let _ = e; let _ = en; let _ = take; .None } }, mut counts)?;
-            write_applied(mut f, mut seen, plan, fi, applied)?
-        }
-    }
-}
-
 fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -346,15 +326,27 @@ priv fn path_piece(y: str) -> str {
 
 priv fn class_super_names(r: R, t: u32) -> Vec<str> {
     let out: Vec<str> = []
-    let nb = r.tys[t.to_u64()].bases.len()
-    for bi in 0..nb {
-        let b = r.tys[t.to_u64()].bases[bi]
-        let raw = b.text.trim().clone()
-        if raw != "" { out.push(raw.clone()) }
-        let short = base_name(raw.clone())
-        if short != "" && short != raw { out.push(short) }
-        let target = find_type(r, raw.clone(), r.tys[t.to_u64()].ns.clone(), r.tys[t.to_u64()].file, t)
-        if target != NONE { out.push(r.tys[target.to_u64()].full.clone()) }
+    let todo: Vec<u32> = [t]
+    let seen: Vec<u32> = []
+    let at: u64 = 0
+    while at < todo.len() {
+        let cur = todo[at]
+        at += 1
+        if seen.contains(cur) { continue }
+        seen.push(cur)
+        let nb = r.tys[cur.to_u64()].bases.len()
+        for bi in 0..nb {
+            let b = r.tys[cur.to_u64()].bases[bi]
+            let raw = b.text.trim().clone()
+            if raw != "" { out.push(raw.clone()) }
+            let short = base_name(raw.clone())
+            if short != "" && short != raw { out.push(short) }
+            let target = find_type(r, raw.clone(), r.tys[cur.to_u64()].ns.clone(), r.tys[cur.to_u64()].file, cur)
+            if target != NONE {
+                out.push(r.tys[target.to_u64()].full.clone())
+                todo.push(target)
+            }
+        }
     }
     out
 }
