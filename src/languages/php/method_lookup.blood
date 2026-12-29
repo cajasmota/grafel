@@ -23,6 +23,7 @@ priv fn find_method_level(decl: Decl, cur: u32, name: str, mut seen: Map<u32, bo
     match trait_method(decl, cur, name.clone()) {
         .One(m) => return .One(m),
         .Many => return .Many,
+        .Missing => return .Missing,
         .None => {},
     }
     let found = TraitPick.None
@@ -33,10 +34,12 @@ priv fn find_method_level(decl: Decl, cur: u32, name: str, mut seen: Map<u32, bo
                     .Some(n) => match find_method_chain(decl, n + 0, name.clone(), mut seen) {
                         .None => {},
                         .Many => return .Many,
+                        .Missing => return .Missing,
                         .One(m) => match found {
                             .None => found = .One(m),
                             .One(prev) => if prev != m { return .Many },
                             .Many => return .Many,
+                            .Missing => return .Missing,
                         },
                     },
                     .None => {},

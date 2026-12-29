@@ -25,7 +25,8 @@ LeafService -EXTENDS-> MidService  :85
 LeafService.run -CALLS-> BaseService.save  :87
 MidService -EXTENDS-> BaseService  :82
 MissingTraitChild -EXTENDS-> BaseService  :66
-MissingTraitChild.run -CALLS-> BaseService.save  :70
+MissingTraitChild.run -CALLS-> outside ?save  :70
+NestedTraitCalls.run -CALLS-> InnerTrait.helper  :16
 OutsideService -EXTENDS-> outside ext:App\Services\UnknownBase  :101
 OutsideService.run -CALLS-> outside ?save  :103
 OverrideBase -EXTENDS-> BaseService  :91
@@ -34,6 +35,8 @@ OverrideLeaf.run -CALLS-> OverrideBase.save  :97
 OverridingService -EXTENDS-> BaseService  :74
 OverridingService.run -CALLS-> BaseService.save  :78
 OverridingService.run -CALLS-> OverridingService.save  :78
+OwnNested.run -CALLS-> OwnNested.helper  :26
+PoisonedClass.run -CALLS-> outside ?helper  :77
 PostController.create -IMPLEMENTS-> http:GET:/posts/create  :21
 PostController.destroy -IMPLEMENTS-> http:DELETE:/posts/{post}  :21
 PostController.edit -IMPLEMENTS-> http:GET:/posts/{post}/edit  :21
@@ -119,6 +122,7 @@ UserWriter.updateNew -CREATES-> User  :34
 UserWriter.updateNew -WRITES-> app_users  :35
 UserWriter.updateTyped -CALLS-> outside ?update  :22
 UserWriter.updateTyped -WRITES-> app_users  :22
+UsesMissingTrait.run -CALLS-> outside ?helper  :68
 endpoint http:DELETE:/admin/v1/users/{id}  routes/web.php:44  [laravel-route-delete]
 endpoint http:DELETE:/missing/{missing}  routes/web.php:26  [laravel-route-resource]
 endpoint http:DELETE:/posts/{post}  routes/web.php:21  [laravel-route-resource]
@@ -159,6 +163,8 @@ endpoint http:PUT:/comments/{comment}  routes/web.php:23  [laravel-route-api-res
 endpoint http:PUT:/missing/{missing}  routes/web.php:26  [laravel-route-resource]
 endpoint http:PUT:/posts/{post}  routes/web.php:21  [laravel-route-resource]
 endpoint http:PUT:/users/{id}  routes/web.php:12  [laravel-route-put]
+fact AmbiguousNested uses = OuterTrait;OtherOuterTrait
+fact AmbiguousNested.run return-type = void
 fact AmbiguousTraits uses = FirstTrait;SecondTrait
 fact AmbiguousTraits.run return-type = void
 fact ArticleController.destroy return-type = void
@@ -177,18 +183,38 @@ fact CommentController.index return-type = void
 fact CommentController.show return-type = void
 fact CommentController.store return-type = void
 fact CommentController.update return-type = void
+fact CycleA uses = CycleB
+fact CycleB uses = CycleA
+fact CycleNested uses = CycleA
+fact CycleNested.run calls left out = 1
+fact CycleNested.run return-type = void
+fact DiamondClass uses = OuterTrait;OtherDiamondOuter
+fact DiamondClass.run return-type = void
 fact FirstTrait.save return-type = void
+fact InnerTrait.helper return-type = void
 fact LeafService.run return-type = void
 fact MissingTraitChild uses = \Outside\MissingTrait
 fact MissingTraitChild.run return-type = void
+fact MixedMissing uses = OtherOuterTrait
 fact NestedTrait uses = SaveTrait
+fact NestedTraitCalls uses = OuterTrait
+fact NestedTraitCalls.run return-type = void
 fact Other.save return-type = void
+fact OtherDiamondOuter uses = InnerTrait
+fact OtherInnerTrait.helper return-type = void
+fact OtherOuterTrait uses = OtherInnerTrait
+fact OuterTrait uses = InnerTrait
 fact OutsideService.run return-type = void
 fact OverrideBase.save return-type = void
 fact OverrideLeaf.run return-type = void
 fact OverridingService.run return-type = void
 fact OverridingService.save return-type = void
+fact OwnNested uses = OuterTrait
+fact OwnNested.helper return-type = void
+fact OwnNested.run return-type = void
 fact Plain.table return-type = string
+fact PoisonedClass uses = MixedMissing;\Vendor\UnknownTrait
+fact PoisonedClass.run return-type = void
 fact PostController.create return-type = void
 fact PostController.destroy return-type = void
 fact PostController.edit return-type = void
@@ -261,6 +287,8 @@ fact UserWriter.unknown calls left out = 1
 fact UserWriter.unknown return-type = void
 fact UserWriter.updateNew return-type = void
 fact UserWriter.updateTyped return-type = void
+fact UsesMissingTrait uses = OuterTrait;\Vendor\UnknownTrait
+fact UsesMissingTrait.run return-type = void
 fact web.php calls left out = 40
 field BaseModel.table: -  :7
 field Plain.table: -  :5
@@ -280,6 +308,7 @@ file CommentController.php  -:0  [App\Http\Controllers]
 file Giraffe.php  -:0  [App\Models]
 file Indirect.php  -:0  [App\Models]
 file InheritedCalls.php  -:0  [App\Services]
+file NestedTraitCalls.php  -:0  [App\Services]
 file Plain.php  -:0  [App\Models]
 file PostController.php  -:0  [App\Http\Controllers]
 file PropertyCalls.php  -:0  [App\Services]
@@ -290,6 +319,7 @@ file UserReader.php  -:0  [App\Services]
 file UserService.php  -:0  [App\Services]
 file UserWriter.php  -:0  [App\Services]
 file web.php  -:0
+function AmbiguousNested.run  app/Services/NestedTraitCalls.php:42
 function AmbiguousTraits.run  app/Services/InheritedCalls.php:61
 function ArticleController.destroy  app/Http/Controllers/ArticleController.php:9
 function ArticleController.index  app/Http/Controllers/ArticleController.php:5
@@ -307,16 +337,24 @@ function CommentController.index  app/Http/Controllers/CommentController.php:5
 function CommentController.show  app/Http/Controllers/CommentController.php:8
 function CommentController.store  app/Http/Controllers/CommentController.php:7
 function CommentController.update  app/Http/Controllers/CommentController.php:10
+function CycleNested.run  app/Services/NestedTraitCalls.php:58
+function DiamondClass.run  app/Services/NestedTraitCalls.php:92
 function FirstTrait.save  app/Services/InheritedCalls.php:50
+function InnerTrait.helper  app/Services/NestedTraitCalls.php:5
 function LeafService.run  app/Services/InheritedCalls.php:86
 function MissingTraitChild.run  app/Services/InheritedCalls.php:69
+function NestedTraitCalls.run  app/Services/NestedTraitCalls.php:15
 function Other.save  app/Services/PropertyCalls.php:9
+function OtherInnerTrait.helper  app/Services/NestedTraitCalls.php:31
 function OutsideService.run  app/Services/InheritedCalls.php:102
 function OverrideBase.save  app/Services/InheritedCalls.php:92
 function OverrideLeaf.run  app/Services/InheritedCalls.php:96
 function OverridingService.run  app/Services/InheritedCalls.php:77  [ChildService]
 function OverridingService.save  app/Services/InheritedCalls.php:75
+function OwnNested.helper  app/Services/NestedTraitCalls.php:23
+function OwnNested.run  app/Services/NestedTraitCalls.php:25
 function Plain.table  app/Models/Plain.php:7
+function PoisonedClass.run  app/Services/NestedTraitCalls.php:76
 function PostController.create  app/Http/Controllers/PostController.php:6
 function PostController.destroy  app/Http/Controllers/PostController.php:11
 function PostController.edit  app/Http/Controllers/PostController.php:9
@@ -373,10 +411,12 @@ function UserWriter.saveTyped  app/Services/UserWriter.php:17  [User]
 function UserWriter.unknown  app/Services/UserWriter.php:51
 function UserWriter.updateNew  app/Services/UserWriter.php:33
 function UserWriter.updateTyped  app/Services/UserWriter.php:21  [User]
+function UsesMissingTrait.run  app/Services/NestedTraitCalls.php:67
 table app_users  -:6  [laravel-model-table]
 table base_table  -:6  [laravel-model-table]
 table blog_posts  -:6  [laravel-model-table]
 table giraffes  -:6  [laravel-model-table]
+type AmbiguousNested  app/Services/NestedTraitCalls.php:38
 type AmbiguousTraits  app/Services/InheritedCalls.php:57
 type ArticleController  app/Http/Controllers/ArticleController.php:4
 type BaseModel  app/Models/BaseModel.php:6
@@ -385,19 +425,32 @@ type BlogPost  app/Models/BlogPost.php:6
 type BookController  app/Http/Controllers/BookController.php:4
 type ChildService  app/Services/InheritedCalls.php:8
 type CommentController  app/Http/Controllers/CommentController.php:4
+type CycleA  app/Services/NestedTraitCalls.php:47
+type CycleB  app/Services/NestedTraitCalls.php:51
+type CycleNested  app/Services/NestedTraitCalls.php:55
+type DiamondClass  app/Services/NestedTraitCalls.php:89
 type FirstTrait  app/Services/InheritedCalls.php:49
 type Giraffe  app/Models/Giraffe.php:6
 type Indirect  app/Models/Indirect.php:4
+type InnerTrait  app/Services/NestedTraitCalls.php:4
 type LeafService  app/Services/InheritedCalls.php:85
 type MidService  app/Services/InheritedCalls.php:82
 type MissingTraitChild  app/Services/InheritedCalls.php:66
+type MixedMissing  app/Services/NestedTraitCalls.php:81
 type NestedTrait  app/Services/InheritedCalls.php:37
+type NestedTraitCalls  app/Services/NestedTraitCalls.php:12
 type Other  app/Services/PropertyCalls.php:8
+type OtherDiamondOuter  app/Services/NestedTraitCalls.php:85
+type OtherInnerTrait  app/Services/NestedTraitCalls.php:30
+type OtherOuterTrait  app/Services/NestedTraitCalls.php:34
+type OuterTrait  app/Services/NestedTraitCalls.php:8
 type OutsideService  app/Services/InheritedCalls.php:101
 type OverrideBase  app/Services/InheritedCalls.php:91
 type OverrideLeaf  app/Services/InheritedCalls.php:95
 type OverridingService  app/Services/InheritedCalls.php:74
+type OwnNested  app/Services/NestedTraitCalls.php:20
 type Plain  app/Models/Plain.php:4
+type PoisonedClass  app/Services/NestedTraitCalls.php:72
 type PostController  app/Http/Controllers/PostController.php:4
 type PropertyCalls  app/Services/PropertyCalls.php:12
 type SaveTrait  app/Services/InheritedCalls.php:15
@@ -412,6 +465,7 @@ type UserReader  app/Services/UserReader.php:7
 type UserRepository  app/Services/PropertyCalls.php:4
 type UserService  app/Services/UserService.php:6
 type UserWriter  app/Services/UserWriter.php:7
+type UsesMissingTrait  app/Services/NestedTraitCalls.php:63
 web.php -IMPORTS-> ArticleController  :6
 web.php -IMPORTS-> BookController  :7
 web.php -IMPORTS-> CommentController  :5

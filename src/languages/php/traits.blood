@@ -1,7 +1,7 @@
 /// PHP trait method lookup: a type's own method wins, adaptations decide trait conflicts.
 namespace grafel.resolve.php
 
-pub enum TraitPick { None, One(u32), Many }
+pub enum TraitPick { None, One(u32), Many, Missing }
 
 priv struct TraitRule { winner: str, loser: str }
 priv struct TraitAlias { source: str, method: str, alias: str }
@@ -29,6 +29,7 @@ priv fn pick_own_or_traits(decl: Decl, type_node: u32, name: str, mut seen: Map<
 
 priv fn pick_traits(decl: Decl, type_node: u32, name: str, mut seen: Map<u32, bool>) -> TraitPick {
     let found = TraitPick.None
+    let missing = false
     let direct = decl.traits.get_cloned(type_node) ?? []
     for i in 0..direct.len() {
         let full = direct[i].clone()
@@ -37,26 +38,31 @@ priv fn pick_traits(decl: Decl, type_node: u32, name: str, mut seen: Map<u32, bo
             .Some(t) => match pick(decl, t, name.clone(), mut seen) {
                 .None => {},
                 .Many => return .Many,
+                .Missing => missing = true,
                 .One(m) => match found {
                     .None => found = .One(m),
-                    .One(prev) => if prev != m { return .Many },
+                    .One(_) => return .Many,
                     .Many => return .Many,
+                    .Missing => missing = true,
                 },
             },
-            .None => {},
+            .None => missing = true,
         }
     }
     for al in decl.trait_aliases.get_cloned((type_node, name.clone())) ?? [] {
         match alias_pick(decl, type_node, al, direct.view_of(), mut seen) {
             .None => {},
             .Many => return .Many,
+            .Missing => missing = true,
             .One(m) => match found {
                 .None => found = .One(m),
-                .One(prev) => if prev != m { return .Many },
+                .One(_) => return .Many,
                 .Many => return .Many,
+                .Missing => missing = true,
             },
         }
     }
+    if missing { return .Missing }
     found
 }
 
@@ -65,10 +71,11 @@ priv fn alias_pick(decl: Decl, type_node: u32, al: TraitAlias, direct: [str], mu
         if !direct_has(direct, al.source.clone()) { return .None }
         match trait_node(decl, al.source) {
             .Some(t) => return pick(decl, t, al.method, mut seen),
-            .None => return .None,
+            .None => return .Missing,
         }
     }
     let found = TraitPick.None
+    let missing = false
     for i in 0..direct.len() {
         let full = direct[i].clone()
         if trait_excluded(decl, type_node, al.method.clone(), full.clone(), direct) { continue }
@@ -76,15 +83,18 @@ priv fn alias_pick(decl: Decl, type_node: u32, al: TraitAlias, direct: [str], mu
             .Some(t) => match pick(decl, t, al.method.clone(), mut seen) {
                 .None => {},
                 .Many => return .Many,
+                .Missing => missing = true,
                 .One(m) => match found {
                     .None => found = .One(m),
-                    .One(prev) => if prev != m { return .Many },
+                    .One(_) => return .Many,
                     .Many => return .Many,
+                    .Missing => missing = true,
                 },
             },
-            .None => {},
+            .None => missing = true,
         }
     }
+    if missing { return .Missing }
     found
 }
 
