@@ -28,6 +28,70 @@ pub fn function_node(raw_name: str, imports: Map<str, str>, ns: str, decl: Decl)
     target
 }
 
+/// The class node a `self` return resolves to: the declaring class, or a using class for a trait.
+priv fn return_type_node(decl: Decl, method: u32, owner: u32) -> Option<u32> {
+    let full = match decl.returns.get_cloned(method) {
+        .Some(f) => f,
+        .None => return .None,
+    }
+    if decl.method_self.contains(method) {
+        match decl.by_full.get_cloned(full.clone()) {
+            .Some(t) => match decl.kinds.get_cloned(t) {
+                .Some(k) => if k == "trait" { return trait_self_class(decl, t, owner) },
+                .None => {},
+            },
+            .None => {},
+        }
+    }
+    decl.by_full.get_cloned(full)
+}
+
+priv fn trait_self_class(decl: Decl, trait_node: u32, owner: u32) -> Option<u32> {
+    let classes = trait_using_classes(decl, trait_node)
+    let seen: Map<u32, bool> = []
+    let todo: Vec<u32> = [owner]
+    let head: u64 = 0
+    while head < todo.len() {
+        let cur = todo[head]
+        head += 1
+        if seen.contains(cur) { continue }
+        seen.insert(cur, true)
+        if classes.contains(cur) { return .Some(cur) }
+        for b in decl.bases.get_cloned(cur) ?? [] {
+            match decl.by_full.get_cloned(b) {
+                .Some(n) => if !seen.contains(n) { todo.push(n) },
+                .None => {},
+            }
+        }
+    }
+    if classes.len() == 1 { return .Some(classes[0]) }
+    .None
+}
+
+priv fn trait_using_classes(decl: Decl, trait_node: u32) -> Vec<u32> {
+    let seen: Map<u32, bool> = []
+    let todo: Vec<u32> = [trait_node]
+    let classes: Vec<u32> = []
+    let head: u64 = 0
+    while head < todo.len() {
+        let cur = todo[head]
+        head += 1
+        if seen.contains(cur) { continue }
+        seen.insert(cur, true)
+        for u in decl.trait_users.get_cloned(cur) ?? [] {
+            match decl.kinds.get_cloned(u) {
+                .Some(k) => if k == "class" {
+                    if !classes.contains(u) { classes.push(u) }
+                } else if k == "trait" {
+                    if !seen.contains(u) { todo.push(u) }
+                },
+                .None => {},
+            }
+        }
+    }
+    classes
+}
+
 priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, ns: str, decl: Decl)
     -> Option<u32> fails { grafel.wire.Corrupt } {
     if recv.len() == 0 { return .None }
@@ -63,10 +127,7 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
         match find_method(decl, owner, method) {
             .One(method_node) => {
                 if decl.method_static.contains(method_node) { return .Some(owner) }
-                match decl.returns.get_cloned(method_node) {
-                    .Some(full) => return decl.by_full.get_cloned(full),
-                    .None => return .None,
-                }
+                return return_type_node(decl, method_node, owner)
             },
             .Many => return .None,
             .Missing => return .None,
@@ -166,7 +227,10 @@ priv fn prop_type_of(decl: Decl, owner: u32, prop: str) -> Option<str> {
 }
 
 priv fn prop_level(decl: Decl, owner: u32, prop: str) -> PropPick {
-    if decl.prop_types.get_cloned((owner, prop.clone())) is .Some(v) { return .One(v) }
+    if decl.prop_types.get_cloned((owner, prop.clone())) is .Some(v) {
+        if v == "" { return .Many }
+        return .One(v)
+    }
     trait_prop(decl, owner, prop, false)
 }
 

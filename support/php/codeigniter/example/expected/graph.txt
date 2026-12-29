@@ -1,5 +1,7 @@
 Aliased.go -CALLS-> HelperTrait.helper  :60
 AmbiguousHolder.run -CALLS-> outside ?save  :72
+ChildHolder -EXTENDS-> Holder  :28
+ChildProvider -EXTENDS-> BaseProvider  :76
 EmptyModel -EXTENDS-> outside ext:CodeIgniter\Model  :7
 EmptyModel.php -IMPORTS-> outside ext:CodeIgniter\Model  :5
 ExternalPropHolder.run -CALLS-> outside ?save  :80
@@ -52,16 +54,76 @@ Posts.show -IMPLEMENTS-> http:GET:/posts/{id}  :33
 Posts.update -IMPLEMENTS-> http:PATCH:/posts/{id}  :33
 Posts.update -IMPLEMENTS-> http:PUT:/posts/{id}  :33
 Resolved.go -CALLS-> HelperTrait.shared  :50
+ReturnPropCalls.baseShadow -CALLS-> Repo.save  :114
+ReturnPropCalls.baseShadow -CALLS-> ReturnPropCalls.baseHolder  :114
+ReturnPropCalls.fromHolder -CALLS-> Repo.save  :96
+ReturnPropCalls.fromHolder -CALLS-> ReturnPropCalls.directHolder  :96
+ReturnPropCalls.inheritedProperty -CALLS-> Provider.childHolder  :160
+ReturnPropCalls.inheritedProperty -CALLS-> Repo.save  :160
+ReturnPropCalls.inheritedProperty -CALLS-> ReturnPropCalls.provider  :160
+ReturnPropCalls.inheritedReturn -CALLS-> BaseProvider.inheritedHolder  :164
+ReturnPropCalls.inheritedReturn -CALLS-> Repo.save  :164
+ReturnPropCalls.inheritedReturn -CALLS-> ReturnPropCalls.childProvider  :164
+ReturnPropCalls.nullableHolder -CALLS-> Provider.nullableHolder  :152
+ReturnPropCalls.nullableHolder -CALLS-> Repo.save  :152
+ReturnPropCalls.nullableHolder -CALLS-> ReturnPropCalls.provider  :152
+ReturnPropCalls.nullableProperty -CALLS-> Provider.holder  :126
+ReturnPropCalls.nullableProperty -CALLS-> Repo.save  :126
+ReturnPropCalls.nullableProperty -CALLS-> ReturnPropCalls.provider  :126
+ReturnPropCalls.nullableReturn -CALLS-> Holder.nullableRepo  :142
+ReturnPropCalls.nullableReturn -CALLS-> Provider.holder  :142
+ReturnPropCalls.nullableReturn -CALLS-> Repo.save  :142
+ReturnPropCalls.nullableReturn -CALLS-> ReturnPropCalls.provider  :142
+ReturnPropCalls.otherProperties -CALLS-> Provider.holder  :130
+ReturnPropCalls.otherProperties -CALLS-> ReturnPropCalls.provider  :130
+ReturnPropCalls.otherProperties -CALLS-> outside ?save  :130
+ReturnPropCalls.otherReturns -CALLS-> Holder.externalRepo  :147
+ReturnPropCalls.otherReturns -CALLS-> Holder.missingReturn  :148
+ReturnPropCalls.otherReturns -CALLS-> Holder.unionRepo  :146
+ReturnPropCalls.otherReturns -CALLS-> Provider.holder  :146
+ReturnPropCalls.otherReturns -CALLS-> ReturnPropCalls.provider  :146
+ReturnPropCalls.otherReturns -CALLS-> outside ?save  :146
+ReturnPropCalls.repoReturn -CALLS-> Holder.repo  :138
+ReturnPropCalls.repoReturn -CALLS-> Provider.holder  :138
+ReturnPropCalls.repoReturn -CALLS-> Repo.save  :138
+ReturnPropCalls.repoReturn -CALLS-> ReturnPropCalls.provider  :138
+ReturnPropCalls.run -CALLS-> Provider.holder  :91
+ReturnPropCalls.run -CALLS-> Provider.unknown  :92
+ReturnPropCalls.run -CALLS-> Repo.save  :91
+ReturnPropCalls.run -CALLS-> ReturnPropCalls.provider  :91
+ReturnPropCalls.run -CALLS-> outside ?save  :92
+ReturnPropCalls.selfReturns -CALLS-> Repo.save  :100
+ReturnPropCalls.selfReturns -CALLS-> ReturnPropCalls.staticBase  :100
+ReturnPropCalls.selfReturns -CALLS-> ReturnPropCalls.staticChild  :101
+ReturnPropCalls.selfReturns -CALLS-> StaticBase.selfHolder  :100
+ReturnPropCalls.staticReturns -CALLS-> AltRepo.save  :106
+ReturnPropCalls.staticReturns -CALLS-> Repo.save  :105
+ReturnPropCalls.staticReturns -CALLS-> ReturnPropCalls.staticBase  :105
+ReturnPropCalls.staticReturns -CALLS-> ReturnPropCalls.staticChild  :106
+ReturnPropCalls.staticReturns -CALLS-> StaticBase.staticHolder  :105
+ReturnPropCalls.traitSelf -CALLS-> Repo.save  :110
+ReturnPropCalls.traitSelf -CALLS-> ReturnPropCalls.traitHolderProvider  :110
+ReturnPropCalls.traitSelf -CALLS-> SelfHolderTrait.traitHolder  :110
+ReturnPropCalls.unionHolder -CALLS-> Provider.holderUnion  :156
+ReturnPropCalls.unionHolder -CALLS-> ReturnPropCalls.provider  :156
+ReturnPropCalls.unionHolder -CALLS-> outside ?save  :156
+ReturnPropCalls.unionShadow -CALLS-> ReturnPropCalls.unionChild  :122
+ReturnPropCalls.unionShadow -CALLS-> outside ?save  :122
+ReturnPropCalls.untypedShadow -CALLS-> ReturnPropCalls.untypedChild  :118
+ReturnPropCalls.untypedShadow -CALLS-> outside ?save  :118
 Routes.php -CALLS-> outside ?delete  :12
 Routes.php -CALLS-> outside ?patch  :13
 Routes.php -IMPORTS-> Users  :5
 Routes.php -IMPORTS-> Zebra  :6
+StaticChild -EXTENDS-> StaticBase  :50
 StaticTraitHolder.one -CALLS-> StaticTrait.helper  :17
 StaticTraitHolder.two -CALLS-> StaticTrait.helper  :21
 Tags.index -IMPLEMENTS-> http:GET:/tags  :29
 Tags.show -IMPLEMENTS-> http:GET:/tags/{id}  :29
 TraitCalls.run -CALLS-> HelperTrait.helper  :21
 TraitPropHolder.run -CALLS-> Repo.save  :37
+UnionChild -EXTENDS-> BaseHolder  :39
+UntypedChild -EXTENDS-> BaseHolder  :35
 UserActions.createOnly -CALLS-> outside ?save  :49
 UserActions.createOnly -CREATES-> MissingModel  :46
 UserActions.createOnly -CREATES-> UserModel  :45
@@ -164,8 +226,10 @@ endpoint http:PUT:/users/{id}  app/Config/Routes.php:11  [codeigniter-route]
 endpoint http:PUT:/zebras/{id}  app/Config/Routes.php:40  [codeigniter-resource]
 fact Aliased uses = HelperTrait
 fact Aliased.go return-type = void
+fact AltRepo.save return-type = void
 fact AmbiguousHolder uses = RepoHolder;OtherHolder
 fact AmbiguousHolder.run return-type = void
+fact BaseProvider.inheritedHolder return-type = Holder
 fact ChildRepo.save return-type = void
 fact Conflict uses = HelperTrait;OtherTrait
 fact Conflict.run return-type = void
@@ -177,6 +241,10 @@ fact Files.view return-type = void
 fact Health.check return-type = void
 fact HelperTrait.helper return-type = void
 fact HelperTrait.shared return-type = void
+fact Holder.externalRepo return-type = \stdClass
+fact Holder.nullableRepo return-type = ?Repo
+fact Holder.repo return-type = Repo
+fact Holder.unionRepo return-type = Repo|AltRepo
 fact ItemController.create return-type = void
 fact ItemController.delete return-type = void
 fact ItemController.index return-type = void
@@ -233,6 +301,10 @@ fact Posts.new return-type = void
 fact Posts.one return-type = void
 fact Posts.show return-type = void
 fact Posts.update return-type = void
+fact Provider.childHolder return-type = ChildHolder
+fact Provider.holder return-type = Holder
+fact Provider.holderUnion return-type = Holder|AltRepo
+fact Provider.nullableHolder return-type = ?Holder
 fact Rctrl.create return-type = void
 fact Rctrl.delete return-type = void
 fact Rctrl.edit return-type = void
@@ -241,9 +313,39 @@ fact Rctrl.new return-type = void
 fact Rctrl.show return-type = void
 fact Rctrl.update return-type = void
 fact Repo.save return-type = void
+fact Repo.save return-type = void
 fact Resolved uses = HelperTrait;OtherTrait
 fact Resolved.go return-type = void
+fact ReturnPropCalls.baseHolder return-type = BaseHolder
+fact ReturnPropCalls.baseShadow return-type = void
+fact ReturnPropCalls.childProvider return-type = ChildProvider
+fact ReturnPropCalls.directHolder return-type = Holder
+fact ReturnPropCalls.fromHolder return-type = void
+fact ReturnPropCalls.inheritedProperty return-type = void
+fact ReturnPropCalls.inheritedReturn return-type = void
+fact ReturnPropCalls.nullableHolder return-type = void
+fact ReturnPropCalls.nullableProperty return-type = void
+fact ReturnPropCalls.nullableReturn return-type = void
+fact ReturnPropCalls.otherProperties return-type = void
+fact ReturnPropCalls.otherReturns return-type = void
+fact ReturnPropCalls.provider return-type = Provider
+fact ReturnPropCalls.repoReturn return-type = void
+fact ReturnPropCalls.run return-type = void
+fact ReturnPropCalls.selfReturns return-type = void
+fact ReturnPropCalls.staticBase return-type = StaticBase
+fact ReturnPropCalls.staticChild return-type = StaticChild
+fact ReturnPropCalls.staticReturns return-type = void
+fact ReturnPropCalls.traitHolderProvider return-type = TraitHolder
+fact ReturnPropCalls.traitSelf return-type = void
+fact ReturnPropCalls.unionChild return-type = UnionChild
+fact ReturnPropCalls.unionHolder return-type = void
+fact ReturnPropCalls.unionShadow return-type = void
+fact ReturnPropCalls.untypedChild return-type = UntypedChild
+fact ReturnPropCalls.untypedShadow return-type = void
 fact Routes.php calls left out = 28
+fact SelfHolderTrait.traitHolder return-type = self
+fact StaticBase.selfHolder return-type = self
+fact StaticBase.staticHolder return-type = static
 fact StaticTrait.helper return-type = void
 fact StaticTraitHolder uses = StaticTrait
 fact StaticTraitHolder.one return-type = void
@@ -254,6 +356,7 @@ fact Tags.show return-type = void
 fact TraitCalls uses = HelperTrait
 fact TraitCalls.run calls left out = 1
 fact TraitCalls.run return-type = void
+fact TraitHolder uses = SelfHolderTrait
 fact TraitPropHolder uses = RepoHolder
 fact TraitPropHolder.run return-type = void
 fact UserActions.createOnly calls left out = 1
@@ -275,9 +378,16 @@ fact Zebra.delete return-type = void
 fact Zebra.index return-type = void
 fact Zebra.show return-type = void
 fact Zebra.update return-type = void
+field BaseHolder.repo: Repo  :32
 field EmptyModel.table: -  :8
 field ExternalHolder.external: \DateTimeInterface  :30
 field Fake.table: -  :6
+field Holder.external: \stdClass  :18
+field Holder.intersection: Repo&AltRepo  :17
+field Holder.nullable: ?Repo  :15
+field Holder.repo: Repo  :14
+field Holder.union: Repo|AltRepo  :16
+field Holder.untyped: -  :19
 field LegacyPhotoModel.table: -  :4
 field NestedCalls.repo: UserRepository  :25
 field OtherHolder.repo: OtherRepo  :26
@@ -286,6 +396,11 @@ field PhotoModel.table: -  :6
 field PlainHolder.plain: -  :18
 field RepoHolder.repo: Repo  :14
 field ServiceHolder.repo: UserRepository  :21
+field StaticBase.repo: Repo  :44
+field StaticChild.repo: AltRepo  :51
+field TraitHolder.repo: Repo  :61
+field UnionChild.repo: Repo|AltRepo  :40
+field UntypedChild.repo: -  :36
 field UserModel.table: -  :8
 field UserRepository.child: ChildRepo  :10
 field UserRepository.external: \stdClass  :14
@@ -307,6 +422,7 @@ file PhotoModel.php  -:0  [App\Models]
 file Photos.php  -:0  [App\Controllers]
 file Posts.php  -:0  [App\Controllers]
 file Rctrl.php  -:0  [App\Controllers]
+file ReturnPropCalls.php  -:0  [App\Returns]
 file Routes.php  -:0  [Config]
 file StaticTraitCalls.php  -:0  [App\Controllers]
 file Tags.php  -:0  [App\Controllers]
@@ -317,7 +433,9 @@ file UserModel.php  -:0  [App\Models]
 file Users.php  -:0  [App\Controllers]
 file Zebra.php  -:0  [App\Controllers\Api]
 function Aliased.go  app/Controllers/TraitCalls.php:59
+function AltRepo.save  app/Controllers/ReturnPropCalls.php:10
 function AmbiguousHolder.run  app/Controllers/TraitPropCalls.php:71
+function BaseProvider.inheritedHolder  app/Controllers/ReturnPropCalls.php:73
 function ChildRepo.save  app/Controllers/NestedCalls.php:6
 function Conflict.run  app/Controllers/TraitCalls.php:39
 function ConflictStaticTrait.run  app/Controllers/StaticTraitCalls.php:38
@@ -326,6 +444,11 @@ function Files.view  app/Controllers/Files.php:6
 function Health.check  app/Controllers/Health.php:6
 function HelperTrait.helper  app/Controllers/TraitCalls.php:6
 function HelperTrait.shared  app/Controllers/TraitCalls.php:10
+function Holder.externalRepo  app/Controllers/ReturnPropCalls.php:24
+function Holder.missingReturn  app/Controllers/ReturnPropCalls.php:25
+function Holder.nullableRepo  app/Controllers/ReturnPropCalls.php:22
+function Holder.repo  app/Controllers/ReturnPropCalls.php:21
+function Holder.unionRepo  app/Controllers/ReturnPropCalls.php:23
 function ItemController.create  app/Controllers/ItemController.php:8
 function ItemController.delete  app/Controllers/ItemController.php:10
 function ItemController.index  app/Controllers/ItemController.php:6
@@ -367,6 +490,11 @@ function Posts.new  app/Controllers/Posts.php:7
 function Posts.one  app/Controllers/Posts.php:13
 function Posts.show  app/Controllers/Posts.php:8
 function Posts.update  app/Controllers/Posts.php:11
+function Provider.childHolder  app/Controllers/ReturnPropCalls.php:67
+function Provider.holder  app/Controllers/ReturnPropCalls.php:65
+function Provider.holderUnion  app/Controllers/ReturnPropCalls.php:69
+function Provider.nullableHolder  app/Controllers/ReturnPropCalls.php:66
+function Provider.unknown  app/Controllers/ReturnPropCalls.php:68
 function Rctrl.create  app/Controllers/Rctrl.php:10
 function Rctrl.delete  app/Controllers/Rctrl.php:12
 function Rctrl.edit  app/Controllers/Rctrl.php:9
@@ -374,8 +502,38 @@ function Rctrl.index  app/Controllers/Rctrl.php:6
 function Rctrl.new  app/Controllers/Rctrl.php:7
 function Rctrl.show  app/Controllers/Rctrl.php:8
 function Rctrl.update  app/Controllers/Rctrl.php:11
+function Repo.save  app/Controllers/ReturnPropCalls.php:6
 function Repo.save  app/Controllers/TraitPropCalls.php:6
 function Resolved.go  app/Controllers/TraitCalls.php:49
+function ReturnPropCalls.baseHolder  app/Controllers/ReturnPropCalls.php:83
+function ReturnPropCalls.baseShadow  app/Controllers/ReturnPropCalls.php:113
+function ReturnPropCalls.childProvider  app/Controllers/ReturnPropCalls.php:81
+function ReturnPropCalls.directHolder  app/Controllers/ReturnPropCalls.php:82
+function ReturnPropCalls.fromHolder  app/Controllers/ReturnPropCalls.php:95
+function ReturnPropCalls.inheritedProperty  app/Controllers/ReturnPropCalls.php:159
+function ReturnPropCalls.inheritedReturn  app/Controllers/ReturnPropCalls.php:163
+function ReturnPropCalls.nullableHolder  app/Controllers/ReturnPropCalls.php:151
+function ReturnPropCalls.nullableProperty  app/Controllers/ReturnPropCalls.php:125
+function ReturnPropCalls.nullableReturn  app/Controllers/ReturnPropCalls.php:141
+function ReturnPropCalls.otherProperties  app/Controllers/ReturnPropCalls.php:129
+function ReturnPropCalls.otherReturns  app/Controllers/ReturnPropCalls.php:145
+function ReturnPropCalls.provider  app/Controllers/ReturnPropCalls.php:80
+function ReturnPropCalls.repoReturn  app/Controllers/ReturnPropCalls.php:137
+function ReturnPropCalls.run  app/Controllers/ReturnPropCalls.php:90
+function ReturnPropCalls.selfReturns  app/Controllers/ReturnPropCalls.php:99
+function ReturnPropCalls.staticBase  app/Controllers/ReturnPropCalls.php:86
+function ReturnPropCalls.staticChild  app/Controllers/ReturnPropCalls.php:87
+function ReturnPropCalls.staticReturns  app/Controllers/ReturnPropCalls.php:104
+function ReturnPropCalls.traitHolderProvider  app/Controllers/ReturnPropCalls.php:88
+function ReturnPropCalls.traitSelf  app/Controllers/ReturnPropCalls.php:109
+function ReturnPropCalls.unionChild  app/Controllers/ReturnPropCalls.php:85
+function ReturnPropCalls.unionHolder  app/Controllers/ReturnPropCalls.php:155
+function ReturnPropCalls.unionShadow  app/Controllers/ReturnPropCalls.php:121
+function ReturnPropCalls.untypedChild  app/Controllers/ReturnPropCalls.php:84
+function ReturnPropCalls.untypedShadow  app/Controllers/ReturnPropCalls.php:117
+function SelfHolderTrait.traitHolder  app/Controllers/ReturnPropCalls.php:55
+function StaticBase.selfHolder  app/Controllers/ReturnPropCalls.php:46
+function StaticBase.staticHolder  app/Controllers/ReturnPropCalls.php:47
 function StaticTrait.helper  app/Controllers/StaticTraitCalls.php:6
 function StaticTraitHolder.one  app/Controllers/StaticTraitCalls.php:16
 function StaticTraitHolder.two  app/Controllers/StaticTraitCalls.php:20
@@ -408,7 +566,12 @@ table photos  -:3  [codeigniter-model]
 table typed_orders  -:27  [codeigniter-query-builder-reads]
 table users  -:7  [codeigniter-model]
 type Aliased  app/Controllers/TraitCalls.php:54
+type AltRepo  app/Controllers/ReturnPropCalls.php:9
 type AmbiguousHolder  app/Controllers/TraitPropCalls.php:67
+type BaseHolder  app/Controllers/ReturnPropCalls.php:31
+type BaseProvider  app/Controllers/ReturnPropCalls.php:72
+type ChildHolder  app/Controllers/ReturnPropCalls.php:28
+type ChildProvider  app/Controllers/ReturnPropCalls.php:76
 type ChildRepo  app/Controllers/NestedCalls.php:5
 type Conflict  app/Controllers/TraitCalls.php:36
 type ConflictStaticTrait  app/Controllers/StaticTraitCalls.php:35
@@ -419,6 +582,7 @@ type Fake  app/Models/Fake.php:5
 type Files  app/Controllers/Files.php:5
 type Health  app/Controllers/Health.php:5
 type HelperTrait  app/Controllers/TraitCalls.php:5
+type Holder  app/Controllers/ReturnPropCalls.php:13
 type ItemController  app/Controllers/ItemController.php:5
 type LegacyPhotoModel  app/Models/LegacyPhotoModel.php:3
 type MissingModel  app/Models/MissingModel.php:7
@@ -438,16 +602,25 @@ type Photos  app/Controllers/Photos.php:5
 type PlainHolder  app/Controllers/TraitPropCalls.php:17
 type PlainPropHolder  app/Controllers/TraitPropCalls.php:51
 type Posts  app/Controllers/Posts.php:5
+type Provider  app/Controllers/ReturnPropCalls.php:64
 type Rctrl  app/Controllers/Rctrl.php:5
+type Repo  app/Controllers/ReturnPropCalls.php:5
 type Repo  app/Controllers/TraitPropCalls.php:5
 type RepoHolder  app/Controllers/TraitPropCalls.php:13
 type Resolved  app/Controllers/TraitCalls.php:44
+type ReturnPropCalls  app/Controllers/ReturnPropCalls.php:79
+type SelfHolderTrait  app/Controllers/ReturnPropCalls.php:54
 type ServiceHolder  app/Controllers/NestedCalls.php:20
+type StaticBase  app/Controllers/ReturnPropCalls.php:43
+type StaticChild  app/Controllers/ReturnPropCalls.php:50
 type StaticTrait  app/Controllers/StaticTraitCalls.php:5
 type StaticTraitHolder  app/Controllers/StaticTraitCalls.php:13
 type Tags  app/Controllers/Tags.php:5
 type TraitCalls  app/Controllers/TraitCalls.php:17
+type TraitHolder  app/Controllers/ReturnPropCalls.php:58
 type TraitPropHolder  app/Controllers/TraitPropCalls.php:33
+type UnionChild  app/Controllers/ReturnPropCalls.php:39
+type UntypedChild  app/Controllers/ReturnPropCalls.php:35
 type UserActions  app/Controllers/UserActions.php:9
 type UserModel  app/Models/UserModel.php:7
 type UserRepository  app/Controllers/NestedCalls.php:9
