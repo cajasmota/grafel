@@ -1,3 +1,4 @@
+AmbiguousChildTraitUser -EXTENDS-> BaseAmbiguousTraits  :45
 Article -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :9
 Article -MAPS_TO-> articles  :8
 Article.php -IMPORTS-> outside ext:Drupal\Core\Entity\Annotation\ContentEntityType  :4
@@ -12,6 +13,8 @@ CaseChild.go -CALLS-> ParentBase.save  :54
 CaseChild.goMixed -CALLS-> ParentBase.save  :58
 CaseChild.own -CALLS-> CaseChild.save  :62
 CaseChild.ownStatic -CALLS-> CaseChild.save  :66
+ChildTraitUser -EXTENDS-> BaseWithTrait  :12
+ChildTraitUser.run -CALLS-> BaseTrait.helper  :14
 ChildWithParentCtor -EXTENDS-> ParentCtor  :8
 ConstId -MAPS_TO-> const_table  :5
 DataCalls.connectionArg -READS-> pages  :10
@@ -45,8 +48,14 @@ MidBase -EXTENDS-> GrandBase  :38
 MissingTable -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :11
 Outer2 -EXTENDS-> OuterBase2  :99
 Outer2.make -CALLS-> outside ?save  :103
+OutsideChildTraitUser -EXTENDS-> BaseOutsideTrait  :55
+OutsideChildTraitUser.run -CALLS-> outside ?helper  :57
 OutsideCtor -EXTENDS-> outside ext:Drupal\shop\UnknownBase  :15
 OverridingCtor -EXTENDS-> ParentCtor  :11
+OwnChildTraitUser -EXTENDS-> BaseWithTrait  :19
+OwnChildTraitUser.run -CALLS-> OwnChildTraitUser.helper  :22
+OwnWinsChild -EXTENDS-> BaseOwnAndTrait  :31
+OwnWinsChild.run -CALLS-> BaseOwnAndTrait.helper  :33
 Page -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :12
 Page -MAPS_TO-> pages  :7
 Page.php -IMPORTS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :4
@@ -92,6 +101,11 @@ fact Article.ignored return-type = void
 fact AttrEntity attribute = ContentEntityType(id="attr", base_table="attrs");FieldType("integer")
 fact AttrEntity field = count: integer;name: string
 fact AttrEntity.__construct attribute = FieldType("string")
+fact BaseAmbiguousTraits uses = OtherTraitA;OtherTraitB
+fact BaseOutsideTrait uses = \Vendor\UnknownTrait
+fact BaseOwnAndTrait uses = BaseTrait
+fact BaseWithTrait uses = BaseTrait
+fact ChildTraitUser.run calls left out = 1
 fact EmptyTable attribute = ContentEntityType(id="empty", base_table="")
 fact ImportCalls.constLookalike calls left out = 1
 fact LeafChild.go calls left out = 1
@@ -129,6 +143,7 @@ file EmptyTable.php  -:0  [Drupal\shop\Entity]
 file Functions.php  -:0  [Drupal\shop\Helper]
 file ImportCalls.php  -:0  [Drupal\shop\Entity]
 file InheritedCtor.php  -:0  [Drupal\shop]
+file InheritedTrait.php  -:0  [Drupal\shop]
 file Page.php  -:0  [Drupal\shop\Entity]
 file PageVariant.php  -:0  [Drupal\shop\Entity]
 file ParentCalls.php  -:0  [Drupal\shop]
@@ -141,14 +156,18 @@ file empty.module  -:0
 file helpers.inc  -:0
 file shop.module  -:0
 file shop.php  -:0
+function AmbiguousChildTraitUser.run  sites/all/modules/custom/shop/InheritedTrait.php:46
 function Article.ignored  sites/all/modules/custom/shop/src/Entity/Article.php:20
 function AttrEntity.__construct  sites/all/modules/custom/shop/src/Entity/AttrEntity.php:12  [string]
+function BaseOwnAndTrait.helper  sites/all/modules/custom/shop/InheritedTrait.php:28
+function BaseTrait.helper  sites/all/modules/custom/shop/InheritedTrait.php:5
 function CallsParent.viaTrait  sites/all/modules/custom/shop/ParentCalls.php:71
 function CaseChild.go  sites/all/modules/custom/shop/ParentCalls.php:53
 function CaseChild.goMixed  sites/all/modules/custom/shop/ParentCalls.php:57
 function CaseChild.own  sites/all/modules/custom/shop/ParentCalls.php:61
 function CaseChild.ownStatic  sites/all/modules/custom/shop/ParentCalls.php:65
 function CaseChild.save  sites/all/modules/custom/shop/ParentCalls.php:51
+function ChildTraitUser.run  sites/all/modules/custom/shop/InheritedTrait.php:13
 function DataCalls.connectionArg  sites/all/modules/custom/shop/DataCalls.php:9
 function DataCalls.lookalike  sites/all/modules/custom/shop/DataCalls.php:28
 function DataCalls.read  sites/all/modules/custom/shop/DataCalls.php:5
@@ -170,10 +189,16 @@ function ImportCalls.sameAliasClass  sites/all/modules/custom/shop/src/Entity/Im
 function ImportCalls.sameAliasFunction  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:16
 function LeafChild.go  sites/all/modules/custom/shop/ParentCalls.php:43
 function MidBase.own  sites/all/modules/custom/shop/ParentCalls.php:39
+function OtherTraitA.helper  sites/all/modules/custom/shop/InheritedTrait.php:37
+function OtherTraitB.helper  sites/all/modules/custom/shop/InheritedTrait.php:38
 function Outer2.make  sites/all/modules/custom/shop/ParentCalls.php:100
 function OuterBase2.__construct  sites/all/modules/custom/shop/ParentCalls.php:95
 function OuterBase2.save  sites/all/modules/custom/shop/ParentCalls.php:96
+function OutsideChildTraitUser.run  sites/all/modules/custom/shop/InheritedTrait.php:56
 function OverridingCtor.__construct  sites/all/modules/custom/shop/InheritedCtor.php:12
+function OwnChildTraitUser.helper  sites/all/modules/custom/shop/InheritedTrait.php:20
+function OwnChildTraitUser.run  sites/all/modules/custom/shop/InheritedTrait.php:21
+function OwnWinsChild.run  sites/all/modules/custom/shop/InheritedTrait.php:32
 function ParentBase.__construct  sites/all/modules/custom/shop/ParentCalls.php:5
 function ParentBase.save  sites/all/modules/custom/shop/ParentCalls.php:6
 function ParentBase.work  sites/all/modules/custom/shop/ParentCalls.php:7
@@ -208,12 +233,19 @@ table articles  -:8  [drupal-content-entity]
 table attrs  -:7  [drupal-content-entity]
 table const_table  -:5  [drupal-content-entity]
 table pages  -:7  [drupal-content-entity]
+type AmbiguousChildTraitUser  sites/all/modules/custom/shop/InheritedTrait.php:45
 type AnnotatedInterface  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:23
 type AnnotatedTrait  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:26
 type Article  sites/all/modules/custom/shop/src/Entity/Article.php:8
 type AttrEntity  sites/all/modules/custom/shop/src/Entity/AttrEntity.php:7
+type BaseAmbiguousTraits  sites/all/modules/custom/shop/InheritedTrait.php:40
+type BaseOutsideTrait  sites/all/modules/custom/shop/InheritedTrait.php:51
+type BaseOwnAndTrait  sites/all/modules/custom/shop/InheritedTrait.php:26
+type BaseTrait  sites/all/modules/custom/shop/InheritedTrait.php:4
+type BaseWithTrait  sites/all/modules/custom/shop/InheritedTrait.php:8
 type CallsParent  sites/all/modules/custom/shop/ParentCalls.php:70
 type CaseChild  sites/all/modules/custom/shop/ParentCalls.php:50
+type ChildTraitUser  sites/all/modules/custom/shop/InheritedTrait.php:12
 type ChildWithParentCtor  sites/all/modules/custom/shop/InheritedCtor.php:8
 type ConstId  sites/all/modules/custom/shop/src/Entity/ConstId.php:7
 type DataCalls  sites/all/modules/custom/shop/DataCalls.php:4
@@ -228,10 +260,15 @@ type MidBase  sites/all/modules/custom/shop/ParentCalls.php:38
 type MisplacedDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:31
 type MissingTable  sites/all/modules/custom/shop/src/Entity/EmptyTable.php:10
 type NonLiteralTable  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:20
+type OtherTraitA  sites/all/modules/custom/shop/InheritedTrait.php:37
+type OtherTraitB  sites/all/modules/custom/shop/InheritedTrait.php:38
 type Outer2  sites/all/modules/custom/shop/ParentCalls.php:99
 type OuterBase2  sites/all/modules/custom/shop/ParentCalls.php:94
+type OutsideChildTraitUser  sites/all/modules/custom/shop/InheritedTrait.php:55
 type OutsideCtor  sites/all/modules/custom/shop/InheritedCtor.php:15
 type OverridingCtor  sites/all/modules/custom/shop/InheritedCtor.php:11
+type OwnChildTraitUser  sites/all/modules/custom/shop/InheritedTrait.php:19
+type OwnWinsChild  sites/all/modules/custom/shop/InheritedTrait.php:31
 type Page  sites/all/modules/custom/shop/src/Entity/Page.php:12
 type PageVariant  sites/all/modules/custom/shop/src/Entity/PageVariant.php:7
 type ParentBase  sites/all/modules/custom/shop/ParentCalls.php:4
