@@ -1,0 +1,188 @@
+/// Eloquent model read and write calls: call rules of PHP with a model-read or model-write fact.
+namespace grafel.resolve.php
+
+/// The rule id of a model method.
+pub fn model_call_rule(rules: [grafel.rules.Rule], method: str) -> Option<str> {
+    for rule in rules {
+        if rule.call_method != "" && rule.call_method == method { return .Some(rule.id.clone()) }
+        if grafel.text.in_list(rule.methods, method.clone()) { return .Some(rule.id.clone()) }
+    }
+    .None
+}
+
+priv fn model_call_link(mut f: grafel.lean.Facts, from: u32, line: u32, table: u32, rule: str, kind: u8,
+    mut seen: Map<(u32, u32), bool>, mut st: Stats) fails { grafel.emit.BadEmit } {
+    let key = (from, table)
+    if seen.contains(key.clone()) { return }
+    seen.insert(key, true)
+    let bound = grafel.lean.Facts.rule(mut f, rule.clone())?
+    grafel.extract.common.link_node(mut f, from, table, kind, bound, line)
+    grafel.linkrules.hit_rule(mut st.rules, rule)
+}
+
+priv fn call_rule_of(x: grafel.wire.Row, rules: [grafel.rules.Rule]) -> Option<str> fails { grafel.wire.Corrupt } {
+    match model_call_rule(rules, text(x.b.clone())) {
+        .Some(r) => .Some(r),
+        .None => {
+            let call = read_call(x.c.view_of())?
+            let found: Option<str> = .None
+            for m in call.chain {
+                match model_call_rule(rules, m.name.clone()) {
+                    .Some(r) => { found = .Some(r); break },
+                    .None => {},
+                }
+            }
+            found
+        },
+    }
+}
+
+pub fn link_static_model_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
+    imports: Map<str, str>, ns: str, types: [Ty], tables: Map<u32, ModelRef>, rules: [grafel.rules.Rule], kind: u8,
+    mut seen: Map<(u32, u32), bool>, mut st: Stats)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let .Some(rid) = call_rule_of(x, rules)? else { return }
+    let raw = text(x.a.clone())
+    match class_node(raw, x.s, imports, ns, types, decl) {
+        .Some(c) => match tables.get_view(c) {
+            .Some(r) => model_call_link(mut f, from, x.l, r.node, rid, kind, mut seen, mut st)?,
+            .None => {},
+        },
+        .None => {},
+    }
+}
+
+priv fn local_expr(vars: [Local], name: str, pos: u32) -> Vec<u8> {
+    let found = false
+    let best_s: u32 = 0
+    let expr: Vec<u8> = []
+    for i in 0..vars.len() {
+        let v = vars[i]
+        if v.name == name && v.s <= pos && pos < v.e {
+            if !found || v.s >= best_s { found = true; best_s = v.s; expr = v.expr.clone() }
+        }
+    }
+    expr
+}
+
+/// A model class root of a scoped call chain.
+priv fn model_scope_root(e: [u8], pos: u32, imports: Map<str, str>, ns: str, types: [Ty], decl: Decl,
+    tables: Map<u32, ModelRef>) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return .None }
+    let tag = e[0]
+    if tag != 'M' && tag != 'K' { return .None }
+    let ps = grafel.wire.split(e)?
+    if ps.len() < 1 { return .None }
+    if tag == 'K' {
+        let raw = text(e[ps.at(0).from..ps.at(0).to].to_vec())
+        match class_node(raw, pos, imports, ns, types, decl) {
+            .Some(c) => if tables.contains(c) { return .Some(c) },
+            .None => {},
+        }
+        return .None
+    }
+    model_scope_root(e[ps.at(0).from..ps.at(0).to], pos, imports, ns, types, decl, tables)?
+}
+
+/// The model a value expression stands for: a model-returning call or new model, its variable, or $this.
+priv fn model_expr_type(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, ns: str,
+    decl: Decl, tables: Map<u32, ModelRef>, returns: [grafel.rules.Rule], depth: u64) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || depth > 8 { return .None }
+    let ps = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'N' {
+        if ps.len() < 1 { return .None }
+        let raw = text(e[ps.at(0).from..ps.at(0).to].to_vec())
+        match class_node(raw, pos, imports, ns, types, decl) {
+            .Some(c) => if tables.contains(c) { return .Some(c) },
+            .None => {},
+        }
+        return .None
+    }
+    if tag == 'K' || tag == 'M' {
+        if ps.len() < 2 { return .None }
+        let method = text(e[ps.at(1).from..ps.at(1).to].to_vec())
+        match model_call_rule(returns, method) {
+            .Some(_) => {},
+            .None => return .None,
+        }
+        if tag == 'K' {
+            let raw = text(e[ps.at(0).from..ps.at(0).to].to_vec())
+            match class_node(raw, pos, imports, ns, types, decl) {
+                .Some(c) => if tables.contains(c) { return .Some(c) },
+                .None => {},
+            }
+            return .None
+        }
+        match model_expr_type(e[ps.at(0).from..ps.at(0).to], pos, types, vars, imports, ns, decl, tables, returns, depth + 1)? {
+            .Some(t) => return .Some(t),
+            .None => {},
+        }
+        return model_scope_root(e[ps.at(0).from..ps.at(0).to], pos, imports, ns, types, decl, tables)?
+    }
+    if tag == 'v' {
+        if ps.len() < 1 { return .None }
+        let name = text(e[ps.at(0).from..ps.at(0).to].to_vec())
+        let inner = local_expr(vars, name.clone(), pos)
+        if inner.len() == 0 {
+            let ty = clean_type(local_type(vars, name, pos))
+            if ty == "self" || ty == "static" {
+                let t = owner_type(types, pos)
+                if t != NONE && tables.contains(t) { return .Some(t) }
+                return .None
+            }
+            if ty != "" {
+                match decl.by_full.get_cloned(resolve_name(ty, imports, ns)) {
+                    .Some(c) => if tables.contains(c) { return .Some(c) },
+                    .None => {},
+                }
+            }
+            return .None
+        }
+        return model_expr_type(inner.view_of(), pos, types, vars, imports, ns, decl, tables, returns, depth + 1)?
+    }
+    if tag == 't' {
+        let t = owner_type(types, pos)
+        if t != NONE && tables.contains(t) { return .Some(t) }
+    }
+    .None
+}
+
+priv fn model_receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, ns: str,
+    decl: Decl, tables: Map<u32, ModelRef>, returns: [grafel.rules.Rule]) -> Option<u32> fails { grafel.wire.Corrupt } {
+    match receiver_type(recv, pos, types, vars, imports, ns, decl)? {
+        .Some(t) => return .Some(t),
+        .None => {},
+    }
+    if recv.len() == 0 || recv[0] != 'v' { return .None }
+    let vp = grafel.wire.split(recv)?
+    if vp.len() == 0 { return .None }
+    let vname = text(recv[vp.at(0).from..vp.at(0).to].to_vec())
+    let expr = local_expr(vars, vname, pos)
+    if expr.len() == 0 { return .None }
+    model_expr_type(expr.view_of(), pos, types, vars, imports, ns, decl, tables, returns, 0)?
+}
+
+pub fn link_member_model_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
+    imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], tables: Map<u32, ModelRef>, rules: [grafel.rules.Rule],
+    returns: [grafel.rules.Rule], kind: u8, infer: bool, mut seen: Map<(u32, u32), bool>, mut st: Stats)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 2 { return }
+    let recv = x.b[p.at(0).from..p.at(0).to]
+    if recv.len() == 0 { return }
+    if recv[0] != 'v' && recv[0] != 't' { return }
+    let called = text(x.b[p.at(1).from..p.at(1).to].to_vec())
+    let .Some(rid) = model_call_rule(rules, called) else { return }
+    let ctype: Option<u32> = .None
+    if infer {
+        ctype = model_receiver_type(recv, x.s, types, vars, imports, ns, decl, tables, returns)?
+    } else {
+        ctype = receiver_type(recv, x.s, types, vars, imports, ns, decl)?
+    }
+    let .Some(c) = ctype else { return }
+    match tables.get_view(c) {
+        .Some(r) => model_call_link(mut f, from, x.l, r.node, rid, kind, mut seen, mut st)?,
+        .None => {},
+    }
+}

@@ -501,7 +501,7 @@ priv fn enclosing_fn(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> u32 {
     let p = t.parent(n)
     while p != NONE {
         let k = t.kind(p)
-        if k == ids.method_declaration || k == ids.function_definition { return p }
+        if k == ids.method_declaration || k == ids.function_definition || k == ids.anonymous_function || k == ids.arrow_function { return p }
         p = t.parent(p)
     }
     NONE

@@ -58,6 +58,45 @@ UserReader.php -IMPORTS-> Plain  :4
 UserReader.php -IMPORTS-> User  :5
 UserService.create -CREATES-> User  :8
 UserService.php -IMPORTS-> User  :4
+UserWriter.arrowPlain -CALLS-> outside ?save  :80
+UserWriter.arrowPlain -CREATES-> Plain  :79
+UserWriter.arrowPlain -CREATES-> User  :78
+UserWriter.arrowPlain -WRITES-> app_users  :80
+UserWriter.closurePlain -CALLS-> outside ?save  :74
+UserWriter.closurePlain -CREATES-> Plain  :72
+UserWriter.closurePlain -CREATES-> User  :70
+UserWriter.closurePlain -WRITES-> app_users  :74
+UserWriter.closureUser -CALLS-> outside ?save  :66
+UserWriter.closureUser -CREATES-> Plain  :62
+UserWriter.closureUser -CREATES-> User  :64
+UserWriter.constructOnly -CREATES-> User  :39
+UserWriter.countOnly -CALLS-> outside ?save  :58
+UserWriter.countOnly -READS-> app_users  :57
+UserWriter.createStatic -CALLS-> outside ?create  :9
+UserWriter.createStatic -WRITES-> app_users  :9
+UserWriter.deleteTyped -WRITES-> app_users  :26
+UserWriter.destroyStatic -CALLS-> outside ?destroy  :30
+UserWriter.destroyStatic -WRITES-> app_users  :30
+UserWriter.lookalike -CALLS-> outside ?create  :43
+UserWriter.lookalike -CALLS-> outside ?destroy  :48
+UserWriter.lookalike -CALLS-> outside ?save  :45
+UserWriter.lookalike -CALLS-> outside ?update  :46
+UserWriter.lookalike -CREATES-> Plain  :44
+UserWriter.php -IMPORTS-> Plain  :4
+UserWriter.php -IMPORTS-> User  :5
+UserWriter.saveAliased -CALLS-> outside ?save  :85
+UserWriter.saveAliased -WRITES-> app_users  :85
+UserWriter.saveFetched -CALLS-> outside ?save  :14
+UserWriter.saveFetched -READS-> app_users  :13
+UserWriter.saveFetched -WRITES-> app_users  :14
+UserWriter.saveTyped -CALLS-> outside ?save  :18
+UserWriter.saveTyped -WRITES-> app_users  :18
+UserWriter.unknown -CALLS-> outside ?save  :52
+UserWriter.updateNew -CALLS-> outside ?update  :35
+UserWriter.updateNew -CREATES-> User  :34
+UserWriter.updateNew -WRITES-> app_users  :35
+UserWriter.updateTyped -CALLS-> outside ?update  :22
+UserWriter.updateTyped -WRITES-> app_users  :22
 endpoint http:DELETE:/admin/v1/users/{id}  routes/web.php:44  [laravel-route-delete]
 endpoint http:DELETE:/missing/{missing}  routes/web.php:26  [laravel-route-resource]
 endpoint http:DELETE:/posts/{post}  routes/web.php:21  [laravel-route-resource]
@@ -157,6 +196,26 @@ fact UserReader.unknown calls left out = 1
 fact UserReader.unknown return-type = void
 fact UserRepository.save return-type = void
 fact UserService.create return-type = User
+fact UserWriter.arrowPlain return-type = void
+fact UserWriter.closurePlain return-type = void
+fact UserWriter.closureUser return-type = void
+fact UserWriter.constructOnly return-type = void
+fact UserWriter.countOnly calls left out = 1
+fact UserWriter.countOnly return-type = void
+fact UserWriter.createStatic return-type = void
+fact UserWriter.deleteTyped calls left out = 1
+fact UserWriter.deleteTyped return-type = void
+fact UserWriter.destroyStatic return-type = void
+fact UserWriter.lookalike calls left out = 1
+fact UserWriter.lookalike return-type = void
+fact UserWriter.saveAliased return-type = void
+fact UserWriter.saveFetched calls left out = 1
+fact UserWriter.saveFetched return-type = void
+fact UserWriter.saveTyped return-type = void
+fact UserWriter.unknown calls left out = 1
+fact UserWriter.unknown return-type = void
+fact UserWriter.updateNew return-type = void
+fact UserWriter.updateTyped return-type = void
 fact web.php calls left out = 40
 field BaseModel.table: -  :7
 field Plain.table: -  :5
@@ -183,6 +242,7 @@ file User.php  -:0  [App\Models]
 file UserController.php  -:0  [App\Http\Controllers]
 file UserReader.php  -:0  [App\Services]
 file UserService.php  -:0  [App\Services]
+file UserWriter.php  -:0  [App\Services]
 file web.php  -:0
 function ArticleController.destroy  app/Http/Controllers/ArticleController.php:9
 function ArticleController.index  app/Http/Controllers/ArticleController.php:5
@@ -235,6 +295,21 @@ function UserReader.lookalike  app/Services/UserReader.php:37
 function UserReader.unknown  app/Services/UserReader.php:41
 function UserRepository.save  app/Services/PropertyCalls.php:5
 function UserService.create  app/Services/UserService.php:7
+function UserWriter.arrowPlain  app/Services/UserWriter.php:77
+function UserWriter.closurePlain  app/Services/UserWriter.php:69
+function UserWriter.closureUser  app/Services/UserWriter.php:61
+function UserWriter.constructOnly  app/Services/UserWriter.php:38
+function UserWriter.countOnly  app/Services/UserWriter.php:56
+function UserWriter.createStatic  app/Services/UserWriter.php:8
+function UserWriter.deleteTyped  app/Services/UserWriter.php:25  [User]
+function UserWriter.destroyStatic  app/Services/UserWriter.php:29
+function UserWriter.lookalike  app/Services/UserWriter.php:42
+function UserWriter.saveAliased  app/Services/UserWriter.php:83  [User]
+function UserWriter.saveFetched  app/Services/UserWriter.php:12
+function UserWriter.saveTyped  app/Services/UserWriter.php:17  [User]
+function UserWriter.unknown  app/Services/UserWriter.php:51
+function UserWriter.updateNew  app/Services/UserWriter.php:33
+function UserWriter.updateTyped  app/Services/UserWriter.php:21  [User]
 table app_users  -:6  [laravel-model-table]
 table base_table  -:6  [laravel-model-table]
 table blog_posts  -:6  [laravel-model-table]
@@ -256,6 +331,7 @@ type UserController  app/Http/Controllers/UserController.php:4
 type UserReader  app/Services/UserReader.php:7
 type UserRepository  app/Services/PropertyCalls.php:4
 type UserService  app/Services/UserService.php:6
+type UserWriter  app/Services/UserWriter.php:7
 web.php -IMPORTS-> ArticleController  :6
 web.php -IMPORTS-> BookController  :7
 web.php -IMPORTS-> CommentController  :5

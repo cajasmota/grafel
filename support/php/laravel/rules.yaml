@@ -91,3 +91,15 @@
   methods: [find, first, all, get, count]
   emit:
     - {fact: "model-read", value: model}
+# Eloquent model writes: create and destroy on a model class, save/update/delete on a model instance.
+- id: laravel-model-write
+  on: call
+  methods: [create, save, update, delete, destroy]
+  emit:
+    - {fact: "model-write", value: model}
+# Eloquent model-returning calls: methods that give one model rather than a count or a collection.
+- id: laravel-model-return
+  on: call
+  methods: [find, first, create]
+  emit:
+    - {fact: "model-return", value: model}
