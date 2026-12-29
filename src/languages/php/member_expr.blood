@@ -9,6 +9,18 @@ pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8
         if inner.len() > 0 { return expr_of(ids, t, src, inner[0]) }
         return grafel.wire.op('?', [])
     }
+    if k == ids.match_expression {
+        let body = child_of_field(t, n, ids.f_body)
+        if body == NONE { return grafel.wire.op('?', []) }
+        let arms: Vec<Vec<u8>> = []
+        for c in t.named(body) {
+            let ret = child_of_field(t, c, ids.f_return_expression)
+            if ret == NONE { return grafel.wire.op('?', []) }
+            arms.push(expr_of(ids, t, src, ret))
+        }
+        if arms.len() == 0 { return grafel.wire.op('?', []) }
+        return grafel.wire.op('|', arms)
+    }
     if k == ids.variable_name {
         let v = variable_name(t, src, n)
         if grafel.extract.common.bytes_eq(v.view_of(), b"this") { return grafel.wire.op('t', []) }

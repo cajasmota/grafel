@@ -92,6 +92,27 @@ priv fn trait_using_classes(decl: Decl, trait_node: u32) -> Vec<u32> {
     classes
 }
 
+priv fn match_type(e: [u8], pos: u32, types: [Ty], imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != '|' { return .None }
+    let arms = grafel.wire.split(e)?
+    if arms.len() == 0 { return .None }
+    let first: u32 = NONE
+    for i in 0..arms.len() {
+        let arm = e[arms.at(i).from..arms.at(i).to]
+        if arm.len() == 0 || arm[0] != 'N' { return .None }
+        let np = grafel.wire.split(arm)?
+        if np.len() < 1 { return .None }
+        let raw = text(arm[np.at(0).from..np.at(0).to].to_vec())
+        let cls: u32 = match class_node(raw, pos, imports, ns, types, decl) {
+            .Some(c) => c,
+            .None => return .None,
+        }
+        if first == NONE { first = cls }
+        else if first != cls { return .None }
+    }
+    if first == NONE { return .None }
+    .Some(first)}
+
 priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, ns: str, decl: Decl)
     -> Option<u32> fails { grafel.wire.Corrupt } {
     if recv.len() == 0 { return .None }
@@ -114,6 +135,8 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
             let full_ty = resolve_name(ty, imports, ns)
             return decl.by_full.get_cloned(full_ty)
         }
+        let expr = local_expr(vars, vname, pos)
+        if expr.len() > 0 { return match_type(expr.view_of(), pos, types, imports, ns, decl)? }
     }
     if recv[0] == 'M' {
         let mp = grafel.wire.split(recv)?

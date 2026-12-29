@@ -39,6 +39,7 @@ priv struct Ids {
     enum_case: u32
     binary_expression: u32
     parenthesized_expression: u32
+    match_expression: u32
     member_call_expression: u32
     nullsafe_member_call_expression: u32
     member_access_expression: u32
@@ -77,6 +78,7 @@ priv struct Ids {
     f_arguments: u32
     f_value: u32
     f_default_value: u32
+    f_return_expression: u32
 }
 
 pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { bloody.treesitter.NoSuchName } {
@@ -131,6 +133,7 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         enum_case: p.kind_id("enum_case")?,
         binary_expression: p.kind_id("binary_expression")?,
         parenthesized_expression: p.kind_id("parenthesized_expression")?,
+        match_expression: p.kind_id("match_expression")?,
         member_call_expression: p.kind_id("member_call_expression")?,
         nullsafe_member_call_expression: p.kind_id("nullsafe_member_call_expression")?,
         member_access_expression: p.kind_id("member_access_expression")?,
@@ -169,6 +172,7 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         f_arguments: p.field_id("arguments")?,
         f_value: p.field_id("value")?,
         f_default_value: p.field_id("default_value")?,
+        f_return_expression: p.field_id("return_expression")?,
     }
 }
 

@@ -45,6 +45,18 @@ ImportCalls.sameAliasFunction -CALLS-> format_text  :17
 LeafChild -EXTENDS-> MidBase  :42
 LeafChild.go -CALLS-> GrandBase.__construct  :45
 LeafChild.go -CALLS-> GrandBase.work  :44
+MatchCalls.mixed -CALLS-> outside ?save  :26
+MatchCalls.mixed -CREATES-> AltRepo  :24
+MatchCalls.mixed -CREATES-> Repo  :23
+MatchCalls.nonProject -CALLS-> outside ?save  :50
+MatchCalls.nonProject -CREATES-> Repo  :47
+MatchCalls.nonProject -CREATES-> outside ?MissingRepo  :48
+MatchCalls.nullArm -CALLS-> outside ?save  :42
+MatchCalls.nullArm -CREATES-> Repo  :39
+MatchCalls.sameType -CALLS-> Repo.save  :18
+MatchCalls.sameType -CREATES-> Repo  :15
+MatchCalls.unknown -CALLS-> outside ?save  :34
+MatchCalls.unknown -CREATES-> Repo  :31
 MidBase -EXTENDS-> GrandBase  :38
 MissingStaticPropHolder.run -CALLS-> outside ?save  :87
 MissingTable -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :11
@@ -216,6 +228,7 @@ file Functions.php  -:0  [Drupal\shop\Helper]
 file ImportCalls.php  -:0  [Drupal\shop\Entity]
 file InheritedCtor.php  -:0  [Drupal\shop]
 file InheritedTrait.php  -:0  [Drupal\shop]
+file MatchCalls.php  -:0  [Drupal\shop]
 file NewChainCalls.php  -:0  [Drupal\shop]
 file Page.php  -:0  [Drupal\shop\Entity]
 file PageVariant.php  -:0  [Drupal\shop\Entity]
@@ -231,6 +244,7 @@ file empty.module  -:0
 file helpers.inc  -:0
 file shop.module  -:0
 file shop.php  -:0
+function AltRepo.save  sites/all/modules/custom/shop/MatchCalls.php:9
 function AmbiguousChildTraitUser.run  sites/all/modules/custom/shop/InheritedTrait.php:46
 function Article.ignored  sites/all/modules/custom/shop/src/Entity/Article.php:20
 function AttrEntity.__construct  sites/all/modules/custom/shop/src/Entity/AttrEntity.php:12  [string]
@@ -265,6 +279,11 @@ function ImportCalls.plainClassLookalike  sites/all/modules/custom/shop/src/Enti
 function ImportCalls.sameAliasClass  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:20
 function ImportCalls.sameAliasFunction  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:16
 function LeafChild.go  sites/all/modules/custom/shop/ParentCalls.php:43
+function MatchCalls.mixed  sites/all/modules/custom/shop/MatchCalls.php:21
+function MatchCalls.nonProject  sites/all/modules/custom/shop/MatchCalls.php:45
+function MatchCalls.nullArm  sites/all/modules/custom/shop/MatchCalls.php:37
+function MatchCalls.sameType  sites/all/modules/custom/shop/MatchCalls.php:13
+function MatchCalls.unknown  sites/all/modules/custom/shop/MatchCalls.php:29  [;]
 function MidBase.own  sites/all/modules/custom/shop/ParentCalls.php:39
 function MissingStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:86
 function MixedConflictStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:106
@@ -295,6 +314,7 @@ function ParentExternal.run  sites/all/modules/custom/shop/ParentCalls.php:28
 function Plain  sites/all/modules/custom/shop/src/Helper/Functions.php:10
 function Plain.save  sites/all/modules/custom/shop/NewChainCalls.php:9
 function PlainStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:37
+function Repo.save  sites/all/modules/custom/shop/MatchCalls.php:5
 function Repo.save  sites/all/modules/custom/shop/NewChainCalls.php:5
 function Repo.save  sites/all/modules/custom/shop/StaticPropCalls.php:5
 function Repo.save  sites/all/modules/custom/shop/TraitStaticProp.php:5
@@ -331,6 +351,7 @@ table articles  -:8  [drupal-content-entity]
 table attrs  -:7  [drupal-content-entity]
 table const_table  -:5  [drupal-content-entity]
 table pages  -:7  [drupal-content-entity]
+type AltRepo  sites/all/modules/custom/shop/MatchCalls.php:8
 type AmbiguousChildTraitUser  sites/all/modules/custom/shop/InheritedTrait.php:45
 type AnnotatedInterface  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:23
 type AnnotatedTrait  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:26
@@ -358,6 +379,7 @@ type FalseDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:17
 type GrandBase  sites/all/modules/custom/shop/ParentCalls.php:33
 type ImportCalls  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:11
 type LeafChild  sites/all/modules/custom/shop/ParentCalls.php:42
+type MatchCalls  sites/all/modules/custom/shop/MatchCalls.php:12
 type MidBase  sites/all/modules/custom/shop/ParentCalls.php:38
 type MisplacedDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:31
 type MissingStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:84
@@ -394,6 +416,7 @@ type Plain  sites/all/modules/custom/shop/src/Helper/Functions.php:8
 type PlainLookalike  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:8
 type PlainStaticHolder  sites/all/modules/custom/shop/TraitStaticProp.php:31
 type PlainStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:35
+type Repo  sites/all/modules/custom/shop/MatchCalls.php:4
 type Repo  sites/all/modules/custom/shop/NewChainCalls.php:4
 type Repo  sites/all/modules/custom/shop/StaticPropCalls.php:4
 type Repo  sites/all/modules/custom/shop/TraitStaticProp.php:4
