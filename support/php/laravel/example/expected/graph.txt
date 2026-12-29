@@ -9,6 +9,9 @@ BlogPost -MAPS_TO-> blog_posts  :6
 BlogPost.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
 BookController.index -IMPLEMENTS-> http:GET:/books  :25
 BookController.show -IMPLEMENTS-> http:GET:/books/{book_id}  :25
+ChainChild -EXTENDS-> ChainBase  :49
+ChainChild.run -CALLS-> ChainBase.make  :52
+ChainChild.run -CALLS-> ChainChild.saveChild  :52
 ChildHolder -EXTENDS-> MidHolder  :17
 ChildHolder.run -CALLS-> Repo.save  :19
 ChildHolder.run -CALLS-> outside ?save  :20
@@ -138,6 +141,29 @@ ReturnCalls.run -CALLS-> outside ?save  :30
 ReturnCalls.run -CALLS-> repoProvider  :28
 ReturnCalls.run -CALLS-> unionProvider  :30
 ReturnCalls.run -CALLS-> unknownProvider  :33
+StaticChainCalls.php -IMPORTS-> ChainService  :5
+StaticChainCalls.php -IMPORTS-> Factory  :4
+StaticChainCalls.run -CALLS-> Builder.save  :84
+StaticChainCalls.run -CALLS-> Builder.start  :84
+StaticChainCalls.run -CALLS-> ChainService.save  :80
+StaticChainCalls.run -CALLS-> ChainService.saveAlias  :81
+StaticChainCalls.run -CALLS-> ChainService.saveImport  :82
+StaticChainCalls.run -CALLS-> Factory.both  :87
+StaticChainCalls.run -CALLS-> Factory.build  :82
+StaticChainCalls.run -CALLS-> Factory.either  :86
+StaticChainCalls.run -CALLS-> Factory.failed  :85
+StaticChainCalls.run -CALLS-> Factory.fluent  :83
+StaticChainCalls.run -CALLS-> Factory.make  :80
+StaticChainCalls.run -CALLS-> Factory.outside  :88
+StaticChainCalls.run -CALLS-> Factory.save  :83
+StaticChainCalls.run -CALLS-> Factory.unknown  :89
+StaticChainCalls.run -CALLS-> SelfMaker.make  :90
+StaticChainCalls.run -CALLS-> SelfMaker.saveSelf  :90
+StaticChainCalls.run -CALLS-> outside ?saveExternal  :88
+StaticChainCalls.run -CALLS-> outside ?saveIntersection  :87
+StaticChainCalls.run -CALLS-> outside ?saveUnion  :86
+StaticChainCalls.run -CALLS-> outside ?saveUnknown  :89
+StaticChainCalls.run -CALLS-> outside ?saveVoid  :85
 StaticChild -EXTENDS-> StaticBase  :8
 StaticChild.run -CALLS-> StaticBase.save  :10
 StaticLeaf -EXTENDS-> StaticBase  :23
@@ -150,6 +176,10 @@ TagController.index -IMPLEMENTS-> http:GET:/tags  :22
 TagController.show -IMPLEMENTS-> http:GET:/tags/{tag}  :22
 TraitChild -EXTENDS-> BaseService  :19
 TraitChild.run -CALLS-> SaveTrait.save  :23
+TraitFactoryUser.runSelf -CALLS-> ChainFactory.makeSelf  :71
+TraitFactoryUser.runSelf -CALLS-> TraitFactoryUser.saveTraitSelf  :71
+TraitFactoryUser.runStatic -CALLS-> ChainFactory.makeStatic  :74
+TraitFactoryUser.runStatic -CALLS-> TraitFactoryUser.saveTraitStatic  :74
 TraitOwn -EXTENDS-> BaseService  :27
 TraitOwn.run -CALLS-> TraitOwn.save  :33
 TraitViaTrait -EXTENDS-> BaseService  :41
@@ -260,6 +290,12 @@ endpoint http:PUT:/comments/{comment}  routes/web.php:23  [laravel-route-api-res
 endpoint http:PUT:/missing/{missing}  routes/web.php:26  [laravel-route-resource]
 endpoint http:PUT:/posts/{post}  routes/web.php:21  [laravel-route-resource]
 endpoint http:PUT:/users/{id}  routes/web.php:12  [laravel-route-put]
+fact AltChainService.save return-type = void
+fact AltChainService.saveExternal return-type = void
+fact AltChainService.saveIntersection return-type = void
+fact AltChainService.saveUnion return-type = void
+fact AltChainService.saveUnknown return-type = void
+fact AltChainService.saveVoid return-type = void
 fact AltResultRepo.save return-type = void
 fact AltService.save return-type = void
 fact AmbiguousNested uses = OuterTrait;OtherOuterTrait
@@ -274,6 +310,22 @@ fact ArticleController.update return-type = void
 fact BaseService.save return-type = void
 fact BookController.index return-type = void
 fact BookController.show return-type = void
+fact Builder.save return-type = void
+fact Builder.start return-type = static
+fact ChainBase.make return-type = static
+fact ChainBase.saveBase return-type = void
+fact ChainChild.run return-type = void
+fact ChainChild.saveChild return-type = void
+fact ChainFactory.makeSelf return-type = self
+fact ChainFactory.makeStatic return-type = static
+fact ChainService.save return-type = void
+fact ChainService.saveAlias return-type = void
+fact ChainService.saveExternal return-type = void
+fact ChainService.saveImport return-type = void
+fact ChainService.saveIntersection return-type = void
+fact ChainService.saveUnion return-type = void
+fact ChainService.saveUnknown return-type = void
+fact ChainService.saveVoid return-type = void
 fact ChildHolder.run return-type = void
 fact ChildService.run return-type = void
 fact CommentController.create return-type = void
@@ -296,6 +348,14 @@ fact ExtraBase.save return-type = void
 fact ExtraBase.staticMake return-type = static
 fact ExtraChild.lateBinding return-type = void
 fact ExtraChild.save return-type = void
+fact Factory.both return-type = ChainService&AltChainService
+fact Factory.build return-type = Repo
+fact Factory.either return-type = ChainService|AltChainService
+fact Factory.failed return-type = void
+fact Factory.fluent return-type = static
+fact Factory.make return-type = ChainService
+fact Factory.outside return-type = \Vendor\Repo
+fact Factory.save return-type = void
 fact FactoryBase.make return-type = Repo
 fact FactoryBase.unknown return-type = void
 fact FactoryChild.run return-type = void
@@ -376,7 +436,10 @@ fact ResultRepo.save return-type = void
 fact ReturnCalls.run return-type = void
 fact SaveTrait.save return-type = void
 fact SecondTrait.save return-type = void
+fact SelfMaker.make return-type = self
+fact SelfMaker.saveSelf return-type = void
 fact StaticBase.save return-type = void
+fact StaticChainCalls.run return-type = void
 fact StaticChild.run return-type = void
 fact StaticLeaf.run calls left out = 1
 fact StaticLeaf.run return-type = void
@@ -395,6 +458,11 @@ fact TagController.store return-type = void
 fact TagController.update return-type = void
 fact TraitChild uses = SaveTrait
 fact TraitChild.run return-type = void
+fact TraitFactoryUser uses = ChainFactory
+fact TraitFactoryUser.runSelf return-type = void
+fact TraitFactoryUser.runStatic return-type = void
+fact TraitFactoryUser.saveTraitSelf return-type = void
+fact TraitFactoryUser.saveTraitStatic return-type = void
 fact TraitOwn uses = SaveTrait
 fact TraitOwn.run return-type = void
 fact TraitOwn.save return-type = void
@@ -503,6 +571,7 @@ file Plain.php  -:0  [App\Models]
 file PostController.php  -:0  [App\Http\Controllers]
 file PropertyCalls.php  -:0  [App\Services]
 file ReturnCalls.php  -:0  [App\Services]
+file StaticChainCalls.php  -:0  [App\Services]
 file StaticInherited.php  -:0  [App\Services]
 file TagController.php  -:0  [App\Http\Controllers]
 file User.php  -:0  [App\Models]
@@ -511,6 +580,12 @@ file UserReader.php  -:0  [App\Services]
 file UserService.php  -:0  [App\Services]
 file UserWriter.php  -:0  [App\Services]
 file web.php  -:0
+function AltChainService.save  app/Services/StaticChainCalls.php:19
+function AltChainService.saveExternal  app/Services/StaticChainCalls.php:23
+function AltChainService.saveIntersection  app/Services/StaticChainCalls.php:22
+function AltChainService.saveUnion  app/Services/StaticChainCalls.php:21
+function AltChainService.saveUnknown  app/Services/StaticChainCalls.php:24
+function AltChainService.saveVoid  app/Services/StaticChainCalls.php:20
 function AltResultRepo.save  app/Services/FunctionPropCalls.php:10
 function AltService.save  app/Services/ReturnCalls.php:11
 function AmbiguousNested.run  app/Services/NestedTraitCalls.php:42
@@ -523,6 +598,22 @@ function ArticleController.update  app/Http/Controllers/ArticleController.php:8
 function BaseService.save  app/Services/InheritedCalls.php:5
 function BookController.index  app/Http/Controllers/BookController.php:5
 function BookController.show  app/Http/Controllers/BookController.php:6
+function Builder.save  app/Services/StaticChainCalls.php:41
+function Builder.start  app/Services/StaticChainCalls.php:40
+function ChainBase.make  app/Services/StaticChainCalls.php:45
+function ChainBase.saveBase  app/Services/StaticChainCalls.php:46
+function ChainChild.run  app/Services/StaticChainCalls.php:51
+function ChainChild.saveChild  app/Services/StaticChainCalls.php:50
+function ChainFactory.makeSelf  app/Services/StaticChainCalls.php:62
+function ChainFactory.makeStatic  app/Services/StaticChainCalls.php:63
+function ChainService.save  app/Services/StaticChainCalls.php:8
+function ChainService.saveAlias  app/Services/StaticChainCalls.php:9
+function ChainService.saveExternal  app/Services/StaticChainCalls.php:14
+function ChainService.saveImport  app/Services/StaticChainCalls.php:10
+function ChainService.saveIntersection  app/Services/StaticChainCalls.php:13
+function ChainService.saveUnion  app/Services/StaticChainCalls.php:12
+function ChainService.saveUnknown  app/Services/StaticChainCalls.php:15
+function ChainService.saveVoid  app/Services/StaticChainCalls.php:11
 function ChildHolder.run  app/Services/InheritedProp.php:18
 function ChildService.run  app/Services/InheritedCalls.php:9  [ChildService]
 function CommentController.create  app/Http/Controllers/CommentController.php:6
@@ -540,6 +631,15 @@ function ExtraBase.save  app/Services/MethodReturnCalls.php:50
 function ExtraBase.staticMake  app/Services/MethodReturnCalls.php:51
 function ExtraChild.lateBinding  app/Services/MethodReturnCalls.php:56
 function ExtraChild.save  app/Services/MethodReturnCalls.php:55
+function Factory.both  app/Services/StaticChainCalls.php:33
+function Factory.build  app/Services/StaticChainCalls.php:29
+function Factory.either  app/Services/StaticChainCalls.php:32
+function Factory.failed  app/Services/StaticChainCalls.php:30
+function Factory.fluent  app/Services/StaticChainCalls.php:31
+function Factory.make  app/Services/StaticChainCalls.php:28
+function Factory.outside  app/Services/StaticChainCalls.php:34
+function Factory.save  app/Services/StaticChainCalls.php:36
+function Factory.unknown  app/Services/StaticChainCalls.php:35
 function FactoryBase.make  app/Services/ParentFactoryCalls.php:9
 function FactoryBase.unknown  app/Services/ParentFactoryCalls.php:10
 function FactoryChild.run  app/Services/ParentFactoryCalls.php:16
@@ -612,7 +712,10 @@ function ResultRepo.save  app/Services/FunctionPropCalls.php:6
 function ReturnCalls.run  app/Services/ReturnCalls.php:27
 function SaveTrait.save  app/Services/InheritedCalls.php:16
 function SecondTrait.save  app/Services/InheritedCalls.php:54
+function SelfMaker.make  app/Services/StaticChainCalls.php:57
+function SelfMaker.saveSelf  app/Services/StaticChainCalls.php:58
 function StaticBase.save  app/Services/StaticInherited.php:5
+function StaticChainCalls.run  app/Services/StaticChainCalls.php:79
 function StaticChild.run  app/Services/StaticInherited.php:9
 function StaticLeaf.run  app/Services/StaticInherited.php:24
 function StaticOverride.run  app/Services/StaticInherited.php:18
@@ -628,6 +731,10 @@ function TagController.show  app/Http/Controllers/TagController.php:8
 function TagController.store  app/Http/Controllers/TagController.php:7
 function TagController.update  app/Http/Controllers/TagController.php:10
 function TraitChild.run  app/Services/InheritedCalls.php:22
+function TraitFactoryUser.runSelf  app/Services/StaticChainCalls.php:70
+function TraitFactoryUser.runStatic  app/Services/StaticChainCalls.php:73
+function TraitFactoryUser.saveTraitSelf  app/Services/StaticChainCalls.php:68
+function TraitFactoryUser.saveTraitStatic  app/Services/StaticChainCalls.php:69
 function TraitOwn.run  app/Services/InheritedCalls.php:32
 function TraitOwn.save  app/Services/InheritedCalls.php:30
 function TraitViaTrait.run  app/Services/InheritedCalls.php:44
@@ -681,6 +788,7 @@ table app_users  -:6  [laravel-model-table]
 table base_table  -:6  [laravel-model-table]
 table blog_posts  -:6  [laravel-model-table]
 table giraffes  -:6  [laravel-model-table]
+type AltChainService  app/Services/StaticChainCalls.php:18
 type AltResultRepo  app/Services/FunctionPropCalls.php:9
 type AltService  app/Services/ReturnCalls.php:10
 type AmbiguousNested  app/Services/NestedTraitCalls.php:38
@@ -691,6 +799,11 @@ type BaseModel  app/Models/BaseModel.php:6
 type BaseService  app/Services/InheritedCalls.php:4
 type BlogPost  app/Models/BlogPost.php:6
 type BookController  app/Http/Controllers/BookController.php:4
+type Builder  app/Services/StaticChainCalls.php:39
+type ChainBase  app/Services/StaticChainCalls.php:44
+type ChainChild  app/Services/StaticChainCalls.php:49
+type ChainFactory  app/Services/StaticChainCalls.php:61
+type ChainService  app/Services/StaticChainCalls.php:7
 type ChildHolder  app/Services/InheritedProp.php:17
 type ChildService  app/Services/InheritedCalls.php:8
 type CommentController  app/Http/Controllers/CommentController.php:4
@@ -702,6 +815,7 @@ type DeepChild  app/Services/InheritedProp.php:38
 type DiamondClass  app/Services/NestedTraitCalls.php:89
 type ExtraBase  app/Services/MethodReturnCalls.php:49
 type ExtraChild  app/Services/MethodReturnCalls.php:54
+type Factory  app/Services/StaticChainCalls.php:27
 type FactoryBase  app/Services/ParentFactoryCalls.php:8
 type FactoryChild  app/Services/ParentFactoryCalls.php:15
 type FactoryLeaf  app/Services/ParentFactoryCalls.php:22
@@ -758,7 +872,9 @@ type ResultRepo  app/Services/FunctionPropCalls.php:5
 type ReturnCalls  app/Services/ReturnCalls.php:26
 type SaveTrait  app/Services/InheritedCalls.php:15
 type SecondTrait  app/Services/InheritedCalls.php:53
+type SelfMaker  app/Services/StaticChainCalls.php:56
 type StaticBase  app/Services/StaticInherited.php:4
+type StaticChainCalls  app/Services/StaticChainCalls.php:78
 type StaticChild  app/Services/StaticInherited.php:8
 type StaticLeaf  app/Services/StaticInherited.php:23
 type StaticOverride  app/Services/StaticInherited.php:15
@@ -767,6 +883,7 @@ type StaticTrait  app/Services/StaticInherited.php:33
 type StaticTraitChild  app/Services/StaticInherited.php:37
 type TagController  app/Http/Controllers/TagController.php:4
 type TraitChild  app/Services/InheritedCalls.php:19
+type TraitFactoryUser  app/Services/StaticChainCalls.php:66
 type TraitOwn  app/Services/InheritedCalls.php:27
 type TraitViaTrait  app/Services/InheritedCalls.php:41
 type User  app/Models/User.php:6

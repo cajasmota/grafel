@@ -261,8 +261,9 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                         let full_ret = prop_type(ret, imports, ns, types.view_of(), owner)
                         if full_ret != "" && !returns.contains(node) {
                             returns.insert(node, full_ret)
-                            if ty == "static" { method_static.insert(node, true) }
-                            if ty == "self" && in_type { method_self.insert(node, true) }
+                            let low = grafel.syntax.ascii_lower(ty.clone())
+                            if low == "static" { method_static.insert(node, true) }
+                            if low == "self" && in_type { method_self.insert(node, true) }
                         }
                     }
                 }

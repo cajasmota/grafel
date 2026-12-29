@@ -18,33 +18,6 @@ priv fn prop_type(raw: str, imports: Map<str, str>, ns: str, types: [Ty], owner:
     resolve_name(t, imports, ns)
 }
 
-priv fn call_return_type(decl: Decl, method: u32, recv: u32) -> Option<u32> {
-    let raw = match decl.method_returns.get_cloned(method) {
-        .Some(s) => s,
-        .None => "",
-    }
-    let t = clean_type(raw)
-    let low = grafel.syntax.ascii_lower(t)
-    if low == "self" {
-        let owner = match decl.method_owner.get_cloned(method) {
-            .Some(o) => o,
-            .None => return .None,
-        }
-        let kind = match decl.kinds.get_cloned(owner) {
-            .Some(k) => k,
-            .None => "",
-        }
-        if kind == "trait" { return trait_single_class(decl, owner) }
-        return .Some(owner)
-    }
-    if low == "static" { return .Some(recv) }
-    if decl.method_static.contains(method) { return .Some(recv) }
-    match decl.returns.get_cloned(method) {
-        .Some(full) => decl.by_full.get_cloned(full),
-        .None => .None,
-    }
-}
-
 pub fn function_node(raw_name: str, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> {
     if raw_name == "" { return .None }
     let full = resolve_fn(raw_name.clone(), imports, fn_imports, ns)
@@ -71,6 +44,35 @@ priv fn var_side(vname: str, pos: u32, types: [Ty], vars: [Local], imports: Map<
         .Some(t) => .Known(t),
         .None => .Invalid,
     }
+}
+
+/// The project type a method's declared return type names, resolved at its call site.
+priv fn method_return(decl: Decl, method_node: u32, receiver: u32) -> Option<u32> {
+    if decl.method_static.contains(method_node) { return .Some(receiver) }
+    let target: u32 = match decl.returns.get_cloned(method_node) {
+        .Some(full) => match decl.by_full.get_cloned(full) {
+            .Some(t) => t,
+            .None => return .None,
+        },
+        .None => return .None,
+    }
+    if decl.method_self.contains(method_node) {
+        match decl.kinds.get_cloned(target) {
+            .Some(k) => if k == "trait" { return trait_single_class(decl, target) },
+            .None => {},
+        }
+    }
+    .Some(target)
+}
+
+priv fn method_return_type(decl: Decl, cls: u32, method: str) -> Option<u32> {
+    let target: u32 = match find_method(decl, cls, method) {
+        .One(t) => t,
+        .Many => return .None,
+        .Missing => return .None,
+        .None => return .None,
+    }
+    method_return(decl, target, cls)
 }
 
 priv fn match_type(e: [u8], pos: u32, types: [Ty], imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> fails { grafel.wire.Corrupt } {
@@ -146,7 +148,7 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
             .None => return .None,
         }
         match find_method(decl, owner, method) {
-            .One(method_node) => return call_return_type(decl, method_node, owner),
+            .One(method_node) => return method_return(decl, method_node, owner),
             .Many => return .None,
             .Missing => return .None,
             .None => return .None,
@@ -156,24 +158,26 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
         let kp = grafel.wire.split(recv)?
         if kp.len() < 2 { return .None }
         let raw_scope = text(recv[kp.at(0).from..kp.at(0).to].to_vec())
-        if grafel.syntax.ascii_lower(raw_scope) != "parent" { return .None }
         let method = text(recv[kp.at(1).from..kp.at(1).to].to_vec())
-        let base: u32 = match parent_base(types, pos, decl) {
-            .Some(b) => b,
+        if grafel.syntax.ascii_lower(raw_scope.clone()) == "parent" {
+            let base: u32 = match parent_base(types, pos, decl) {
+                .Some(b) => b,
+                .None => return .None,
+            }
+            let owner: u32 = match parent_owner(types, pos, decl) {
+                .Some(o) => o,
+                .None => return .None,
+            }
+            match method_in_chain(decl, base, method) {
+                .Some(method_node) => return method_return(decl, method_node, owner),
+                .None => return .None,
+            }
+        }
+        let cls: u32 = match class_node(raw_scope, pos, imports, ns, types, decl) {
+            .Some(c) => c,
             .None => return .None,
         }
-        match method_in_chain(decl, base, method) {
-            .Some(method_node) => {
-                if decl.method_static.contains(method_node) {
-                    return parent_owner(types, pos, decl)
-                }
-                match decl.returns.get_cloned(method_node) {
-                    .Some(full) => return decl.by_full.get_cloned(full),
-                    .None => return .None,
-                }
-            },
-            .None => return .None,
-        }
+        return method_return_type(decl, cls, method)
     }
     if recv[0] == 'F' {
         let fp = grafel.wire.split(recv)?
