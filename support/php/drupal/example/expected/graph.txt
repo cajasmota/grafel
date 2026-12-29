@@ -13,9 +13,26 @@ CaseChild.go -CALLS-> ParentBase.save  :54
 CaseChild.goMixed -CALLS-> ParentBase.save  :58
 CaseChild.own -CALLS-> CaseChild.save  :62
 CaseChild.ownStatic -CALLS-> CaseChild.save  :66
+ChainHolder.c13 -CALLS-> ChainHolder.next  :96
+ChainHolder.c13 -CALLS-> ChainHolder.save  :96
 ChildTraitUser -EXTENDS-> BaseWithTrait  :12
 ChildTraitUser.run -CALLS-> BaseTrait.helper  :14
 ChildWithParentCtor -EXTENDS-> ParentCtor  :8
+CoalescePropHolder.agreeing -CALLS-> Repo.save  :30
+CoalescePropHolder.aliasFunction -CALLS-> make_alt  :78
+CoalescePropHolder.aliasFunction -CALLS-> outside ?save  :80
+CoalescePropHolder.aliasParam -CALLS-> outside ?save  :74
+CoalescePropHolder.aliasProperty -CALLS-> outside ?save  :68
+CoalescePropHolder.conflicting -CALLS-> outside ?save  :35
+CoalescePropHolder.directFunction -CALLS-> outside ?save  :58
+CoalescePropHolder.directNew -CALLS-> outside ?save  :54
+CoalescePropHolder.directNew -CREATES-> Repo  :54
+CoalescePropHolder.missingLookalike -CALLS-> outside ?save  :45
+CoalescePropHolder.typedProperty -CALLS-> Repo.save  :62
+CoalescePropHolder.unionLookalike -CALLS-> outside ?save  :50
+CoalescePropHolder.untypedLookalike -CALLS-> outside ?save  :40
+CoalescePropHolder.useAlt -CALLS-> AltRepo.save  :25
+CoalescePropHolder.useRepo -CALLS-> Repo.save  :20
 ConflictingStaticPropHolder.run -CALLS-> outside ?save  :54
 ConstId -MAPS_TO-> const_table  :5
 DataCalls.connectionArg -READS-> pages  :10
@@ -130,6 +147,7 @@ endpoint http:GET:/shop/new  -:12  [drupal-route]
 endpoint http:GET:/shop/{id}  -:2  [drupal-route]
 endpoint http:GET:/shop/{id}/save  -:7  [drupal-route]
 endpoint http:POST:/shop/{id}/save  -:7  [drupal-route]
+fact AltRepo.save return-type = void
 fact Article attribute = ContentEntityType(id="article", base_table="articles");FieldType("string")
 fact Article field = title: string;author: entity_reference
 fact Article.ignored attribute = FieldType("ignored_on_method")
@@ -141,7 +159,24 @@ fact BaseAmbiguousTraits uses = OtherTraitA;OtherTraitB
 fact BaseOutsideTrait uses = \Vendor\UnknownTrait
 fact BaseOwnAndTrait uses = BaseTrait
 fact BaseWithTrait uses = BaseTrait
+fact ChainHolder.c13 return-type = void
+fact ChainHolder.next return-type = ChainHolder
+fact ChainHolder.save return-type = void
 fact ChildTraitUser.run calls left out = 1
+fact CoalescePropHolder.agreeing return-type = void
+fact CoalescePropHolder.aliasFunction return-type = void
+fact CoalescePropHolder.aliasParam return-type = void
+fact CoalescePropHolder.aliasProperty return-type = void
+fact CoalescePropHolder.conflicting return-type = void
+fact CoalescePropHolder.directFunction calls left out = 1
+fact CoalescePropHolder.directFunction return-type = void
+fact CoalescePropHolder.directNew return-type = void
+fact CoalescePropHolder.missingLookalike return-type = void
+fact CoalescePropHolder.typedProperty return-type = void
+fact CoalescePropHolder.unionLookalike return-type = void
+fact CoalescePropHolder.untypedLookalike return-type = void
+fact CoalescePropHolder.useAlt return-type = void
+fact CoalescePropHolder.useRepo return-type = void
 fact ConflictingStaticPropHolder uses = ConflictingRepoA;ConflictingRepoB
 fact ConflictingStaticPropHolder.run return-type = void
 fact EmptyTable attribute = ContentEntityType(id="empty", base_table="")
@@ -174,6 +209,7 @@ fact PlainStaticPropHolder uses = PlainStaticHolder
 fact PlainStaticPropHolder.run return-type = void
 fact Repo.save return-type = void
 fact Repo.save return-type = void
+fact Repo.save return-type = void
 fact SharedUserA uses = SharedParent
 fact SharedUserB uses = SharedParent
 fact ShopCart service = shop.cart
@@ -189,6 +225,7 @@ fact TypedStaticHolder.staticType return-type = void
 fact TypedStaticHolder.unionLookalike return-type = void
 fact empty.module module = Empty
 fact format_text return-type = string
+fact make_alt return-type = AltRepo
 fact shop.module module = Shop
 fact shop_entity_insert hook = entity_insert
 fact shop_form_alter hook = form_alter
@@ -199,6 +236,10 @@ field Article.body: -  :18
 field Article.title: -  :11
 field AttrEntity.count: -  :10
 field AttrEntity.name: string  :13
+field CoalescePropHolder.alt: AltRepo  :14
+field CoalescePropHolder.repo: Repo  :13
+field CoalescePropHolder.union: Repo|AltRepo  :16
+field CoalescePropHolder.untyped: -  :15
 field ConflictingRepoA.repo: Repo  :43
 field ConflictingRepoB.repo: OtherRepo  :47
 field MixedStaticHolder.repo: -  :100
@@ -221,6 +262,7 @@ field TypedStaticHolder.staticp: static  :35
 field TypedStaticHolder.union: Repo|OtherRepo  :42
 file Article.php  -:0  [Drupal\shop\Entity]
 file AttrEntity.php  -:0  [Drupal\shop\Entity]
+file CoalescePropCalls.php  -:0  [Drupal\shop]
 file ConstId.php  -:0  [Drupal\shop\Entity]
 file DataCalls.php  -:0  [Drupal\shop]
 file EmptyTable.php  -:0  [Drupal\shop\Entity]
@@ -244,6 +286,7 @@ file empty.module  -:0
 file helpers.inc  -:0
 file shop.module  -:0
 file shop.php  -:0
+function AltRepo.save  sites/all/modules/custom/shop/CoalescePropCalls.php:9
 function AltRepo.save  sites/all/modules/custom/shop/MatchCalls.php:9
 function AmbiguousChildTraitUser.run  sites/all/modules/custom/shop/InheritedTrait.php:46
 function Article.ignored  sites/all/modules/custom/shop/src/Entity/Article.php:20
@@ -256,7 +299,23 @@ function CaseChild.goMixed  sites/all/modules/custom/shop/ParentCalls.php:57
 function CaseChild.own  sites/all/modules/custom/shop/ParentCalls.php:61
 function CaseChild.ownStatic  sites/all/modules/custom/shop/ParentCalls.php:65
 function CaseChild.save  sites/all/modules/custom/shop/ParentCalls.php:51
+function ChainHolder.c13  sites/all/modules/custom/shop/CoalescePropCalls.php:95
+function ChainHolder.next  sites/all/modules/custom/shop/CoalescePropCalls.php:89
+function ChainHolder.save  sites/all/modules/custom/shop/CoalescePropCalls.php:93
 function ChildTraitUser.run  sites/all/modules/custom/shop/InheritedTrait.php:13
+function CoalescePropHolder.agreeing  sites/all/modules/custom/shop/CoalescePropCalls.php:28  [?Repo]
+function CoalescePropHolder.aliasFunction  sites/all/modules/custom/shop/CoalescePropCalls.php:77
+function CoalescePropHolder.aliasParam  sites/all/modules/custom/shop/CoalescePropCalls.php:71  [?AltRepo]
+function CoalescePropHolder.aliasProperty  sites/all/modules/custom/shop/CoalescePropCalls.php:65
+function CoalescePropHolder.conflicting  sites/all/modules/custom/shop/CoalescePropCalls.php:33  [?AltRepo]
+function CoalescePropHolder.directFunction  sites/all/modules/custom/shop/CoalescePropCalls.php:57
+function CoalescePropHolder.directNew  sites/all/modules/custom/shop/CoalescePropCalls.php:53
+function CoalescePropHolder.missingLookalike  sites/all/modules/custom/shop/CoalescePropCalls.php:43
+function CoalescePropHolder.typedProperty  sites/all/modules/custom/shop/CoalescePropCalls.php:61
+function CoalescePropHolder.unionLookalike  sites/all/modules/custom/shop/CoalescePropCalls.php:48
+function CoalescePropHolder.untypedLookalike  sites/all/modules/custom/shop/CoalescePropCalls.php:38
+function CoalescePropHolder.useAlt  sites/all/modules/custom/shop/CoalescePropCalls.php:23
+function CoalescePropHolder.useRepo  sites/all/modules/custom/shop/CoalescePropCalls.php:18
 function ConflictingStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:53
 function DataCalls.connectionArg  sites/all/modules/custom/shop/DataCalls.php:9
 function DataCalls.lookalike  sites/all/modules/custom/shop/DataCalls.php:28
@@ -314,6 +373,7 @@ function ParentExternal.run  sites/all/modules/custom/shop/ParentCalls.php:28
 function Plain  sites/all/modules/custom/shop/src/Helper/Functions.php:10
 function Plain.save  sites/all/modules/custom/shop/NewChainCalls.php:9
 function PlainStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:37
+function Repo.save  sites/all/modules/custom/shop/CoalescePropCalls.php:5
 function Repo.save  sites/all/modules/custom/shop/MatchCalls.php:5
 function Repo.save  sites/all/modules/custom/shop/NewChainCalls.php:5
 function Repo.save  sites/all/modules/custom/shop/StaticPropCalls.php:5
@@ -338,6 +398,7 @@ function TypedStaticHolder.unionLookalike  sites/all/modules/custom/shop/StaticP
 function create_inherited_ctors  sites/all/modules/custom/shop/InheritedCtor.php:18
 function empty_debug  sites/all/modules/custom/empty/empty.module:2
 function format_text  sites/all/modules/custom/shop/src/Helper/Functions.php:4
+function make_alt  sites/all/modules/custom/shop/CoalescePropCalls.php:84
 function misplaced  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:29
 function other_help  sites/all/modules/custom/shop/shop.module:5
 function shop_entity_insert  sites/all/modules/custom/shop/shop.module:3
@@ -347,10 +408,12 @@ function shop_help  sites/all/modules/custom/shop/includes/helpers.inc:3
 function shop_menu  sites/all/modules/custom/shop/shop.php:2
 function shop_node_insert  sites/all/modules/custom/shop/includes/helpers.inc:2
 function wrong_help  sites/all/modules/custom/shop/includes/helpers.inc:4
+make_alt -CREATES-> AltRepo  :85
 table articles  -:8  [drupal-content-entity]
 table attrs  -:7  [drupal-content-entity]
 table const_table  -:5  [drupal-content-entity]
 table pages  -:7  [drupal-content-entity]
+type AltRepo  sites/all/modules/custom/shop/CoalescePropCalls.php:8
 type AltRepo  sites/all/modules/custom/shop/MatchCalls.php:8
 type AmbiguousChildTraitUser  sites/all/modules/custom/shop/InheritedTrait.php:45
 type AnnotatedInterface  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:23
@@ -364,8 +427,10 @@ type BaseTrait  sites/all/modules/custom/shop/InheritedTrait.php:4
 type BaseWithTrait  sites/all/modules/custom/shop/InheritedTrait.php:8
 type CallsParent  sites/all/modules/custom/shop/ParentCalls.php:70
 type CaseChild  sites/all/modules/custom/shop/ParentCalls.php:50
+type ChainHolder  sites/all/modules/custom/shop/CoalescePropCalls.php:88
 type ChildTraitUser  sites/all/modules/custom/shop/InheritedTrait.php:12
 type ChildWithParentCtor  sites/all/modules/custom/shop/InheritedCtor.php:8
+type CoalescePropHolder  sites/all/modules/custom/shop/CoalescePropCalls.php:12
 type ConflictingRepoA  sites/all/modules/custom/shop/TraitStaticProp.php:42
 type ConflictingRepoB  sites/all/modules/custom/shop/TraitStaticProp.php:46
 type ConflictingStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:50
@@ -416,6 +481,7 @@ type Plain  sites/all/modules/custom/shop/src/Helper/Functions.php:8
 type PlainLookalike  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:8
 type PlainStaticHolder  sites/all/modules/custom/shop/TraitStaticProp.php:31
 type PlainStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:35
+type Repo  sites/all/modules/custom/shop/CoalescePropCalls.php:4
 type Repo  sites/all/modules/custom/shop/MatchCalls.php:4
 type Repo  sites/all/modules/custom/shop/NewChainCalls.php:4
 type Repo  sites/all/modules/custom/shop/StaticPropCalls.php:4

@@ -28,6 +28,24 @@ pub fn function_node(raw_name: str, imports: Map<str, str>, fn_imports: Map<str,
     target
 }
 
+priv enum CoalesceSide { Unknown, Invalid, Known(u32) }
+
+priv fn var_side(vname: str, pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, ns: str, decl: Decl) -> CoalesceSide {
+    let raw = local_type(vars, vname, pos).trim().clone()
+    if raw == "" || raw == "null" || raw == "mixed" { return .Unknown }
+    let ty = clean_type(raw)
+    if ty == "" { return .Invalid }
+    if ty == "self" || ty == "static" {
+        let t = owner_type(types, pos)
+        if t == NONE { return .Invalid }
+        return .Known(t)
+    }
+    match decl.by_full.get_cloned(resolve_name(ty, imports, ns)) {
+        .Some(t) => .Known(t),
+        .None => .Invalid,
+    }
+}
+
 /// The class node a `self` return resolves to: the declaring class, or a using class for a trait.
 priv fn return_type_node(decl: Decl, method: u32, owner: u32) -> Option<u32> {
     let full = match decl.returns.get_cloned(method) {
@@ -115,6 +133,11 @@ priv fn match_type(e: [u8], pos: u32, types: [Ty], imports: Map<str, str>, ns: s
 
 priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl)
     -> Option<u32> fails { grafel.wire.Corrupt } {
+    receiver_type_at(recv, pos, types, vars, imports, fn_imports, ns, decl, 0)?
+}
+
+priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u32)
+    -> Option<u32> fails { grafel.wire.Corrupt } {
     if recv.len() == 0 { return .None }
     if recv[0] == 't' {
         let t = owner_type(types, pos)
@@ -125,25 +148,26 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
         let vp = grafel.wire.split(recv)?
         if vp.len() == 0 { return .None }
         let vname = text(recv[vp.at(0).from..vp.at(0).to].to_vec())
-        let ty = clean_type(local_type(vars, vname, pos))
-        if ty == "self" || ty == "static" {
-            let t = owner_type(types, pos)
-            if t == NONE { return .None }
-            return .Some(t)
-        }
-        if ty != "" {
-            let full_ty = resolve_name(ty, imports, ns)
-            return decl.by_full.get_cloned(full_ty)
+        match var_side(vname.clone(), pos, types, vars, imports, ns, decl) {
+            .Known(t) => return .Some(t),
+            .Invalid => return .None,
+            .Unknown => {},
         }
         let expr = local_expr(vars, vname, pos)
-        if expr.len() > 0 { return match_type(expr.view_of(), pos, types, imports, ns, decl)? }
+        if expr.len() > 0 && expr[0] == '|' {
+            match match_type(expr.view_of(), pos, types, imports, ns, decl)? {
+                .Some(t) => return .Some(t),
+                .None => {},
+            }
+            return coalesce_type(expr.view_of(), pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?;
+        }
     }
     if recv[0] == 'M' {
         let mp = grafel.wire.split(recv)?
         if mp.len() < 2 { return .None }
         let base = recv[mp.at(0).from..mp.at(0).to]
         let method = text(recv[mp.at(1).from..mp.at(1).to].to_vec())
-        let owner: u32 = match receiver_type(base, pos, types, vars, imports, fn_imports, ns, decl)? {
+        let owner: u32 = match receiver_type_at(base, pos, types, vars, imports, fn_imports, ns, decl, depth)? {
             .Some(t) => t,
             .None => return .None,
         }
@@ -216,7 +240,7 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
         let i1 = p.at(1)
         let base = recv[i0.from..i0.to]
         let prop = text(recv[i1.from..i1.to].to_vec())
-        let owner: u32 = match receiver_type(base, pos, types, vars, imports, fn_imports, ns, decl)? {
+        let owner: u32 = match receiver_type_at(base, pos, types, vars, imports, fn_imports, ns, decl, depth)? {
             .Some(t) => t,
             .None => return .None,
         }
@@ -226,7 +250,81 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
         }
         return decl.by_full.get_cloned(full)
     }
+    if recv[0] == '|' {
+        return coalesce_type(recv, pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?;
+    }
     .None
+}
+
+priv fn is_property_expr(e: [u8]) -> bool {
+    e.len() > 0 && e[0] == 'P'
+}
+
+priv fn coalesce_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u32)
+    -> Option<u32> fails { grafel.wire.Corrupt } {
+    if depth > 12 { return .None }
+    let cp = grafel.wire.split(recv)?
+    if cp.len() < 2 { return .None }
+    let a = recv[cp.at(0).from..cp.at(0).to]
+    let b = recv[cp.at(1).from..cp.at(1).to]
+    if !is_property_expr(a) && !is_property_expr(b) { return .None }
+    let sa = coalesce_side(a, pos, types, vars, imports, fn_imports, ns, decl, depth)?
+    let sb = coalesce_side(b, pos, types, vars, imports, fn_imports, ns, decl, depth)?
+    let ta: Option<u32> = .None
+    let tb: Option<u32> = .None
+    match sa {
+        .Invalid => return .None,
+        .Unknown => {},
+        .Known(t) => ta = .Some(t),
+    }
+    match sb {
+        .Invalid => return .None,
+        .Unknown => {},
+        .Known(t) => tb = .Some(t),
+    }
+    match ta {
+        .Some(x) => match tb {
+            .Some(y) => if x == y { return .Some(x) } else { return .None },
+            .None => return .Some(x),
+        },
+        .None => match tb {
+            .Some(y) => return .Some(y),
+            .None => return .None,
+        },
+    }
+}
+
+priv fn coalesce_side(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u32)
+    -> CoalesceSide fails { grafel.wire.Corrupt } {
+    if depth > 12 { return .Invalid }
+    if e.len() == 0 { return .Unknown }
+    let tag = e[0]
+    if tag == '?' { return .Unknown }
+    if tag == 'P' || tag == 'F' {
+        match receiver_type_at(e, pos, types, vars, imports, fn_imports, ns, decl, depth)? {
+            .Some(t) => return .Known(t),
+            .None => return .Invalid,
+        }
+    }
+    if tag == 'v' {
+        let vp = grafel.wire.split(e)?
+        if vp.len() == 0 { return .Invalid }
+        let vname = text(e[vp.at(0).from..vp.at(0).to].to_vec())
+        match var_side(vname.clone(), pos, types, vars, imports, ns, decl) {
+            .Known(t) => return .Known(t),
+            .Invalid => return .Invalid,
+            .Unknown => {},
+        }
+        let expr = local_expr(vars, vname, pos)
+        if expr.len() > 0 {
+            let et = expr[0]
+            if et == 'P' || et == 'v' || et == 'F' {
+                return coalesce_side(expr.view_of(), pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?;
+            }
+        }
+        return .Unknown
+    }
+    .Invalid
 }
 
 priv enum PropPick { None, One(str), Many }
