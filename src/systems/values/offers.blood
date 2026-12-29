@@ -533,11 +533,12 @@ pub fn offer_handler_list(db: bloody.sqlite.Db, offered: Vec<OfferFound>) -> str
 
 struct Handler { path: str, line: i64, local: str, full: str }
 
-/// Names each anonymous handler by its whole address and drops those no endpoint was made for.
+/// Names each anonymous handler by its whole address; one that no endpoint names keeps its local name.
 /// The linker cannot know the mounts, so this runs with every write of graph.db.
-pub fn handlers_apply(dir: str) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
+pub fn handlers_apply(dir: str) -> Set<str> needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let touched: Set<str> = Set.new()
     let list = "$dir/cross/needs/handlers"
-    if !std.sys.Fs.exists(list)? { return }
+    if !std.sys.Fs.exists(list)? { return touched }
     let bytes = std.sys.Fs.read(list)?
     let wanted: Vec<Handler> = []
     for row in std.text.from_utf8_lossy(bytes.view_of()).split("\n") {
@@ -548,8 +549,19 @@ pub fn handlers_apply(dir: str) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails
     }
     let w = bloody.sqlite.Db.reopen_new("$dir/graph.db")?
     defer w.close_keep()?
-    let updates: Vec<(i64, str)> = []
-    let deletes: Vec<i64> = []
+    let locals: Map<i64, str> = []
+    {
+        let mq = w.prepare("select key, value from meta where key like 'handler_local:%'")?
+        defer mq.finalize()?
+        while mq.step()? {
+            let key = mq.column_text(0)?
+            let value = mq.column_text(1)?
+            let id = try { std.text.parse_i64(key[14..key.len()])? } catch { _ => 0 }
+            if id > 0 { locals.insert(id, value) }
+        }
+    }
+    let updates: Vec<(i64, str, str, str)> = []
+    let restores: Vec<(i64, str, str)> = []
     {
         let q = w.prepare("select n.id, n.name, n.line, f.path from node n join file f on f.node = n.file where n.kind = 4 and n.name like 'handler of %'")?
         defer q.finalize()?
@@ -568,43 +580,50 @@ pub fn handlers_apply(dir: str) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails
             match pick {
                 .Some(i) => {
                     used.insert(i, true)
-                    if name != wanted[i].full { updates.push((id, wanted[i].full.clone())) }
+                    if name != wanted[i].full { updates.push((id, wanted[i].full.clone(), wanted[i].local.clone(), path.clone())) }
                 },
-                .None => deletes.push(id),
+                .None => match locals.get_cloned(id) {
+                    .Some(local) => if name != local { restores.push((id, local, path.clone())) },
+                    .None => {},
+                },
             }
         }
     }
-    if updates.len() == 0 && deletes.len() == 0 { return }
+    if updates.len() == 0 && restores.len() == 0 { return touched }
     w.begin()?
     if updates.len() > 0 {
         let upd = w.prepare("update node set name = ?1 where id = ?2")?
         defer upd.finalize()?
+        let put = w.prepare("insert or replace into meta(key, value) values (?1, ?2)")?
+        defer put.finalize()?
         for u in updates {
             upd.bind_text(1, u.1)?
             upd.bind_i64(2, u.0)?
             upd.step()?
             upd.reset()?
+            put.bind_text(1, "handler_local:${u.0}")?
+            put.bind_text(2, u.2)?
+            put.step()?
+            put.reset()?
+            let _ = touched.insert(u.3.clone())
         }
     }
-    if deletes.len() > 0 {
-        let moved = w.prepare("update or ignore link set src = (select owner from node where id = ?1) where src = ?1 and (select owner from node where id = ?1) > 0")?
-        defer moved.finalize()?
-        let gone: Vec<str> = ["delete from fact where subject = ?1", "delete from link where src = ?1",
-            "delete from link where dst = ?1", "delete from field where owner = ?1", "delete from node where id = ?1"]
-        for id in deletes {
-            moved.bind_i64(1, id)?
-            moved.step()?
-            moved.reset()?
-        }
-        for sql in gone {
-            let st = w.prepare(sql)?
-            defer st.finalize()?
-            for id in deletes {
-                st.bind_i64(1, id)?
-                st.step()?
-                st.reset()?
-            }
+    if restores.len() > 0 {
+        let upd = w.prepare("update node set name = ?1 where id = ?2")?
+        defer upd.finalize()?
+        let del = w.prepare("delete from meta where key = ?1")?
+        defer del.finalize()?
+        for r in restores {
+            upd.bind_text(1, r.1)?
+            upd.bind_i64(2, r.0)?
+            upd.step()?
+            upd.reset()?
+            del.bind_text(1, "handler_local:${r.0}")?
+            del.step()?
+            del.reset()?
+            let _ = touched.insert(r.2.clone())
         }
     }
     w.commit()?
+    touched
 }

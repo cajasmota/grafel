@@ -103,11 +103,12 @@ priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, 
         let blind = if v.len() == 4 { v[3].clone() } else { "" }
         // Cross's two post-steps apply to the part (its handlers, its documents). They run here, before the tables are
         // written, and only when there is a part: a part is there after cross or an edit, as the tables expect it.
+        let touched: Set<str> = Set.new()
         if std.sys.Fs.exists("${v[2]}/graph.db.part")? {
-            grafel.values.handlers_apply(v[2])?
+            touched = grafel.values.handlers_apply(v[2])?
             grafel.documents.docs_fix_files(v[2], systems())?
         }
-        grafel.search.stage_db_search(v[1], v[2], grafel.questions.vector_pack(), blind)?
+        grafel.search.stage_db_search(v[1], v[2], grafel.questions.vector_pack(), blind, touched)?
     } else if what == "stage-db-finish" {
         if v.len() != 2 { fail Usage { why: help_text() } }
         let held = stage_lock(v[1])?

@@ -3,7 +3,7 @@ namespace grafel.search
 
 /// The rows of the search tables, in three passes. Pass one decides, file by file in path order, which files are unchanged.
 /// Pass two deletes what the last run wrote for each group written again, before any row is written: a node id may have been another group's.
-priv fn write_rows(db: bloody.sqlite.Db, root: str, dir: str, pk: Option<Pack>, blind: Set<u32>, usable: bool, stored: Map<i64, Stored>, sids: Vec<i64>, opens: str, only: Option<Set<str>>) -> (u64, u64)
+priv fn write_rows(db: bloody.sqlite.Db, root: str, dir: str, pk: Option<Pack>, blind: Set<u32>, usable: bool, stored: Map<i64, Stored>, sids: Vec<i64>, opens: str, only: Option<Set<str>>, extra: Set<str>) -> (u64, u64)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     let dim: u64 = match pk {
         .Some(p) => p.dim,
@@ -20,7 +20,11 @@ priv fn write_rows(db: bloody.sqlite.Db, root: str, dir: str, pk: Option<Pack>, 
         }
     }
     let todo: Vec<(i64, str, i64)> = match only {
-        .Some(p) => decided_files(db, p)?,
+        .Some(p) => {
+            let all: Set<str> = p.clone()
+            for x in extra.items_view() { let _ = all.insert(x.clone()) }
+            decided_files(db, all)?
+        },
         .None => [],
     }
     // The group of the nodes without a file is written again only when a node of it may have changed.

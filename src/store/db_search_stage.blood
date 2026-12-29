@@ -25,7 +25,7 @@ priv fn blind_set(path: str) -> Set<u32> needs { std.sys.Fs } fails { std.sys.Io
 
 /// Decides whether the tables are written whole or only where they differ. Whole: a blind set (for measuring), a part whose ids are not kept
 /// (`stage-db-base` renumbers every node), tables without these columns, or another format or pack. Otherwise the last run's rows are kept.
-priv fn write_tables(db: bloody.sqlite.Db, root: str, dir: str, pack: Option<str>, blind: str, in_part: bool, opens: str)
+priv fn write_tables(db: bloody.sqlite.Db, root: str, dir: str, pack: Option<str>, blind: str, in_part: bool, opens: str, extra: Set<str>)
     needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, Bad } {
     let pack_path = match pack {
         .Some(p) => p.clone(),
@@ -53,7 +53,7 @@ priv fn write_tables(db: bloody.sqlite.Db, root: str, dir: str, pack: Option<str
         db.exec("create table searched(file int primary key, path text, content blob, nodes blob, toks blob, sig int, rows int, tokens int)")?
         if pk is .Some(_) { db.exec("create table vec(file int primary key, nodes blob, sizes blob, vals blob)")? }
     }
-    let (written, kept) = write_rows(db, root, dir, pk, blind_set(blind)?, usable, stored, sids, opens, only)?
+    let (written, kept) = write_rows(db, root, dir, pk, blind_set(blind)?, usable, stored, sids, opens, only, extra)?
     std.sys.Stdio.eprintln("grafel: graph.db search: $written files written, $kept kept${if usable { "" } else { ", whole" }}")
     put_meta(db, "search", want)?
     db.commit()?

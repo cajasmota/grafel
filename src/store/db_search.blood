@@ -78,11 +78,11 @@ priv fn search_meta(pack: str) -> str { "$SEARCH_FORMAT $pack" }
 
 /// Writes the search tables into the part of graph.db in `dir`, in one transaction, and keeps the part open for `stage-db-finish`.
 /// With no part, graph.db is copied first: a source change that no lean fact shows (lean_index.blood) renews the tables.
-pub fn stage_db_search(root: str, dir: str, pack: Option<str>, blind: str) needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError } {
+pub fn stage_db_search(root: str, dir: str, pack: Option<str>, blind: str, extra: Set<str>) needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let in_part = std.sys.Fs.exists("$dir/graph.db.part")?
     let db = if in_part { bloody.sqlite.Db.reopen_new("$dir/graph.db")? } else { bloody.sqlite.Db.open_part_copy("$dir/graph.db", false)? }
     let ok = try {
-        write_tables(db, root, dir, pack, blind, in_part, std.sys.Env.var("GRAFEL_OPENS") ?? "")?
+        write_tables(db, root, dir, pack, blind, in_part, std.sys.Env.var("GRAFEL_OPENS") ?? "", extra)?
         true
     } catch {
         bloody.sqlite.DbError { text, .. } => {

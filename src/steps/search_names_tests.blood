@@ -1,0 +1,89 @@
+/// Edit tests for search when another file gives a node its name: the search tables must equal those of a fresh index.
+namespace grafel.steps
+
+test "a handler named by a mount in another file is searched under its new name" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("sn1")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("sn1", tmp)?
+        lab.write("app.js", "const express = require('express');\nconst app = express();\nconst router = require('./routes');\napp.use('/api', router);\n")?
+        lab.write("routes.js", "const express = require('express');\nconst router = express.Router();\nrouter.post('/temp', (req, res) => {});\nmodule.exports = router;\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("handler of POST /api/temp")
+        lab.write("app.js", "const express = require('express');\nconst app = express();\nconst router = require('./routes');\napp.use('/v9', router);\n")?
+        lab.save("prefix")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("handler of POST /v9/temp") && !after.contains("handler of POST /api/temp")
+    }
+}
+
+test "a handler that goes away in an untouched file is gone from search too" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("sn2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("sn2", tmp)?
+        lab.write("app.js", "const express = require('express');\nconst app = express();\nconst router = require('./routes');\napp.use('/api', router);\nmodule.exports = app;\n")?
+        lab.write("routes.js", "const express = require('express');\nconst router = express.Router();\nrouter.post('/temp', (req, res) => {});\nmodule.exports = router;\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("handler of POST /api/temp")
+        lab.write("app.js", "const express = require('express');\nconst app = express();\nconst router = require('./routes');\nmodule.exports = app;\n")?
+        lab.save("unmount")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        assert !lab.dump()?.contains("handler of POST /api/temp")
+        lab.write("app.js", "const express = require('express');\nconst app = express();\nconst router = require('./routes');\napp.use('/api', router);\nmodule.exports = app;\n")?
+        lab.save("remount")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        assert lab.dump()?.contains("handler of POST /api/temp")
+    }
+}
+
+test "an endpoint named by a constant in another file is searched under its new name" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("sn4")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("sn4", tmp)?
+        lab.write("package.json", "{ \"dependencies\": { \"@nestjs/common\": \"^10.0.0\" } }\n")?
+        lab.write("src/paths.ts", "export const ITEMS = 'items';\n")?
+        lab.write("src/items.controller.ts", "import { Controller, Get } from '@nestjs/common';\nimport { ITEMS } from './paths';\n@Controller(ITEMS)\nexport class ItemsController {\n  @Get()\n  list() { return 1; }\n}\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("endpoint http:GET:/items  src/items.controller.ts:")
+        lab.write("src/paths.ts", "export const ITEMS = 'things';\n")?
+        lab.save("path")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("endpoint http:GET:/things  src/items.controller.ts:") && !after.contains("endpoint http:GET:/items  src/items.controller.ts:")
+    }
+}
+
+test "a page route named by a constant in another file is searched under its new name" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("sn3")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("sn3", tmp)?
+        lab.write("package.json", "{ \"dependencies\": { \"react-router-dom\": \"^6.0.0\" } }\n")?
+        lab.write("src/paths.js", "export const BASE = \"/orders\";\n")?
+        lab.write("src/list.js", "export function List() {\n  return <div />;\n}\n")?
+        lab.write("src/routes.js", "import { BASE } from \"./paths\";\nimport { List } from \"./list\";\nexport const routes = [\n  { path: BASE, element: <List /> },\n];\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("route /orders  src/routes.js:")
+        lab.write("src/paths.js", "export const BASE = \"/v2\";\n")?
+        lab.save("path")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("route /v2  src/routes.js:") && !after.contains("route /orders  src/routes.js:")
+    }
+}

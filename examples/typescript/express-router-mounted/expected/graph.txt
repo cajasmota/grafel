@@ -26,6 +26,8 @@ fact claims.js calls left out = 1
 fact getUser calls left out = 1
 fact handler of GET /a/arrows calls left out = 1
 fact handler of GET /f/y calls left out = 1
+fact handler of GET /from-caller calls left out = 1
+fact handler of GET /never calls left out = 1
 fact handler of GET /one calls left out = 1
 fact handler of GET /two calls left out = 1
 fact handler of POST /claims/history calls left out = 1
@@ -75,6 +77,9 @@ function first  arr.js:3
 function getUser  routes/users.js:3
 function handler of GET /a/arrows  arr.js:8
 function handler of GET /f/y  factory.js:4
+function handler of GET /from-caller  param.js:4
+function handler of GET /key  server.js:22
+function handler of GET /never  server.js:20
 function handler of GET /one  param.js:7
 function handler of GET /two  server.js:17
 function handler of POST /claims/history  claims.js:3
