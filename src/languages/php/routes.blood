@@ -1,9 +1,13 @@
-/// PHP framework call routes from the rule tables: explicit verbs and controller handlers.
+/// PHP framework call routes from the rule tables: explicit verbs, controller handlers and resources.
 namespace grafel.resolve.php
 
 priv struct WalkExpr { tag: u8, text: str, elems: Vec<WalkExpr> }
+priv struct ChainCall { name: str, args: Vec<WalkExpr> }
+priv struct CallExpr { args: Vec<WalkExpr>, chain: Vec<ChainCall> }
+priv struct ResSpec { action: str, verb: str, path_kind: u8 }
+priv struct ResState { allowed: Vec<str>, base: Vec<str>, name: str, tail: str, param: str, ok: bool }
 
-/// Rule tables of PHP that name a route call: on call, with an http fact.
+/// Rule tables of PHP that name a route call: on call, with an http or http-resource fact.
 pub fn route_rules() -> Vec<grafel.rules.Rule>
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
     let out: Vec<grafel.rules.Rule> = []
@@ -18,7 +22,7 @@ pub fn route_rules() -> Vec<grafel.rules.Rule>
         for r in rules {
             if r.on != "call" { continue }
             let http = false
-            for em in r.emit { if em.fact == "http" { http = true } }
+            for em in r.emit { if em.fact == "http" || em.fact == "http-resource" { http = true } }
             if http { out.push(r.clone()) }
         }
     }
@@ -29,6 +33,11 @@ pub fn is_routes_file(path: str) -> bool {
     let cut: u64 = 0
     for i in 0..path.len() { if path.byte(i) == '/' { cut = i + 1 } }
     path[cut..path.len()] == "Routes.php"
+}
+
+priv fn rule_is_resource(rule: grafel.rules.Rule) -> bool {
+    for em in rule.emit { if em.fact == "http-resource" { return true } }
+    false
 }
 
 priv fn read_expr(b: [u8], mut at: u64) -> WalkExpr fails { grafel.wire.Corrupt } {
@@ -43,14 +52,16 @@ priv fn read_expr(b: [u8], mut at: u64) -> WalkExpr fails { grafel.wire.Corrupt 
     } else if tag == 'A' {
         let n = grafel.wire.get_uvarint(b, mut at)?
         for _ in 0..n { elems.push(read_expr(b, mut at)?) }
+    } else if tag == 'K' {
+        elems.push(read_expr(b, mut at)?)
+        elems.push(read_expr(b, mut at)?)
     } else if tag != '?' {
         fail grafel.wire.Corrupt { at: at - 1 }
     }
     WalkExpr { tag, text, elems }
 }
 
-priv fn read_args(b: [u8]) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
-    let at: u64 = 0
+priv fn read_exprs(b: [u8], mut at: u64) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
     let n = grafel.wire.get_uvarint(b, mut at)?
     let out: Vec<WalkExpr> = []
     for _ in 0..n { out.push(read_expr(b, mut at)?) }
@@ -76,6 +87,22 @@ priv fn read_member_args(c: [u8]) -> Vec<WalkExpr> fails { grafel.wire.Corrupt }
         out.push(WalkExpr { tag: '?', text: "", elems: [] })
     }
     out
+}
+
+priv fn read_call(b: [u8]) -> CallExpr fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let args = read_exprs(b, mut at)?
+    let chain: Vec<ChainCall> = []
+    if at < b.len() {
+        let n = grafel.wire.get_uvarint(b, mut at)?
+        for _ in 0..n {
+            let sp = grafel.wire.get_str(b, mut at)?
+            let name = std.text.from_utf8_lossy(b[sp.from..sp.to])
+            let a = read_exprs(b, mut at)?
+            chain.push(ChainCall { name, args: a })
+        }
+    }
+    CallExpr { args, chain }
 }
 
 priv fn arg_of(args: [WalkExpr], i: u64) -> Option<WalkExpr> {
@@ -141,10 +168,282 @@ priv fn handler_parts(e: WalkExpr) -> Option<(str, str)> {
     .None
 }
 
+priv fn class_of(controller: str, imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> {
+    let full = resolve_name(controller, imports, ns)
+    decl.by_full.get_cloned(full)
+}
+
 priv fn dest(controller: str, method: str, imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> {
-    let full = resolve_name(controller.clone(), imports, ns)
-    let cls = match decl.by_full.get_cloned(full) { .Some(c) => c, .None => return .None }
-    decl.methods.get_cloned((cls, method.clone()))
+    match class_of(controller, imports, ns, decl) {
+        .Some(cls) => decl.methods.get_cloned((cls, method.clone())),
+        .None => .None,
+    }
+}
+
+priv fn expr_str(e: WalkExpr) -> Option<str> {
+    if e.tag == 'S' { return .Some(e.text.clone()) }
+    .None
+}
+
+priv fn string_list(e: WalkExpr) -> Option<Vec<str>> {
+    if e.tag == 'S' { return .Some([e.text.clone()]) }
+    if e.tag != 'A' { return .None }
+    let out: Vec<str> = []
+    for x in e.elems {
+        if x.tag != 'S' { return .None }
+        out.push(x.text.clone())
+    }
+    .Some(out)
+}
+
+priv fn string_map(e: WalkExpr) -> Option<Vec<(str, str)>> {
+    if e.tag != 'A' { return .None }
+    let out: Vec<(str, str)> = []
+    for x in e.elems {
+        if x.tag != 'K' || x.elems.len() != 2 || x.elems[0].tag != 'S' || x.elems[1].tag != 'S' { return .None }
+        out.push((x.elems[0].text.clone(), x.elems[1].text.clone()))
+    }
+    .Some(out)
+}
+
+priv fn arg_string_list(args: [WalkExpr]) -> Option<Vec<str>> {
+    if args.len() == 1 { return string_list(args[0].clone()) }
+    if args.len() == 0 { return .None }
+    let out: Vec<str> = []
+    for a in args {
+        match expr_str(a.clone()) {
+            .Some(s) => out.push(s),
+            .None => return .None,
+        }
+    }
+    .Some(out)
+}
+
+priv fn trim_slashes(s: str) -> str {
+    let x = s.clone()
+    while x.starts_with("/") { x = x[1..x.len()].clone() }
+    while x.len() > 1 && x.ends_with("/") { x = x[0..x.len() - 1].clone() }
+    if x == "/" { "" } else { x }
+}
+
+priv fn singular(name: str) -> str {
+    match name {
+        "people" => return "person".clone(),
+        "children" => return "child".clone(),
+        "men" => return "man".clone(),
+        "women" => return "woman".clone(),
+        "teeth" => return "tooth".clone(),
+        "feet" => return "foot".clone(),
+        "mice" => return "mouse".clone(),
+        "geese" => return "goose".clone(),
+        "oxen" => return "ox".clone(),
+        "statuses" => return "status".clone(),
+        "buses" => return "bus".clone(),
+        "cactuses" => return "cactus".clone(),
+        "analyses" => return "analysis".clone(),
+        "crises" => return "crisis".clone(),
+        "indices" => return "index".clone(),
+        "matrices" => return "matrix".clone(),
+        "vertices" => return "vertex".clone(),
+        "phenomena" => return "phenomenon".clone(),
+        "criteria" => return "criterion".clone(),
+        _ => {}
+    }
+    let n = name.len()
+    if n > 3 && name.ends_with("ies") { return "${name[0..n - 3]}y" }
+    if n > 3 && (name.ends_with("sses") || name.ends_with("ches") || name.ends_with("shes") || name.ends_with("xes") || name.ends_with("zes")) {
+        return name[0..n - 2].clone()
+    }
+    if n > 1 && name.byte(n - 1) == 's' && name.byte(n - 2) != 's' { return name[0..n - 1].clone() }
+    name.clone()
+}
+
+priv fn only_replace(mut rs: ResState, keep: [str]) {
+    let out: Vec<str> = []
+    for k in keep { out.push(k.clone()) }
+    rs.allowed = out
+}
+
+priv fn except_replace(mut rs: ResState, drop: [str]) {
+    let old = rs.base.clone()
+    let next: Vec<str> = []
+    for a in move old {
+        let found = false
+        for k in drop { if k == a { found = true } }
+        if !found { next.push(a.clone()) }
+    }
+    rs.allowed = next
+}
+
+priv fn only_keep(mut rs: ResState, keep: [str]) {
+    let old = rs.allowed.clone()
+    let next: Vec<str> = []
+    for a in move old {
+        let found = false
+        for k in keep { if k == a { found = true } }
+        if found { next.push(a) }
+    }
+    rs.allowed = next
+}
+
+priv fn except_drop(mut rs: ResState, drop: [str]) {
+    let old = rs.allowed.clone()
+    let next: Vec<str> = []
+    for a in move old {
+        let found = false
+        for k in drop { if k == a { found = true } }
+        if !found { next.push(a) }
+    }
+    rs.allowed = next
+}
+
+priv fn apply_parameters(mut rs: ResState, pairs: [(str, str)]) {
+    for p in pairs {
+        if p.0 == rs.name || p.0 == rs.tail { rs.param = p.1.clone() }
+    }
+}
+
+priv fn apply_options(mut rs: ResState, e: WalkExpr) {
+    if e.tag != 'A' { return }
+    for entry in e.elems {
+        if entry.tag != 'K' || entry.elems.len() != 2 || entry.elems[0].tag != 'S' { continue }
+        let key = entry.elems[0].text.clone()
+        let val = entry.elems[1].clone()
+        if key == "only" {
+            match string_list(val) {
+                .Some(v) => only_keep(mut rs, v.view_of()),
+                .None => rs.ok = false,
+            }
+        } else if key == "except" {
+            match string_list(val) {
+                .Some(v) => except_drop(mut rs, v.view_of()),
+                .None => rs.ok = false,
+            }
+        } else if key == "parameters" {
+            match string_map(val) {
+                .Some(v) => apply_parameters(mut rs, v.view_of()),
+                .None => {}
+            }
+        }
+    }
+}
+
+priv fn apply_modifier(mut rs: ResState, m: ChainCall) {
+    if m.name == "only" {
+        match arg_string_list(m.args.view_of()) {
+            .Some(v) => only_replace(mut rs, v.view_of()),
+            .None => rs.ok = false,
+        }
+    } else if m.name == "except" {
+        match arg_string_list(m.args.view_of()) {
+            .Some(v) => except_replace(mut rs, v.view_of()),
+            .None => rs.ok = false,
+        }
+    } else if m.name == "parameters" {
+        if m.args.len() > 0 {
+            match string_map(m.args[0].clone()) {
+                .Some(v) => apply_parameters(mut rs, v.view_of()),
+                .None => {}
+            }
+        }
+    } else if m.name == "parameter" && m.args.len() >= 2 {
+        match (expr_str(m.args[0].clone()), expr_str(m.args[1].clone())) {
+            (.Some(k), .Some(v)) => if k == rs.name || k == rs.tail { rs.param = v },
+            _ => {}
+        }
+    }
+}
+
+priv fn resource_path(base: str, param: str, kind: u8) -> str {
+    let item = if base == "/" { "/{$param}" } else { "$base/{$param}" }
+    if kind == 0 { return base.clone() }
+    if kind == 1 { return if base == "/" { "/create" } else { "$base/create" } }
+    if kind == 2 { return item }
+    if item == "/" { "/edit" } else { "$item/edit" }
+}
+
+priv fn endpoint_node(mut f: grafel.lean.Facts, fid: u32, rule: str, mut seen: Map<(u32, u32), u32>,
+    verb: str, path: str, line: u32) -> u32 fails { grafel.emit.BadEmit } {
+    let ep_name = "http:$verb:$path"
+    let name_id = grafel.lean.Facts.str(mut f, ep_name)
+    let key = (fid, name_id)
+    match seen.get_cloned(key.clone()) {
+        .Some(n) => n,
+        .None => {
+            let rid = grafel.lean.Facts.str(mut f, rule)
+            let n = grafel.lean.Facts.node(mut f, 7, 0, fid, fid, name_id, rid, line, 0)
+            seen.insert(key, n)
+            n
+        },
+    }
+}
+
+priv fn emit_resource(mut f: grafel.lean.Facts, fid: u32, x: grafel.wire.Row, rule: grafel.rules.Rule,
+    call: CallExpr, imports: Map<str, str>, ns: str, decl: Decl,
+    mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut st: Stats)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let args = call.args.view_of()
+    let pi = arg_index(rule, "path", 0)
+    let path = match arg_of(args, pi) {
+        .Some(a) => match expr_str(a) { .Some(s) => s, .None => "" },
+        .None => "",
+    }
+    if path == "" { return }
+    let name = trim_slashes(path.clone())
+    if name == "" { return }
+    let hi = arg_index(rule, "handler", 1)
+    let controller = match arg_of(args, hi) {
+        .Some(h) => match h.tag {
+            'C' => h.text.clone(),
+            'S' => h.text.clone(),
+            _ => "",
+        },
+        .None => "",
+    }
+    let cls: Option<u32> = if controller == "" { .None } else { class_of(controller, imports, ns, decl) }
+    let allowed: Vec<str> = []
+    let actions = match var_of(rule, "actions") { .Some(v) => v.fallback.clone(), .None => "" }
+    for part in actions.split(",") {
+        let a = part.trim().clone()
+        if a != "" { allowed.push(a) }
+    }
+    let tail = grafel.text.after_last(name.clone(), '/')
+    let param = singular(tail.clone())
+    let base = allowed.clone()
+    let rs = ResState { allowed, base, name: name.clone(), tail, param, ok: true }
+    if args.len() > 2 { apply_options(mut rs, args[2].clone()) }
+    for m in call.chain { apply_modifier(mut rs, m) }
+    if !rs.ok { return }
+    let base = "/${name}"
+    grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
+    let specs: Vec<ResSpec> = [
+        ResSpec { action: "index", verb: "GET", path_kind: 0 },
+        ResSpec { action: "create", verb: "GET", path_kind: 1 },
+        ResSpec { action: "store", verb: "POST", path_kind: 0 },
+        ResSpec { action: "show", verb: "GET", path_kind: 2 },
+        ResSpec { action: "edit", verb: "GET", path_kind: 3 },
+        ResSpec { action: "update", verb: "PUT", path_kind: 2 },
+        ResSpec { action: "update", verb: "PATCH", path_kind: 2 },
+        ResSpec { action: "destroy", verb: "DELETE", path_kind: 2 },
+    ]
+    for spec in specs {
+        if !rs.allowed.contains(spec.action.clone()) { continue }
+        let ep_path = resource_path(base.clone(), rs.param.clone(), spec.path_kind)
+        let ep = endpoint_node(mut f, fid, rule.id.clone(), mut seen, spec.verb.clone(), ep_path, x.l)?
+        if cls is .Some(c) {
+            match decl.methods.get_cloned((c, spec.action.clone())) {
+                .Some(mn) => {
+                    let lk = (mn, ep)
+                    if !used.contains(lk.clone()) {
+                        used.insert(lk, true)
+                        let bound = grafel.lean.Facts.rule(mut f, rule.id.clone())?
+                        grafel.lean.Facts.link(mut f, mn, 4, bound, ep.to_u64() * 2, x.l)
+                    }
+                },
+                .None => {}
+            }
+        }
+    }
 }
 
 priv fn controller_node(raw: str, decl: Decl) -> Option<u32> {
@@ -249,7 +548,13 @@ pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], 
         for rule in rules {
             if rule.call_method != method { continue }
             if !scope_ok(rule, raw_scope.clone(), full.clone(), decl) { continue }
-            let args = read_args(x.c.view_of())?
+            if rule_is_resource(rule) {
+                let call = read_call(x.c.view_of())?
+                emit_resource(mut f, fid, x.clone(), rule.clone(), call, imports, ns.clone(), decl, mut seen, mut used, mut st)?
+                continue
+            }
+            let call = read_call(x.c.view_of())?
+            let args = call.args
             let pi = arg_index(rule, "path", 0)
             let path = match arg_of(args.view_of(), pi) {
                 .Some(a) => if a.tag == 'S' { a.text.clone() } else { "" },

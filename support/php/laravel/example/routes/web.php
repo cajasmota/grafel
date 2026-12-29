@@ -1,5 +1,10 @@
 <?php
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\PostController;
+use App\Http\Controllers\TagController;
+use App\Http\Controllers\CommentController;
+use App\Http\Controllers\ArticleController;
+use App\Http\Controllers\BookController;
 use Illuminate\Support\Facades\Route;
 
 Route::get("/users/{id}", [UserController::class, "show"]);
@@ -12,3 +17,12 @@ Route::get("/missing", "MissingController@show");
 Route::get("/unknown-method", "UserController@missing");
 Route::get("/dynamic-handler", $handler);
 Other::get("/not-a-route", "UserController@show");
+
+Route::resource("posts", PostController::class);
+Route::apiResource("tags", TagController::class)->only(["index", "show"]);
+Route::apiResource("comments", CommentController::class)->except(["destroy"]);
+Route::resource("articles", ArticleController::class)->parameters(["articles" => "slug"])->only(["index", "show"]);
+Route::resource("books", BookController::class, ["parameters" => ["books" => "book_id"], "only" => ["index", "show"]]);
+Route::resource("missing", MissingController::class);
+Route::resource($dynamic, PostController::class);
+Other::resource("not-a-resource", UserController::class);

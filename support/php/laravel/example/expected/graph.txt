@@ -1,29 +1,145 @@
-UserController.destroy -IMPLEMENTS-> http:DELETE:/users/{id}  :8
-UserController.edit -IMPLEMENTS-> http:PATCH:/users/{id}  :9
-UserController.show -IMPLEMENTS-> http:GET:/users/{id}  :5
-UserController.store -IMPLEMENTS-> http:POST:/users  :6
-UserController.update -IMPLEMENTS-> http:PUT:/users/{id}  :7
-endpoint http:DELETE:/users/{id}  routes/web.php:8  [laravel-route-delete]
-endpoint http:GET:/dynamic-handler  routes/web.php:13  [laravel-route-get]
-endpoint http:GET:/missing  routes/web.php:11  [laravel-route-get]
-endpoint http:GET:/unknown-method  routes/web.php:12  [laravel-route-get]
-endpoint http:GET:/users/{id}  routes/web.php:5  [laravel-route-get]
-endpoint http:PATCH:/users/{id}  routes/web.php:9  [laravel-route-patch]
-endpoint http:POST:/users  routes/web.php:6  [laravel-route-post]
-endpoint http:PUT:/users/{id}  routes/web.php:7  [laravel-route-put]
+ArticleController.index -IMPLEMENTS-> http:GET:/articles  :24
+ArticleController.show -IMPLEMENTS-> http:GET:/articles/{slug}  :24
+BookController.index -IMPLEMENTS-> http:GET:/books  :25
+BookController.show -IMPLEMENTS-> http:GET:/books/{book_id}  :25
+CommentController.index -IMPLEMENTS-> http:GET:/comments  :23
+CommentController.show -IMPLEMENTS-> http:GET:/comments/{comment}  :23
+CommentController.store -IMPLEMENTS-> http:POST:/comments  :23
+CommentController.update -IMPLEMENTS-> http:PATCH:/comments/{comment}  :23
+CommentController.update -IMPLEMENTS-> http:PUT:/comments/{comment}  :23
+PostController.create -IMPLEMENTS-> http:GET:/posts/create  :21
+PostController.destroy -IMPLEMENTS-> http:DELETE:/posts/{post}  :21
+PostController.edit -IMPLEMENTS-> http:GET:/posts/{post}/edit  :21
+PostController.index -IMPLEMENTS-> http:GET:/posts  :21
+PostController.show -IMPLEMENTS-> http:GET:/posts/{post}  :21
+PostController.store -IMPLEMENTS-> http:POST:/posts  :21
+PostController.update -IMPLEMENTS-> http:PATCH:/posts/{post}  :21
+PostController.update -IMPLEMENTS-> http:PUT:/posts/{post}  :21
+TagController.index -IMPLEMENTS-> http:GET:/tags  :22
+TagController.show -IMPLEMENTS-> http:GET:/tags/{tag}  :22
+UserController.destroy -IMPLEMENTS-> http:DELETE:/users/{id}  :13
+UserController.edit -IMPLEMENTS-> http:PATCH:/users/{id}  :14
+UserController.show -IMPLEMENTS-> http:GET:/users/{id}  :10
+UserController.store -IMPLEMENTS-> http:POST:/users  :11
+UserController.update -IMPLEMENTS-> http:PUT:/users/{id}  :12
+endpoint http:DELETE:/missing/{missing}  routes/web.php:26  [laravel-route-resource]
+endpoint http:DELETE:/posts/{post}  routes/web.php:21  [laravel-route-resource]
+endpoint http:DELETE:/users/{id}  routes/web.php:13  [laravel-route-delete]
+endpoint http:GET:/articles  routes/web.php:24  [laravel-route-resource]
+endpoint http:GET:/articles/{slug}  routes/web.php:24  [laravel-route-resource]
+endpoint http:GET:/books  routes/web.php:25  [laravel-route-resource]
+endpoint http:GET:/books/{book_id}  routes/web.php:25  [laravel-route-resource]
+endpoint http:GET:/comments  routes/web.php:23  [laravel-route-api-resource]
+endpoint http:GET:/comments/{comment}  routes/web.php:23  [laravel-route-api-resource]
+endpoint http:GET:/dynamic-handler  routes/web.php:18  [laravel-route-get]
+endpoint http:GET:/missing  routes/web.php:16  [laravel-route-get]
+endpoint http:GET:/missing/create  routes/web.php:26  [laravel-route-resource]
+endpoint http:GET:/missing/{missing}  routes/web.php:26  [laravel-route-resource]
+endpoint http:GET:/missing/{missing}/edit  routes/web.php:26  [laravel-route-resource]
+endpoint http:GET:/posts  routes/web.php:21  [laravel-route-resource]
+endpoint http:GET:/posts/create  routes/web.php:21  [laravel-route-resource]
+endpoint http:GET:/posts/{post}  routes/web.php:21  [laravel-route-resource]
+endpoint http:GET:/posts/{post}/edit  routes/web.php:21  [laravel-route-resource]
+endpoint http:GET:/tags  routes/web.php:22  [laravel-route-api-resource]
+endpoint http:GET:/tags/{tag}  routes/web.php:22  [laravel-route-api-resource]
+endpoint http:GET:/unknown-method  routes/web.php:17  [laravel-route-get]
+endpoint http:GET:/users/{id}  routes/web.php:10  [laravel-route-get]
+endpoint http:PATCH:/comments/{comment}  routes/web.php:23  [laravel-route-api-resource]
+endpoint http:PATCH:/missing/{missing}  routes/web.php:26  [laravel-route-resource]
+endpoint http:PATCH:/posts/{post}  routes/web.php:21  [laravel-route-resource]
+endpoint http:PATCH:/users/{id}  routes/web.php:14  [laravel-route-patch]
+endpoint http:POST:/comments  routes/web.php:23  [laravel-route-api-resource]
+endpoint http:POST:/missing  routes/web.php:26  [laravel-route-resource]
+endpoint http:POST:/posts  routes/web.php:21  [laravel-route-resource]
+endpoint http:POST:/users  routes/web.php:11  [laravel-route-post]
+endpoint http:PUT:/comments/{comment}  routes/web.php:23  [laravel-route-api-resource]
+endpoint http:PUT:/missing/{missing}  routes/web.php:26  [laravel-route-resource]
+endpoint http:PUT:/posts/{post}  routes/web.php:21  [laravel-route-resource]
+endpoint http:PUT:/users/{id}  routes/web.php:12  [laravel-route-put]
+fact ArticleController.destroy return-type = void
+fact ArticleController.index return-type = void
+fact ArticleController.show return-type = void
+fact ArticleController.store return-type = void
+fact ArticleController.update return-type = void
+fact BookController.index return-type = void
+fact BookController.show return-type = void
+fact CommentController.create return-type = void
+fact CommentController.destroy return-type = void
+fact CommentController.edit return-type = void
+fact CommentController.index return-type = void
+fact CommentController.show return-type = void
+fact CommentController.store return-type = void
+fact CommentController.update return-type = void
+fact PostController.create return-type = void
+fact PostController.destroy return-type = void
+fact PostController.edit return-type = void
+fact PostController.index return-type = void
+fact PostController.show return-type = void
+fact PostController.store return-type = void
+fact PostController.update return-type = void
+fact TagController.create return-type = void
+fact TagController.destroy return-type = void
+fact TagController.edit return-type = void
+fact TagController.index return-type = void
+fact TagController.show return-type = void
+fact TagController.store return-type = void
+fact TagController.update return-type = void
 fact UserController.destroy return-type = void
 fact UserController.edit return-type = void
 fact UserController.show return-type = void
 fact UserController.store return-type = void
 fact UserController.update return-type = void
-fact web.php calls left out = 10
+fact web.php calls left out = 22
+file ArticleController.php  -:0  [App\Http\Controllers]
+file BookController.php  -:0  [App\Http\Controllers]
+file CommentController.php  -:0  [App\Http\Controllers]
+file PostController.php  -:0  [App\Http\Controllers]
+file TagController.php  -:0  [App\Http\Controllers]
 file UserController.php  -:0  [App\Http\Controllers]
 file web.php  -:0
+function ArticleController.destroy  app/Http/Controllers/ArticleController.php:9
+function ArticleController.index  app/Http/Controllers/ArticleController.php:5
+function ArticleController.show  app/Http/Controllers/ArticleController.php:6
+function ArticleController.store  app/Http/Controllers/ArticleController.php:7
+function ArticleController.update  app/Http/Controllers/ArticleController.php:8
+function BookController.index  app/Http/Controllers/BookController.php:5
+function BookController.show  app/Http/Controllers/BookController.php:6
+function CommentController.create  app/Http/Controllers/CommentController.php:6
+function CommentController.destroy  app/Http/Controllers/CommentController.php:11
+function CommentController.edit  app/Http/Controllers/CommentController.php:9
+function CommentController.index  app/Http/Controllers/CommentController.php:5
+function CommentController.show  app/Http/Controllers/CommentController.php:8
+function CommentController.store  app/Http/Controllers/CommentController.php:7
+function CommentController.update  app/Http/Controllers/CommentController.php:10
+function PostController.create  app/Http/Controllers/PostController.php:6
+function PostController.destroy  app/Http/Controllers/PostController.php:11
+function PostController.edit  app/Http/Controllers/PostController.php:9
+function PostController.index  app/Http/Controllers/PostController.php:5
+function PostController.show  app/Http/Controllers/PostController.php:8
+function PostController.store  app/Http/Controllers/PostController.php:7
+function PostController.update  app/Http/Controllers/PostController.php:10
+function TagController.create  app/Http/Controllers/TagController.php:6
+function TagController.destroy  app/Http/Controllers/TagController.php:11
+function TagController.edit  app/Http/Controllers/TagController.php:9
+function TagController.index  app/Http/Controllers/TagController.php:5
+function TagController.show  app/Http/Controllers/TagController.php:8
+function TagController.store  app/Http/Controllers/TagController.php:7
+function TagController.update  app/Http/Controllers/TagController.php:10
 function UserController.destroy  app/Http/Controllers/UserController.php:8
 function UserController.edit  app/Http/Controllers/UserController.php:9
 function UserController.show  app/Http/Controllers/UserController.php:5
 function UserController.store  app/Http/Controllers/UserController.php:6
 function UserController.update  app/Http/Controllers/UserController.php:7
+type ArticleController  app/Http/Controllers/ArticleController.php:4
+type BookController  app/Http/Controllers/BookController.php:4
+type CommentController  app/Http/Controllers/CommentController.php:4
+type PostController  app/Http/Controllers/PostController.php:4
+type TagController  app/Http/Controllers/TagController.php:4
 type UserController  app/Http/Controllers/UserController.php:4
+web.php -IMPORTS-> ArticleController  :6
+web.php -IMPORTS-> BookController  :7
+web.php -IMPORTS-> CommentController  :5
+web.php -IMPORTS-> PostController  :3
+web.php -IMPORTS-> TagController  :4
 web.php -IMPORTS-> UserController  :2
-web.php -IMPORTS-> outside ext:Illuminate\Support\Facades\Route  :3
+web.php -IMPORTS-> outside ext:Illuminate\Support\Facades\Route  :8

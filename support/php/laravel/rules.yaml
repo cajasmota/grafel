@@ -53,3 +53,26 @@
     handler: {arg: 1, take: name}
   emit:
     - {fact: http, value: "{verb} {path}"}
+
+# Resource route calls expand into the standard controller actions with their paths and verbs.
+- id: laravel-route-resource
+  on: call
+  type: Illuminate\Support\Facades\Route
+  method: resource
+  vars:
+    path: {arg: 0, take: string}
+    handler: {arg: 1, take: name}
+    actions: {default: "index,create,store,show,edit,update,destroy"}
+  emit:
+    - {fact: "http-resource", value: "{path}"}
+
+- id: laravel-route-api-resource
+  on: call
+  type: Illuminate\Support\Facades\Route
+  method: apiResource
+  vars:
+    path: {arg: 0, take: string}
+    handler: {arg: 1, take: name}
+    actions: {default: "index,store,show,update,destroy"}
+  emit:
+    - {fact: "http-resource", value: "{path}"}

@@ -610,12 +610,25 @@ priv fn put_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out
         let elems: Vec<u32> = []
         for c in t.named(n) {
             if t.kind(c) != ids.array_element_initializer { continue }
-            let inn = t.named(c)
-            if inn.len() == 1 { elems.push(inn[0]) } else { elems.push(NONE) }
+            elems.push(c)
         }
         out.push_byte('A')
         grafel.wire.put_uvarint(mut out, elems.len())
-        for e in elems { put_expr(ids, t, src, e, mut out) }
+        for e in elems { put_array_element(ids, t, src, e, mut out) }
+    } else {
+        out.push_byte('?')
+    }
+}
+
+/// A list element, or a key plus a value.
+priv fn put_array_element(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: std.bytes.Bytes) {
+    let inn = t.named(n)
+    if inn.len() == 1 {
+        put_expr(ids, t, src, inn[0], mut out)
+    } else if inn.len() == 2 {
+        out.push_byte('K')
+        put_expr(ids, t, src, inn[0], mut out)
+        put_expr(ids, t, src, inn[1], mut out)
     } else {
         out.push_byte('?')
     }
@@ -656,6 +669,38 @@ priv fn emit_scoped_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32,
     out.push(grafel.wire.Row { k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: 0, a: nm.clone(), b, c: [] })
     let args = std.bytes.Bytes.new()
     put_arguments(ids, t, src, n, mut args)
+    let chain: Vec<u32> = []
+    let cur = n
+    let done = false
+    while !done {
+        let p = t.parent(cur)
+        if p == NONE {
+            done = true
+            continue
+        }
+        let pk = t.kind(p)
+        if pk != ids.member_call_expression && pk != ids.nullsafe_member_call_expression {
+            done = true
+            continue
+        }
+        if child_of_field(t, p, ids.f_object) != cur {
+            done = true
+            continue
+        }
+        let name_node = child_of_field(t, p, ids.f_name)
+        if name_node == NONE || t.kind(name_node) != ids.name || names_text(t, src, name_node).len() == 0 {
+            done = true
+            continue
+        }
+        chain.push(p)
+        cur = p
+    }
+    grafel.wire.put_uvarint(mut args, chain.len())
+    for p in chain {
+        let name_node = child_of_field(t, p, ids.f_name)
+        grafel.wire.put_str(mut args, names_text(t, src, name_node))
+        put_arguments(ids, t, src, p, mut args)
+    }
     out.push(grafel.wire.Row { k: 'R', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n),
         a: raw, b: nm, c: args.into_vec() })
 }
