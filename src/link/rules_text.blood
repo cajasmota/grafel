@@ -31,6 +31,15 @@ pub fn simple_type_name(s: str) -> str {
 
 pub fn type_name(t: grafel.types.Typ, project_name: (u32) -> str) -> str {
     if t.dim > 0 { return "" }
+    if t.shape {
+        let out = "{".clone()
+        for i in 0..t.o.len() {
+            if i > 0 { out.push(",") }
+            out.push(t.o[i].0.clone())
+        }
+        out.push("}")
+        return out
+    }
     if t.p != grafel.types.NONE { return simple_type_name(project_name(t.p)) }
     if t.l != "" {
         if t.l.starts_with("?") { return "" }

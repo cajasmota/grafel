@@ -27,6 +27,7 @@ pub struct Rule {
     methods: Vec<str>, receiver_topic: bool, receiver_types: Vec<str>, config_names: Vec<str>, task_key: str, schedule_key: str,
     topic: str, handler_arg: u32, has_handler_arg: bool, query_kind: str,
     from: Vec<str>, keys: Vec<str>, field: Vec<str>, modules: Vec<str>,
+    route: str,
 }
 
 /// One library type: its type parameters, its parents, and what each method gives back.
@@ -93,7 +94,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
         model_base: "", table_format: "", meta_class: "", table_key: "", abstract_key: "",
         manager_name: "", manager_base: "", queryset_base: "", related_key: "",
         view_read_bases: [], view_write_bases: [], serializer_key: "", queryset_key: "", model_key: "",
-        methods: [], receiver_topic: false, receiver_types: [], config_names: [], task_key: "", schedule_key: "", topic: "", handler_arg: 0, has_handler_arg: false, query_kind: "", from: [], keys: [], field: [], modules: [] }
+        methods: [], receiver_topic: false, receiver_types: [], config_names: [], task_key: "", schedule_key: "", topic: "", handler_arg: 0, has_handler_arg: false, query_kind: "", from: [], keys: [], field: [], modules: [], route: "" }
     let seen: Vec<str> = []
     let it = obj
     loop {
@@ -115,6 +116,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
                 else if k == "emit" { r.emit = emits_of(file, who, f.value)? }
                 else if k == "type" { r.call_type = want_str(file, "$who: 'type'", f.value)? }
                 else if k == "method" { r.call_method = want_str(file, "$who: 'method'", f.value)? }
+                else if k == "route" { r.route = want_str(file, "$who: 'route'", f.value)? }
                 else if k == "methods" { r.methods = want_strs(file, "$who: 'methods'", f.value)? }
                 else if k == "receiver_topic" { r.receiver_topic = want_bool(file, "$who: 'receiver_topic'", f.value)? }
                 else if k == "receiver_types" { r.receiver_types = want_strs(file, "$who: 'receiver_types'", f.value)? }

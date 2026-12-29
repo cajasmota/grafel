@@ -239,7 +239,9 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     route_lazy_links(mut r, p, route_tables, mut route_cache, mut walk, mut st)?
     let route_names = walk.names
     let outs = walk.outs
-    let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)
+    let file_paths: Vec<str> = []
+    for fi in 0..r.p.files.len() { file_paths.push(r.p.files[fi].path.clone()) }
+    let ent_nodes = grafel.linkout.ent_nodes_for(mut f, outs, p.file, file_paths.view_of(), r.root.clone(), route_tables, mut route_cache)
     let (_, nav_unresolved) = route_nav_links(mut outs, ent_nodes, navs, route_tables, route_names)
     st.unresolved += nav_unresolved
     let empty = grafel.lean.Facts.str(mut f, "")
@@ -268,7 +270,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             }
         }
     }
-    let (unresolved, left_out) = grafel.linkout.write_links(mut f, mut unk, outs, ent_nodes)?
+    let (unresolved, left_out) = grafel.linkout.write_links_for(mut f, mut unk, outs, ent_nodes, file_paths.view_of(), r.root.clone(), route_tables, mut route_cache)?
     st.unresolved += unresolved
     st.left_out += left_out
     grafel.lean.Facts.left_out(mut f, unk)

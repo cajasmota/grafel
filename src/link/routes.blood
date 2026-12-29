@@ -55,8 +55,9 @@ fn route_segments_of(file: str, who: str, c: std.json.Cursor) -> Vec<RouteSeg> f
                 if prefix == "" || !has_replace {
                     fail grafel.rules.BadRule { file: file.clone(), why: "$who: a segment needs 'prefix' and 'replace'" }
                 }
-                if replace != "" && replace != "*" && replace != "{name}" && replace != ":name" && replace != "rest" && replace != "/rest" && replace != "../rest" && replace != "../../rest" {
-                    fail grafel.rules.BadRule { file: file.clone(), why: "$who: segment replace is '$replace'; it must be '*', '{name}', ':name', 'rest' (after '/', '../' or '../../') or empty" }
+                let named = replace.contains("{name}")
+                if replace != "" && replace != "*" && !named && replace != ":name" && replace != "first" && replace != "rest" && replace != "/rest" && replace != "../rest" && replace != "../../rest" {
+                    fail grafel.rules.BadRule { file: file.clone(), why: "$who: segment replace is '$replace'; it must be '*', text with '{name}', ':name', 'first', 'rest' (after '/', '../' or '../../') or empty" }
                 }
                 out.push(RouteSeg { prefix, suffix, replace })
             }
@@ -297,15 +298,17 @@ fn route_apply_seg(s: RouteSeg, seg: str) -> Option<str> {
     if !seg.starts_with(s.prefix.clone()) || !seg.ends_with(s.suffix.clone()) { return .None }
     if s.replace == "*" { return .Some("*") }
     let inner = seg[s.prefix.len()..seg.len() - s.suffix.len()].clone()
-    if s.replace == "{name}" { return .Some("{$inner}") }
+    if s.replace.contains("{name}") { return .Some(s.replace.clone().replace("{name}", "{$inner}")) }
     if s.replace == ":name" { return .Some(":$inner") }
+    if s.replace == "first" { return .Some("") }
     .Some("")
 }
 
 /// Adds one folder to the address. A rule whose `replace` ends in `rest` takes its prefix off, goes up (`../`) or to the root (`/`), and reads what is left again.
-fn route_add(t: RouteTable, seg: str, mut parts: Vec<str>) {
+fn route_add(t: RouteTable, seg: str, mut parts: Vec<str>, first: bool) {
     for si in 0..t.segments.len() {
         let s = t.segments[si]
+        if s.replace == "first" && !first { continue }
         let .Some(x) = route_apply_seg(s, seg.clone()) else { continue }
         if !s.replace.ends_with("rest") {
             if x != "" { parts.push(x.clone()) }
@@ -315,7 +318,7 @@ fn route_add(t: RouteTable, seg: str, mut parts: Vec<str>) {
         let up = s.replace.len() / 3 - 1
         if s.replace.starts_with("../") { parts.truncate(if parts.len() > up { parts.len() - up } else { 0 }) }
         let rest = seg[s.prefix.len()..seg.len()].clone()
-        if rest != "" && s.prefix != "" { route_add(t, rest, mut parts) }
+        if rest != "" && s.prefix != "" { route_add(t, rest, mut parts, false) }
         return
     }
     parts.push(seg.clone())
@@ -323,7 +326,7 @@ fn route_add(t: RouteTable, seg: str, mut parts: Vec<str>) {
 
 fn route_addr(t: RouteTable, segs: [str]) -> str {
     let parts: Vec<str> = []
-    for i in 0..segs.len() { route_add(t, segs[i].clone(), mut parts) }
+    for i in 0..segs.len() { route_add(t, segs[i].clone(), mut parts, i == 0) }
     if parts.len() == 0 { return "/" }
     "/${std.text.join(parts, "/")}"
 }
@@ -344,16 +347,16 @@ fn route_is_project_dir(t: RouteTable, root: str, rel: str, mut cache: RouteCach
     let base = if rel == "" { root.clone() } else { "$root/$rel" }
     let key = "p\n${t.config}\n$base"
     if cache.seen.get_cloned(key.clone()) is .Some(v) { return v }
-    let yes = route_check_project_dir(t, base.clone())
+    let yes = route_check_project(t.config.clone(), base.clone())
     cache.seen.insert(key, yes)
     yes
 }
 
-fn route_check_project_dir(t: RouteTable, base: str) -> bool needs { std.sys.Fs } {
+fn route_check_project(config: str, base: str) -> bool needs { std.sys.Fs } {
     if route_read_file("$base/package.json") is .Some(_) { return true }
-    if t.config != "" {
+    if config != "" {
         for e in route_list_dir(base) {
-            if e.name.starts_with(t.config.clone()) { return true }
+            if e.name.starts_with(config.clone()) { return true }
         }
     }
     false
@@ -427,7 +430,8 @@ fn route_package_has(b: [u8], name: str) -> bool fails { std.json.Bad, std.Malfo
         match it.next_field()? {
             .None => break,
             .Some(f) => {
-                if json_key(f.key_raw)? == "dependencies" {
+                let k = json_key(f.key_raw)?
+                if k == "dependencies" || k == "devDependencies" {
                     if f.value.kind()? == std.json.Kind.Object {
                         let di = f.value
                         loop {
@@ -488,11 +492,77 @@ fn route_check_dir_has(t: RouteTable, root: str, d: str) -> bool needs { std.sys
     false
 }
 
+/// The project folder and config prefix of a page route file: the folder that holds the router's root folder (or its `src`).
+pub fn route_page_project(tables: [RouteTable], only_table: str, rule: str, path: str, address: str) -> Option<(u32, str, str)> {
+    let comps = route_components(path)
+    if comps.len() < 2 { return .None }
+    let fname = comps[comps.len() - 1].clone()
+    let (stem, ext) = route_split_ext(fname)
+    for ti in 0..tables.len() {
+        let t = tables[ti]
+        if only_table != "" && t.rule != only_table { continue }
+        for ri in 0..t.routers.len() {
+            let r = t.routers[ri]
+            if r.id != rule || !r.page || !grafel.text.in_list(r.extensions, ext.clone()) { continue }
+            if r.file != "" && stem != r.file { continue }
+            for i in 0..comps.len() - 1 {
+                if comps[i] != r.root { continue }
+                let dirs: Vec<str> = []
+                for j in i + 1..comps.len() - 1 { dirs.push(comps[j].clone()) }
+                let addr = if r.file != "" {
+                    route_addr(t, dirs.clone())
+                } else {
+                    if r.under != "" { if dirs.len() == 0 || dirs[0] != r.under { continue } }
+                    let segs = dirs.clone()
+                    segs.push(stem.clone())
+                    if segs.len() > 0 && segs[segs.len() - 1] == t.index {
+                        route_addr(t, segs[0..segs.len() - 1].to_vec())
+                    } else {
+                        route_addr(t, segs)
+                    }
+                }
+                if addr != address { continue }
+                let dir = if i > 0 && comps[i - 1] == "src" { route_prefix(comps, i - 1) } else { route_prefix(comps, i) }
+                return .Some((ti.to_u32(), dir, t.config.clone()))
+            }
+        }
+    }
+    .None
+}
+
+/// The nearest project folder at or above `path` that holds a package.json or the config file prefix.
+pub fn route_nearest_project(config: str, root: str, path: str, mut cache: RouteCache) -> Option<str> needs { std.sys.Fs } {
+    let d = grafel.files.parent(path.clone())
+    loop {
+        let base = if d == "" { root.clone() } else { "$root/$d" }
+        let key = "p\n$config\n$base"
+        let yes = match cache.seen.get_cloned(key.clone()) {
+            .Some(v) => v,
+            .None => {
+                let v = route_check_project(config.clone(), base.clone())
+                cache.seen.insert(key, v)
+                v
+            }
+        }
+        if yes { return .Some(d) }
+        if d == "" { break }
+        d = grafel.files.parent(d.clone())
+    }
+    .None
+}
+
+fn route_table_has_page(t: RouteTable) -> bool {
+    for ri in 0..t.routers.len() { if t.routers[ri].page { return true } }
+    false
+}
+
 /// Whether the framework of `t` is present at or above `folder` (a package dependency or a config file).
+/// Another project folder without a page framework stops the walk.
 pub fn route_in_project(t: RouteTable, root: str, folder: str, mut cache: RouteCache) -> bool needs { std.sys.Fs } {
     let d = folder.clone()
     loop {
         if route_dir_has(t, root.clone(), d.clone(), mut cache) { return true }
+        if route_table_has_page(t) && route_is_project_dir(t, root.clone(), d.clone(), mut cache) { return false }
         if d == "" { break }
         d = grafel.files.parent(d)
     }

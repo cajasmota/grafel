@@ -1,0 +1,32 @@
+output: nuxt.routes
+package: nuxt
+config: nuxt.config.
+index: index
+segments:
+  - prefix: "[[..."
+    suffix: "]]"
+    replace: "*"
+  - prefix: "[..."
+    suffix: "]"
+    replace: "*"
+  - prefix: "[["
+    suffix: "]]"
+    replace: "{name}"
+  - prefix: "["
+    suffix: "]"
+    replace: "{name}"
+  - prefix: "@["
+    suffix: "]"
+    replace: "@{name}"
+  # Pages live below app/pages; root "app" keeps the project folder check.
+  # Only the first `pages` part is dropped; a page or folder named pages stays.
+  - prefix: "pages"
+    suffix: ""
+    replace: "first"
+routers:
+  - id: nuxt-page
+    root: app
+    under: pages
+    extensions: [.vue]
+    default_export: default
+    page: true

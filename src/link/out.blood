@@ -8,14 +8,23 @@ pub const NODE_NONE: u32 = 4294967295
 pub const PENDING: u32 = 2147483648
 
 @derive(Copy)
-pub struct LLink { from: u32, to: u32, line: u32, kind: u8, bound: u8, text: u32 }
+pub struct LLink { from: u32, to: u32, line: u32, kind: u8, bound: u8, text: u32, route: u32 = NODE_NONE }
 
 pub struct LEnt { kind: u8, shared: bool, name: str, rule: str, line: u32 }
 
-pub struct LOut { links: Vec<LLink>, ents: Vec<LEnt>, texts: Vec<str> }
+/// A field that a call rule asks for its source node (fact `page-fields`).
+pub struct LField { owner: u32, name: str, line: u32, route: str }
+
+pub struct LOut { links: Vec<LLink>, ents: Vec<LEnt>, texts: Vec<str>, fields: Vec<LField> = [] }
 
 pub fn out_link(mut o: LOut, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
     o.links.push(LLink { from, to, line, kind, bound, text: NODE_NONE })
+}
+
+pub fn out_link_route(mut o: LOut, from: u32, to: u32, kind: u8, bound: u8, line: u32, move route: str) {
+    let at = o.texts.len().to_u32()
+    o.texts.push(route)
+    o.links.push(LLink { from, to, line, kind, bound, text: NODE_NONE, route: at })
 }
 
 pub fn out_text(mut o: LOut, from: u32, kind: u8, bound: u8, line: u32, move text: str) {
@@ -34,11 +43,232 @@ pub fn apply_applied(mut o: LOut, a: grafel.linkrules.Applied) -> u64 {
     }
     for i in 0..a.links.len() {
         let l = a.links[i]
+        if l.kind == 0 {
+            o.fields.push(LField { owner: l.from, name: l.text.clone(), line: l.line, route: l.route.clone() })
+            continue
+        }
         let from = if l.from >= PENDING { l.from + base } else { l.from }
         let to = if l.to >= PENDING { l.to + base } else { l.to }
-        out_link(mut o, from, to, l.kind, l.bound, l.line)
+        if l.route != "" {
+            out_link_route(mut o, from, to, l.kind, l.bound, l.line, l.route.clone())
+        } else {
+            out_link(mut o, from, to, l.kind, l.bound, l.line)
+        }
     }
     a.unresolved
+}
+
+fn page_projects(outs: [LOut], paths: [str], tables: [grafel.linkrules.RouteTable]) -> Vec<(u32, str, str)> {
+    let out: Vec<(u32, str, str)> = []
+    for fi in 0..outs.len() {
+        if fi >= paths.len() { continue }
+        let p = paths[fi].clone()
+        if p == "" { continue }
+        for j in 0..outs[fi].ents.len() {
+            let e = outs[fi].ents[j]
+            if e.kind != 6 { continue }
+            match grafel.linkrules.route_page_project(tables, "", e.rule.clone(), p.clone(), e.name.clone()) {
+                .Some(pp) => { if !out.contains(pp.clone()) { out.push(pp) } },
+                .None => {}
+            }
+        }
+    }
+    out
+}
+
+// Numbers the entities of every file as nodes, one per kind, owner and name, in the order they first appear.
+// files[fi] is the file node that owns the entities of file fi.
+pub fn ent_nodes_for(mut f: grafel.lean.Facts, outs: [LOut], files: [u32], paths: [str], root: str,
+    tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache) -> Vec<Vec<u32>> needs { std.sys.Fs } {
+    let rule_seen: Map<(u64, u64), u32> = []
+    let all: Vec<Vec<u32>> = []
+    let special = false
+    for fi in 0..outs.len() {
+        for j in 0..outs[fi].ents.len() {
+            let e = outs[fi].ents[j]
+            if e.kind == 7 && e.shared && e.rule == "" { special = true }
+        }
+    }
+    let ok_ent: Map<u64, bool> = []
+    if special {
+        let projects = page_projects(outs, paths, tables)
+        if projects.len() > 0 {
+            for fi in 0..outs.len() {
+                if fi >= paths.len() { continue }
+                let sp = paths[fi].clone()
+                if sp == "" { continue }
+                for j in 0..outs[fi].links.len() {
+                    let l = outs[fi].links[j]
+                    if l.kind != 22 || l.from >= PENDING || l.to < PENDING { continue }
+                    let idx = (l.to - PENDING).to_u64()
+                    if idx >= outs[fi].ents.len() { continue }
+                    let e = outs[fi].ents[idx]
+                    if e.kind != 7 || !e.shared || e.rule != "" { continue }
+                    if l.route == NODE_NONE { continue }
+                    let route = outs[fi].texts[l.route.to_u64()].clone()
+                    let ok = false
+                    for pi in 0..projects.len() {
+                        let (ti, pdir, pconfig) = projects[pi]
+                        let t = tables[ti.to_u64()]
+                        if t.rule != route { continue }
+                        match grafel.linkrules.route_nearest_project(pconfig.clone(), root.clone(), sp.clone(), mut cache) {
+                            .Some(caller) => {
+                                if caller == pdir && grafel.linkrules.route_in_project(t, root.clone(), caller.clone(), mut cache) { ok = true }
+                            },
+                            .None => {}
+                        }
+                    }
+                    if ok { ok_ent.insert(fi * 4294967296 + idx, true) }
+                }
+            }
+        }
+    }
+    for fi in 0..outs.len() {
+        let nodes: Vec<u32> = []
+        for j in 0..outs[fi].ents.len() {
+            let kind = outs[fi].ents[j].kind
+            let shared = outs[fi].ents[j].shared
+            let name = outs[fi].ents[j].name.clone()
+            let rule = outs[fi].ents[j].rule.clone()
+            let line = outs[fi].ents[j].line
+            if kind == 7 && shared && rule == "" {
+                if !ok_ent.contains(fi * 4294967296 + j) {
+                    nodes.push(NODE_NONE)
+                    continue
+                }
+            }
+            let owner = if shared { NODE_NONE } else { files[fi] }
+            let name_id = grafel.lean.Facts.str(mut f, name)
+            let key = (kind.to_u64() * 4294967296 + owner.to_u64(), name_id.to_u64())
+            let n = match rule_seen.get_cloned(key) {
+                .Some(n) => n,
+                .None => {
+                    let rule_id = grafel.lean.Facts.str(mut f, rule)
+                    let n = grafel.lean.Facts.node(mut f, kind, 0, owner, owner, name_id, rule_id, line, 0)
+                    rule_seen.insert(key, n)
+                    n
+                }
+            }
+            nodes.push(n)
+        }
+        all.push(move nodes)
+    }
+    all
+}
+
+// Writes the links of every file. Returns (calls not resolved, links left out).
+// A name that is not known is written only when it was asked for in `unk`.
+pub fn write_links_for(mut f: grafel.lean.Facts, mut unk: grafel.lean.Unknowns, outs: [LOut], ent_nodes: [Vec<u32>],
+    paths: [str], root: str, tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache)
+    -> (u64, u64) needs { std.sys.Fs } fails { grafel.emit.BadEmit }
+{
+    let unresolved: u64 = 0
+    let left_out: u64 = 0
+    let has_rule_fields = false
+    for fi in 0..outs.len() {
+        for j in 0..outs[fi].fields.len() {
+            if outs[fi].fields[j].route != "" { has_rule_fields = true; break }
+        }
+    }
+    let projects: Vec<(u32, str, str)> = []
+    if has_rule_fields { projects = page_projects(outs, paths, tables) }
+    let pages: Map<(u32, str), bool> = []
+    if has_rule_fields {
+        for fi in 0..outs.len() {
+            if fi >= paths.len() { continue }
+            for j in 0..outs[fi].links.len() {
+                let l = outs[fi].links[j]
+                if l.kind != 6 || l.from < PENDING { continue }
+                let idx = (l.from - PENDING).to_u64()
+                if idx >= outs[fi].ents.len() || outs[fi].ents[idx].kind != 6 { continue }
+                let e = outs[fi].ents[idx]
+                let target = if l.to >= PENDING {
+                    let k = (l.to - PENDING).to_u64()
+                    if k < ent_nodes[fi].len() { ent_nodes[fi][k] } else { NODE_NONE }
+                } else { l.to }
+                if target == NODE_NONE { continue }
+                match grafel.linkrules.route_page_project(tables, "", e.rule.clone(), paths[fi].clone(), e.name.clone()) {
+                    .Some((ti, _, _)) => { pages.insert((target, tables[ti.to_u64()].rule.clone()), true) },
+                    .None => {}
+                }
+            }
+        }
+    }
+    let seen_fields: Map<(u32, str), bool> = []
+    for fi in 0..outs.len() {
+        for j in 0..outs[fi].fields.len() {
+            let fld = outs[fi].fields[j]
+            if fld.route == "" || !pages.contains((fld.owner, fld.route.clone())) { continue }
+            let ok = false
+            if fi < paths.len() {
+                for pi in 0..projects.len() {
+                    let (ti, pdir, pconfig) = projects[pi]
+                    let t = tables[ti.to_u64()]
+                    if t.rule != fld.route { continue }
+                    match grafel.linkrules.route_nearest_project(pconfig.clone(), root.clone(), paths[fi].clone(), mut cache) {
+                        .Some(caller) => {
+                            if caller == pdir && grafel.linkrules.route_in_project(t, root.clone(), caller.clone(), mut cache) { ok = true }
+                        },
+                        .None => {}
+                    }
+                }
+            }
+            if !ok { continue }
+            let key = (fld.owner, fld.name.clone())
+            if seen_fields.contains(key.clone()) { continue }
+            seen_fields.insert(key, true)
+            let name = grafel.lean.Facts.str(mut f, fld.name.clone())
+            let empty = grafel.lean.Facts.str(mut f, "")
+            grafel.lean.Facts.field(mut f, fld.owner, name, empty, fld.line)
+        }
+    }
+    for fi in 0..outs.len() {
+        for j in 0..outs[fi].links.len() {
+            let l = outs[fi].links[j]
+            if l.kind == 0 { continue }
+            let from = l.from
+            let to = l.to
+            let bound = l.bound
+            if l.text != NODE_NONE {
+                let text_s = outs[fi].texts[l.text.to_u64()].clone()
+                if l.kind == 1 && text_s.starts_with("?") {
+                    let name = text_s[1..text_s.len()].clone()
+                    if grafel.lean.Unknowns.take(mut unk, from, name) {
+                        unresolved += 1
+                    } else {
+                        left_out += 1
+                        continue
+                    }
+                }
+            }
+            let at: u64 = 0
+            let pick_from = from >= PENDING
+            if from >= PENDING {
+                at = (from - PENDING).to_u64()
+                from = ent_nodes[fi][at]
+                if from == NODE_NONE { continue }
+            }
+            if to >= PENDING {
+                let at2 = (to - PENDING).to_u64()
+                to = ent_nodes[fi][at2]
+                if !pick_from { at = at2 }
+                if to == NODE_NONE { continue }
+            }
+            if bound >= 16 {
+                let rule = outs[fi].ents[at].rule.clone()
+                bound = grafel.lean.Facts.rule(mut f, rule)?
+            }
+            if l.text == NODE_NONE && (from == NODE_NONE || to == NODE_NONE) { continue }
+            let target: u64 = if l.text != NODE_NONE {
+                let text_s = outs[fi].texts[l.text.to_u64()].clone()
+                grafel.lean.Facts.str(mut f, text_s).to_u64() * 2 + 1
+            } else {
+                to.to_u64() * 2
+            }
+            grafel.lean.Facts.link(mut f, from, l.kind, bound, target, l.line)
+        }
+    }
+    (unresolved, left_out)
 }
 
 // Numbers the entities of every file as nodes, one per kind, owner and name, in the order they first appear.

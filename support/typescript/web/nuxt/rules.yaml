@@ -1,0 +1,30 @@
+# Nuxt auto-imported helpers: a literal URL asks for an endpoint; definePageMeta keys stay on its page.
+- id: nuxt-fetch
+  on: call
+  route: nuxt
+  method: $fetch
+  receiver_types: [""]
+  vars:
+    url: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "GET {url}"}
+
+- id: nuxt-use-fetch
+  on: call
+  route: nuxt
+  method: useFetch
+  receiver_types: [""]
+  vars:
+    url: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "GET {url}"}
+
+- id: nuxt-page-meta
+  on: call
+  route: nuxt
+  method: definePageMeta
+  receiver_types: [""]
+  vars:
+    meta: {arg: 0, take: type}
+  emit:
+    - {fact: page-fields, value: "{meta}"}

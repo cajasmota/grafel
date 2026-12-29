@@ -1,0 +1,5 @@
+name: Nuxt
+language: typescript
+type: web
+packages: [nuxt]
+uses: []

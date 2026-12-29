@@ -3,8 +3,7 @@
 namespace grafel.linkrules
 
 /// A link a rule makes, with node endpoints as numbers or PENDING + index in `ents`.
-@derive(Copy)
-pub struct ELink { from: u32, to: u32, kind: u8, bound: u8, line: u32 }
+pub struct ELink { from: u32, to: u32, kind: u8, bound: u8, line: u32, text: str = "", route: str = "" }
 
 pub struct ENode { kind: u8, shared: bool, name: str, rule: str, line: u32 }
 
@@ -39,7 +38,7 @@ pub struct CallArg { typ: str, strs: Vec<str>, name: str, node: u32, class_liter
 pub struct CallData {
     args: Vec<CallArg>, kws: Vec<(str, CallArg)>,
     receiver_name: str, receiver_topic: str, from: u32, line: u32, method: str, libs: Vec<str>,
-    receiver_datastore: str = "",
+    receiver_datastore: str = "", receiver_bare: bool = false,
 }
 
 pub trait AsksValue {
@@ -106,6 +105,12 @@ pub fn write_applied(mut f: grafel.lean.Facts, a: Applied, file_node: u32) fails
     }
     for i in 0..a.links.len() {
         let l = a.links[i]
+        if l.kind == 0 {
+            let name = grafel.lean.Facts.str(mut f, l.text.clone())
+            let empty = grafel.lean.Facts.str(mut f, "")
+            grafel.lean.Facts.field(mut f, l.from, name, empty, l.line)
+            continue
+        }
         let from = l.from
         let to = l.to
         let rid = ""
@@ -409,6 +414,16 @@ fn receiver_type_last(libs: [str], pats: [str]) -> str {
     ""
 }
 
+fn shape_keys(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.len() < 2 || s.byte(0) != '{' || s.byte(s.len() - 1) != '}' { return out }
+    let body = s[1..s.len() - 1].clone()
+    for key in body.split(",") {
+        if key != "" { out.push(key.clone()) }
+    }
+    out
+}
+
 pub fn apply_call_data<A: AsksValue>(rules: [grafel.rules.Rule], data: CallData, asks: A, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let out = Applied { links: [], ents: [], unresolved: 0 }
     let missing: Set<str> = Set.new()
@@ -421,9 +436,14 @@ pub fn apply_call_data<A: AsksValue>(rules: [grafel.rules.Rule], data: CallData,
         if rule.call_type != "" && !grafel.text.in_list(data.libs, rule.call_type) { continue }
         if rule.receiver_types.len() > 0 {
             let ok = false
-            for i in 0..data.libs.len() {
-                for j in 0..rule.receiver_types.len() {
-                    if glob_match(rule.receiver_types[j], data.libs[i]) { ok = true }
+            for j in 0..rule.receiver_types.len() {
+                let pat = rule.receiver_types[j]
+                if pat == "" {
+                    if data.receiver_bare { ok = true }
+                    continue
+                }
+                for i in 0..data.libs.len() {
+                    if glob_match(pat.clone(), data.libs[i]) { ok = true }
                 }
             }
             if !ok { continue }
@@ -528,7 +548,34 @@ pub fn apply_call_data<A: AsksValue>(rules: [grafel.rules.Rule], data: CallData,
             if blank { continue }
             for ei in 0..rule.emit.len() {
                 let emit = rule.emit[ei]
-                if emit.fact != "" { continue }
+                if emit.fact != "" {
+                    let route_name = rule.route.clone()
+                    if route_name == "" { continue }
+                    let value = template(emit.value.clone(), sets[si]).trim().clone()
+                    if emit.fact == "http" {
+                        let at: u64 = value.len()
+                        for i in 0..value.len() {
+                            if value.byte(i) == ' ' { at = i; break }
+                        }
+                        if at > 0 && at + 1 < value.len() {
+                            let verb = value[0..at].clone()
+                            let path = value[at + 1..value.len()].trim().clone()
+                            if path != "" {
+                                let idx = out.ents.len().to_u32()
+                                out.ents.push(ENode { kind: 7, shared: true, name: "http:$verb:$path", rule: "".clone(), line: 0 })
+                                out.links.push(ELink { from: source, to: grafel.linkout.PENDING + idx, kind: 22, bound: 1, line: data.line, route: route_name })
+                                matched = true
+                            }
+                        }
+                    } else if emit.fact == "page-fields" {
+                        let keys = shape_keys(value)
+                        for k in 0..keys.len() {
+                            out.links.push(ELink { from: source, to: 0, kind: 0, bound: 0, line: data.line, text: keys[k].clone(), route: route_name.clone() })
+                            matched = true
+                        }
+                    }
+                    continue
+                }
                 let ename = template(emit.name, sets[si]).trim().clone()
                 if ename == "" { continue }
                 matched = true

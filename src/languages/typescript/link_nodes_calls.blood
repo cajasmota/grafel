@@ -169,13 +169,13 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
             args.push(arg)
             k += 1
         }
+        let rs = bits.at(0)
+        let recv = e[rs.from..rs.to]
         let receiver_datastore = ""
         if coll_wants(rules, plain_method.clone(), libs.view_of()) {
-            let rs = bits.at(0)
-            let recv = e[rs.from..rs.to]
             if coll_receiver(mut r, meta.coll, recv, x.s)? is .Some(v) { receiver_datastore = v }
         }
-        let data = grafel.linkrules.CallData { args, kws: [], receiver_name: "", receiver_topic: "", from, line: x.l, method: plain_method, libs, receiver_datastore: receiver_datastore.clone() }
+        let data = grafel.linkrules.CallData { args, kws: [], receiver_name: "", receiver_topic: "", from, line: x.l, method: plain_method, libs, receiver_datastore: receiver_datastore.clone(), receiver_bare: recv.len() == 0 }
         let applied = grafel.linkrules.apply_call_data(plain, data, grafel.linkrules.no_asks(), mut st.rules)?
         let path = r.p.files[r.fi.to_u64()].path.clone()
         let mapped = map_model_tables(mut r, rules, path, move applied)
