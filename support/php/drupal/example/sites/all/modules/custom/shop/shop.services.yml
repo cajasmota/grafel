@@ -1,0 +1,12 @@
+services:
+  shop.cart:
+    class: 'Drupal\shop\ShopCart'
+    arguments: ['@shop.price']
+  shop.api:
+    factory: ['@shop.factory', 'create']
+  shop.empty:
+    class: ''
+  shop.missing:
+    class: 'Drupal\shop\MissingService'
+  shop.unqualified:
+    class: 'ShopCart'

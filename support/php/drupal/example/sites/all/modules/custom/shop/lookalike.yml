@@ -3,3 +3,7 @@ shop.lookalike:
   methods: [GET, POST]
   defaults:
     _controller: 'Drupal\shop\ShopController::show'
+
+services:
+  shop.hidden:
+    class: 'Drupal\shop\ShopCart'

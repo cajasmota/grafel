@@ -628,6 +628,7 @@ pub fn lean_run(dir: str) -> Stats
     let hooks = load_hook_table()?
     let counts: Map<str, u64> = []
     let decl = declare_body(dir.clone(), mut f, plan.nodes.view_of(), mut unk, mods, hooks, mut counts)?
+    emit_services(mut f, dir.clone(), root.clone(), decl, mut counts)?
     let rules = route_rules()?
     let class_rules = class_rules()?
     let seen_shared: Map<(u8, str), u32> = []

@@ -26,6 +26,7 @@ fact Article attribute = ContentEntityType(id="article", base_table="articles")
 fact EmptyTable attribute = ContentEntityType(id="empty", base_table="")
 fact MissingTable attribute = ContentEntityType(id="missing")
 fact PageVariant attribute = ContentEntityType(id="page_variant", base_table="pages")
+fact ShopCart service = shop.cart
 fact empty.module module = Empty
 fact shop.module module = Shop
 fact shop_entity_insert hook = entity_insert
@@ -38,12 +39,14 @@ file EmptyTable.php  -:0  [Drupal\shop\Entity]
 file Page.php  -:0  [Drupal\shop\Entity]
 file PageVariant.php  -:0  [Drupal\shop\Entity]
 file PlainLookalike.php  -:0  [Drupal\shop\Entity]
+file ShopCart.php  -:0  [Drupal\shop]
 file ShopController.php  -:0  [Drupal\shop]
 file ShopForm.php  -:0  [Drupal\shop]
 file empty.module  -:0
 file helpers.inc  -:0
 file shop.module  -:0
 file shop.php  -:0
+function ShopCart.add  sites/all/modules/custom/shop/ShopCart.php:5
 function ShopController.save  sites/all/modules/custom/shop/ShopController.php:6
 function ShopController.show  sites/all/modules/custom/shop/ShopController.php:5
 function ShopForm.buildForm  sites/all/modules/custom/shop/ShopForm.php:5
@@ -70,5 +73,6 @@ type NonLiteralTable  sites/all/modules/custom/shop/src/Entity/PlainLookalike.ph
 type Page  sites/all/modules/custom/shop/src/Entity/Page.php:12
 type PageVariant  sites/all/modules/custom/shop/src/Entity/PageVariant.php:7
 type PlainLookalike  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:8
+type ShopCart  sites/all/modules/custom/shop/ShopCart.php:4
 type ShopController  sites/all/modules/custom/shop/ShopController.php:4
 type ShopForm  sites/all/modules/custom/shop/ShopForm.php:4
