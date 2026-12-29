@@ -25,6 +25,12 @@ pub fn route_rules() -> Vec<grafel.rules.Rule>
     out
 }
 
+pub fn is_routes_file(path: str) -> bool {
+    let cut: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { cut = i + 1 } }
+    path[cut..path.len()] == "Routes.php"
+}
+
 priv fn read_expr(b: [u8], mut at: u64) -> WalkExpr fails { grafel.wire.Corrupt } {
     if at >= b.len() { fail grafel.wire.Corrupt { at } }
     let tag = b[at]
@@ -48,6 +54,27 @@ priv fn read_args(b: [u8]) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
     let n = grafel.wire.get_uvarint(b, mut at)?
     let out: Vec<WalkExpr> = []
     for _ in 0..n { out.push(read_expr(b, mut at)?) }
+    out
+}
+
+/// The arguments of a member call as expressions; only literal strings are known.
+priv fn read_member_args(c: [u8]) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
+    let out: Vec<WalkExpr> = []
+    if c.len() == 0 || c[0] != 'a' { return out }
+    let parts = grafel.wire.split(c)?
+    for i in 0..parts.len() {
+        let sp = parts.at(i)
+        let e = c[sp.from..sp.to]
+        if e.len() > 0 && e[0] == 's' {
+            let p = grafel.wire.split(e)?
+            if p.len() > 0 {
+                let s = p.at(0)
+                out.push(WalkExpr { tag: 'S', text: std.text.from_utf8_lossy(e[s.from..s.to]), elems: [] })
+                continue
+            }
+        }
+        out.push(WalkExpr { tag: '?', text: "", elems: [] })
+    }
     out
 }
 
@@ -85,12 +112,27 @@ priv fn scope_ok(rule: grafel.rules.Rule, raw: str, full: str, decl: Decl) -> bo
 
 priv fn handler_parts(e: WalkExpr) -> Option<(str, str)> {
     if e.tag == 'S' {
-        let s = e.text.clone()
-        let cut = match grafel.extract.common.byte_at(s.clone(), '@') { .Some(i) => i, .None => return .None }
-        if cut == 0 || cut + 1 >= s.len() { return .None }
+        let s = e.text.trim().clone()
+        if grafel.extract.common.byte_at(s.clone(), '@') is .Some(cut) {
+            if cut == 0 || cut + 1 >= s.len() { return .None }
+            let controller = s[0..cut].clone()
+            let method = s[cut + 1..s.len()].clone()
+            if controller == "" || method == "" || method.contains("@") { return .None }
+            return .Some((controller, method))
+        }
+        let cut: u64 = s.len()
+        let i: u64 = 0
+        while i + 1 < s.len() {
+            if s.byte(i) == ':' && s.byte(i + 1) == ':' { cut = i; break }
+            i += 1
+        }
+        if cut >= s.len() { return .None }
         let controller = s[0..cut].clone()
-        let method = s[cut + 1..s.len()].clone()
-        if controller == "" || method == "" || method.contains("@") { return .None }
+        let rest = s[cut + 2..s.len()].clone()
+        let slash = rest.len()
+        for j in 0..rest.len() { if rest.byte(j) == '/' { slash = j; break } }
+        let method = rest[0..slash].clone()
+        if controller == "" || method == "" { return .None }
         return .Some((controller, method))
     }
     if e.tag == 'A' && e.elems.len() == 2 && e.elems[0].tag == 'C' && e.elems[0].text != "" && e.elems[1].tag == 'S' && e.elems[1].text != "" {
@@ -103,6 +145,95 @@ priv fn dest(controller: str, method: str, imports: Map<str, str>, ns: str, decl
     let full = resolve_name(controller.clone(), imports, ns)
     let cls = match decl.by_full.get_cloned(full) { .Some(c) => c, .None => return .None }
     decl.methods.get_cloned((cls, method.clone()))
+}
+
+priv fn controller_node(raw: str, decl: Decl) -> Option<u32> {
+    let s = raw.trim().clone()
+    if s == "" { return .None }
+    if s.byte(0) == '\\' { return decl.by_full.get_cloned(s[1..s.len()].clone()) }
+    if s.contains("\\") { return decl.by_full.get_cloned(s) }
+    decl.by_full.get_cloned("App\\Controllers\\$s")
+}
+
+priv fn dest_member(controller: str, method: str, decl: Decl) -> Option<u32> {
+    match controller_node(controller, decl) {
+        .Some(cls) => decl.methods.get_cloned((cls, method.clone())),
+        .None => .None,
+    }
+}
+
+priv fn route_path(raw: str) -> str {
+    let s = raw.trim().clone()
+    let o = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == '(' && i + 1 < s.len() && s.byte(i + 1) == ':' {
+            let j = i + 2
+            while j < s.len() && s.byte(j) != ')' { j += 1 }
+            if j < s.len() {
+                let name = s[i + 2..j].clone()
+                if name == "num" || name == "any" || name == "segment" || name == "hash" {
+                    o.push_str("{id}")
+                    i = j + 1
+                    continue
+                }
+            }
+        }
+        o.push_byte(s.byte(i))
+        i += 1
+    }
+    let x = o.into_str_lossy()
+    let from: u64 = 0
+    let to = x.len()
+    while from < to && x.byte(from) == '/' { from += 1 }
+    while to > from && x.byte(to - 1) == '/' { to -= 1 }
+    let y = x[from..to].clone()
+    if y == "" { return "/" }
+    "/$y"
+}
+
+priv fn routes_receiver(x: grafel.wire.Row) -> bool fails { grafel.wire.Corrupt } {
+    if x.b.len() == 0 || x.b[0] != 'c' { return false }
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 2 { return false }
+    let r0 = p.at(0)
+    let recv = x.b[r0.from..r0.to]
+    if recv.len() == 0 || recv[0] != 'v' { return false }
+    let rp = grafel.wire.split(recv)?
+    if rp.len() < 1 { return false }
+    let r1 = rp.at(0)
+    std.text.from_utf8_lossy(recv[r1.from..r1.to]) == "routes"
+}
+
+priv fn emit_route(mut f: grafel.lean.Facts, fid: u32, rule: grafel.rules.Rule, verb: str, path: str,
+    handler: Option<(str, str)>, line: u32, imports: Map<str, str>, ns: str, decl: Decl, simple: bool,
+    mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut st: Stats)
+    fails { grafel.emit.BadEmit } {
+    let ep_name = "http:$verb:$path"
+    let name_id = grafel.lean.Facts.str(mut f, ep_name.clone())
+    let key = (fid, name_id)
+    let ep = match seen.get_cloned(key.clone()) {
+        .Some(n) => n,
+        .None => {
+            let rid = grafel.lean.Facts.str(mut f, rule.id.clone())
+            let n = grafel.lean.Facts.node(mut f, 7, 0, fid, fid, name_id, rid, line, 0)
+            seen.insert(key, n)
+            n
+        },
+    }
+    grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
+    let target: Option<u32> = match handler {
+        .Some((controller, meth)) => if simple { dest_member(controller, meth, decl) } else { dest(controller, meth, imports, ns, decl) },
+        .None => .None,
+    }
+    if target is .Some(mn) {
+        let lk = (mn, ep)
+        if !used.contains(lk.clone()) {
+            used.insert(lk, true)
+            let bound = grafel.lean.Facts.rule(mut f, rule.id.clone())?
+            grafel.lean.Facts.link(mut f, mn, 4, bound, ep.to_u64() * 2, line)
+        }
+    }
 }
 
 pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], decl: Decl,
@@ -126,35 +257,39 @@ pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], 
             }
             if path == "" { continue }
             let verb = verb_of(rule)
-            let ep_name = "http:$verb:$path"
-            let name_id = grafel.lean.Facts.str(mut f, ep_name.clone())
-            let key = (fid, name_id)
-            let ep = match seen.get_cloned(key.clone()) {
-                .Some(n) => n,
-                .None => {
-                    let rid = grafel.lean.Facts.str(mut f, rule.id.clone())
-                    let n = grafel.lean.Facts.node(mut f, 7, 0, fid, fid, name_id, rid, x.l, 0)
-                    seen.insert(key, n)
-                    n
-                },
-            }
-            grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
             let hi = arg_index(rule, "handler", 1)
-            let target: Option<u32> = match arg_of(args.view_of(), hi) {
-                .Some(h) => match handler_parts(h) {
-                    .Some((controller, meth)) => dest(controller, meth, imports, ns.clone(), decl),
-                    .None => .None,
-                },
+            let handler: Option<(str, str)> = match arg_of(args.view_of(), hi) {
+                .Some(h) => handler_parts(h),
                 .None => .None,
             }
-            if target is .Some(mn) {
-                let lk = (mn, ep)
-                if !used.contains(lk.clone()) {
-                    used.insert(lk, true)
-                    let bound = grafel.lean.Facts.rule(mut f, rule.id.clone())?
-                    grafel.lean.Facts.link(mut f, mn, 4, bound, ep.to_u64() * 2, x.l)
-                }
-            }
+            emit_route(mut f, fid, rule.clone(), verb, path, handler, x.l, imports, ns.clone(), decl, false, mut seen, mut used, mut st)?
         }
+    }
+}
+
+pub fn emit_member_route(mut f: grafel.lean.Facts, x: grafel.wire.Row, fid: u32, decl: Decl,
+    imports: Map<str, str>, ns: str, rules: [grafel.rules.Rule],
+    mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut st: Stats)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if x.k != 'C' || !routes_receiver(x.clone())? { return }
+    let method = text(x.a.clone())
+    for rule in rules {
+        if rule.call_type != "" || rule.call_method != method { continue }
+        let args = read_member_args(x.c.view_of())?
+        let pi = arg_index(rule, "path", 0)
+        let raw_path = match arg_of(args.view_of(), pi) {
+            .Some(a) => if a.tag == 'S' { a.text.clone() } else { "" },
+            .None => "",
+        }
+        if raw_path == "" { continue }
+        let path = route_path(raw_path)
+        let verb = verb_of(rule)
+        let hi = arg_index(rule, "handler", 1)
+        let handler: Option<(str, str)> = match arg_of(args.view_of(), hi) {
+            .Some(h) => handler_parts(h),
+            .None => .None,
+        }
+        if handler.is_none() { continue }
+        emit_route(mut f, fid, rule.clone(), verb, path, handler, x.l, imports, ns.clone(), decl, true, mut seen, mut used, mut st)?
     }
 }

@@ -1,0 +1,11 @@
+<?php
+
+namespace App\Controllers;
+
+class Users {
+    public function index(): void {}
+    public function create(): void {}
+    public function update($id): void {}
+    public function delete($id): void {}
+    public function patch($id): void {}
+}

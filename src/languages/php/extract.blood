@@ -57,6 +57,7 @@ priv struct Ids {
     f_function: u32
     f_left: u32
     f_right: u32
+    f_arguments: u32
 }
 
 pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { bloody.treesitter.NoSuchName } {
@@ -128,6 +129,7 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         f_function: p.field_id("function")?,
         f_left: p.field_id("left")?,
         f_right: p.field_id("right")?,
+        f_arguments: p.field_id("arguments")?,
     }
 }
 
@@ -367,6 +369,68 @@ priv fn new_class_node(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> u32 {
     NONE
 }
 
+priv fn has_interpolation(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> bool {
+    for c in t.named(n) {
+        let k = t.kind(c)
+        if k != ids.string_content && k != ids.escape_sequence { return true }
+    }
+    false
+}
+
+priv fn unquote(raw: [u8]) -> Vec<u8> {
+    if raw.len() < 2 { return raw.to_vec() }
+    let q = raw[0]
+    if (q != '"' && q != '\'') || raw[raw.len() - 1] != q { return raw.to_vec() }
+    let inner = raw[1..raw.len() - 1]
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < inner.len() {
+        let c = inner[i]
+        if c == '\\' && i + 1 < inner.len() {
+            let d = inner[i + 1]
+            if d == q || d == '\\' {
+                out.push_byte(d)
+                i += 2
+                continue
+            }
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_vec()
+}
+
+/// One argument expression: its string value when literal, or unknown.
+priv fn arg_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let k = t.kind(n)
+    if k == ids.string {
+        return grafel.wire.op('s', [unquote(t.text(n, src))])
+    }
+    if k == ids.encapsed_string && !has_interpolation(ids, t, n) {
+        return grafel.wire.op('s', [unquote(t.text(n, src))])
+    }
+    grafel.wire.op('?', [])
+}
+
+/// The arguments of a call, each as a string or unknown.
+priv fn emit_args(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let parts: Vec<Vec<u8>> = []
+    let list = child_of_field(t, n, ids.f_arguments)
+    if list != NONE {
+        for c in t.named(list) {
+            if t.kind(c) != ids.argument { continue }
+            let expr = NONE
+            for x in t.named(c) {
+                if t.kind(x) == ids.name { continue }
+                expr = x
+                break
+            }
+            if expr == NONE { parts.push(grafel.wire.op('?', [])) } else { parts.push(arg_expr(ids, t, src, expr)) }
+        }
+    }
+    grafel.wire.op('a', parts)
+}
+
 priv fn emit_member_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let name_node = child_of_field(t, n, ids.f_name)
     if name_node == NONE || t.kind(name_node) != ids.name { return }
@@ -380,7 +444,7 @@ priv fn emit_member_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32,
         grafel.wire.op('?', [])
     }
     let b = grafel.wire.op('c', [recv, nm.clone()])
-    out.push(grafel.wire.Row { k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: 0, a: nm, b, c: [] })
+    out.push(grafel.wire.Row { k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: 0, a: nm, b, c: emit_args(ids, t, src, n) })
 }
 
 /// A literal PHP string, without interpolation.

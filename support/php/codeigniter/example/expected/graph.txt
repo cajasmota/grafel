@@ -1,0 +1,26 @@
+Routes.php -CALLS-> outside ?delete  :10
+Routes.php -CALLS-> outside ?patch  :11
+Routes.php -IMPORTS-> Users  :5
+Users.create -IMPLEMENTS-> http:POST:/users  :8
+Users.delete -IMPLEMENTS-> http:DELETE:/users/{id}  :10
+Users.index -IMPLEMENTS-> http:GET:/users  :7
+Users.patch -IMPLEMENTS-> http:PATCH:/users/{id}  :11
+Users.update -IMPLEMENTS-> http:PUT:/users/{id}  :9
+endpoint http:DELETE:/users/{id}  app/Config/Routes.php:10  [codeigniter-route]
+endpoint http:GET:/missing  app/Config/Routes.php:13  [codeigniter-route]
+endpoint http:GET:/users  app/Config/Routes.php:7  [codeigniter-route]
+endpoint http:PATCH:/users/{id}  app/Config/Routes.php:11  [codeigniter-route]
+endpoint http:POST:/unknown  app/Config/Routes.php:14  [codeigniter-route]
+endpoint http:POST:/users  app/Config/Routes.php:8  [codeigniter-route]
+endpoint http:PUT:/users/{id}  app/Config/Routes.php:9  [codeigniter-route]
+fact Other.php calls left out = 1
+fact Routes.php calls left out = 9
+file Other.php  -:0  [Config]
+file Routes.php  -:0  [Config]
+file Users.php  -:0  [App\Controllers]
+function Users.create  app/Controllers/Users.php:7
+function Users.delete  app/Controllers/Users.php:9
+function Users.index  app/Controllers/Users.php:6
+function Users.patch  app/Controllers/Users.php:10
+function Users.update  app/Controllers/Users.php:8
+type Users  app/Controllers/Users.php:5

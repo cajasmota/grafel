@@ -1,0 +1,40 @@
+# Explicit CodeIgniter routes in Routes.php: $routes->get/post/put/delete/patch.
+- id: codeigniter-route
+  on: call
+  method: get
+  vars:
+    path: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "GET {path}"}
+
+- id: codeigniter-route
+  on: call
+  method: post
+  vars:
+    path: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "POST {path}"}
+
+- id: codeigniter-route
+  on: call
+  method: put
+  vars:
+    path: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "PUT {path}"}
+
+- id: codeigniter-route
+  on: call
+  method: delete
+  vars:
+    path: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "DELETE {path}"}
+
+- id: codeigniter-route
+  on: call
+  method: patch
+  vars:
+    path: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "PATCH {path}"}
