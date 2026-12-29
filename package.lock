@@ -4,7 +4,7 @@ Lock {
       name: "jsonrpc"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
+      commit: "5e39bf1df33b6f948a10ad29dc8060682bf0233d"
       hash: "blake3:8a1f379c2dc5c104a848d3054e63718cef44a8c8c8ce68e5d31af107378d34e9"
       path: "pkg/jsonrpc"
     }
@@ -12,9 +12,9 @@ Lock {
       name: "mcp"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      ref: "refs/tags/v0.0.25"
-      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
-      hash: "blake3:fc0184269932510c3bcc1390b220882013fa44b8be52c8e8be857caf3225aa56"
+      ref: "refs/tags/v0.0.26"
+      commit: "5e39bf1df33b6f948a10ad29dc8060682bf0233d"
+      hash: "blake3:594e957d40e6c9f7e215c548e11660d354d57d0ae0707f0c83077b661f14ebee"
       path: "pkg/mcp"
       deps: ["jsonrpc"]
     }

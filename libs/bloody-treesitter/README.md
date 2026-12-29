@@ -34,7 +34,7 @@ pack folder beside `grammar.json` and `query.scm`; no grammar is linked into the
 
 ## Requirements
 
-Blood `0.0.25`.
+Blood `0.0.26`.
 
 The package needs these C files, all inside the package:
 
@@ -56,7 +56,7 @@ Put this package in a folder named `bloody-treesitter`, and create `workspace.bl
 ```blood
 Workspace {
     members: [".", "bloody-treesitter"]
-    toolchain: "0.0.25"
+    toolchain: "0.0.26"
 }
 ```
 

@@ -10,7 +10,7 @@ fn tf_bind_get(e: Eval, name: str) -> Option<u32> {
     while i > 0 {
         i -= 1
         match e.bind[i].get_view(name) {
-            .Some(v) => return .Some(v.to_owned()),
+            .Some(v) => return .Some(v),
             .None => (),
         }
     }
