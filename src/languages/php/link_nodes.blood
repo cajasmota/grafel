@@ -19,6 +19,9 @@ priv struct Decl {
     kinds: Map<u32, str>
     bases: Map<u32, Vec<str>>
     trait_users: Map<u32, Vec<u32>>
+    traits: Map<u32, Vec<str>>
+    trait_rules: Map<(u32, str), Vec<TraitRule>>
+    trait_aliases: Map<(u32, str), Vec<TraitAlias>>
     props: Map<(u32, str), str>
     prop_types: Map<(u32, str), str>
     order: Vec<u32>
@@ -153,6 +156,9 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let type_bases: Map<u32, Vec<str>> = []
     let trait_users: Map<u32, Vec<u32>> = []
     let pending_uses: Vec<(u32, str)> = []
+    let type_traits: Map<u32, Vec<str>> = []
+    let trait_rules: Map<(u32, str), Vec<TraitRule>> = []
+    let trait_aliases: Map<(u32, str), Vec<TraitAlias>> = []
     let prop_values: Map<(u32, str), str> = []
     let prop_types: Map<(u32, str), str> = []
     let type_order: Vec<u32> = []
@@ -318,7 +324,41 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                     if nm != "" {
                         add_fact(mut facts, owner, "uses", nm.clone())
                         let ns = namespace_at(spans.view_of(), x.s)
-                        pending_uses.push((owner, resolve_name(nm, imports, ns)))
+                        pending_uses.push((owner, resolve_name(nm, imports, ns.clone())))
+                        let full = resolve_name(nm, imports, ns)
+                        if full != "" {
+                            let list = type_traits.get_cloned(owner) ?? []
+                            if !list.contains(full.clone()) { list.push(full); type_traits.insert(owner, list) }
+                        }
+                    }
+                }
+            } else if x.k == 'W' {
+                let owner = owner_type(types.view_of(), x.s)
+                if owner != NONE {
+                    let method = text(x.b.clone())
+                    let ns = namespace_at(spans.view_of(), x.s)
+                    let winner = resolve_name(text(x.a.clone()), imports, ns.clone())
+                    let loser = resolve_name(text(x.c.clone()), imports, ns)
+                    if method != "" && winner != "" && loser != "" {
+                        let key = (owner, method.clone())
+                        let list = trait_rules.get_cloned(key.clone()) ?? []
+                        list.push(TraitRule { winner, loser })
+                        trait_rules.insert(key, list)
+                    }
+                }
+            } else if x.k == 'B' {
+                let owner = owner_type(types.view_of(), x.s)
+                if owner != NONE {
+                    let method = text(x.b.clone())
+                    let alias = text(x.c.clone())
+                    let ns = namespace_at(spans.view_of(), x.s)
+                    let raw_source = text(x.a.clone())
+                    let source = if raw_source == "" { "" } else { resolve_name(raw_source, imports, ns) }
+                    if method != "" && alias != "" {
+                        let key = (owner, alias.clone())
+                        let list = trait_aliases.get_cloned(key.clone()) ?? []
+                        list.push(TraitAlias { source: source.clone(), method, alias: alias.clone() })
+                        trait_aliases.insert(key, list)
                     }
                 }
             } else if x.k == 'I' {
@@ -390,7 +430,8 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
         }
     }
     Decl { by_full, methods, fns, type_at, fn_at, names: type_names, lines: type_lines, kinds: type_kinds,
-        bases: type_bases, trait_users, props: prop_values, prop_types, order: type_order }
+        bases: type_bases, trait_users, traits: type_traits, trait_rules, trait_aliases,
+        props: prop_values, prop_types, order: type_order }
 }
 
 priv fn tail_of(s: str) -> str {
@@ -532,11 +573,12 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
         match class_node(raw_scope, x.s, imports, ns, types, decl) {
             .Some(c) => {
                 grafel.resolve.php.model_call(mut f, tables, c, called.clone(), from, x.l, mut model_seen, mut model_counts)?
-                match decl.methods.get_cloned((c, called.clone())) {
-                    .Some(t) => {
+                match grafel.resolve.php.trait_method(decl, c, called.clone()) {
+                    .One(t) => {
                         st.project += 1
                         grafel.extract.common.link_node(mut f, from, t, 1, 2, x.l)
                     },
+                    .Many => {},
                     .None => unresolved_call(mut f, from, x.l, called, mut unk, mut st),
                 }
             },
@@ -560,11 +602,12 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
     }
     if ctype != NONE {
         grafel.resolve.php.model_call(mut f, tables, ctype, called.clone(), from, x.l, mut model_seen, mut model_counts)?
-        match decl.methods.get_cloned((ctype, called.clone())) {
-            .Some(t) => {
+        match grafel.resolve.php.trait_method(decl, ctype, called.clone()) {
+            .One(t) => {
                 st.project += 1
                 grafel.extract.common.link_node(mut f, from, t, 1, 2, x.l)
             },
+            .Many => {},
             .None => unresolved_call(mut f, from, x.l, called, mut unk, mut st),
         }
     } else {

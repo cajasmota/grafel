@@ -1,0 +1,85 @@
+/// PHP trait use facts: used trait names, `insteadof` winners and `as` aliases.
+namespace grafel.extract.php
+
+pub fn emit_trait_use(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    for c in t.named(n) {
+        let ck = t.kind(c)
+        if ck == ids.use_list {
+            emit_adaptations(ids, t, src, c, mut out)
+        } else if ck == ids.name || ck == ids.qualified_name || ck == ids.relative_name {
+            let nm = names_text(t, src, c)
+            if nm.len() > 0 { out.push(grafel.extract.common.mk('U', t, c, nm, [], [])) }
+        }
+    }
+}
+
+/// The trait and method of a scoped reference such as `Trait::method`.
+priv fn scoped_parts(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> (Vec<u8>, Vec<u8>) {
+    let trait: Vec<u8> = []
+    let method: Vec<u8> = []
+    let first = true
+    for c in t.named(n) {
+        let ck = t.kind(c)
+        if ck != ids.name && ck != ids.qualified_name && ck != ids.relative_name { continue }
+        if first {
+            trait = names_text(t, src, c)
+            first = false
+        } else {
+            method = names_text(t, src, c)
+        }
+    }
+    (trait, method)
+}
+
+priv fn is_ref(ids: Ids, k: u32) -> bool {
+    k == ids.name || k == ids.qualified_name || k == ids.relative_name
+}
+
+priv fn emit_adaptations(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    for c in t.named(n) {
+        let ck = t.kind(c)
+        if ck == ids.use_instead_of_clause {
+            let winner: Vec<u8> = []
+            let method: Vec<u8> = []
+            let losers: Vec<Vec<u8>> = []
+            for k in t.named(c) {
+                if t.kind(k) == ids.class_constant_access_expression {
+                    let (tr, me) = scoped_parts(ids, t, src, k)
+                    winner = tr
+                    method = me
+                } else if is_ref(ids, t.kind(k)) {
+                    losers.push(names_text(t, src, k))
+                }
+            }
+            if winner.len() > 0 && method.len() > 0 {
+                for l in losers {
+                    if l.len() > 0 { out.push(grafel.extract.common.mk('W', t, c, winner.clone(), method.clone(), l)) }
+                }
+            }
+        } else if ck == ids.use_as_clause {
+            let source: Vec<u8> = []
+            let method: Vec<u8> = []
+            let alias: Vec<u8> = []
+            let parts: Vec<u32> = []
+            for k in t.named(c) {
+                let kk = t.kind(k)
+                if is_ref(ids, kk) || kk == ids.class_constant_access_expression { parts.push(k) }
+            }
+            if parts.len() < 2 { continue }
+            let first = parts[0]
+            let last = parts[parts.len() - 1]
+            if t.kind(last) != ids.name { continue }
+            alias = names_text(t, src, last)
+            if t.kind(first) == ids.class_constant_access_expression {
+                let (tr, me) = scoped_parts(ids, t, src, first)
+                source = tr
+                method = me
+            } else {
+                method = names_text(t, src, first)
+            }
+            if method.len() > 0 && alias.len() > 0 {
+                out.push(grafel.extract.common.mk('B', t, c, source, method, alias))
+            }
+        }
+    }
+}

@@ -1,7 +1,9 @@
+Aliased.go -CALLS-> HelperTrait.helper  :60
 EmptyModel -EXTENDS-> outside ext:CodeIgniter\Model  :7
 EmptyModel.php -IMPORTS-> outside ext:CodeIgniter\Model  :5
 Files.view -IMPLEMENTS-> http:GET:/files/{path}  :14
 Health.check -IMPLEMENTS-> http:GET:/health  :17
+HelperTrait.helper -CALLS-> HelperTrait.shared  :7
 ItemController.create -IMPLEMENTS-> http:POST:/items  :31
 ItemController.delete -IMPLEMENTS-> http:DELETE:/items/{id}  :31
 ItemController.index -IMPLEMENTS-> http:GET:/items  :31
@@ -25,6 +27,7 @@ Orders.store -WRITES-> orders  :13
 Orders.typed -READS-> typed_orders  :27
 Orders.updateOrder -CALLS-> outside ?update  :18
 Orders.updateOrder -WRITES-> orders  :18
+OwnWins.run -CALLS-> OwnWins.helper  :32
 PhotoModel -EXTENDS-> outside ext:CodeIgniter\Model  :5
 PhotoModel -MAPS_TO-> photos  :5
 Photos.create -IMPLEMENTS-> http:POST:/photos  :28
@@ -42,12 +45,14 @@ Posts.one -IMPLEMENTS-> http:GET:/posts/{segment}  :15
 Posts.show -IMPLEMENTS-> http:GET:/posts/{id}  :33
 Posts.update -IMPLEMENTS-> http:PATCH:/posts/{id}  :33
 Posts.update -IMPLEMENTS-> http:PUT:/posts/{id}  :33
+Resolved.go -CALLS-> HelperTrait.shared  :50
 Routes.php -CALLS-> outside ?delete  :12
 Routes.php -CALLS-> outside ?patch  :13
 Routes.php -IMPORTS-> Users  :5
 Routes.php -IMPORTS-> Zebra  :6
 Tags.index -IMPLEMENTS-> http:GET:/tags  :29
 Tags.show -IMPLEMENTS-> http:GET:/tags/{id}  :29
+TraitCalls.run -CALLS-> HelperTrait.helper  :21
 UserActions.createOnly -CALLS-> outside ?save  :49
 UserActions.createOnly -CREATES-> MissingModel  :46
 UserActions.createOnly -CREATES-> UserModel  :45
@@ -148,9 +153,15 @@ endpoint http:PUT:/posts/{id}  app/Config/Routes.php:33  [codeigniter-resource]
 endpoint http:PUT:/rctrl/{id}  app/Config/Routes.php:36  [codeigniter-resource]
 endpoint http:PUT:/users/{id}  app/Config/Routes.php:11  [codeigniter-route]
 endpoint http:PUT:/zebras/{id}  app/Config/Routes.php:40  [codeigniter-resource]
+fact Aliased uses = HelperTrait
+fact Aliased.go return-type = void
 fact ChildRepo.save return-type = void
+fact Conflict uses = HelperTrait;OtherTrait
+fact Conflict.run return-type = void
 fact Files.view return-type = void
 fact Health.check return-type = void
+fact HelperTrait.helper return-type = void
+fact HelperTrait.shared return-type = void
 fact ItemController.create return-type = void
 fact ItemController.delete return-type = void
 fact ItemController.index return-type = void
@@ -176,6 +187,10 @@ fact Orders.unknown return-type = void
 fact Orders.updateOrder calls left out = 3
 fact Orders.updateOrder return-type = void
 fact Other.php calls left out = 2
+fact OtherTrait.shared return-type = void
+fact OwnWins uses = HelperTrait
+fact OwnWins.helper return-type = void
+fact OwnWins.run return-type = void
 fact Photos.create return-type = void
 fact Photos.delete return-type = void
 fact Photos.edit return-type = void
@@ -198,10 +213,15 @@ fact Rctrl.index return-type = void
 fact Rctrl.new return-type = void
 fact Rctrl.show return-type = void
 fact Rctrl.update return-type = void
+fact Resolved uses = HelperTrait;OtherTrait
+fact Resolved.go return-type = void
 fact Routes.php calls left out = 28
 fact Tags.create return-type = void
 fact Tags.index return-type = void
 fact Tags.show return-type = void
+fact TraitCalls uses = HelperTrait
+fact TraitCalls.run calls left out = 1
+fact TraitCalls.run return-type = void
 fact UserActions.createOnly calls left out = 1
 fact UserActions.dynamic calls left out = 1
 fact UserActions.lookalike calls left out = 2
@@ -250,13 +270,18 @@ file Posts.php  -:0  [App\Controllers]
 file Rctrl.php  -:0  [App\Controllers]
 file Routes.php  -:0  [Config]
 file Tags.php  -:0  [App\Controllers]
+file TraitCalls.php  -:0  [App\Controllers]
 file UserActions.php  -:0  [App\Controllers]
 file UserModel.php  -:0  [App\Models]
 file Users.php  -:0  [App\Controllers]
 file Zebra.php  -:0  [App\Controllers\Api]
+function Aliased.go  app/Controllers/TraitCalls.php:59
 function ChildRepo.save  app/Controllers/NestedCalls.php:6
+function Conflict.run  app/Controllers/TraitCalls.php:39
 function Files.view  app/Controllers/Files.php:6
 function Health.check  app/Controllers/Health.php:6
+function HelperTrait.helper  app/Controllers/TraitCalls.php:6
+function HelperTrait.shared  app/Controllers/TraitCalls.php:10
 function ItemController.create  app/Controllers/ItemController.php:8
 function ItemController.delete  app/Controllers/ItemController.php:10
 function ItemController.index  app/Controllers/ItemController.php:6
@@ -273,6 +298,9 @@ function Orders.store  app/Controllers/Orders.php:11
 function Orders.typed  app/Controllers/Orders.php:26  [\CodeIgniter\Database\BaseConnection]
 function Orders.unknown  app/Controllers/Orders.php:40
 function Orders.updateOrder  app/Controllers/Orders.php:16
+function OtherTrait.shared  app/Controllers/TraitCalls.php:14
+function OwnWins.helper  app/Controllers/TraitCalls.php:29
+function OwnWins.run  app/Controllers/TraitCalls.php:31
 function Photos.create  app/Controllers/Photos.php:10
 function Photos.delete  app/Controllers/Photos.php:12
 function Photos.edit  app/Controllers/Photos.php:9
@@ -295,9 +323,11 @@ function Rctrl.index  app/Controllers/Rctrl.php:6
 function Rctrl.new  app/Controllers/Rctrl.php:7
 function Rctrl.show  app/Controllers/Rctrl.php:8
 function Rctrl.update  app/Controllers/Rctrl.php:11
+function Resolved.go  app/Controllers/TraitCalls.php:49
 function Tags.create  app/Controllers/Tags.php:8
 function Tags.index  app/Controllers/Tags.php:6
 function Tags.show  app/Controllers/Tags.php:7
+function TraitCalls.run  app/Controllers/TraitCalls.php:20
 function UserActions.createOnly  app/Controllers/UserActions.php:44
 function UserActions.dynamic  app/Controllers/UserActions.php:38  [;]
 function UserActions.lookalike  app/Controllers/UserActions.php:30
@@ -321,22 +351,29 @@ table orders  -:8  [codeigniter-query-builder-reads]
 table photos  -:3  [codeigniter-model]
 table typed_orders  -:27  [codeigniter-query-builder-reads]
 table users  -:7  [codeigniter-model]
+type Aliased  app/Controllers/TraitCalls.php:54
 type ChildRepo  app/Controllers/NestedCalls.php:5
+type Conflict  app/Controllers/TraitCalls.php:36
 type EmptyModel  app/Models/EmptyModel.php:7
 type Fake  app/Models/Fake.php:5
 type Files  app/Controllers/Files.php:5
 type Health  app/Controllers/Health.php:5
+type HelperTrait  app/Controllers/TraitCalls.php:5
 type ItemController  app/Controllers/ItemController.php:5
 type LegacyPhotoModel  app/Models/LegacyPhotoModel.php:3
 type MissingModel  app/Models/MissingModel.php:7
 type NestedCalls  app/Controllers/NestedCalls.php:24
 type Orders  app/Controllers/Orders.php:5
+type OtherTrait  app/Controllers/TraitCalls.php:13
+type OwnWins  app/Controllers/TraitCalls.php:26
 type PhotoModel  app/Models/PhotoModel.php:5
 type Photos  app/Controllers/Photos.php:5
 type Posts  app/Controllers/Posts.php:5
 type Rctrl  app/Controllers/Rctrl.php:5
+type Resolved  app/Controllers/TraitCalls.php:44
 type ServiceHolder  app/Controllers/NestedCalls.php:20
 type Tags  app/Controllers/Tags.php:5
+type TraitCalls  app/Controllers/TraitCalls.php:17
 type UserActions  app/Controllers/UserActions.php:9
 type UserModel  app/Models/UserModel.php:7
 type UserRepository  app/Controllers/NestedCalls.php:9

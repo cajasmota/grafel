@@ -1,0 +1,110 @@
+/// PHP trait method lookup: a type's own method wins, adaptations decide trait conflicts.
+namespace grafel.resolve.php
+
+pub enum TraitPick { None, One(u32), Many }
+
+priv struct TraitRule { winner: str, loser: str }
+priv struct TraitAlias { source: str, method: str, alias: str }
+
+/// The method `name` of a type, from the type itself or its used traits; `Many` means traits disagree.
+pub fn trait_method(decl: Decl, type_node: u32, name: str) -> TraitPick {
+    let seen: Map<u32, bool> = []
+    pick(decl, type_node, name, mut seen)
+}
+
+priv fn pick(decl: Decl, type_node: u32, name: str, mut seen: Map<u32, bool>) -> TraitPick {
+    if seen.contains(type_node) { return .None }
+    seen.insert(type_node, true)
+    let out = pick_own_or_traits(decl, type_node, name, mut seen)
+    let _ = seen.remove(type_node)
+    out
+}
+
+priv fn pick_own_or_traits(decl: Decl, type_node: u32, name: str, mut seen: Map<u32, bool>) -> TraitPick {
+    match decl.methods.get_cloned((type_node, name.clone())) {
+        .Some(m) => .One(m),
+        .None => pick_traits(decl, type_node, name, mut seen),
+    }
+}
+
+priv fn pick_traits(decl: Decl, type_node: u32, name: str, mut seen: Map<u32, bool>) -> TraitPick {
+    let found = TraitPick.None
+    let direct = decl.traits.get_cloned(type_node) ?? []
+    for i in 0..direct.len() {
+        let full = direct[i].clone()
+        if trait_excluded(decl, type_node, name.clone(), full.clone(), direct.view_of()) { continue }
+        match trait_node(decl, full) {
+            .Some(t) => match pick(decl, t, name.clone(), mut seen) {
+                .None => {},
+                .Many => return .Many,
+                .One(m) => match found {
+                    .None => found = .One(m),
+                    .One(prev) => if prev != m { return .Many },
+                    .Many => return .Many,
+                },
+            },
+            .None => {},
+        }
+    }
+    for al in decl.trait_aliases.get_cloned((type_node, name.clone())) ?? [] {
+        match alias_pick(decl, type_node, al, direct.view_of(), mut seen) {
+            .None => {},
+            .Many => return .Many,
+            .One(m) => match found {
+                .None => found = .One(m),
+                .One(prev) => if prev != m { return .Many },
+                .Many => return .Many,
+            },
+        }
+    }
+    found
+}
+
+priv fn alias_pick(decl: Decl, type_node: u32, al: TraitAlias, direct: [str], mut seen: Map<u32, bool>) -> TraitPick {
+    if al.source != "" {
+        if !direct_has(direct, al.source.clone()) { return .None }
+        match trait_node(decl, al.source) {
+            .Some(t) => return pick(decl, t, al.method, mut seen),
+            .None => return .None,
+        }
+    }
+    let found = TraitPick.None
+    for i in 0..direct.len() {
+        let full = direct[i].clone()
+        if trait_excluded(decl, type_node, al.method.clone(), full.clone(), direct) { continue }
+        match trait_node(decl, full) {
+            .Some(t) => match pick(decl, t, al.method.clone(), mut seen) {
+                .None => {},
+                .Many => return .Many,
+                .One(m) => match found {
+                    .None => found = .One(m),
+                    .One(prev) => if prev != m { return .Many },
+                    .Many => return .Many,
+                },
+            },
+            .None => {},
+        }
+    }
+    found
+}
+
+priv fn trait_node(decl: Decl, full: str) -> Option<u32> {
+    let .Some(t) = decl.by_full.get_cloned(full) else { return .None }
+    match decl.kinds.get_cloned(t) {
+        .Some(k) => if k == "trait" { return .Some(t) },
+        .None => {},
+    }
+    .None
+}
+
+priv fn direct_has(direct: [str], full: str) -> bool {
+    for i in 0..direct.len() { if direct[i] == full { return true } }
+    false
+}
+
+priv fn trait_excluded(decl: Decl, type_node: u32, name: str, full: str, direct: [str]) -> bool {
+    for r in decl.trait_rules.get_cloned((type_node, name.clone())) ?? [] {
+        if r.loser == full && direct_has(direct, r.winner.clone()) { return true }
+    }
+    false
+}

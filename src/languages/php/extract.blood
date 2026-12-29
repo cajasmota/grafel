@@ -20,6 +20,9 @@ priv struct Ids {
     base_clause: u32
     class_interface_clause: u32
     use_declaration: u32
+    use_list: u32
+    use_instead_of_clause: u32
+    use_as_clause: u32
     attribute_list: u32
     attribute_group: u32
     attribute: u32
@@ -107,6 +110,9 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         base_clause: p.kind_id("base_clause")?,
         class_interface_clause: p.kind_id("class_interface_clause")?,
         use_declaration: p.kind_id("use_declaration")?,
+        use_list: p.kind_id("use_list")?,
+        use_instead_of_clause: p.kind_id("use_instead_of_clause")?,
+        use_as_clause: p.kind_id("use_as_clause")?,
         attribute_list: p.kind_id("attribute_list")?,
         attribute_group: p.kind_id("attribute_group")?,
         attribute: p.kind_id("attribute")?,
@@ -168,7 +174,7 @@ priv fn txt(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
 }
 
 /// A name or qualified name without the white space around its separators.
-priv fn names_text(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+pub fn names_text(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     for c in txt(t, src, n) {
         if c != 32 && c != 9 && c != 10 && c != 13 { out.push_byte(c) }
@@ -351,16 +357,6 @@ priv fn enum_backing_of_case(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: 
         p = t.parent(p)
     }
     []
-}
-
-priv fn emit_trait_use(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
-    for c in t.named(n) {
-        let ck = t.kind(c)
-        if ck != ids.name && ck != ids.qualified_name && ck != ids.relative_name { continue }
-        let nm = names_text(t, src, c)
-        if nm.len() == 0 { continue }
-        out.push(grafel.extract.common.mk('U', t, c, nm, [], []))
-    }
 }
 
 priv fn emit_attrs(ids: Ids, t: bloody.treesitter.Tree, src: [u8], owner: u32, mut out: Vec<grafel.wire.Row>) {
