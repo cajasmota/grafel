@@ -21,6 +21,14 @@
   emit:
     - {fact: service-yaml, value: service}
 
+# Drupal service container call: Scope::method("service id")->member().
+- id: drupal-service-call
+  on: call
+  type: Drupal
+  method: service
+  emit:
+    - {fact: service-call, value: service}
+
 # Entity classes map to the table named by ContentEntityType's base_table; missing or empty gives none.
 - id: drupal-content-entity
   on: class

@@ -464,7 +464,8 @@ priv fn unresolved_call(mut f: grafel.lean.Facts, from: u32, line: u32, name: st
 
 priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
     imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], mut unk: grafel.lean.Unknowns, mut st: Stats,
-    tables: Map<u32, ModelRef>, mut model_seen: Map<(u32, u32, u8), bool>, mut model_counts: Map<str, u64>)
+    tables: Map<u32, ModelRef>, mut model_seen: Map<(u32, u32, u8), bool>, mut model_counts: Map<str, u64>,
+    services: Map<str, u32>, service_call: ServiceCall)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     st.calls += 1
     let raw_name = text(x.a.clone())
@@ -495,6 +496,7 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
     if recv[0] == 'k' {
         let rp = grafel.wire.split(recv)?
         let raw_scope = if rp.len() > 0 { text(recv[rp.at(0).from..rp.at(0).to].to_vec()) } else { "" }
+        if service_call_scope_ok(raw_scope, called, imports, ns, decl, service_call) { return }
         match class_node(raw_scope, x.s, imports, ns, types, decl) {
             .Some(c) => {
                 grafel.resolve.php.model_call(mut f, tables, c, called.clone(), from, x.l, mut model_seen, mut model_counts)?
@@ -511,6 +513,7 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
         return
     }
     let ctype: u32 = NONE
+    let from_service = false
     if recv.len() > 0 && recv[0] == 't' {
         ctype = owner_type(types, x.s)
     } else if recv.len() > 0 && recv[0] == 'v' {
@@ -525,6 +528,14 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
                 ctype = decl.by_full.get_cloned(full_ty) ?? NONE
             }
         }
+    } else if recv.len() > 0 && recv[0] == 'K' {
+        match service_receiver_class(recv, imports, ns, decl, services, service_call)? {
+            .Some(cls) => { ctype = cls; from_service = true },
+            .None => {},
+        }
+    }
+    if from_service {
+        grafel.linkrules.hit_rule(mut st.rules, service_call.id.clone())
     }
     if ctype != NONE {
         grafel.resolve.php.model_call(mut f, tables, ctype, called.clone(), from, x.l, mut model_seen, mut model_counts)?
@@ -561,7 +572,7 @@ priv fn link_new(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: 
 
 priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str], decl: Decl,
     rules: [grafel.rules.Rule], class_rules: [grafel.rules.Rule], field_rules: [grafel.rules.Rule],
-    model_tables: Map<u32, ModelRef>,
+    model_tables: Map<u32, ModelRef>, services: Map<str, u32>, service_call: ServiceCall,
     mut seen_shared: Map<(u8, str), u32>, mut unk: grafel.lean.Unknowns) -> Stats
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, rules: [] }
@@ -639,7 +650,7 @@ priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str
                 }
                 grafel.resolve.php.query_call(mut f, mut mut_qb, x.clone(), from, imports, ns, vars.view_of(), mut st.rules)?
                 link_call(mut f, from, x, decl, imports, ns, types.view_of(), vars.view_of(), mut unk, mut st,
-                    model_tables, mut model_seen, mut model_counts)?
+                    model_tables, mut model_seen, mut model_counts, services, service_call)?
             }
         }
         emit_routes(mut f, fid, rows.view_of(), decl, imports, spans.view_of(), rules, mut seen_routes, mut used_routes, mut st)?
@@ -665,14 +676,15 @@ pub fn lean_run(dir: str) -> Stats
     let counts: Map<str, u64> = []
     let model_rules = model_rules()?
     let decl = declare_body(dir.clone(), mut f, plan.nodes.view_of(), mut unk, mods, hooks, model_rules.view_of(), mut counts)?
-    emit_services(mut f, dir.clone(), root.clone(), decl, mut counts)?
+    let services = emit_services(mut f, dir.clone(), root.clone(), decl, mut counts)?
+    let service_call = service_call_config()?
     let rules = route_rules()?
     let class_rules = class_rules()?
     let fields = field_rules()?
     let model_tables = apply_model_tables(mut f, decl, model_rules.view_of(), mut counts)?
     let seen_shared: Map<(u8, str), u32> = []
     let st = link_calls(dir.clone(), mut f, plan.nodes.view_of(), plan.paths.view_of(), decl, rules.view_of(),
-        class_rules.view_of(), fields.view_of(), model_tables, mut seen_shared, mut unk)?
+        class_rules.view_of(), fields.view_of(), model_tables, services, service_call, mut seen_shared, mut unk)?
     let route_counts: Map<str, u64> = []
     emit_routing(mut f, dir.clone(), root, decl, mut route_counts)?
     grafel.linkrules.merge_rules(mut st.rules, route_counts)

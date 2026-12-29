@@ -5,6 +5,60 @@ struct ServiceYaml {
     id: str, suffix: str, services_key: str, class_key: str, fact_key: str,
 }
 
+/// A call rule whose emit fact `service-call` names the static method that looks up a service id.
+pub struct ServiceCall { id: str, scope: str, method: str }
+
+pub fn service_call_config() -> ServiceCall needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let none = ServiceCall { id: "".clone(), scope: "".clone(), method: "".clone() }
+    if !std.sys.Fs.exists("rules/php")? { return none }
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list("rules/php")? {
+        if e.name != "library.json" && e.name.ends_with(".json") { names.push(e.name.clone()) }
+    }
+    names.sort()
+    for name in names {
+        let rules = grafel.rules.parse_rules(name.clone(), std.sys.Fs.read("rules/php/$name")?)?
+        for r in rules {
+            if r.call_type == "" || r.call_method == "" { continue }
+            for em in r.emit {
+                if em.fact == "service-call" {
+                    return ServiceCall { id: r.id.clone(), scope: r.call_type.clone(), method: r.call_method.clone() }
+                }
+            }
+        }
+    }
+    none
+}
+
+pub fn service_call_scope_ok(raw: str, method: str, imports: Map<str, str>, ns: str, decl: Decl, cfg: ServiceCall) -> bool {
+    if cfg.scope == "" || method != cfg.method { return false }
+    if decl.by_full.contains(cfg.scope.clone()) { return false }
+    resolve_name(raw.clone(), imports, ns) == cfg.scope
+}
+
+/// The project class of a member call receiver that is `Scope::method("service id")`.
+pub fn service_receiver_class(recv: [u8], imports: Map<str, str>, ns: str, decl: Decl,
+    services: Map<str, u32>, cfg: ServiceCall) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if cfg.scope == "" || recv.len() == 0 || recv[0] != 'K' { return .None }
+    let parts = grafel.wire.split(recv)?
+    if parts.len() < 3 { return .None }
+    let i0 = parts.at(0)
+    let i1 = parts.at(1)
+    let i2 = parts.at(2)
+    let raw_scope = text(recv[i0.from..i0.to].to_vec())
+    let called = text(recv[i1.from..i1.to].to_vec())
+    if !service_call_scope_ok(raw_scope, called, imports, ns, decl, cfg) { return .None }
+    let arg = recv[i2.from..i2.to]
+    if arg.len() == 0 { return .None }
+    let at: u64 = 0
+    let n = grafel.wire.get_uvarint(arg, mut at)?
+    if n == 0 || at >= arg.len() || arg[at] != 'S' { return .None }
+    at += 1
+    let sp = grafel.wire.get_str(arg, mut at)?
+    let id = text(arg[sp.from..sp.to].to_vec())
+    services.get_cloned(id)
+}
+
 priv fn service_yaml_config() -> Option<ServiceYaml> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
     if !std.sys.Fs.exists("rules/php")? { return .None }
     let names: Vec<str> = []
@@ -67,12 +121,12 @@ priv fn service_file(root: str, path: str, cfg: ServiceYaml, decl: Decl, mut by_
     }
 }
 
-/// Writes each service id as a fact on the project class named by `class`.
+/// Writes each service id as a fact on the project class named by `class`, and returns the mapping.
 pub fn emit_services(mut f: grafel.lean.Facts, dir: str, root: str, decl: Decl, mut counts: Map<str, u64>)
-    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
-    let cfg = match service_yaml_config()? { .Some(c) => c, .None => return }
-    let files = load_routing_files(dir, root.clone(), cfg.suffix.clone())?
+    -> Map<str, u32> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let by_id: Map<str, u32> = []
+    let cfg = match service_yaml_config()? { .Some(c) => c, .None => return by_id }
+    let files = load_routing_files(dir, root.clone(), cfg.suffix.clone())?
     for path in files {
         service_file(root.clone(), path, cfg.clone(), decl, mut by_id)?
     }
@@ -90,4 +144,5 @@ pub fn emit_services(mut f: grafel.lean.Facts, dir: str, root: str, decl: Decl, 
         }
     }
     put_facts(mut f, facts)
+    by_id
 }

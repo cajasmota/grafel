@@ -17,6 +17,11 @@ PageVariant -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :8
 PageVariant -MAPS_TO-> pages  :7
 PageVariant.php -IMPORTS-> outside ext:Drupal\Core\Entity\Annotation\ContentEntityType  :4
 PageVariant.php -IMPORTS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :5
+ServiceCalls.run -CALLS-> DrupalDemo.service  :10
+ServiceCalls.run -CALLS-> ShopCart.add  :6
+ServiceCalls.run -CALLS-> outside ?add  :9
+ServiceCalls.run -CALLS-> outside ?go  :7
+ServiceCalls.run -CALLS-> outside ?unknown  :8
 ShopController.save -IMPLEMENTS-> http:GET:/shop/{id}/save  :7
 ShopController.save -IMPLEMENTS-> http:POST:/shop/{id}/save  :7
 ShopController.show -IMPLEMENTS-> http:GET:/shop/{id}  :2
@@ -60,6 +65,7 @@ file EmptyTable.php  -:0  [Drupal\shop\Entity]
 file Page.php  -:0  [Drupal\shop\Entity]
 file PageVariant.php  -:0  [Drupal\shop\Entity]
 file PlainLookalike.php  -:0  [Drupal\shop\Entity]
+file ServiceCalls.php  -:0  [Drupal\shop]
 file ShopCart.php  -:0  [Drupal\shop]
 file ShopController.php  -:0  [Drupal\shop]
 file ShopForm.php  -:0  [Drupal\shop]
@@ -69,6 +75,10 @@ file shop.module  -:0
 file shop.php  -:0
 function Article.ignored  sites/all/modules/custom/shop/src/Entity/Article.php:20
 function AttrEntity.__construct  sites/all/modules/custom/shop/src/Entity/AttrEntity.php:12  [string]
+function DrupalDemo.go  sites/all/modules/custom/shop/ServiceCalls.php:16
+function DrupalDemo.service  sites/all/modules/custom/shop/ServiceCalls.php:15
+function DrupalDemo.unknown  sites/all/modules/custom/shop/ServiceCalls.php:17
+function ServiceCalls.run  sites/all/modules/custom/shop/ServiceCalls.php:5
 function ShopCart.add  sites/all/modules/custom/shop/ShopCart.php:5
 function ShopController.save  sites/all/modules/custom/shop/ShopController.php:6
 function ShopController.show  sites/all/modules/custom/shop/ShopController.php:5
@@ -90,6 +100,7 @@ type AnnotatedInterface  sites/all/modules/custom/shop/src/Entity/PlainLookalike
 type AnnotatedTrait  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:26
 type Article  sites/all/modules/custom/shop/src/Entity/Article.php:8
 type AttrEntity  sites/all/modules/custom/shop/src/Entity/AttrEntity.php:7
+type DrupalDemo  sites/all/modules/custom/shop/ServiceCalls.php:14
 type EmptyTable  sites/all/modules/custom/shop/src/Entity/EmptyTable.php:7
 type FalseDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:17
 type MisplacedDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:31
@@ -98,6 +109,7 @@ type NonLiteralTable  sites/all/modules/custom/shop/src/Entity/PlainLookalike.ph
 type Page  sites/all/modules/custom/shop/src/Entity/Page.php:12
 type PageVariant  sites/all/modules/custom/shop/src/Entity/PageVariant.php:7
 type PlainLookalike  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:8
+type ServiceCalls  sites/all/modules/custom/shop/ServiceCalls.php:4
 type ShopCart  sites/all/modules/custom/shop/ShopCart.php:4
 type ShopController  sites/all/modules/custom/shop/ShopController.php:4
 type ShopForm  sites/all/modules/custom/shop/ShopForm.php:4
