@@ -4,7 +4,7 @@ priv const NONE: u32 = 4294967295
 
 struct ImportRow { target: str, flags: str, alias: str, line: u32 }
 struct BaseRow { text: str, line: u32, file: u32 }
-struct FieldRow { name: str, typ: str, line: u32, file: u32, init: Vec<u8>, s: u32 }
+struct FieldRow { name: str, typ: str, line: u32, file: u32, init: Vec<u8>, s: u32, is_const: bool }
 struct MemberRow { form: str, name: str, ret: str, params: Vec<str>, pnames: Vec<str>, defaults: Vec<bool>, variadic: Vec<bool>, file: u32, s: u32, e: u32, l: u32, el: u32, node: u32 = 4294967295 }
 struct Ty {
     name: str
@@ -166,7 +166,7 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
                 let ty = owner_local(locals, x.s, x.e)
                 if ty != NONE {
                     let t = ty.to_u64()
-                    r.tys[t].fields.push(FieldRow { name: text(x.a), typ: text(x.b), line: x.l, file: fi, init: x.c.clone(), s: x.s })
+                    r.tys[t].fields.push(FieldRow { name: text(x.a), typ: text(x.b), line: x.l, file: fi, init: x.c.clone(), s: x.s, is_const: false })
                 }
             } else if x.k == 'M' {
                 let ty = owner_local(locals, x.s, x.e)
@@ -201,6 +201,17 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
                     r.tys[t].members.push(MemberRow { form, name: text(x.a), ret: text(x.b), params, pnames, defaults, variadic, file: fi,
                         s: x.s, e: x.e, l: x.l, el: x.el })
                 }
+            }
+        }
+        // Const markers come after the fields they mark.
+        for x in rows {
+            if x.k != 'K' || text(x.a) != "const" { continue }
+            let ty = owner_local(locals, x.s, x.e)
+            if ty == NONE { continue }
+            let t = ty.to_u64()
+            let nm = text(x.b)
+            for f in 0..r.tys[t].fields.len() {
+                if r.tys[t].fields[f].name == nm { r.tys[t].fields[f].is_const = true; break }
             }
         }
         let fns = ""

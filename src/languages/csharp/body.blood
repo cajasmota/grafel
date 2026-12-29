@@ -167,7 +167,7 @@ fn expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Vec
         if body != NONE && t.kind(body) != ids.block {
             return grafel.wire.op(76, [grafel.wire.dec(t.start(body).to_u64()), expr(t, src, ids, body, d + 1)])
         }
-        return b"?"
+        return grafel.wire.op(76, [grafel.wire.dec(t.start(n).to_u64()), b"?"])
     }
     if k == ids.string_literal {
         return grafel.wire.op('S', [grafel.syntax.unescape_bytes(string_value(t, src, ids, n))])

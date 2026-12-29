@@ -554,8 +554,11 @@ priv fn emit_field(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut
             if t.kind(d) != ids.variable_declarator { continue }
             let nm = simple_node(t, ids, t.child(d, ids.f_name))
             if nm == NONE { continue }
-            let init: Vec<u8> = if is_const { init_of(t, src, ids, d, nm) } else { [] }
+            let init: Vec<u8> = init_of(t, src, ids, d, nm)
             out.push(grafel.extract.common.mk('F', t, n, t.text(nm, src), ty.clone(), init))
+            if is_const {
+                out.push(row_at('K', t.start(n), t.end(n), t.line(n), t.end_line(n), b"const", t.text(nm, src), []))
+            }
             for e in t.named(d) {
                 if e != nm { walk_body(t, src, ids, e, t.end(n), mut out) }
             }

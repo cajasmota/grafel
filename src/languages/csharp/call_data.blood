@@ -27,6 +27,7 @@ fn const_field(r: R, mut w: W, at: u32, name: str, pos: u32, d: u32) -> Option<V
         let t = c.levels[i].t.to_u64()
         for f in 0..r.tys[t].fields.len() {
             if r.tys[t].fields[f].name != name { continue }
+            if !r.tys[t].fields[f].is_const { return .None }
             if r.tys[t].fields[f].init.len() == 0 { return .None }
             let init = r.tys[t].fields[f].init.clone()
             let s = r.tys[t].fields[f].s
