@@ -93,6 +93,8 @@ RepositoryService.allOther -CALLS-> OtherRepository.findAll  :27
 RepositoryService.allVets -CALLS-> VetRepository.findAll  :19
 RepositoryService.allVets -READS-> vets  :19
 RepositoryService.java -IMPORTS-> outside ext:java.util.List  :1
+StockItem -MAPS_TO-> stock_item  :5
+StockItem.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
 Vet -MAPS_TO-> vets  :6
 Vet.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
 Vet.java -IMPORTS-> outside ext:javax.persistence.Table  :1
@@ -118,6 +120,8 @@ field RepositoryService.ghosts: GhostByRepository  :5
 field RepositoryService.local: LocalRepository  :5
 field RepositoryService.other: OtherRepository  :5
 field RepositoryService.vets: VetRepository  :5
+field StockItem.id: Long  :5
+field StockItem.name: String  :5
 field Vet.id: Long  :6
 file Account.java  -:0  [com.example.shop.one]
 file Account.java  -:0  [com.example.shop.two]
@@ -140,6 +144,7 @@ file OrderService.java  -:0  [com.example.shop]
 file OtherRepository.java  -:0  [com.example.shop]
 file Repository.java  -:0  [com.example.shop.custom]
 file RepositoryService.java  -:0  [com.example.shop]
+file StockItem.java  -:0  [com.example.shop]
 file Vet.java  -:0  [com.example.shop]
 file VetRepository.java  -:0  [com.example.shop]
 function AccountQuery.all  com/example/shop/query/AccountQuery.java:8
@@ -194,8 +199,9 @@ table claim_audit  -:23  [spring-data-native-query-reads]
 table claim_log  -:23  [spring-data-native-query-reads]
 table shop_tenants  -:6  [jpa-table]
 table claims  -:6  [jpa-table]
-table customer  -:5  [jpa-entity-table]
+table customer  -:5  [spring-entity-table]
 table orders  -:6  [jpa-table]
+table stock_item  -:5  [spring-entity-table]
 table vets  -:6  [jpa-table]
 type Account  com/example/shop/one/Account.java:6
 type Account  com/example/shop/two/Account.java:6
@@ -218,5 +224,6 @@ type OrderService  com/example/shop/OrderService.java:5
 type OtherRepository  com/example/shop/OtherRepository.java:6
 type Repository  com/example/shop/custom/Repository.java:3
 type RepositoryService  com/example/shop/RepositoryService.java:5
+type StockItem  com/example/shop/StockItem.java:5
 type Vet  com/example/shop/Vet.java:6
 type VetRepository  com/example/shop/VetRepository.java:6

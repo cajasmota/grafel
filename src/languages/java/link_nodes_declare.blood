@@ -166,8 +166,23 @@ priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel
 {
     let path = grafel.extract.common.frame_rows(body, mut rows, mut spare)?
     let sees = grafel.linkrules.sees_from(all, f_imports(r, w.fi), f_stars(r, w.fi))
-    let own: Vec<grafel.rules.Rule> = if sees { grafel.linkrules.rules_of_file(all, f_imports(r, w.fi), f_stars(r, w.fi)) } else { [] }
-    let rules = if sees { own.view_of() } else { plain }
+    if sees {
+        let own = grafel.linkrules.rules_of_file(all, f_imports(r, w.fi), f_stars(r, w.fi))
+        let mine = rules_for_file(own, meta.ctx, w.fi)
+        lean_frame_rules(r, mut w, plan, mut rows, path, mine.view_of(), meta, mut o, mut st)?
+    } else {
+        let picked = if w.fi.to_u64() < meta.ctx.picked.len() { meta.ctx.picked[w.fi.to_u64()].clone() } else { "" }
+        match meta.rule_sets.get_view(picked) {
+            .Some(v) => lean_frame_rules(r, mut w, plan, mut rows, path, v.view_of(), meta, mut o, mut st)?,
+            .None => lean_frame_rules(r, mut w, plan, mut rows, path, plain, meta, mut o, mut st)?,
+        }
+    }
+}
+
+priv fn lean_frame_rules(r: R, mut w: W, plan: LPlan, mut rows: Vec<grafel.wire.Row>, path: str, rules: [grafel.rules.Rule], meta: Meta, mut o: grafel.linkout.LOut,
+    mut st: grafel.resolve.java.Stats)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
     rows.sort_by { a, b => a.s.cmp(b.s) }
     w.locals.clear()
     w.memo.clear()

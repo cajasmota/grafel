@@ -30,6 +30,32 @@ fn notes_at(r: R, fi: u32, s: u32, e: u32) -> Vec<grafel.emit.Note> fails { graf
     out
 }
 
+priv fn note_has_name(note: grafel.emit.Note) -> bool {
+    for i in 0..note.args.len() {
+        if note.args[i].0 != "name" { continue }
+        let e = note.args[i].1
+        if e.len() == 2 && e[0] == 'S' && e[1] == 0 { continue }
+        return true
+    }
+    false
+}
+
+/// The class annotations that count for class rules: an unnamed `@Table` gives no table and does not hide the fallback.
+priv fn class_notes_only(notes: [grafel.emit.Note]) -> Vec<grafel.emit.Note> {
+    let out: Vec<grafel.emit.Note> = []
+    for i in 0..notes.len() {
+        let n = notes[i].clone()
+        if n.name == "Table" && !note_has_name(n.clone()) { continue }
+        out.push(n)
+    }
+    out
+}
+
+priv fn class_notes_at(r: R, fi: u32, s: u32, e: u32) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {
+    let all = notes_at(r, fi, s, e)?
+    class_notes_only(all.view_of())
+}
+
 fn param_type_name(r: R, t: u32, m: u32, j: u64) -> str {
     if t == grafel.types.NONE || m == grafel.types.NONE { return "" }
     let x = m_row(r, t.to_u64(), m.to_u64())

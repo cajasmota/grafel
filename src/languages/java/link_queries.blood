@@ -90,8 +90,8 @@ priv fn named_query_tables(r: R, meta: Meta, fi: u32, name: str, write: bool) ->
         .None => .None,
     }
     let .Some(q) = found else {
-        let t = table_among(r, fi, meta.annotated, name)
-        if t == "" { t = table_among(r, fi, meta.tables, name) }
+        let t = table_among(r, fi, meta.annotated, meta.entities, name)
+        if t == "" { t = table_among(r, fi, meta.tables, meta.entities, name) }
         if t == "" { return .None }
         let one: Vec<str> = [t]
         return .Some(one)

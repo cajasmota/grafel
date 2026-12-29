@@ -1,0 +1,382 @@
+/// The build module of each Java file, and the spelling SQL scripts give tables, for the tables a Java file names.
+namespace grafel.resolve.jlean
+
+/// Per file its module folder (the nearest folder with a build file), for each module the manifest text and the
+/// imports, packages and star imports its files name, and each SQL table spelling by lower-case name.
+pub struct TableCtx {
+    modules: Vec<str>
+    module_text: Map<str, Vec<str>>
+    matches: Map<str, bool>
+    sql_names: Map<str, str>
+    picked: Vec<str>
+}
+
+/// A class rule whose `table` var takes the class's own name, and the module markers that choose it.
+pub struct Fallback { id: str, mode: str, modules: Vec<str> }
+
+fn dir_of(rel: str) -> str {
+    let i = rel.len()
+    while i > 0 {
+        i -= 1
+        if rel.byte(i) == '/' { return rel[0..i].clone() }
+    }
+    ""
+}
+
+fn is_manifest(name: str) -> bool {
+    let base = grafel.text.after_last(name.clone(), '/')
+    base == "pom.xml" || base == "build.gradle" || base == "build.gradle.kts"
+}
+
+fn find_at(s: str, sub: str) -> Option<u64> {
+    if sub == "" { return .Some(0) }
+    try { Option.Some(s.find(sub)?) } catch { NotFound => Option.None }
+}
+
+fn tag_block(body: str, tag: str) -> Option<str> {
+    let open = "<$tag>"
+    let close = "</$tag>"
+    let start = match find_at(body, open.clone()) {
+        .Some(i) => i + open.len(),
+        .None => return .None,
+    }
+    let rest = body[start..body.len()]
+    match find_at(rest, close) {
+        .Some(j) => .Some(rest[0..j].trim().clone()),
+        .None => .None,
+    }
+}
+
+fn without_parent(body: str) -> str {
+    let open = "<parent>"
+    let close = "</parent>"
+    let .Some(s) = find_at(body, open.clone()) else { return body.clone() }
+    let .Some(e) = find_at(body, close.clone()) else { return body.clone() }
+    let end = e + close.len()
+    if end > body.len() { return body.clone() }
+    let before = body[0..s].clone()
+    let after = body[end..body.len()].clone()
+    if before == "" { return after }
+    if after == "" { return before }
+    "$before\n$after"
+}
+
+fn pom_parent(d: str, pom_body: Map<str, str>) -> Option<str> {
+    let .Some(pom) = pom_body.get_cloned(d.clone()) else { return .None }
+    let .Some(parent) = tag_block(pom.clone(), "parent") else { return .None }
+    let has_rel = find_at(parent.clone(), "<relativePath").is_some()
+    let rel = match tag_block(parent.clone(), "relativePath") {
+        .Some(v) => v,
+        .None => "",
+    }
+    if has_rel {
+        if rel == "" { return .None }
+        let joined = grafel.types.join_path(d.clone(), rel)
+        let cand = if joined == "." { "" } else if grafel.text.after_last(joined.clone(), '/') == "pom.xml" { dir_of(joined) } else { joined }
+        if cand != d && pom_body.get_cloned(cand.clone()) is .Some(_) { return .Some(cand) }
+    } else {
+        let cand = dir_of(d.clone())
+        if cand != d && pom_body.get_cloned(cand.clone()) is .Some(_) { return .Some(cand) }
+    }
+    let want_art = match tag_block(parent.clone(), "artifactId") {
+        .Some(v) => v,
+        .None => "",
+    }
+    let want_group = match tag_block(parent.clone(), "groupId") {
+        .Some(v) => v,
+        .None => "",
+    }
+    if want_art == "" { return .None }
+    let found = ""
+    let count: u64 = 0
+    for k in pom_body.keys_view() {
+        let p = pom_body.get_cloned(k.clone()) ?? ""
+        if p == "" { continue }
+        let own = without_parent(p)
+        let art = match tag_block(own.clone(), "artifactId") {
+            .Some(v) => v,
+            .None => "",
+        }
+        if art != want_art { continue }
+        if want_group != "" {
+            let g = match tag_block(own, "groupId") {
+                .Some(v) => v,
+                .None => "",
+            }
+            if g != "" && g != want_group { continue }
+        }
+        found = k.clone()
+        count += 1
+    }
+    if count == 1 { .Some(found) } else { .None }
+}
+
+fn seed_text(m: str, manifest_body: Map<str, str>, pom_body: Map<str, str>) -> str {
+    let out = manifest_body.get_cloned(m.clone()) ?? ""
+    let seen: Map<str, bool> = []
+    seen.insert(m.clone(), true)
+    let cur = m.clone()
+    let hops: u64 = 0
+    while hops < 32 {
+        match pom_parent(cur.clone(), pom_body) {
+            .Some(p) => {
+                if seen.get_cloned(p.clone()) is .Some(_) { break }
+                seen.insert(p.clone(), true)
+                let body = pom_body.get_cloned(p.clone()) ?? ""
+                if body != "" {
+                    out = if out == "" { body } else { "$out\n$body" }
+                }
+                cur = p
+                hops += 1
+            }
+            .None => break,
+        }
+    }
+    out
+}
+
+fn run_names(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let parent = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => "" }
+    if parent == "" { return [] }
+    try {
+        let (n, _, _, _) = grafel.files.get("$parent/files.run")?
+        n
+    } catch {
+        std.sys.IoError { .. } => [],
+        grafel.wire.Corrupt { .. } => [],
+    }
+}
+
+fn read_root(dir: str) -> str needs { std.sys.Fs } {
+    try { text(std.sys.Fs.read("$dir/src.path")?.view_of()).trim().clone() } catch { std.sys.IoError { .. } => "" }
+}
+
+fn read_text(path: str) -> str needs { std.sys.Fs } {
+    try { text(std.sys.Fs.read(path)?.view_of()) } catch { std.sys.IoError { .. } => "" }
+}
+
+fn module_of(path: str, dirs: [str]) -> str {
+    let best = ""
+    let blen: u64 = 0
+    for d in dirs {
+        if d == "" { continue }
+        if path.starts_with(d.clone()) && path.len() > d.len() && path.byte(d.len()) == '/' && d.len() > blen {
+            best = d.clone()
+            blen = d.len()
+        }
+    }
+    best
+}
+
+fn add_token(mut m: Map<str, Vec<str>>, key: str, token: str) {
+    if m.modify(key.clone(), { v => v.push(token.clone()) }) { return }
+    let one: Vec<str> = [token.clone()]
+    m.insert(key.clone(), one)
+}
+
+fn add_sql_name(raw: str, mut names: Map<str, str>) {
+    let name = grafel.text.after_last(raw.clone(), '.')
+    if name == "" { return }
+    let key = grafel.syntax.ascii_lower(name.clone())
+    if names.get_cloned(key.clone()) is .None { names.insert(key, name) }
+}
+
+fn sql_script_names(text: str, mut names: Map<str, str>) {
+    for p in grafel.documents.sql_script(text) {
+        add_sql_name(p.name.clone(), mut names)
+        for u in p.uses { add_sql_name(u.table.clone(), mut names) }
+    }
+}
+
+/// Reads the build files and SQL scripts of the run (none when the index has no run list), then the files' imports.
+pub fn table_ctx(dir: str, r: R) -> TableCtx needs { std.sys.Fs } {
+    let root = read_root(dir)
+    let names = run_names(dir)
+    let dirs: Vec<str> = []
+    let manifest_body: Map<str, str> = []
+    let pom_body: Map<str, str> = []
+    for rel in names.clone() {
+        if !is_manifest(rel.clone()) { continue }
+        let d = dir_of(rel.clone())
+        if !dirs.contains(d.clone()) { dirs.push(d.clone()) }
+        let full = if root == "" { rel.clone() } else { "$root/$rel" }
+        let body = read_text(full)
+        if body != "" {
+            let old = manifest_body.get_cloned(d.clone()) ?? ""
+            manifest_body.insert(d.clone(), "$old
+$body")
+            if grafel.text.after_last(rel.clone(), '/') == "pom.xml" {
+                pom_body.insert(d, body)
+            }
+        }
+    }
+    let modules: Vec<str> = []
+    for fi in 0..r.files.len() {
+        modules.push(module_of(f_path(r, fi.to_u32()), dirs.view_of()))
+    }
+    let module_text: Map<str, Vec<str>> = []
+    let seeded: Map<str, bool> = []
+    for fi in 0..r.files.len() {
+        let m = modules[fi]
+        if seeded.get_cloned(m.clone()) is .None {
+            seeded.insert(m.clone(), true)
+            let body = seed_text(m.clone(), manifest_body, pom_body)
+            if body != "" { add_token(mut module_text, m.clone(), body) }
+        }
+        let file = fi.to_u32()
+        for q in f_imports(r, file) { add_token(mut module_text, m.clone(), q) }
+        for q in f_stars(r, file) { add_token(mut module_text, m.clone(), q) }
+        let pkg = f_pkg(r, file)
+        if pkg != "" { add_token(mut module_text, m.clone(), pkg) }
+    }
+    let sql_names: Map<str, str> = []
+    for rel in names {
+        if !rel.ends_with(".sql") { continue }
+        let full = if root == "" { rel.clone() } else { "$root/$rel" }
+        let body = read_text(full)
+        if body != "" { sql_script_names(body, mut sql_names) }
+    }
+    TableCtx { modules, module_text, matches: [], sql_names, picked: [] }
+}
+
+pub fn module_has(mut ctx: TableCtx, fi: u32, marker: str) -> bool {
+    let l = ctx.modules.len()
+    if fi.to_u64() >= l { return false }
+    let mod = ctx.modules[fi.to_u64()]
+    let key = "$mod\n$marker"
+    match ctx.matches.get_cloned(key.clone()) {
+        .Some(v) => return v,
+        .None => {}
+    }
+    let hit = match ctx.module_text.get_view(mod) {
+        .Some(tokens) => {
+            let found = false
+            for t in tokens { if t.contains(marker.clone()) { found = true } }
+            found
+        }
+        .None => false,
+    }
+    ctx.matches.insert(key, hit)
+    hit
+}
+
+fn fallback_of(rule: grafel.rules.Rule) -> Option<Fallback> {
+    if rule.on != "class" || rule.implements.len() != 0 { return .None }
+    for v in rule.vars {
+        if v.self_mode != "" {
+            return .Some(Fallback { id: rule.id.clone(), mode: v.self_mode.clone(), modules: rule.modules.clone() })
+        }
+    }
+    .None
+}
+
+pub fn fallbacks(rules: [grafel.rules.Rule]) -> Vec<Fallback> {
+    let out: Vec<Fallback> = []
+    for ru in rules {
+        match fallback_of(ru) {
+            .Some(f) => out.push(f),
+            .None => {}
+        }
+    }
+    out.sort_by { a, b => a.id.cmp(b.id) }
+    out
+}
+
+fn fallback_matches(f: Fallback, mut ctx: TableCtx, fi: u32) -> bool {
+    for m in f.modules {
+        if module_has(mut ctx, fi, m) { return true }
+    }
+    false
+}
+
+pub fn pick_fallback(fbs: [Fallback], mut ctx: TableCtx, fi: u32) -> Option<Fallback> {
+    let def: Option<Fallback> = .None
+    let chosen: Option<Fallback> = .None
+    for f in fbs {
+        if f.modules.len() == 0 {
+            if def is .None { def = .Some(f.clone()) }
+        } else if chosen is .None && fallback_matches(f, mut ctx, fi) {
+            chosen = .Some(f.clone())
+        }
+    }
+    match chosen { .Some(c) => .Some(c), .None => def }
+}
+
+/// The chosen fallback rule id of each file, empty when none applies: computed once before the workers.
+pub fn choose_fallbacks(mut ctx: TableCtx, rules: [grafel.rules.Rule], n: u64) -> Vec<str> {
+    let fbs = fallbacks(rules)
+    let out: Vec<str> = []
+    for fi in 0..n {
+        match pick_fallback(fbs.view_of(), mut ctx, fi.to_u32()) {
+            .Some(p) => out.push(p.id.clone()),
+            .None => out.push(""),
+        }
+    }
+    out
+}
+
+/// The plain rules once per chosen fallback id, so a file with no imported module rules borrows its list.
+pub fn rule_sets(rules: [grafel.rules.Rule], ctx: TableCtx) -> Map<str, Vec<grafel.rules.Rule>> {
+    let base = grafel.linkrules.plain_rules(rules)
+    let keys: Vec<str> = []
+    for id in ctx.picked {
+        if !keys.contains(id.clone()) { keys.push(id.clone()) }
+    }
+    if !keys.contains("") { keys.push("") }
+    let out: Map<str, Vec<grafel.rules.Rule>> = []
+    for k in keys {
+        let one: Vec<grafel.rules.Rule> = []
+        for ru in base {
+            match fallback_of(ru) {
+                .Some(f) => if f.id == k { one.push(ru.clone()) },
+                .None => one.push(ru.clone()),
+            }
+        }
+        out.insert(k.clone(), one.clone())
+    }
+    out
+}
+
+/// The rules one file uses: the fallback class rule of its module, and all other rules.
+pub fn rules_for_file(move rules: Vec<grafel.rules.Rule>, ctx: TableCtx, fi: u32) -> Vec<grafel.rules.Rule> {
+    let picked = if fi.to_u64() < ctx.picked.len() { ctx.picked[fi.to_u64()].clone() } else { "" }
+    let out: Vec<grafel.rules.Rule> = []
+    for ru in move rules {
+        match fallback_of(ru) {
+            .Some(f) => {
+                if f.id == picked { out.push(move ru) }
+            }
+            .None => out.push(move ru),
+        }
+    }
+    out
+}
+
+/// The spelling a SQL script gives this table when they differ only in case, else the name itself.
+pub fn table_name_of(ctx: TableCtx, name: str) -> str {
+    let key = grafel.syntax.ascii_lower(name.clone())
+    match ctx.sql_names.get_cloned(key) {
+        .Some(s) => s,
+        .None => name.clone(),
+    }
+}
+
+pub fn fix_applied(ctx: TableCtx, mut a: grafel.linkrules.Applied) {
+    for i in 0..a.ents.len() {
+        if a.ents[i].kind == 9 { a.ents[i].name = table_name_of(ctx, a.ents[i].name.clone()) }
+    }
+}
+
+/// The constant `name` argument of an annotation, or empty.
+pub fn annotation_name(r: R, w: W, note: grafel.emit.Note, pos: u32) -> str fails { grafel.wire.Corrupt } {
+    for i in 0..note.args.len() {
+        if note.args[i].0 != "name" { continue }
+        let wt = empty_w()
+        wt.fi = w.fi
+        let got = consts(r, mut wt, note.args[i].1, pos, false, 0)?
+        if got is .Some(v) {
+            if v.len() > 0 && v[0] != "" { return v[0].clone() }
+        }
+    }
+    ""
+}

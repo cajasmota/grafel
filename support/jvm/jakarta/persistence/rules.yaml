@@ -10,7 +10,15 @@
   on: class
   annotations: {Entity: {}}
   class_none: [Table]
-  vars: {table: {self: snake}}
+  vars: {table: {self: name}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: MAPS_TO}
+
+- id: jpa-join-table
+  on: field
+  class_any: [Entity]
+  annotations: {JoinTable: {}}
+  vars: {table: {args: [name]}}
   emit:
     - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: MAPS_TO}
 

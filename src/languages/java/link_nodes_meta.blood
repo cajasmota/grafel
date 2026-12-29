@@ -25,7 +25,7 @@ priv fn self_table_name(rule: grafel.rules.Rule, simple: str) -> str {
     out
 }
 
-priv fn rule_tables(r: R, rules: [grafel.rules.Rule], mut tables: Map<u32, TableRef>, mut annotated: Map<u32, TableRef>) fails { grafel.wire.Corrupt } {
+priv fn rule_tables(r: R, rules: [grafel.rules.Rule], mut ctx: TableCtx, mut tables: Map<u32, TableRef>, mut annotated: Map<u32, TableRef>) fails { grafel.wire.Corrupt } {
     for fi in 0..r.files.len() {
         let f = r.files[fi]
         let nty = f.nty.to_u64()
@@ -33,12 +33,19 @@ priv fn rule_tables(r: R, rules: [grafel.rules.Rule], mut tables: Map<u32, Table
             let t = (f.ty.to_u64() + j).to_u32()
             let x = r.types[t.to_u64()]
             if x.simple == 0 || tables.get_cloned(t) is .Some(_) { continue }
-            let class_notes = notes_at(r, fi.to_u32(), x.s, x.e)?
+            let class_notes = class_notes_at(r, fi.to_u32(), x.s, x.e)?
             let class_name = get(r.texts, x.simple)
             let class_names = super_names(r, t)
             for ri in 0..rules.len() {
                 let ru = rules[ri]
                 if ru.on != "class" || ru.implements.len() == 0 { continue }
+                if ru.modules.len() > 0 {
+                    let ok = false
+                    for m in ru.modules {
+                        if module_has(mut ctx, fi.to_u32(), m) { ok = true }
+                    }
+                    if !ok { continue }
+                }
                 if ru.triggers.len() > 0 {
                     let has = false
                     for ni in 0..class_notes.len() {
@@ -49,7 +56,7 @@ priv fn rule_tables(r: R, rules: [grafel.rules.Rule], mut tables: Map<u32, Table
                 if !grafel.linkrules.class_ok(ru, class_notes.view_of(), class_names.view_of(), class_name.clone()) { continue }
                 let name = self_table_name(ru, class_name.clone())
                 if name == "" { continue }
-                let tr = TableRef { name: grafel.linkrules.table_plain(name), rule: ru.id.clone(), line: x.l }
+                let tr = TableRef { name: table_name_of(ctx, grafel.linkrules.table_plain(name)), rule: ru.id.clone(), line: x.l }
                 if tables.get_cloned(t) is .None { tables.insert(t, tr.clone()) }
                 if annotated.get_cloned(t) is .None { annotated.insert(t, tr) }
                 break
@@ -67,8 +74,9 @@ fn table_of_type(r: R, meta: Meta, t: grafel.types.Typ) -> str {
     ""
 }
 
-priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> Meta fails { grafel.wire.Corrupt } {
-    let meta = Meta { tables: [], annotated: [], queries: [], modifying: [], repos: [], repo_ids: [], writes: [], mod_anns: [], table_rule: "", fallback_rule: "", fallback_mode: "" }
+priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut ctx: TableCtx, mut counts: Map<str, u64>) -> Meta fails { grafel.wire.Corrupt } {
+    let meta = Meta { tables: [], annotated: [], entities: [], queries: [], modifying: [], repos: [], repo_ids: [], writes: [], mod_anns: [], table_rule: "", ctx: ctx.clone(), rule_sets: rule_sets(rules, ctx) }
+    let fbs = fallbacks(rules)
     for i in 0..rules.len() {
         let ru = rules[i]
         if ru.on == "call" {
@@ -84,14 +92,6 @@ priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) 
                     if ru.triggers[j].annotation == "Table" { meta.table_rule = ru.id.clone() }
                 }
             }
-            if meta.fallback_rule == "" {
-                for j in 0..ru.vars.len() {
-                    if ru.vars[j].self_mode != "" && ru.implements.len() == 0 {
-                        meta.fallback_rule = ru.id.clone()
-                        meta.fallback_mode = ru.vars[j].self_mode.clone()
-                    }
-                }
-            }
         }
     }
     for fi in 0..r.files.len() {
@@ -100,7 +100,8 @@ priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) 
         let has_e: Vec<bool> = []
         let has_t: Vec<bool> = []
         let tnames: Vec<str> = []
-        for _ in 0..nty { has_e.push(false); has_t.push(false); tnames.push("") }
+        let enames: Vec<str> = []
+        for _ in 0..nty { has_e.push(false); has_t.push(false); tnames.push(""); enames.push("") }
         let notes = r.notes[fi]
         for ni in 0..notes.len() {
             let row = notes[ni].clone()
@@ -114,16 +115,17 @@ priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) 
             if class_at is .Some(j) {
                 if ann == "Entity" {
                     has_e[j] = true
-                } else if ann == "Table" {
-                    has_t[j] = true
                     let n = note_of_row(row.clone())?
-                    for a in 0..n.args.len() {
-                        if n.args[a].0 == "name" {
-                            let wt = empty_w()
-                            wt.fi = fi.to_u32()
-                            let got = consts(r, mut wt, n.args[a].1, row.s, false, 0)?
-                            if got is .Some(v) { if v.len() > 0 { tnames[j] = v[0].clone() } }
-                        }
+                    let wt = empty_w()
+                    wt.fi = fi.to_u32()
+                    enames[j] = annotation_name(r, wt, n, row.s)?
+                } else if ann == "Table" {
+                    let n = note_of_row(row.clone())?
+                    if note_has_name(n.clone()) {
+                        has_t[j] = true
+                        let wt = empty_w()
+                        wt.fi = fi.to_u32()
+                        tnames[j] = annotation_name(r, wt, n, row.s)?
                     }
                 }
             } else {
@@ -142,24 +144,35 @@ priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) 
                 }
             }
         }
+        let picked = pick_fallback(fbs.view_of(), mut ctx, fi.to_u32())
         for j in 0..nty {
             if !has_e[j] { continue }
             let t = (f.ty.to_u64() + j).to_u32()
             let line = r.types[t.to_u64()].l
+            let ent = if enames[j] != "" { enames[j].clone() } else { get(r.texts, r.types[t.to_u64()].simple) }
+            meta.entities.insert(t, ent)
             if has_t[j] {
                 if meta.table_rule != "" && tnames[j] != "" {
-                    meta.tables.insert(t, TableRef { name: grafel.linkrules.table_plain(tnames[j].clone()), rule: meta.table_rule.clone(), line })
+                    let plain = grafel.linkrules.table_plain(tnames[j].clone())
+                    meta.tables.insert(t, TableRef { name: table_name_of(ctx, plain), rule: meta.table_rule.clone(), line })
                 }
-            } else if meta.fallback_rule != "" {
-                let simple = get(r.texts, r.types[t.to_u64()].simple)
-                let name = if meta.fallback_mode == "snake" { grafel.extract.common.snake_name(simple) } else { simple }
-                meta.tables.insert(t, TableRef { name: name, rule: meta.fallback_rule.clone(), line })
+            } else {
+                match picked {
+                    .Some(fb) => {
+                        let simple = get(r.texts, r.types[t.to_u64()].simple)
+                        let base = if enames[j] != "" { enames[j].clone() } else { simple }
+                        let named = if fb.mode == "snake" { grafel.extract.common.snake_name(base) } else { base }
+                        let name = table_name_of(ctx, grafel.linkrules.table_plain(named))
+                        meta.tables.insert(t, TableRef { name, rule: fb.id.clone(), line })
+                    }
+                    .None => {}
+                }
             }
         }
     }
     meta.queries = collect_queries(r, rules, mut counts)?
     meta.annotated = annotated_tables(r, rules)?
-    rule_tables(r, rules, mut meta.tables, mut meta.annotated)?
+    rule_tables(r, rules, mut ctx, mut meta.tables, mut meta.annotated)?
     meta
 }
 
@@ -251,16 +264,18 @@ priv fn jpql_hit(r: R, hits: [u32], fq: str) -> u32 {
 
 /// The table of the entity class a JPQL name means in this file, or empty.
 priv fn jpql_table(r: R, meta: Meta, fi: u32, name: str) -> str {
-    table_among(r, fi, meta.tables, name)
+    table_among(r, fi, meta.tables, meta.entities, name)
 }
 
 /// The table, among `tables`, of the class that `name` means in this file, or empty.
-priv fn table_among(r: R, fi: u32, tables: Map<u32, TableRef>, name: str) -> str {
-    let id = find_str(r.texts, name)
-    if id == grafel.types.NONE { return "" }
+priv fn table_among(r: R, fi: u32, tables: Map<u32, TableRef>, entities: Map<u32, str>, name: str) -> str {
     let hits: Vec<u32> = []
     for k in tables.keys_view() {
-        if r.types[k.to_u64()].simple == id { hits.push(k) }
+        let hit = match entities.get_view(k) {
+            .Some(e) => e == name,
+            .None => get(r.texts, r.types[k.to_u64()].simple) == name,
+        }
+        if hit { hits.push(k) }
     }
     if hits.len() == 0 { return "" }
     let chosen: u32 = grafel.types.NONE

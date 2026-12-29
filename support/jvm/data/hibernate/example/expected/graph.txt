@@ -1,34 +1,34 @@
-Fruit -MAPS_TO-> fruit  :7
+Fruit -MAPS_TO-> Fruit  :7
 Fruit.java -IMPORTS-> outside ext:jakarta.persistence.Entity  :1
 Fruit.java -IMPORTS-> outside ext:jakarta.persistence.Id  :1
 Fruit.java -IMPORTS-> outside ext:jakarta.persistence.NamedQuery  :1
 FruitService.add -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.Session.persist  :24
 FruitService.add -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withTransaction  :24
-FruitService.add -WRITES-> fruit  :24
+FruitService.add -WRITES-> Fruit  :24
 FruitService.criteria -CALLS-> outside ext:io.smallrye.mutiny.Uni.getResultList  :62
 FruitService.criteria -CALLS-> outside ext:jakarta.persistence.criteria.CriteriaQuery.from  :61
 FruitService.criteria -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.getCriteriaBuilder  :60
 FruitService.criteria -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withStatelessSession  :62
 FruitService.criteria -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.StatelessSession.createQuery  :62
-FruitService.criteria -READS-> fruit  :62
+FruitService.criteria -READS-> Fruit  :62
 FruitService.deleteStateless -CALLS-> outside ext:io.smallrye.mutiny.Uni.call  :40
 FruitService.deleteStateless -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withStatelessSession  :40
 FruitService.deleteStateless -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.StatelessSession.delete  :40
 FruitService.deleteStateless -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.StatelessSession.find  :40
-FruitService.deleteStateless -READS-> fruit  :40
-FruitService.deleteStateless -WRITES-> fruit  :40
+FruitService.deleteStateless -READS-> Fruit  :40
+FruitService.deleteStateless -WRITES-> Fruit  :40
 FruitService.get -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.Session.find  :16
 FruitService.get -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withTransaction  :16
-FruitService.get -READS-> fruit  :16
+FruitService.get -READS-> Fruit  :16
 FruitService.getStateless -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withStatelessSession  :44
 FruitService.getStateless -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.StatelessSession.get  :44
-FruitService.getStateless -READS-> fruit  :44
+FruitService.getStateless -READS-> Fruit  :44
 FruitService.getWithSession -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.Session.find  :20
 FruitService.getWithSession -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withSession  :20
-FruitService.getWithSession -READS-> fruit  :20
+FruitService.getWithSession -READS-> Fruit  :20
 FruitService.insert -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withStatelessSession  :28
 FruitService.insert -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.StatelessSession.insert  :28
-FruitService.insert -WRITES-> fruit  :28
+FruitService.insert -WRITES-> Fruit  :28
 FruitService.java -IMPORTS-> outside ext:io.smallrye.mutiny.Uni  :1
 FruitService.java -IMPORTS-> outside ext:jakarta.persistence.criteria.CriteriaQuery  :1
 FruitService.java -IMPORTS-> outside ext:java.util.List  :1
@@ -38,35 +38,35 @@ FruitService.lookalike -CALLS-> Session.persist  :75
 FruitService.named -CALLS-> outside ext:io.smallrye.mutiny.Uni.getResultList  :56
 FruitService.named -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.Session.createNamedQuery  :56
 FruitService.named -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withSession  :56
-FruitService.named -READS-> fruit  :56
+FruitService.named -READS-> Fruit  :56
 FruitService.nestedLambda -CALLS-> outside ext:io.smallrye.mutiny.Uni.invoke  :66
 FruitService.nestedLambda -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.Session.find  :66
 FruitService.nestedLambda -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.Session.remove  :66
 FruitService.nestedLambda -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withSession  :66
-FruitService.nestedLambda -READS-> fruit  :66
-FruitService.nestedLambda -WRITES-> fruit  :66
+FruitService.nestedLambda -READS-> Fruit  :66
+FruitService.nestedLambda -WRITES-> Fruit  :66
 FruitService.querySession -CALLS-> outside ext:io.smallrye.mutiny.Uni.getResultList  :48
 FruitService.querySession -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.Session.createQuery  :48
 FruitService.querySession -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withSession  :48
-FruitService.querySession -READS-> fruit  :48
+FruitService.querySession -READS-> Fruit  :48
 FruitService.queryStateless -CALLS-> outside ext:io.smallrye.mutiny.Uni.getResultList  :52
 FruitService.queryStateless -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withStatelessSession  :52
 FruitService.queryStateless -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.StatelessSession.createQuery  :52
-FruitService.queryStateless -READS-> fruit  :52
+FruitService.queryStateless -READS-> Fruit  :52
 FruitService.removeTransient -CALLS-> outside ext:io.smallrye.mutiny.Uni.call  :32
 FruitService.removeTransient -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.Session.find  :32
 FruitService.removeTransient -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.Session.remove  :32
 FruitService.removeTransient -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withTransaction  :32
-FruitService.removeTransient -READS-> fruit  :32
-FruitService.removeTransient -WRITES-> fruit  :32
+FruitService.removeTransient -READS-> Fruit  :32
+FruitService.removeTransient -WRITES-> Fruit  :32
 FruitService.unknown -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.Session.find  :70
 FruitService.unknown -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withSession  :70
 FruitService.updateStateless -CALLS-> outside ext:io.smallrye.mutiny.Uni.call  :36
 FruitService.updateStateless -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.SessionFactory.withStatelessSession  :36
 FruitService.updateStateless -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.StatelessSession.find  :36
 FruitService.updateStateless -CALLS-> outside ext:org.hibernate.reactive.mutiny.Mutiny.StatelessSession.update  :36
-FruitService.updateStateless -READS-> fruit  :36
-FruitService.updateStateless -WRITES-> fruit  :36
+FruitService.updateStateless -READS-> Fruit  :36
+FruitService.updateStateless -WRITES-> Fruit  :36
 fact FruitService.criteria calls left out = 1
 field Fruit.id: Long  :7
 field FruitService.fake: Session  :11
@@ -96,7 +96,7 @@ function Session.insert  com/example/hibernate/Session.java:7  [Object]
 function Session.persist  com/example/hibernate/Session.java:5  [Object]
 function Session.remove  com/example/hibernate/Session.java:6  [Object]
 function Session.update  com/example/hibernate/Session.java:8  [Object]
-table fruit  -:7  [jpa-entity-table]
+table Fruit  -:7  [jpa-entity-table]
 type Fruit  com/example/hibernate/Fruit.java:7
 type FruitService  com/example/hibernate/FruitService.java:11
 type Plain  com/example/hibernate/Plain.java:3

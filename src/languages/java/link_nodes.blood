@@ -16,8 +16,7 @@ priv struct LPlan { file: Vec<u32>, typ: Vec<u32>, method: Vec<Vec<u32>> }
 
 priv struct TableRef { name: str, rule: str, line: u32 }
 
-priv struct Meta { tables: Map<u32, TableRef>, annotated: Map<u32, TableRef>, queries: Map<str, Vec<QueryText>>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, fallback_rule: str, fallback_mode: str }
-
+priv struct Meta { tables: Map<u32, TableRef>, annotated: Map<u32, TableRef>, entities: Map<u32, str>, queries: Map<str, Vec<QueryText>>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, ctx: TableCtx, rule_sets: Map<str, Vec<grafel.rules.Rule>> }
 priv enum Fault { Fine, Io { path: str, kind: std.sys.IoKind }, Bad { at: u64 }, Refused { why: str } }
 
 priv const WORKERS: u64 = 3
@@ -167,7 +166,10 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let unk = grafel.lean.unknowns_new()
     let counts: Map<str, u64> = []
     let plan = lean_declare(mut r, mut w, file_form, rules, mut sw, mut unk, mut counts)?
-    let meta = build_meta(r, rules, mut counts)?
+    let ctx = table_ctx(dir, r)
+    let picked = choose_fallbacks(mut ctx, rules, r.files.len())
+    ctx.picked = picked
+    let meta = build_meta(r, rules, mut ctx, mut counts)?
     let facts = "$dir/syntax.facts"
     let st = no_stats()
     st.rules = counts

@@ -74,6 +74,13 @@ fn constant_field(r: R, mut w: W, name: str, pos: u32) -> Option<FieldAt> {
     if imp is .Some(q) {
         let id = pick_fq(r, q, w.fi)
         if id != grafel.types.NONE { return field(r, mut w, grafel.types.project(id, []), name) }
+        return .None
+    }
+    for q in f_wild_static(r, w.fi) {
+        let id = pick_fq(r, q, w.fi)
+        if id != grafel.types.NONE {
+            if field(r, mut w, grafel.types.project(id, []), name) is .Some(f) { return .Some(f) }
+        }
     }
     .None
 }

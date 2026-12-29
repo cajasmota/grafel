@@ -134,7 +134,7 @@ priv fn facts_of(r: R, mut w: W, rules: [grafel.rules.Rule], fi: u32, kind: str,
         de = mr.e
     }
     let decl_notes = notes_at(r, fi, ds, de)?
-    let class_notes = notes_at(r, fi, t_at(r, t).s, t_at(r, t).e)?
+    let class_notes = class_notes_at(r, fi, t_at(r, t).s, t_at(r, t).e)?
     let class_names = super_names(r, t)
     let class_name = get(r.texts, r.types[t.to_u64()].simple)
     let pos = ds
@@ -173,6 +173,7 @@ priv fn apply_call_rules(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule]
     let fi = w.fi
     let asks = JavaAsks { r, meta, fi, pos, plan }
     let applied = grafel.linkrules.apply_call_data(rules, data, asks, mut counts)?
+    fix_applied(meta.ctx, mut applied)
     grafel.linkout.apply_applied(mut o, applied)
 }
 
@@ -314,7 +315,8 @@ priv fn lean_class_rules(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule]
         let simple = get(r.texts, x.simple)
         let class_names = super_names(r, t)
         let class_key = grafel.resolve.java.range_key(x.s, x.e)
-        let class_notes: Vec<grafel.emit.Note> = on.get_cloned(class_key) ?? []
+        let all_class_notes: Vec<grafel.emit.Note> = on.get_cloned(class_key) ?? []
+        let class_notes = class_notes_only(all_class_notes.view_of())
         for ri in 0..rules.len() {
             let ru = rules[ri]
             if ru.on != "class" || ru.triggers.len() != 0 { continue }
@@ -336,6 +338,7 @@ priv fn lean_class_rules(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule]
             let shaped = grafel.resolve.java.shape_result(shape, ready, move applied,
                 { e, en, take => try { consts(r, mut w, e, x.s, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } }, mut counts)
             if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+            fix_applied(meta.ctx, mut shaped)
             let _ = grafel.linkout.apply_applied(mut o, shaped)
         }
     }
@@ -398,12 +401,18 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
         }
     }
     let class_key = grafel.resolve.java.range_key(r.types[i].s, r.types[i].e)
-    let class_notes: Vec<grafel.emit.Note> = on.get_cloned(class_key) ?? []
+    let all_class_notes: Vec<grafel.emit.Note> = on.get_cloned(class_key) ?? []
+    let class_notes = class_notes_only(all_class_notes.view_of())
     let mine: Vec<grafel.emit.Note> = on.get_cloned(grafel.resolve.java.range_key(note.s, note.e)) ?? []
     let pos = note.s
     let self_name = ""
-    if kind == "class" { self_name = get(r.texts, r.types[i].simple) }
-    else if kind == "method" {
+    if kind == "class" {
+        self_name = get(r.texts, r.types[i].simple)
+        if note.name == "Entity" {
+            let named = annotation_name(r, w, note.clone(), pos)?
+            if named != "" { self_name = named }
+        }
+    } else if kind == "method" {
         for m in 0..m_count(r, i) {
             let x = m_row(r, i, m)
             if x.s == note.s && x.e == note.e { self_name = get(r.texts, x.name) }
@@ -440,6 +449,7 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     let shaped = grafel.resolve.java.shape_result(shape, ready, move applied,
         { e, en, take => try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } }, mut counts);
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    fix_applied(meta.ctx, mut shaped)
     let _ = grafel.linkout.apply_applied(mut o, shaped)
     let _ = path
     if kind != "field" || !has_field_type { return 0 }

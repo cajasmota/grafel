@@ -1,6 +1,6 @@
 [
   {"language": "typescript", "names": ["tsconfig.json", "package.json", "next.config.*", ".env", ".env.*"], "endings": [".prisma"]},
-  {"language": "java", "names": ["application.yml", "application.yaml", "application.properties", "application-*.yml", "application-*.properties"]},
+  {"language": "java", "names": ["application.yml", "application.yaml", "application.properties", "application-*.yml", "application-*.properties", "pom.xml", "build.gradle", "build.gradle.kts"], "endings": [".sql"]},
   {"language": "python", "names": ["pyproject.toml", "setup.cfg"]},
   {"language": "go", "names": ["go.mod"]},
   {"language": "csharp", "names": ["appsettings.json"]}

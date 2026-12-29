@@ -1,3 +1,13 @@
+# Spring Boot gives an entity without @Table its name in snake case.
+- id: spring-entity-table
+  on: class
+  modules: [org.springframework]
+  annotations: {Entity: {}}
+  class_none: [Table]
+  vars: {table: {self: snake}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: MAPS_TO}
+
 - id: spring-data-repository
   on: call
   annotations: {Modifying: {}}

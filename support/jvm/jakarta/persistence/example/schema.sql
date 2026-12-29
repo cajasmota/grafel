@@ -1,0 +1,4 @@
+CREATE TABLE Greeting (
+    id INTEGER PRIMARY KEY
+);
+INSERT INTO Greeting (id) VALUES (1);
