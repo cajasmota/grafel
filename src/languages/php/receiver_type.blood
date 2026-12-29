@@ -73,6 +73,29 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
             .None => return .None,
         }
     }
+    if recv[0] == 'K' {
+        let kp = grafel.wire.split(recv)?
+        if kp.len() < 2 { return .None }
+        let raw_scope = text(recv[kp.at(0).from..kp.at(0).to].to_vec())
+        if grafel.syntax.ascii_lower(raw_scope) != "parent" { return .None }
+        let method = text(recv[kp.at(1).from..kp.at(1).to].to_vec())
+        let base: u32 = match parent_base(types, pos, decl) {
+            .Some(b) => b,
+            .None => return .None,
+        }
+        match method_in_chain(decl, base, method) {
+            .Some(method_node) => {
+                if decl.method_static.contains(method_node) {
+                    return parent_owner(types, pos, decl)
+                }
+                match decl.returns.get_cloned(method_node) {
+                    .Some(full) => return decl.by_full.get_cloned(full),
+                    .None => return .None,
+                }
+            },
+            .None => return .None,
+        }
+    }
     if recv[0] == 'F' {
         let fp = grafel.wire.split(recv)?
         if fp.len() < 1 { return .None }

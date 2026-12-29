@@ -45,25 +45,31 @@ priv fn class_node(raw: str, pos: u32, imports: Map<str, str>, ns: str, types: [
     decl.by_full.get_cloned(full)
 }
 
-/// The single project base of the lexical class, or of the one class using the trait.
-priv fn parent_base(types: [Ty], pos: u32, decl: Decl) -> Option<u32> {
+/// The lexical class, or the one class using the lexical trait.
+priv fn parent_owner(types: [Ty], pos: u32, decl: Decl) -> Option<u32> {
     if in_anonymous(types, pos) { return .None }
     let t = owner_type(types, pos)
     if t == NONE { return .None }
-    let owner = t
-    if type_kind(types, owner) == "trait" {
-        let users = decl.trait_users.get_cloned(owner) ?? []
-        let classes: Vec<u32> = []
-        for u in users {
-            let is_class = match decl.kinds.get_cloned(u) {
-                .Some(k) => k == "class",
-                .None => false,
-            }
-            if !is_class { continue }
-            if !classes.contains(u) { classes.push(u) }
+    if type_kind(types, t) != "trait" { return .Some(t) }
+    let users = decl.trait_users.get_cloned(t) ?? []
+    let classes: Vec<u32> = []
+    for u in users {
+        let is_class = match decl.kinds.get_cloned(u) {
+            .Some(k) => k == "class",
+            .None => false,
         }
-        if classes.len() != 1 { return .None }
-        owner = classes[0]
+        if !is_class { continue }
+        if !classes.contains(u) { classes.push(u) }
+    }
+    if classes.len() != 1 { return .None }
+    .Some(classes[0])
+}
+
+/// The single project base of the lexical class, or of the one class using the trait.
+priv fn parent_base(types: [Ty], pos: u32, decl: Decl) -> Option<u32> {
+    let owner: u32 = match parent_owner(types, pos, decl) {
+        .Some(o) => o,
+        .None => return .None,
     }
     let bases: Vec<u32> = []
     for b in decl.bases.get_cloned(owner) ?? [] {
