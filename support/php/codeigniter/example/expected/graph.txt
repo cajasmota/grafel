@@ -133,11 +133,23 @@ Routes.php -IMPORTS-> Users  :5
 Routes.php -IMPORTS-> Zebra  :6
 SharedCaller.runSelf -CALLS-> SharedFluent.sharedMe  :87
 SharedCaller.runSelf -CALLS-> outside ?saveShared  :87
+SharedTraitCaller.run -CALLS-> SharedFactory.makeSelf  :50
+SharedTraitCaller.run -CALLS-> outside ?save  :50
 SharedUser.runStatic -CALLS-> SharedFluent.sharedStatic  :77
 SharedUser.runStatic -CALLS-> SharedUser.saveShared  :77
+SingleTraitHolder.run -CALLS-> Repo.persist  :31
+SingleTraitHolder.run -CALLS-> Repo.save  :30
+SingleTraitHolder.run -CALLS-> SingleFactory.makeSelf  :30
+SingleTraitHolder.run -CALLS-> SingleFactory.makeStatic  :31
 SoloUser.runSelf -CALLS-> SoloFluent.me  :57
 SoloUser.runSelf -CALLS-> SoloUser.saveSolo  :57
 StaticChild -EXTENDS-> StaticBase  :50
+StaticPropChain.run -CALLS-> Factory.empty  :58
+StaticPropChain.run -CALLS-> Factory.make  :56
+StaticPropChain.run -CALLS-> Holder.makeHolder  :57
+StaticPropChain.run -CALLS-> Repo.persist  :57
+StaticPropChain.run -CALLS-> Repo.save  :56
+StaticPropChain.run -CALLS-> outside ?save  :58
 StaticTraitHolder.one -CALLS-> StaticTrait.helper  :17
 StaticTraitHolder.two -CALLS-> StaticTrait.helper  :21
 Tags.index -IMPLEMENTS-> http:GET:/tags  :29
@@ -259,6 +271,8 @@ fact ConflictStaticTrait uses = StaticTrait;OtherStaticTrait
 fact ConflictStaticTrait.run return-type = void
 fact ExternalPropHolder uses = ExternalHolder
 fact ExternalPropHolder.run return-type = void
+fact Factory.empty return-type = void
+fact Factory.make return-type = Holder
 fact Files.view return-type = void
 fact FluentCalls.builder return-type = ReturnedBuilder
 fact FluentCalls.builderChain return-type = void
@@ -270,6 +284,7 @@ fact Health.check return-type = void
 fact HelperTrait.helper return-type = void
 fact HelperTrait.shared return-type = void
 fact Holder.externalRepo return-type = \stdClass
+fact Holder.makeHolder return-type = Holder
 fact Holder.nullableRepo return-type = ?Repo
 fact Holder.repo return-type = Repo
 fact Holder.unionRepo return-type = Repo|AltRepo
@@ -341,6 +356,8 @@ fact Rctrl.index return-type = void
 fact Rctrl.new return-type = void
 fact Rctrl.show return-type = void
 fact Rctrl.update return-type = void
+fact Repo.persist return-type = void
+fact Repo.save return-type = void
 fact Repo.save return-type = void
 fact Repo.save return-type = void
 fact Resolved uses = HelperTrait;OtherTrait
@@ -378,11 +395,19 @@ fact SelfBuilder.saveSelf return-type = void
 fact SelfBuilder.selfCopy return-type = self
 fact SelfHolderTrait.traitHolder return-type = self
 fact SharedCaller.runSelf return-type = void
+fact SharedFactory.makeSelf return-type = self
 fact SharedFluent.sharedMe return-type = self
 fact SharedFluent.sharedStatic return-type = static
+fact SharedTraitA uses = SharedFactory
+fact SharedTraitB uses = SharedFactory
+fact SharedTraitCaller.run return-type = void
 fact SharedUser uses = SharedFluent
 fact SharedUser.runStatic return-type = void
 fact SharedUser.saveShared return-type = void
+fact SingleFactory.makeSelf return-type = self
+fact SingleFactory.makeStatic return-type = static
+fact SingleTraitHolder uses = SingleFactory
+fact SingleTraitHolder.run return-type = void
 fact SoloFluent.me return-type = self
 fact SoloUser uses = SoloFluent
 fact SoloUser.runSelf return-type = void
@@ -391,6 +416,7 @@ fact StaticBase.selfHolder return-type = self
 fact StaticBase.staticHolder return-type = static
 fact StaticBuilder.saveStatic return-type = void
 fact StaticBuilder.withName return-type = static
+fact StaticPropChain.run return-type = void
 fact StaticTrait.helper return-type = void
 fact StaticTraitHolder uses = StaticTrait
 fact StaticTraitHolder.one return-type = void
@@ -433,6 +459,7 @@ field Fake.table: -  :6
 field Holder.external: \stdClass  :18
 field Holder.intersection: Repo&AltRepo  :17
 field Holder.nullable: ?Repo  :15
+field Holder.repo: Repo  :10
 field Holder.repo: Repo  :14
 field Holder.union: Repo|AltRepo  :16
 field Holder.untyped: -  :19
@@ -444,6 +471,8 @@ field PhotoModel.table: -  :6
 field PlainHolder.plain: -  :18
 field RepoHolder.repo: Repo  :14
 field ServiceHolder.repo: UserRepository  :21
+field SharedTraitA.own: Repo  :41
+field SingleTraitHolder.own: Repo  :27
 field StaticBase.repo: Repo  :44
 field StaticChild.repo: AltRepo  :51
 field TraitHolder.repo: Repo  :61
@@ -473,6 +502,7 @@ file Posts.php  -:0  [App\Controllers]
 file Rctrl.php  -:0  [App\Controllers]
 file ReturnPropCalls.php  -:0  [App\Returns]
 file Routes.php  -:0  [Config]
+file StaticPropChain.php  -:0  [App\StaticPropChain]
 file StaticTraitCalls.php  -:0  [App\Controllers]
 file Tags.php  -:0  [App\Controllers]
 file TraitCalls.php  -:0  [App\Controllers]
@@ -489,6 +519,8 @@ function ChildRepo.save  app/Controllers/NestedCalls.php:6
 function Conflict.run  app/Controllers/TraitCalls.php:39
 function ConflictStaticTrait.run  app/Controllers/StaticTraitCalls.php:38
 function ExternalPropHolder.run  app/Controllers/TraitPropCalls.php:79
+function Factory.empty  app/Controllers/StaticPropChain.php:17
+function Factory.make  app/Controllers/StaticPropChain.php:16
 function Files.view  app/Controllers/Files.php:6
 function FluentCalls.builder  app/Controllers/FluentCalls.php:92
 function FluentCalls.builderChain  app/Controllers/FluentCalls.php:104
@@ -500,6 +532,7 @@ function Health.check  app/Controllers/Health.php:6
 function HelperTrait.helper  app/Controllers/TraitCalls.php:6
 function HelperTrait.shared  app/Controllers/TraitCalls.php:10
 function Holder.externalRepo  app/Controllers/ReturnPropCalls.php:24
+function Holder.makeHolder  app/Controllers/StaticPropChain.php:12
 function Holder.missingReturn  app/Controllers/ReturnPropCalls.php:25
 function Holder.nullableRepo  app/Controllers/ReturnPropCalls.php:22
 function Holder.repo  app/Controllers/ReturnPropCalls.php:21
@@ -557,7 +590,9 @@ function Rctrl.index  app/Controllers/Rctrl.php:6
 function Rctrl.new  app/Controllers/Rctrl.php:7
 function Rctrl.show  app/Controllers/Rctrl.php:8
 function Rctrl.update  app/Controllers/Rctrl.php:11
+function Repo.persist  app/Controllers/StaticPropChain.php:6
 function Repo.save  app/Controllers/ReturnPropCalls.php:6
+function Repo.save  app/Controllers/StaticPropChain.php:6
 function Repo.save  app/Controllers/TraitPropCalls.php:6
 function Resolved.go  app/Controllers/TraitCalls.php:49
 function ReturnPropCalls.baseHolder  app/Controllers/ReturnPropCalls.php:83
@@ -592,10 +627,15 @@ function SelfBuilder.saveSelf  app/Controllers/FluentCalls.php:18
 function SelfBuilder.selfCopy  app/Controllers/FluentCalls.php:14
 function SelfHolderTrait.traitHolder  app/Controllers/ReturnPropCalls.php:55
 function SharedCaller.runSelf  app/Controllers/FluentCalls.php:86  [SharedUser]
+function SharedFactory.makeSelf  app/Controllers/StaticPropChain.php:36
 function SharedFluent.sharedMe  app/Controllers/FluentCalls.php:62
 function SharedFluent.sharedStatic  app/Controllers/FluentCalls.php:66
+function SharedTraitCaller.run  app/Controllers/StaticPropChain.php:49
 function SharedUser.runStatic  app/Controllers/FluentCalls.php:76
 function SharedUser.saveShared  app/Controllers/FluentCalls.php:74
+function SingleFactory.makeSelf  app/Controllers/StaticPropChain.php:21
+function SingleFactory.makeStatic  app/Controllers/StaticPropChain.php:22
+function SingleTraitHolder.run  app/Controllers/StaticPropChain.php:29
 function SoloFluent.me  app/Controllers/FluentCalls.php:46
 function SoloUser.runSelf  app/Controllers/FluentCalls.php:56
 function SoloUser.saveSolo  app/Controllers/FluentCalls.php:54
@@ -603,6 +643,7 @@ function StaticBase.selfHolder  app/Controllers/ReturnPropCalls.php:46
 function StaticBase.staticHolder  app/Controllers/ReturnPropCalls.php:47
 function StaticBuilder.saveStatic  app/Controllers/FluentCalls.php:10
 function StaticBuilder.withName  app/Controllers/FluentCalls.php:6
+function StaticPropChain.run  app/Controllers/StaticPropChain.php:55
 function StaticTrait.helper  app/Controllers/StaticTraitCalls.php:6
 function StaticTraitHolder.one  app/Controllers/StaticTraitCalls.php:16
 function StaticTraitHolder.two  app/Controllers/StaticTraitCalls.php:20
@@ -651,12 +692,14 @@ type ConflictStaticTrait  app/Controllers/StaticTraitCalls.php:35
 type EmptyModel  app/Models/EmptyModel.php:7
 type ExternalHolder  app/Controllers/TraitPropCalls.php:29
 type ExternalPropHolder  app/Controllers/TraitPropCalls.php:76
+type Factory  app/Controllers/StaticPropChain.php:15
 type Fake  app/Models/Fake.php:5
 type Files  app/Controllers/Files.php:5
 type FluentCalls  app/Controllers/FluentCalls.php:91
 type Health  app/Controllers/Health.php:5
 type HelperTrait  app/Controllers/TraitCalls.php:5
 type Holder  app/Controllers/ReturnPropCalls.php:13
+type Holder  app/Controllers/StaticPropChain.php:9
 type ItemController  app/Controllers/ItemController.php:5
 type LegacyPhotoModel  app/Models/LegacyPhotoModel.php:3
 type MissingModel  app/Models/MissingModel.php:7
@@ -680,6 +723,7 @@ type Posts  app/Controllers/Posts.php:5
 type Provider  app/Controllers/ReturnPropCalls.php:64
 type Rctrl  app/Controllers/Rctrl.php:5
 type Repo  app/Controllers/ReturnPropCalls.php:5
+type Repo  app/Controllers/StaticPropChain.php:5
 type Repo  app/Controllers/TraitPropCalls.php:5
 type RepoHolder  app/Controllers/TraitPropCalls.php:13
 type Resolved  app/Controllers/TraitCalls.php:44
@@ -689,13 +733,20 @@ type SelfBuilder  app/Controllers/FluentCalls.php:13
 type SelfHolderTrait  app/Controllers/ReturnPropCalls.php:54
 type ServiceHolder  app/Controllers/NestedCalls.php:20
 type SharedCaller  app/Controllers/FluentCalls.php:85
+type SharedFactory  app/Controllers/StaticPropChain.php:35
 type SharedFluent  app/Controllers/FluentCalls.php:61
+type SharedTraitA  app/Controllers/StaticPropChain.php:39
+type SharedTraitB  app/Controllers/StaticPropChain.php:44
+type SharedTraitCaller  app/Controllers/StaticPropChain.php:48
 type SharedUser  app/Controllers/FluentCalls.php:71
+type SingleFactory  app/Controllers/StaticPropChain.php:20
+type SingleTraitHolder  app/Controllers/StaticPropChain.php:25
 type SoloFluent  app/Controllers/FluentCalls.php:45
 type SoloUser  app/Controllers/FluentCalls.php:51
 type StaticBase  app/Controllers/ReturnPropCalls.php:43
 type StaticBuilder  app/Controllers/FluentCalls.php:5
 type StaticChild  app/Controllers/ReturnPropCalls.php:50
+type StaticPropChain  app/Controllers/StaticPropChain.php:54
 type StaticTrait  app/Controllers/StaticTraitCalls.php:5
 type StaticTraitHolder  app/Controllers/StaticTraitCalls.php:13
 type Tags  app/Controllers/Tags.php:5
