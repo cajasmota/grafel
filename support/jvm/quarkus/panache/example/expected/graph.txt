@@ -1,0 +1,132 @@
+FruitEntity -EXTENDS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheEntity  :7
+FruitEntity -MAPS_TO-> fruitEntity  :7
+FruitEntity.byName -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheEntity.find  :13
+FruitEntity.byName -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheQuery.firstResult  :13
+FruitEntity.byName -READS-> fruitEntity  :13
+FruitEntity.java -IMPORTS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheEntity  :1
+FruitEntity.java -IMPORTS-> outside ext:jakarta.persistence.Entity  :1
+FruitEntity.java -IMPORTS-> outside ext:jakarta.persistence.Table  :1
+FruitRepository -IMPLEMENTS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheRepository  :6
+FruitRepository.java -IMPORTS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheRepository  :1
+FruitRepository.java -IMPORTS-> outside ext:jakarta.enterprise.context.ApplicationScoped  :1
+Price -EXTENDS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheEntity  :6
+Price -MAPS_TO-> Price  :6
+Price.java -IMPORTS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheEntity  :1
+Price.java -IMPORTS-> outside ext:jakarta.persistence.Entity  :1
+PriceRepository -IMPLEMENTS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheRepository  :6
+PriceRepository.java -IMPORTS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheRepository  :1
+PriceRepository.java -IMPORTS-> outside ext:jakarta.enterprise.context.ApplicationScoped  :1
+Service.count -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheEntity.count  :30
+Service.count -READS-> fruitEntity  :30
+Service.create -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheEntity.persist  :14
+Service.create -WRITES-> fruitEntity  :14
+Service.deleteById -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheEntity.deleteById  :26
+Service.deleteById -WRITES-> fruitEntity  :26
+Service.find -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheEntity.findById  :18
+Service.find -READS-> fruitEntity  :18
+Service.get -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheEntity.listAll  :10
+Service.get -READS-> fruitEntity  :10
+Service.java -IMPORTS-> outside ext:io.quarkus.hibernate.reactive.panache.Panache  :1
+Service.java -IMPORTS-> outside ext:io.smallrye.mutiny.Uni  :1
+Service.java -IMPORTS-> outside ext:java.util.List  :1
+Service.lambdaBody -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.Panache.withTransaction  :58
+Service.lambdaBody -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheEntity.persist  :58
+Service.lambdaBody -WRITES-> Price  :58
+Service.make -CREATES-> FruitEntity  :102
+Service.methodRef -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.Panache.withTransaction  :54
+Service.methodRef -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheEntity.persist  :54
+Service.methodRef -WRITES-> Price  :54
+Service.plain -CALLS-> Plain.persist  :98
+Service.reactiveChain -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheEntity.delete  :62
+Service.reactiveChain -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheEntity.findById  :62
+Service.reactiveChain -CALLS-> outside ext:io.smallrye.mutiny.Uni.flatMap  :62
+Service.reactiveChain -READS-> Price  :62
+Service.reactiveChain -WRITES-> Price  :62
+Service.reactiveInvoke -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheEntity.delete  :66
+Service.reactiveInvoke -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheEntity.findById  :66
+Service.reactiveInvoke -CALLS-> outside ext:io.smallrye.mutiny.Uni.ifNotNull  :66
+Service.reactiveInvoke -CALLS-> outside ext:io.smallrye.mutiny.Uni.invoke  :66
+Service.reactiveInvoke -CALLS-> outside ext:io.smallrye.mutiny.Uni.onItem  :66
+Service.reactiveInvoke -READS-> Price  :66
+Service.reactiveInvoke -WRITES-> Price  :66
+Service.reactiveNestedChain -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheEntity.findById  :110
+Service.reactiveNestedChain -CALLS-> outside ext:io.smallrye.mutiny.Uni.delete  :110
+Service.reactiveNestedChain -CALLS-> outside ext:io.smallrye.mutiny.Uni.flatMap  :110
+Service.reactiveNestedChain -READS-> Price  :110
+Service.reactiveRepoAll -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheRepository.listAll  :70
+Service.reactiveRepoAll -READS-> Price  :70
+Service.reactiveRepoChain -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheEntity.delete  :90
+Service.reactiveRepoChain -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheRepository.findById  :90
+Service.reactiveRepoChain -CALLS-> outside ext:io.smallrye.mutiny.Uni.flatMap  :90
+Service.reactiveRepoChain -READS-> Price  :90
+Service.reactiveRepoChain -WRITES-> Price  :90
+Service.reactiveRepoDelete -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheRepository.delete  :78
+Service.reactiveRepoDelete -WRITES-> Price  :78
+Service.reactiveRepoLambda -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.Panache.withTransaction  :82
+Service.reactiveRepoLambda -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheRepository.persist  :82
+Service.reactiveRepoLambda -WRITES-> Price  :82
+Service.reactiveRepoPersist -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheRepository.persist  :74
+Service.reactiveRepoPersist -WRITES-> Price  :74
+Service.remove -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheEntity.delete  :22
+Service.remove -WRITES-> fruitEntity  :22
+Service.repoAll -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheRepository.listAll  :34
+Service.repoAll -READS-> fruitEntity  :34
+Service.repoChain -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheEntity.delete  :94
+Service.repoChain -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheRepository.findById  :94
+Service.repoChain -READS-> fruitEntity  :94
+Service.repoChain -WRITES-> fruitEntity  :94
+Service.repoDelete -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheRepository.delete  :46
+Service.repoDelete -WRITES-> fruitEntity  :46
+Service.repoFind -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheRepository.findById  :38
+Service.repoFind -READS-> fruitEntity  :38
+Service.repoPersist -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheRepository.persist  :42
+Service.repoPersist -WRITES-> fruitEntity  :42
+Service.repoRef -CALLS-> outside ext:io.quarkus.hibernate.reactive.panache.PanacheRepository.persist  :86
+Service.repoRef -WRITES-> Price  :86
+Service.repoUpdate -CALLS-> outside ext:io.quarkus.hibernate.orm.panache.PanacheRepository.update  :50
+Service.repoUpdate -WRITES-> fruitEntity  :50
+Service.unknown -CALLS-> outside ext:?.UnknownEntity.persist  :106
+field FruitEntity.name: String  :7
+field Price.value: Double  :6
+file FruitEntity.java  -:0  [com.example.panache]
+file FruitRepository.java  -:0  [com.example.panache]
+file Plain.java  -:0  [com.example.panache]
+file Price.java  -:0  [com.example.panache]
+file PriceRepository.java  -:0  [com.example.panache]
+file Service.java  -:0  [com.example.panache]
+function FruitEntity.byName  com/example/panache/FruitEntity.java:12  [String]
+function Plain.persist  com/example/panache/Plain.java:4
+function Service.count  com/example/panache/Service.java:29
+function Service.create  com/example/panache/Service.java:13  [FruitEntity]
+function Service.deleteById  com/example/panache/Service.java:25  [Long]
+function Service.find  com/example/panache/Service.java:17  [Long]
+function Service.get  com/example/panache/Service.java:9
+function Service.lambdaBody  com/example/panache/Service.java:57  [Price]
+function Service.make  com/example/panache/Service.java:101
+function Service.methodRef  com/example/panache/Service.java:53  [Price]
+function Service.plain  com/example/panache/Service.java:97  [Plain]
+function Service.reactiveChain  com/example/panache/Service.java:61  [Long]
+function Service.reactiveInvoke  com/example/panache/Service.java:65  [Long]
+function Service.reactiveNestedChain  com/example/panache/Service.java:109  [Long]
+function Service.reactiveRepoAll  com/example/panache/Service.java:69  [PriceRepository]
+function Service.reactiveRepoChain  com/example/panache/Service.java:89  [PriceRepository;Long]
+function Service.reactiveRepoDelete  com/example/panache/Service.java:77  [PriceRepository;Price]
+function Service.reactiveRepoLambda  com/example/panache/Service.java:81  [PriceRepository;Price]
+function Service.reactiveRepoPersist  com/example/panache/Service.java:73  [PriceRepository;Price]
+function Service.remove  com/example/panache/Service.java:21  [FruitEntity]
+function Service.repoAll  com/example/panache/Service.java:33  [FruitRepository]
+function Service.repoChain  com/example/panache/Service.java:93  [FruitRepository;Long]
+function Service.repoDelete  com/example/panache/Service.java:45  [FruitRepository;FruitEntity]
+function Service.repoFind  com/example/panache/Service.java:37  [FruitRepository;Long]
+function Service.repoPersist  com/example/panache/Service.java:41  [FruitRepository;FruitEntity]
+function Service.repoRef  com/example/panache/Service.java:85  [PriceRepository]
+function Service.repoUpdate  com/example/panache/Service.java:49  [FruitRepository;FruitEntity]
+function Service.unknown  com/example/panache/Service.java:105  [UnknownEntity]
+table Price  -:6  [jpa-entity-table]
+table fruitEntity  -:13  [panache-entity-reads]
+type FruitEntity  com/example/panache/FruitEntity.java:7
+type FruitRepository  com/example/panache/FruitRepository.java:6
+type Plain  com/example/panache/Plain.java:3
+type Price  com/example/panache/Price.java:6
+type PriceRepository  com/example/panache/PriceRepository.java:6
+type Service  com/example/panache/Service.java:8

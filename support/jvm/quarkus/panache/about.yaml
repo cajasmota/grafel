@@ -1,0 +1,5 @@
+name: Quarkus Panache
+language: java
+type: data
+packages: [io.quarkus.hibernate.orm.panache, io.quarkus.hibernate.reactive.panache, io.quarkus.panache.common]
+uses: [jakarta/persistence]

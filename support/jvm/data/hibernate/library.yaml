@@ -38,3 +38,6 @@
     "call": "io.smallrye.mutiny.Uni<T>|T"
     "map": "io.smallrye.mutiny.Uni<$R>|T"
     "replaceWith": "io.smallrye.mutiny.Uni<T>"
+    "flatMap": "io.smallrye.mutiny.Uni<$R>|T"
+    "chain": "io.smallrye.mutiny.Uni<$R>|T"
+    "onFailure": "io.smallrye.mutiny.groups.UniOnFailure<T>"

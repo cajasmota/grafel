@@ -1,0 +1,127 @@
+"io.quarkus.hibernate.orm.panache.PanacheEntityBase":
+  params: []
+  methods:
+    "findById": "$S"
+    "findByIdOptional": "java.util.Optional<$S>"
+    "find": "io.quarkus.hibernate.orm.panache.PanacheQuery<$S>"
+    "listAll": "java.util.List<$S>"
+    "list": "java.util.List<$S>"
+    "count": "long"
+    "stream": "java.util.stream.Stream<$S>"
+    "streamAll": "java.util.stream.Stream<$S>"
+    "page": "io.quarkus.hibernate.orm.panache.PanacheQuery<$S>"
+    "pageAll": "io.quarkus.hibernate.orm.panache.PanacheQuery<$S>"
+    "persist": "void"
+    "persistAndFlush": "void"
+    "flush": "void"
+    "delete": "void"
+    "deleteById": "boolean"
+    "deleteAll": "long"
+    "update": "int"
+    "insert": "void"
+"io.quarkus.hibernate.orm.panache.PanacheEntity":
+  params: []
+  extends: ["io.quarkus.hibernate.orm.panache.PanacheEntityBase"]
+"io.quarkus.hibernate.orm.panache.PanacheQuery":
+  params: ["E"]
+  methods:
+    "firstResult": "E"
+    "singleResult": "E"
+    "list": "java.util.List<E>"
+    "page": "io.quarkus.hibernate.orm.panache.PanacheQuery<E>"
+    "count": "long"
+"io.quarkus.hibernate.orm.panache.PanacheRepository":
+  params: ["Entity"]
+  extends: ["io.quarkus.hibernate.orm.panache.PanacheRepositoryBase<Entity,java.lang.Long>"]
+"io.quarkus.hibernate.orm.panache.PanacheRepositoryBase":
+  params: ["Entity", "Id"]
+  methods:
+    "findById": "Entity"
+    "findByIdOptional": "java.util.Optional<Entity>"
+    "find": "io.quarkus.hibernate.orm.panache.PanacheQuery<Entity>"
+    "listAll": "java.util.List<Entity>"
+    "list": "java.util.List<Entity>"
+    "count": "long"
+    "stream": "java.util.stream.Stream<Entity>"
+    "streamAll": "java.util.stream.Stream<Entity>"
+    "page": "io.quarkus.hibernate.orm.panache.PanacheQuery<Entity>"
+    "pageAll": "io.quarkus.hibernate.orm.panache.PanacheQuery<Entity>"
+    "persist": "void"
+    "persistAndFlush": "void"
+    "flush": "void"
+    "delete": "void"
+    "deleteById": "boolean"
+    "deleteAll": "long"
+    "update": "int"
+    "insert": "void"
+"io.quarkus.hibernate.reactive.panache.PanacheEntityBase":
+  params: []
+  methods:
+    "findById": "io.smallrye.mutiny.Uni<$S>"
+    "findByIdOptional": "io.smallrye.mutiny.Uni<java.util.Optional<$S>>"
+    "find": "io.smallrye.mutiny.Uni<io.quarkus.hibernate.reactive.panache.PanacheQuery<$S>>"
+    "listAll": "io.smallrye.mutiny.Uni<java.util.List<$S>>"
+    "list": "io.smallrye.mutiny.Uni<java.util.List<$S>>"
+    "count": "io.smallrye.mutiny.Uni<java.lang.Long>"
+    "stream": "io.smallrye.mutiny.Multi<$S>"
+    "streamAll": "io.smallrye.mutiny.Multi<$S>"
+    "persist": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "persistAndFlush": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "flush": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "delete": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "deleteById": "io.smallrye.mutiny.Uni<java.lang.Boolean>"
+    "deleteAll": "io.smallrye.mutiny.Uni<java.lang.Long>"
+    "update": "io.smallrye.mutiny.Uni<java.lang.Integer>"
+    "insert": "io.smallrye.mutiny.Uni<java.lang.Void>"
+"io.quarkus.hibernate.reactive.panache.PanacheEntity":
+  params: []
+  extends: ["io.quarkus.hibernate.reactive.panache.PanacheEntityBase"]
+"io.quarkus.hibernate.reactive.panache.PanacheQuery":
+  params: ["E"]
+  methods:
+    "firstResult": "io.smallrye.mutiny.Uni<E>"
+    "singleResult": "io.smallrye.mutiny.Uni<E>"
+    "list": "io.smallrye.mutiny.Uni<java.util.List<E>>"
+    "count": "io.smallrye.mutiny.Uni<java.lang.Long>"
+"io.quarkus.hibernate.reactive.panache.PanacheRepository":
+  params: ["Entity"]
+  extends: ["io.quarkus.hibernate.reactive.panache.PanacheRepositoryBase<Entity,java.lang.Long>"]
+"io.quarkus.hibernate.reactive.panache.PanacheRepositoryBase":
+  params: ["Entity", "Id"]
+  methods:
+    "findById": "io.smallrye.mutiny.Uni<Entity>"
+    "findByIdOptional": "io.smallrye.mutiny.Uni<java.util.Optional<Entity>>"
+    "find": "io.smallrye.mutiny.Uni<io.quarkus.hibernate.reactive.panache.PanacheQuery<Entity>>"
+    "listAll": "io.smallrye.mutiny.Uni<java.util.List<Entity>>"
+    "list": "io.smallrye.mutiny.Uni<java.util.List<Entity>>"
+    "count": "io.smallrye.mutiny.Uni<java.lang.Long>"
+    "stream": "io.smallrye.mutiny.Multi<Entity>"
+    "streamAll": "io.smallrye.mutiny.Multi<Entity>"
+    "persist": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "persistAndFlush": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "flush": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "delete": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "deleteById": "io.smallrye.mutiny.Uni<java.lang.Boolean>"
+    "deleteAll": "io.smallrye.mutiny.Uni<java.lang.Long>"
+    "update": "io.smallrye.mutiny.Uni<java.lang.Integer>"
+    "insert": "io.smallrye.mutiny.Uni<java.lang.Void>"
+"io.quarkus.hibernate.reactive.panache.ReactivePanacheRepository":
+  params: ["Entity"]
+  extends: ["io.quarkus.hibernate.reactive.panache.ReactivePanacheRepositoryBase<Entity,java.lang.Long>"]
+"io.quarkus.hibernate.reactive.panache.ReactivePanacheRepositoryBase":
+  params: ["Entity", "Id"]
+  extends: ["io.quarkus.hibernate.reactive.panache.PanacheRepositoryBase<Entity,Id>"]
+"io.smallrye.mutiny.groups.UniOnItem":
+  params: ["T"]
+  methods:
+    "ifNotNull": "io.smallrye.mutiny.groups.UniOnItem<T>"
+    "ifNull": "io.smallrye.mutiny.groups.UniOnItem<T>"
+    "invoke": "io.smallrye.mutiny.Uni<T>|T"
+    "transform": "io.smallrye.mutiny.Uni<$R>|T"
+    "call": "io.smallrye.mutiny.Uni<T>|T"
+    "apply": "io.smallrye.mutiny.Uni<$R>|T"
+"io.smallrye.mutiny.groups.UniOnFailure":
+  params: ["T"]
+  methods:
+    "recoverWithItem": "io.smallrye.mutiny.Uni<T>"
+    "recoverWithUni": "$R|java.lang.Throwable"

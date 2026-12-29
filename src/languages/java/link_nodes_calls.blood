@@ -36,6 +36,20 @@ priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafe
     let .Some(from) = lean_owner(r, w, plan, x.s) else { return }
     if x.b.len() > 0 && x.b[0] == 'r' {
         lean_ref(r, mut w, plan, x, from, mut o, mut st)?
+        let rp = grafel.wire.split(x.b)?
+        let rc = ref_call(r, mut w, x.b, rp, x.s)?
+        let rname = text(x.a)
+        let rlibs: Vec<str> = []
+        for i in 0..rc.libs.len() { rlibs.push(rc.libs[i].l.clone()) }
+        let rv = rp.at(0)
+        let rd = if rv.from < rv.to {
+            let rt = infer(r, mut w, x.b[rv.from..rv.to], x.s)?
+            table_of_type(r, meta, rt)
+        } else {
+            ""
+        }
+        st.unresolved += apply_call_rules(r, mut w, plan, rules, rname, move rlibs, [], move rd, from, x.s, x.l, meta, mut o, mut st.rules)?
+        lean_repo_link(r, mut w, x, from, rc.hit, meta, mut o, mut st.rules)?
         return
     }
     let p = grafel.wire.split(x.b)?
@@ -202,7 +216,11 @@ priv fn call_args_list(r: R, mut w: W, body: [u8], pos: u32) -> Vec<grafel.linkr
 priv fn receiver_datastore(r: R, mut w: W, x: grafel.wire.Row, p: grafel.wire.Parts, meta: Meta) -> str fails { grafel.wire.Corrupt } {
     if p.len() == 0 { return "" }
     let v = p.at(0)
-    if v.from == v.to { return "" }
+    if v.from == v.to {
+        let at = type_at(r, w, x.s)
+        if at == grafel.types.NONE { return "" }
+        return table_of_type(r, meta, self_typ(r, at))
+    }
     let t = infer(r, mut w, x.b[v.from..v.to], x.s)?
     table_of_type(r, meta, t)
 }

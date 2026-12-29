@@ -1,0 +1,26 @@
+- id: panache-entity-reads
+  on: call
+  receiver_types: [io.quarkus.hibernate.orm.panache.PanacheEntityBase, io.quarkus.hibernate.orm.panache.PanacheEntity, io.quarkus.hibernate.reactive.panache.PanacheEntityBase, io.quarkus.hibernate.reactive.panache.PanacheEntity]
+  methods: [listAll, list, findById, findByIdOptional, find, count, stream, streamAll, page, pageAll]
+  vars:
+    table: {receiver: true, take: receiver_datastore}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: panache-entity-writes
+  on: call
+  receiver_types: [io.quarkus.hibernate.orm.panache.PanacheEntityBase, io.quarkus.hibernate.orm.panache.PanacheEntity, io.quarkus.hibernate.reactive.panache.PanacheEntityBase, io.quarkus.hibernate.reactive.panache.PanacheEntity]
+  methods: [persist, persistAndFlush, flush, delete, deleteAll, deleteById, update, insert]
+  vars:
+    table: {receiver: true, take: receiver_datastore}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: panache-repository
+  on: call
+  repositories:
+    PanacheRepository: 0
+    PanacheRepositoryBase: 0
+    ReactivePanacheRepository: 0
+    ReactivePanacheRepositoryBase: 0
+  writes: [persist, delete, update, insert, flush]

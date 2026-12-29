@@ -125,6 +125,17 @@ fn infer_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel
             grafel.types.put_bind(mut b, "$$R", grafel.types.unknown())
             grafel.types.put_bind(mut b, "$$T", grafel.types.unknown())
             grafel.types.put_bind(mut b, "$$1", grafel.types.unknown())
+            grafel.types.put_bind(mut b, "$$S", grafel.types.unknown())
+            if ret.contains("$$S") {
+                let self_t = grafel.types.unknown()
+                if recv.len() > 0 {
+                    self_t = infer(r, mut w, recv, pos)?
+                } else {
+                    let at = type_at(r, w, pos)
+                    if at != grafel.types.NONE { self_t = self_typ(r, at) }
+                }
+                grafel.types.put_bind(mut b, "$$S", self_t)
+            }
             if ret.contains("$$R") && p.len() > 2 {
                 let a = p.at(2)
                 let out = result(r, mut w, e[a.from..a.to], pos)?
