@@ -43,6 +43,36 @@ CoalescePropHolder.unionLookalike -CALLS-> outside ?save  :50
 CoalescePropHolder.untypedLookalike -CALLS-> outside ?save  :40
 CoalescePropHolder.useAlt -CALLS-> AltRepo.save  :25
 CoalescePropHolder.useRepo -CALLS-> Repo.save  :20
+CoalesceReturnCalls.directCall -CALLS-> Repo.save  :89
+CoalesceReturnCalls.directCall -CALLS-> repoProvider  :89
+CoalesceReturnCalls.fromAlt -CALLS-> altProvider  :35
+CoalesceReturnCalls.fromAlt -CALLS-> outside ?save  :36
+CoalesceReturnCalls.fromConflict -CALLS-> outside ?save  :31
+CoalesceReturnCalls.fromConflict -CALLS-> repoProvider  :30
+CoalesceReturnCalls.fromExternal -CALLS-> externalProvider  :45
+CoalesceReturnCalls.fromExternal -CALLS-> outside ?save  :46
+CoalesceReturnCalls.fromNew -CALLS-> outside ?save  :51
+CoalesceReturnCalls.fromNew -CREATES-> Repo  :50
+CoalesceReturnCalls.fromProvider -CALLS-> Repo.save  :21
+CoalesceReturnCalls.fromProvider -CALLS-> repoProvider  :20
+CoalesceReturnCalls.fromUnknown -CALLS-> Repo.save  :26
+CoalesceReturnCalls.fromUnknown -CALLS-> repoProvider  :25
+CoalesceReturnCalls.fromUnknownReturn -CALLS-> noReturnProvider  :40
+CoalesceReturnCalls.fromUnknownReturn -CALLS-> outside ?save  :41
+CoalesceReturnCalls.leftAssignedAlt -CALLS-> altProvider  :70
+CoalesceReturnCalls.leftAssignedAlt -CALLS-> outside ?save  :72
+CoalesceReturnCalls.leftAssignedAlt -CALLS-> repoProvider  :71
+CoalesceReturnCalls.nestedLeftAlt -CALLS-> altProvider  :76
+CoalesceReturnCalls.nestedLeftAlt -CALLS-> outside ?save  :79
+CoalesceReturnCalls.nestedLeftAlt -CALLS-> repoProvider  :78
+CoalesceReturnCalls.nestedProvider -CALLS-> Repo.save  :85
+CoalesceReturnCalls.nestedProvider -CALLS-> repoProvider  :83
+CoalesceReturnCalls.selfAgree -CALLS-> Repo.save  :66
+CoalesceReturnCalls.selfAgree -CALLS-> repoProvider  :65
+CoalesceReturnCalls.selfConflict -CALLS-> outside ?save  :56
+CoalesceReturnCalls.selfConflict -CALLS-> repoProvider  :55
+CoalesceReturnCalls.selfOther -CALLS-> altProvider  :60
+CoalesceReturnCalls.selfOther -CALLS-> outside ?save  :61
 ConflictingStaticPropHolder.run -CALLS-> outside ?save  :54
 ConstId -MAPS_TO-> const_table  :5
 DataCalls.connectionArg -READS-> pages  :10
@@ -188,6 +218,20 @@ fact CoalescePropHolder.unionLookalike return-type = void
 fact CoalescePropHolder.untypedLookalike return-type = void
 fact CoalescePropHolder.useAlt return-type = void
 fact CoalescePropHolder.useRepo return-type = void
+fact CoalesceReturnCalls.directCall return-type = void
+fact CoalesceReturnCalls.fromAlt return-type = void
+fact CoalesceReturnCalls.fromConflict return-type = void
+fact CoalesceReturnCalls.fromExternal return-type = void
+fact CoalesceReturnCalls.fromNew return-type = void
+fact CoalesceReturnCalls.fromProvider return-type = void
+fact CoalesceReturnCalls.fromUnknown return-type = void
+fact CoalesceReturnCalls.fromUnknownReturn return-type = void
+fact CoalesceReturnCalls.leftAssignedAlt return-type = void
+fact CoalesceReturnCalls.nestedLeftAlt return-type = void
+fact CoalesceReturnCalls.nestedProvider return-type = void
+fact CoalesceReturnCalls.selfAgree return-type = void
+fact CoalesceReturnCalls.selfConflict return-type = void
+fact CoalesceReturnCalls.selfOther return-type = void
 fact ConflictingStaticPropHolder uses = ConflictingRepoA;ConflictingRepoB
 fact ConflictingStaticPropHolder.run return-type = void
 fact EmptyTable attribute = ContentEntityType(id="empty", base_table="")
@@ -234,9 +278,12 @@ fact TypedStaticHolder.instanceLookalike return-type = void
 fact TypedStaticHolder.selfType return-type = void
 fact TypedStaticHolder.staticType return-type = void
 fact TypedStaticHolder.unionLookalike return-type = void
+fact altProvider return-type = AltRepo
 fact empty.module module = Empty
+fact externalProvider return-type = \DateTimeInterface
 fact format_text return-type = string
 fact make_alt return-type = AltRepo
+fact repoProvider return-type = Repo
 fact shop.module module = Shop
 fact shop_entity_insert hook = entity_insert
 fact shop_form_alter hook = form_alter
@@ -277,6 +324,7 @@ file Article.php  -:0  [Drupal\shop\Entity]
 file AttrEntity.php  -:0  [Drupal\shop\Entity]
 file CloneCalls.php  -:0  [Drupal\shop]
 file CoalescePropCalls.php  -:0  [Drupal\shop]
+file CoalesceReturnCalls.php  -:0  [Drupal\shop]
 file ConstId.php  -:0  [Drupal\shop\Entity]
 file DataCalls.php  -:0  [Drupal\shop]
 file EmptyTable.php  -:0  [Drupal\shop\Entity]
@@ -301,6 +349,7 @@ file helpers.inc  -:0
 file shop.module  -:0
 file shop.php  -:0
 function AltRepo.save  sites/all/modules/custom/shop/CoalescePropCalls.php:9
+function AltRepo.save  sites/all/modules/custom/shop/CoalesceReturnCalls.php:9
 function AltRepo.save  sites/all/modules/custom/shop/MatchCalls.php:9
 function AmbiguousChildTraitUser.run  sites/all/modules/custom/shop/InheritedTrait.php:46
 function Article.ignored  sites/all/modules/custom/shop/src/Entity/Article.php:20
@@ -339,6 +388,20 @@ function CoalescePropHolder.unionLookalike  sites/all/modules/custom/shop/Coales
 function CoalescePropHolder.untypedLookalike  sites/all/modules/custom/shop/CoalescePropCalls.php:38
 function CoalescePropHolder.useAlt  sites/all/modules/custom/shop/CoalescePropCalls.php:23
 function CoalescePropHolder.useRepo  sites/all/modules/custom/shop/CoalescePropCalls.php:18
+function CoalesceReturnCalls.directCall  sites/all/modules/custom/shop/CoalesceReturnCalls.php:88
+function CoalesceReturnCalls.fromAlt  sites/all/modules/custom/shop/CoalesceReturnCalls.php:34  [?Repo]
+function CoalesceReturnCalls.fromConflict  sites/all/modules/custom/shop/CoalesceReturnCalls.php:29  [?AltRepo]
+function CoalesceReturnCalls.fromExternal  sites/all/modules/custom/shop/CoalesceReturnCalls.php:44  [?Repo]
+function CoalesceReturnCalls.fromNew  sites/all/modules/custom/shop/CoalesceReturnCalls.php:49  [?Repo]
+function CoalesceReturnCalls.fromProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:19  [?Repo]
+function CoalesceReturnCalls.fromUnknown  sites/all/modules/custom/shop/CoalesceReturnCalls.php:24
+function CoalesceReturnCalls.fromUnknownReturn  sites/all/modules/custom/shop/CoalesceReturnCalls.php:39  [?Repo]
+function CoalesceReturnCalls.leftAssignedAlt  sites/all/modules/custom/shop/CoalesceReturnCalls.php:69
+function CoalesceReturnCalls.nestedLeftAlt  sites/all/modules/custom/shop/CoalesceReturnCalls.php:75
+function CoalesceReturnCalls.nestedProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:82
+function CoalesceReturnCalls.selfAgree  sites/all/modules/custom/shop/CoalesceReturnCalls.php:64  [?Repo]
+function CoalesceReturnCalls.selfConflict  sites/all/modules/custom/shop/CoalesceReturnCalls.php:54  [?AltRepo]
+function CoalesceReturnCalls.selfOther  sites/all/modules/custom/shop/CoalesceReturnCalls.php:59  [?Repo]
 function ConflictingStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:53
 function DataCalls.connectionArg  sites/all/modules/custom/shop/DataCalls.php:9
 function DataCalls.lookalike  sites/all/modules/custom/shop/DataCalls.php:28
@@ -397,6 +460,7 @@ function Plain  sites/all/modules/custom/shop/src/Helper/Functions.php:10
 function Plain.save  sites/all/modules/custom/shop/NewChainCalls.php:9
 function PlainStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:37
 function Repo.save  sites/all/modules/custom/shop/CoalescePropCalls.php:5
+function Repo.save  sites/all/modules/custom/shop/CoalesceReturnCalls.php:5
 function Repo.save  sites/all/modules/custom/shop/MatchCalls.php:5
 function Repo.save  sites/all/modules/custom/shop/NewChainCalls.php:5
 function Repo.save  sites/all/modules/custom/shop/StaticPropCalls.php:5
@@ -418,12 +482,16 @@ function TypedStaticHolder.instanceLookalike  sites/all/modules/custom/shop/Stat
 function TypedStaticHolder.selfType  sites/all/modules/custom/shop/StaticPropCalls.php:38
 function TypedStaticHolder.staticType  sites/all/modules/custom/shop/StaticPropCalls.php:39
 function TypedStaticHolder.unionLookalike  sites/all/modules/custom/shop/StaticPropCalls.php:41
+function altProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:14
 function create_inherited_ctors  sites/all/modules/custom/shop/InheritedCtor.php:18
 function empty_debug  sites/all/modules/custom/empty/empty.module:2
+function externalProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:93
 function format_text  sites/all/modules/custom/shop/src/Helper/Functions.php:4
 function make_alt  sites/all/modules/custom/shop/CoalescePropCalls.php:84
 function misplaced  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:29
+function noReturnProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:16
 function other_help  sites/all/modules/custom/shop/shop.module:5
+function repoProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:12
 function shop_entity_insert  sites/all/modules/custom/shop/shop.module:3
 function shop_form_alter  sites/all/modules/custom/shop/shop.module:2  [;;]
 function shop_form_alter_extra  sites/all/modules/custom/shop/shop.module:4
@@ -437,6 +505,7 @@ table attrs  -:7  [drupal-content-entity]
 table const_table  -:5  [drupal-content-entity]
 table pages  -:7  [drupal-content-entity]
 type AltRepo  sites/all/modules/custom/shop/CoalescePropCalls.php:8
+type AltRepo  sites/all/modules/custom/shop/CoalesceReturnCalls.php:8
 type AltRepo  sites/all/modules/custom/shop/MatchCalls.php:8
 type AmbiguousChildTraitUser  sites/all/modules/custom/shop/InheritedTrait.php:45
 type AnnotatedInterface  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:23
@@ -459,6 +528,7 @@ type CloneChild  sites/all/modules/custom/shop/CloneCalls.php:20
 type ClonePlain  sites/all/modules/custom/shop/CloneCalls.php:10
 type CloneRepo  sites/all/modules/custom/shop/CloneCalls.php:4
 type CoalescePropHolder  sites/all/modules/custom/shop/CoalescePropCalls.php:12
+type CoalesceReturnCalls  sites/all/modules/custom/shop/CoalesceReturnCalls.php:18
 type ConflictingRepoA  sites/all/modules/custom/shop/TraitStaticProp.php:42
 type ConflictingRepoB  sites/all/modules/custom/shop/TraitStaticProp.php:46
 type ConflictingStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:50
@@ -510,6 +580,7 @@ type PlainLookalike  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php
 type PlainStaticHolder  sites/all/modules/custom/shop/TraitStaticProp.php:31
 type PlainStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:35
 type Repo  sites/all/modules/custom/shop/CoalescePropCalls.php:4
+type Repo  sites/all/modules/custom/shop/CoalesceReturnCalls.php:4
 type Repo  sites/all/modules/custom/shop/MatchCalls.php:4
 type Repo  sites/all/modules/custom/shop/NewChainCalls.php:4
 type Repo  sites/all/modules/custom/shop/StaticPropCalls.php:4

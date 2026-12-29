@@ -15,7 +15,7 @@ pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8
         let right = child_of_field(t, n, ids.f_right)
         if op != NONE && left != NONE && right != NONE &&
             grafel.extract.common.bytes_eq(txt(t, src, op).view_of(), b"??") {
-            return grafel.wire.op('|', [expr_of(ids, t, src, left), expr_of(ids, t, src, right)])
+            return grafel.wire.op('z', [expr_of(ids, t, src, left), expr_of(ids, t, src, right)])
         }
         return grafel.wire.op('?', [])
     }

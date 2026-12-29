@@ -30,12 +30,39 @@ pub fn function_node(raw_name: str, imports: Map<str, str>, fn_imports: Map<str,
 
 priv enum CoalesceSide { Unknown, Invalid, Known(u32) }
 
+/// The newest variable row visible at pos: before it for an expression on a right side, at it for a call.
+priv fn var_row(vars: [Local], name: str, pos: u32, before: bool) -> Option<u64> {
+    let found = false
+    let best: u64 = 0
+    let best_s: u32 = 0
+    for i in 0..vars.len() {
+        let v = vars[i]
+        if v.name != name || pos >= v.e { continue }
+        if before {
+            if v.s >= pos { continue }
+        } else {
+            if v.s > pos { continue }
+        }
+        if !found || v.s >= best_s {
+            found = true
+            best = i
+            best_s = v.s
+        }
+    }
+    if found { .Some(best) } else { .None }
+}
+
 priv fn var_side(vname: str, pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, ns: str, decl: Decl) -> CoalesceSide {
-    let raw = local_type(vars, vname, pos).trim().clone()
+    let idx = match var_row(vars, vname, pos, false) {
+        .Some(i) => i,
+        .None => return .Unknown,
+    }
+    let raw = vars[idx].typ.trim().clone()
     if raw == "" || raw == "null" || raw == "mixed" { return .Unknown }
     let ty = clean_type(raw)
     if ty == "" { return .Invalid }
-    if ty == "self" || ty == "static" {
+    let low = grafel.syntax.ascii_lower(ty.clone())
+    if low == "self" || low == "static" {
         let t = owner_type(types, pos)
         if t == NONE { return .Invalid }
         return .Known(t)
@@ -101,7 +128,7 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
     receiver_type_at(recv, pos, types, vars, imports, fn_imports, ns, decl, 0)?
 }
 
-priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u32)
+priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64)
     -> Option<u32> fails { grafel.wire.Corrupt } {
     if recv.len() == 0 { return .None }
     if recv[0] == 'L' {
@@ -125,17 +152,30 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
             .Invalid => return .None,
             .Unknown => {},
         }
-        let expr = local_expr(vars, vname, pos)
-        if expr.len() > 0 && expr[0] == '|' {
-            match match_type(expr.view_of(), pos, types, imports, ns, decl)? {
-                .Some(t) => return .Some(t),
-                .None => {},
-            }
-            return coalesce_type(expr.view_of(), pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?;
+        let idx = match var_row(vars, vname, pos, false) {
+            .Some(i) => i,
+            .None => return .None,
         }
-        if expr.len() > 0 && (depth > 0 || expr[0] == 'L') {
+        let v = vars[idx]
+        let expr = v.expr.clone()
+        if expr.len() == 0 { return .None }
+        let epos = if v.s > 0 { v.s - 1 } else { 0 }
+        if expr[0] == '|' {
+            return match_type(expr.view_of(), epos, types, imports, ns, decl)?;
+        }
+        if expr[0] == 'z' {
+            return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth)?
+        }
+        if depth > 0 || expr[0] == 'L' {
             if depth > 12 { return .None }
-            return receiver_type_at(expr.view_of(), pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
+            return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
+        }
+    }
+    if recv[0] == 'z' {
+        match coalesce_result(recv, pos, types, vars, imports, fn_imports, ns, decl, 0)? {
+            .Known(t) => return .Some(t),
+            .Unknown => return .None,
+            .Invalid => return .None,
         }
     }
     if recv[0] == 'M' {
@@ -226,78 +266,68 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
         return decl.by_full.get_cloned(full)
     }
     if recv[0] == '|' {
-        return coalesce_type(recv, pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?;
+        return match_type(recv, pos, types, imports, ns, decl)?;
     }
     .None
 }
 
-priv fn is_property_expr(e: [u8]) -> bool {
-    e.len() > 0 && e[0] == 'P'
-}
-
-priv fn coalesce_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u32)
-    -> Option<u32> fails { grafel.wire.Corrupt } {
-    if depth > 12 { return .None }
-    let cp = grafel.wire.split(recv)?
-    if cp.len() < 2 { return .None }
-    let a = recv[cp.at(0).from..cp.at(0).to]
-    let b = recv[cp.at(1).from..cp.at(1).to]
-    if !is_property_expr(a) && !is_property_expr(b) { return .None }
-    let sa = coalesce_side(a, pos, types, vars, imports, fn_imports, ns, decl, depth)?
-    let sb = coalesce_side(b, pos, types, vars, imports, fn_imports, ns, decl, depth)?
-    let ta: Option<u32> = .None
-    let tb: Option<u32> = .None
-    match sa {
-        .Invalid => return .None,
-        .Unknown => {},
-        .Known(t) => ta = .Some(t),
-    }
-    match sb {
-        .Invalid => return .None,
-        .Unknown => {},
-        .Known(t) => tb = .Some(t),
-    }
-    match ta {
-        .Some(x) => match tb {
-            .Some(y) => if x == y { return .Some(x) } else { return .None },
-            .None => return .Some(x),
-        },
-        .None => match tb {
-            .Some(y) => return .Some(y),
-            .None => return .None,
-        },
-    }
-}
-
-priv fn coalesce_side(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u32)
+priv fn coalesce_result(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64)
     -> CoalesceSide fails { grafel.wire.Corrupt } {
-    if depth > 12 { return .Invalid }
-    if e.len() == 0 { return .Unknown }
+    if depth > 8 { return .Invalid }
+    let p = grafel.wire.split(recv)?
+    if p.len() < 2 { return .Invalid }
+    let left = recv[p.at(0).from..p.at(0).to]
+    let right = recv[p.at(1).from..p.at(1).to]
+    if (left.len() > 0 && left[0] == 'N') || (right.len() > 0 && right[0] == 'N') { return .Invalid }
+    let l = coalesce_side(left, pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
+    let r = coalesce_side(right, pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
+    match l {
+        .Invalid => .Invalid,
+        .Known(t) => match r {
+            .Known(u) => if t == u { .Known(t) } else { .Invalid },
+            .Unknown => .Invalid,
+            .Invalid => .Invalid,
+        },
+        .Unknown => match r {
+            .Known(u) => .Known(u),
+            .Unknown => .Unknown,
+            .Invalid => .Invalid,
+        },
+    }
+}
+
+priv fn coalesce_side(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64)
+    -> CoalesceSide fails { grafel.wire.Corrupt } {
+    if depth > 8 { return .Invalid }
+    if e.len() == 0 || e[0] == '?' { return .Unknown }
     let tag = e[0]
-    if tag == '?' { return .Unknown }
-    if tag == 'P' || tag == 'F' {
-        match receiver_type_at(e, pos, types, vars, imports, fn_imports, ns, decl, depth)? {
-            .Some(t) => return .Known(t),
-            .None => return .Invalid,
-        }
+    if tag == 'z' {
+        return coalesce_result(e, pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
     }
     if tag == 'v' {
         let vp = grafel.wire.split(e)?
-        if vp.len() == 0 { return .Invalid }
+        if vp.len() == 0 { return .Unknown }
         let vname = text(e[vp.at(0).from..vp.at(0).to].to_vec())
         match var_side(vname.clone(), pos, types, vars, imports, ns, decl) {
             .Known(t) => return .Known(t),
             .Invalid => return .Invalid,
             .Unknown => {},
         }
-        let expr = local_expr(vars, vname, pos)
-        if expr.len() > 0 {
-            let et = expr[0]
-            if et == 'P' || et == 'v' || et == 'F' {
-                return coalesce_side(expr.view_of(), pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?;
-            }
+        let idx = match var_row(vars, vname, pos, false) {
+            .Some(i) => i,
+            .None => return .Unknown,
         }
-        return .Unknown
+        let v = vars[idx]
+        let expr = v.expr.clone()
+        if expr.len() == 0 { return .Unknown }
+        let epos = if v.s > 0 { v.s - 1 } else { 0 }
+        return coalesce_side(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
+    }
+    if tag == 'F' || tag == 'P' {
+        match receiver_type_at(e, pos, types, vars, imports, fn_imports, ns, decl, depth)? {
+            .Some(t) => return .Known(t),
+            .None => return .Invalid,
+        }
     }
     .Invalid
 }
