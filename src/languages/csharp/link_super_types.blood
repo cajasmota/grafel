@@ -1,0 +1,92 @@
+/// C# base type lookup and the names a type inherits.
+namespace grafel.resolve.csharp
+
+fn find_type(r: R, raw: str, ns: str, file: u32, owner: u32) -> u32 {
+    find_type_opt(r, raw, ns, file, owner, false)
+}
+
+/// A base type prefers an imported outside namespace over a project type of the global namespace.
+priv fn find_base_type(r: R, raw: str, ns: str, file: u32, owner: u32) -> u32 {
+    find_type_opt(r, raw, ns, file, owner, true)
+}
+
+priv fn find_type_opt(r: R, raw: str, ns: str, file: u32, owner: u32, external_first: bool) -> u32 {
+    let name = base_name(raw)
+    if name == "" { return NONE }
+    if !name.contains(".") {
+        let o = owner
+        while o != NONE {
+            let full = "${r.tys[o.to_u64()].full}.$name"
+            let hit = lookup(r, full)
+            if hit != NONE { return hit }
+            o = r.tys[o.to_u64()].parent
+        }
+        if ns != "" {
+            let hit = lookup(r, "$ns.$name")
+            if hit != NONE { return hit }
+        }
+        for imp in r.files[file.to_u64()].imports {
+            if imp.alias == name {
+                let hit = lookup(r, imp.target.clone())
+                if hit != NONE { return hit }
+            }
+        }
+        let exact = lookup(r, name.clone())
+        if exact != NONE { return exact }
+        for imp in r.files[file.to_u64()].imports {
+            if imp.target != "" {
+                let hit = lookup(r, "${imp.target}.$name")
+                if hit != NONE { return hit }
+            }
+        }
+        if external_first {
+            let t = parse_type(r, raw.clone(), file, owner)
+            if t.p == NONE && t.l != "" { return NONE }
+        }
+        return lookup(r, name)
+    }
+    let exact = lookup(r, name.clone())
+    if exact != NONE { return exact }
+    if ns != "" {
+        let hit = lookup(r, "$ns.$name")
+        if hit != NONE { return hit }
+    }
+    NONE
+}
+
+priv fn class_super_names(r: R, t: u32) -> Vec<str> {
+    class_super_names_opt(r, t, false)
+}
+
+/// Method rules see project interfaces as supertypes; class rules need a type outside the project.
+priv fn class_super_names_method(r: R, t: u32) -> Vec<str> {
+    class_super_names_opt(r, t, true)
+}
+
+priv fn class_super_names_opt(r: R, t: u32, interfaces: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let todo: Vec<u32> = [t]
+    let seen: Vec<u32> = []
+    let at: u64 = 0
+    while at < todo.len() {
+        let cur = todo[at]
+        at += 1
+        if seen.contains(cur) { continue }
+        seen.push(cur)
+        let nb = r.tys[cur.to_u64()].bases.len()
+        for bi in 0..nb {
+            let b = r.tys[cur.to_u64()].bases[bi]
+            let raw = b.text.trim().clone()
+            let short = base_name(raw.clone())
+            let target = find_base_type(r, raw.clone(), r.tys[cur.to_u64()].ns.clone(), r.tys[cur.to_u64()].file, cur)
+            let keep = target == NONE || (interfaces && target != NONE && r.tys[target.to_u64()].kind == "interface")
+            if keep {
+                if raw != "" { out.push(raw.clone()) }
+                if short != "" && short != raw { out.push(short) }
+                if target != NONE { out.push(r.tys[target.to_u64()].full.clone()) }
+            }
+            if target != NONE { todo.push(target) }
+        }
+    }
+    out
+}

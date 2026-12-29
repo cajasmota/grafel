@@ -147,7 +147,7 @@ fn event_named(r: R, t: u32, d: u64) -> bool {
     for i in 0..nb {
         let raw = r.tys[t.to_u64()].bases[i].text.clone()
         if last_segment(base_name(raw.clone())) == "IntegrationEvent" { return true }
-        let target = find_type(r, raw, r.tys[t.to_u64()].ns.clone(), r.tys[t.to_u64()].file, t)
+        let target = find_base_type(r, raw, r.tys[t.to_u64()].ns.clone(), r.tys[t.to_u64()].file, t)
         if target != NONE && target != t && event_named(r, target, d + 1) { return true }
     }
     false
@@ -583,49 +583,6 @@ priv fn path_piece(y: str) -> str {
     "/$mid"
 }
 
-priv fn class_super_names(r: R, t: u32) -> Vec<str> {
-    let out: Vec<str> = []
-    let todo: Vec<u32> = [t]
-    let seen: Vec<u32> = []
-    let at: u64 = 0
-    while at < todo.len() {
-        let cur = todo[at]
-        at += 1
-        if seen.contains(cur) { continue }
-        seen.push(cur)
-        let nb = r.tys[cur.to_u64()].bases.len()
-        for bi in 0..nb {
-            let b = r.tys[cur.to_u64()].bases[bi]
-            let raw = b.text.trim().clone()
-            if raw != "" { out.push(raw.clone()) }
-            let short = base_name(raw.clone())
-            if short != "" && short != raw { out.push(short) }
-            let target = find_type(r, raw.clone(), r.tys[cur.to_u64()].ns.clone(), r.tys[cur.to_u64()].file, cur)
-            if target != NONE {
-                out.push(r.tys[target.to_u64()].full.clone())
-                todo.push(target)
-            }
-        }
-    }
-    out
-}
-
-priv fn field_type_text(r: R, t: u32, name: str) -> str {
-    let cur = t
-    while cur != NONE {
-        let ti = cur.to_u64()
-        for f in 0..r.tys[ti].fields.len() {
-            if r.tys[ti].fields[f].name == name { return r.tys[ti].fields[f].typ.clone() }
-        }
-        for mi in 0..r.tys[ti].members.len() {
-            let mem = r.tys[ti].members[mi]
-            if mem.form == "property" && mem.name == name { return mem.ret.clone() }
-        }
-        cur = r.tys[ti].parent
-    }
-    ""
-}
-
 priv fn expr_call_name(e: [u8]) -> str fails { grafel.wire.Corrupt } {
     if e.len() == 0 || e[0] != 'c' { return "" }
     let p = grafel.wire.split(e)?
@@ -672,8 +629,9 @@ priv fn expr_is_webapp(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) -
         let a = p.at(0)
         return expr_is_builder(r, mut w, fi, e[a.from..a.to], pos, depth + 1)?
     }
-    if nm == "CreateBuilder" && grafel.wire.contains_bytes(e, b"WebApplication") { return true }
-    if nm == "Create" && grafel.wire.contains_bytes(e, b"WebApplication") { return true }
+    if nm == "CreateBuilder" || nm == "Create" {
+        return static_receiver_external(r, e, fi, pos)? == "WebApplication"
+    }
     false
 }
 
@@ -681,7 +639,7 @@ priv fn expr_is_builder(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) 
     if depth > 12 || e.len() == 0 { return false }
     if e[0] == 'c' {
         let nm = expr_call_name(e)?
-        return nm == "CreateBuilder" && grafel.wire.contains_bytes(e, b"WebApplication")
+        return nm == "CreateBuilder" && static_receiver_external(r, e, fi, pos)? == "WebApplication"
     }
     if e[0] != 'v' { return false }
     let p = grafel.wire.split(e)?
@@ -689,13 +647,13 @@ priv fn expr_is_builder(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) 
     let a = p.at(0)
     let name = text(e[a.from..a.to])
     if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
-        if grafel.linkrules.simple_type_name(text(row.b)) == "WebApplicationBuilder" { return true }
+        if external_type_name(r, text(row.b), fi, type_at(r, fi, row.s)) == "WebApplicationBuilder" { return true }
         if row.c.len() > 0 { return expr_is_builder(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? }
         return false
     }
     let at = type_at(r, w.fi, pos)
     if at != NONE {
-        if grafel.linkrules.simple_type_name(field_type_text(r, at, name.clone())) == "WebApplicationBuilder" { return true }
+        if field_external_name(r, at, name.clone()) == "WebApplicationBuilder" { return true }
         if field_init(r, at, name) is .Some(q) {
             if q.0.len() > 0 { return expr_is_builder(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? }
         }
@@ -727,7 +685,7 @@ priv fn use_endpoints_receiver(r: R, mut w: W, fi: u32, row: grafel.wire.Row, de
 
 priv fn receiver_is_webapp(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32, allow_builder: bool) -> bool fails { grafel.wire.Corrupt } {
     if depth > 12 || e.len() == 0 { return false }
-    if app_or_builder_type(simple_typ_name(r, infer_expr(r, mut w, e, pos)?), allow_builder) { return true }
+    if app_or_builder_type(external_typ_name(r, infer_expr(r, mut w, e, pos)?), allow_builder) { return true }
     let tag = e[0]
     if tag == 'v' {
         let p = grafel.wire.split(e)?
@@ -735,7 +693,7 @@ priv fn receiver_is_webapp(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u3
         let a = p.at(0)
         let name = text(e[a.from..a.to])
         if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
-            if app_or_builder_type(grafel.linkrules.simple_type_name(text(row.b)), allow_builder) { return true }
+            if app_or_builder_type(external_type_name(r, text(row.b), fi, type_at(r, fi, row.s)), allow_builder) { return true }
             if row.k == 'H' && use_endpoints_receiver(r, mut w, fi, row, depth)? { return true }
             if row.c.len() > 0 {
                 if expr_is_webapp(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? { return true }
@@ -745,7 +703,7 @@ priv fn receiver_is_webapp(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u3
         }
         let at = type_at(r, w.fi, pos)
         if at != NONE {
-            if app_or_builder_type(grafel.linkrules.simple_type_name(field_type_text(r, at, name.clone())), allow_builder) { return true }
+            if app_or_builder_type(field_external_name(r, at, name.clone()), allow_builder) { return true }
             if field_init(r, at, name) is .Some(q) {
                 if q.0.len() > 0 {
                     if expr_is_webapp(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? { return true }
@@ -761,7 +719,7 @@ priv fn receiver_is_webapp(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u3
 
 priv fn receiver_is_services(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) -> bool fails { grafel.wire.Corrupt } {
     if depth > 12 || e.len() == 0 { return false }
-    if simple_typ_name(r, infer_expr(r, mut w, e, pos)?) == "IServiceCollection" { return true }
+    if external_typ_name(r, infer_expr(r, mut w, e, pos)?) == "IServiceCollection" { return true }
     let tag = e[0]
     if tag == 'v' {
         let p = grafel.wire.split(e)?
@@ -769,13 +727,13 @@ priv fn receiver_is_services(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: 
         let a = p.at(0)
         let name = text(e[a.from..a.to])
         if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
-            if grafel.linkrules.simple_type_name(text(row.b)) == "IServiceCollection" { return true }
+            if external_type_name(r, text(row.b), fi, type_at(r, fi, row.s)) == "IServiceCollection" { return true }
             if row.c.len() > 0 { return receiver_is_services(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? }
             return false
         }
         let at = type_at(r, w.fi, pos)
         if at != NONE {
-            if grafel.linkrules.simple_type_name(field_type_text(r, at, name.clone())) == "IServiceCollection" { return true }
+            if field_external_name(r, at, name.clone()) == "IServiceCollection" { return true }
             if field_init(r, at, name) is .Some(q) {
                 if q.0.len() > 0 { return receiver_is_services(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? }
             }

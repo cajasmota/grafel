@@ -49,7 +49,7 @@ priv fn class_notes_with_bases(r: R, t: u32) -> Vec<grafel.emit.Note> {
         for i in 0..notes.len() { out.push(notes[i].clone()) }
         for bi in 0..ty.bases.len() {
             let raw = ty.bases[bi].text.trim().clone()
-            let target = find_type(r, raw, ty.ns.clone(), ty.file, cur)
+            let target = find_base_type(r, raw, ty.ns.clone(), ty.file, cur)
             if target != NONE && !seen.contains(target) { todo.push(target) }
         }
     }
@@ -199,7 +199,7 @@ priv fn class_parent_ids(r: R, t: u32) -> Vec<u32> {
     let ty = r.tys[t.to_u64()]
     for bi in 0..ty.bases.len() {
         let raw = ty.bases[bi].text.trim().clone()
-        let target = find_type(r, raw, ty.ns.clone(), ty.file, t)
+        let target = find_base_type(r, raw, ty.ns.clone(), ty.file, t)
         if target != NONE && r.tys[target.to_u64()].kind == "class" && !out.contains(target) { out.push(target) }
     }
     out
@@ -406,14 +406,6 @@ pub fn save_projects(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write("$dir/project.record", b.into_vec())?
 }
 
-priv fn has_controller_base(names: [str]) -> bool {
-    for raw in names {
-        let n = base_name(raw.clone())
-        if n == "Controller" || n == "ControllerBase" || n.ends_with(".Controller") || n.ends_with(".ControllerBase") { return true }
-    }
-    false
-}
-
 fn apply_inherited_attribute(r: R, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -428,9 +420,7 @@ fn apply_inherited_attribute(r: R, plan: Plan, rules: [grafel.rules.Rule], mut f
     for ti in 0..r.tys.len() {
         let ty = r.tys[ti]
         if !concrete_public_class(r, ti.to_u32()) { continue }
-        if !ty.name.ends_with("Controller") { continue }
         let names = class_super_names(r, ti.to_u32())
-        if !has_controller_base(names.view_of()) { continue }
         let class_notes = class_notes_with_bases(r, ti.to_u32())
         if !grafel.linkrules.class_ok(rule, class_notes.view_of(), names.view_of(), ty.name.clone()) { continue }
         let controller = controller_token(ty.name.clone())

@@ -1,0 +1,46 @@
+/// Gate receiver types: framework kinds, never a type the project declares itself.
+namespace grafel.resolve.csharp
+
+/// A simple name only when it is not a type of the project, which a framework gate must never match.
+priv fn external_typ_name(r: R, t: grafel.types.Typ) -> str {
+    if t.p != NONE { return "" }
+    simple_typ_name(r, t)
+}
+
+priv fn external_type_name(r: R, raw: str, fi: u32, at: u32) -> str {
+    let simple = grafel.linkrules.simple_type_name(raw)
+    if simple == "" { return "" }
+    if parse_type(r, raw, fi, at).p != NONE { return "" }
+    simple
+}
+
+priv fn field_external_name(r: R, t: u32, name: str) -> str {
+    let cur = t
+    while cur != NONE {
+        let ti = cur.to_u64()
+        for f in 0..r.tys[ti].fields.len() {
+            let field = r.tys[ti].fields[f]
+            if field.name == name { return external_type_name(r, field.typ.clone(), field.file, cur) }
+        }
+        for mi in 0..r.tys[ti].members.len() {
+            let mem = r.tys[ti].members[mi]
+            if mem.form == "property" && mem.name == name {
+                return external_type_name(r, mem.ret.clone(), mem.file, cur)
+            }
+        }
+        cur = r.tys[ti].parent
+    }
+    ""
+}
+
+priv fn static_receiver_external(r: R, e: [u8], fi: u32, pos: u32) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return "" }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return "" }
+    let a = p.at(0)
+    let recv = e[a.from..a.to]
+    if recv.len() == 0 { return "" }
+    let raw = if recv[0] == 'v' || recv[0] == 'f' { dotted(recv)? } else { return "" }
+    if raw == "" { return "" }
+    external_type_name(r, raw, fi, type_at(r, fi, pos))
+}

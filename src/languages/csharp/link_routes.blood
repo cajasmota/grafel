@@ -9,7 +9,7 @@ priv fn route_receiver(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) -
         let a = p.at(0)
         let name = text(e[a.from..a.to])
         if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
-            if grafel.linkrules.simple_type_name(text(row.b)) == "WebApplication" { return .Some("".clone()) }
+            if external_type_name(r, text(row.b), fi, type_at(r, fi, row.s)) == "WebApplication" { return .Some("".clone()) }
             if row.c.len() > 0 {
                 if expr_is_webapp(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? { return .Some("".clone()) }
                 match map_group_path(r, mut w, fi, row.c.clone(), row.s, depth + 1)? {
@@ -21,7 +21,7 @@ priv fn route_receiver(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) -
         }
         let at = type_at(r, w.fi, pos)
         if at != NONE {
-            if grafel.linkrules.simple_type_name(field_type_text(r, at, name.clone())) == "WebApplication" { return .Some("".clone()) }
+            if field_external_name(r, at, name.clone()) == "WebApplication" { return .Some("".clone()) }
             if field_init(r, at, name) is .Some(q) {
                 if expr_is_webapp(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? { return .Some("".clone()) }
                 match map_group_path(r, mut w, fi, q.0.clone(), q.1, depth + 1)? {

@@ -32,42 +32,6 @@ fn base_name(s: str) -> str {
     out.into_str_lossy()
 }
 
-fn find_type(r: R, raw: str, ns: str, file: u32, owner: u32) -> u32 {
-    let name = base_name(raw)
-    if name == "" { return NONE }
-    let exact = lookup(r, name.clone())
-    if exact != NONE { return exact }
-    if !name.contains(".") {
-        let o = owner
-        while o != NONE {
-            let full = "${r.tys[o.to_u64()].full}.$name"
-            let hit = lookup(r, full)
-            if hit != NONE { return hit }
-            o = r.tys[o.to_u64()].parent
-        }
-        if ns != "" {
-            let hit = lookup(r, "$ns.$name")
-            if hit != NONE { return hit }
-        }
-        for imp in r.files[file.to_u64()].imports {
-            if imp.alias == name {
-                let hit = lookup(r, imp.target.clone())
-                if hit != NONE { return hit }
-            }
-            if imp.target != "" {
-                let hit = lookup(r, "${imp.target}.$name")
-                if hit != NONE { return hit }
-            }
-        }
-        return lookup(r, name)
-    }
-    if ns != "" {
-        let hit = lookup(r, "$ns.$name")
-        if hit != NONE { return hit }
-    }
-    NONE
-}
-
 pub fn run(dir: str) -> Stats needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, grafel.rules.BadRule } {
     let s = write(dir)?
     let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
@@ -193,7 +157,7 @@ priv fn emit_links(r: R, plan: Plan, mut f: grafel.lean.Facts) -> u64 {
         for bi in 0..nb {
             let b = r.tys[i].bases[bi]
             let name = base_name(b.text.clone())
-            let target = find_type(r, name.clone(), ns.clone(), file, i.to_u32())
+            let target = find_base_type(r, name.clone(), ns.clone(), file, i.to_u32())
             let iface = if target != NONE { r.tys[target.to_u64()].kind == "interface" } else { is_iface_name(name.clone()) }
             let kind: u8 = if ty_kind == "interface" {
                 3
@@ -324,7 +288,7 @@ priv fn has_handler_super(r: R, t: u32) -> bool {
         for i in 0..bases.len() {
             let name = base_name(bases[i].text.clone())
             let short = last_segment(name.clone())
-            let target = find_type(r, name.clone(), r.tys[cur.to_u64()].ns.clone(), r.tys[cur.to_u64()].file, cur)
+            let target = find_base_type(r, name.clone(), r.tys[cur.to_u64()].ns.clone(), r.tys[cur.to_u64()].file, cur)
             if target != NONE {
                 if r.tys[target.to_u64()].kind == "interface" {
                     if short.ends_with("Handler") { return true }
@@ -368,7 +332,7 @@ fn apply_method_rules_checked(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Ru
     for i in r.files[fi.to_u64()].tys_from..r.files[fi.to_u64()].tys_to {
         if r.tys[i].kind == "interface" { continue }
         let class_notes = type_notes(r, i.to_u32())
-        let names = class_super_names(r, i.to_u32())
+        let names = class_super_names_method(r, i.to_u32())
         let class_name = r.tys[i].name.clone()
         let skip_convention = has_handler_super(r, i.to_u32())
         let rs: [grafel.rules.Rule] = if skip_convention { without_convention(rules) } else { rules }
@@ -515,7 +479,7 @@ priv fn handler_call_arg(rules: [grafel.rules.Rule], method: str) -> Option<u32>
 }
 
 priv fn has_direct_handler_interface(r: R, rules: [grafel.rules.Rule], t: u32) -> bool {
-    let names = class_super_names(r, t)
+    let names = class_super_names_method(r, t)
     let interfaces = handler_interface_names(rules)
     for i in 0..names.len() {
         let short = last_segment(base_name(names[i].clone()))
@@ -543,7 +507,7 @@ priv fn handler_method_node(r: R, rules: [grafel.rules.Rule], t: u32) -> u32 {
         }
         for bi in 0..r.tys[cur.to_u64()].bases.len() {
             let name = base_name(r.tys[cur.to_u64()].bases[bi].text.clone())
-            let target = find_type(r, name, r.tys[cur.to_u64()].ns.clone(), r.tys[cur.to_u64()].file, cur)
+            let target = find_base_type(r, name, r.tys[cur.to_u64()].ns.clone(), r.tys[cur.to_u64()].file, cur)
             if target != NONE && r.tys[target.to_u64()].kind != "interface" { todo.push(target) }
         }
     }
