@@ -62,14 +62,10 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
 }
 
 priv fn prop_type_of(decl: Decl, owner: u32, prop: str) -> Option<str> {
-    let seen: Map<u32, bool> = []
-    let cur = owner
-    while !seen.contains(cur) {
-        seen.insert(cur, true)
-        if decl.prop_types.get_cloned((cur, prop.clone())) is .Some(v) { return .Some(v) }
-        let bs = decl.bases.get_cloned(cur) ?? []
-        cur = if bs.len() == 0 { NONE } else { decl.by_full.get_cloned(bs[0].clone()) ?? NONE }
-        if cur == NONE { return .None }
+    if decl.prop_types.get_cloned((owner, prop.clone())) is .Some(v) { return .Some(v) }
+    for b in base_chain(decl, owner) {
+        if b.1 == NONE { continue }
+        if decl.prop_types.get_cloned((b.1, prop.clone())) is .Some(v) { return .Some(v) }
     }
     .None
 }

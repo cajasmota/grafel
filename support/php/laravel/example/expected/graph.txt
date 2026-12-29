@@ -9,6 +9,9 @@ BlogPost -MAPS_TO-> blog_posts  :6
 BlogPost.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
 BookController.index -IMPLEMENTS-> http:GET:/books  :25
 BookController.show -IMPLEMENTS-> http:GET:/books/{book_id}  :25
+ChildHolder -EXTENDS-> MidHolder  :17
+ChildHolder.run -CALLS-> Repo.save  :19
+ChildHolder.run -CALLS-> outside ?save  :20
 ChildService -EXTENDS-> BaseService  :8
 ChildService.run -CALLS-> BaseService.save  :10
 CommentController.index -IMPLEMENTS-> http:GET:/comments  :23
@@ -16,6 +19,10 @@ CommentController.show -IMPLEMENTS-> http:GET:/comments/{comment}  :23
 CommentController.store -IMPLEMENTS-> http:POST:/comments  :23
 CommentController.update -IMPLEMENTS-> http:PATCH:/comments/{comment}  :23
 CommentController.update -IMPLEMENTS-> http:PUT:/comments/{comment}  :23
+ConstShadow -EXTENDS-> BaseHolder  :44
+ConstShadow.run -CALLS-> Repo.save  :48
+DeepChild -EXTENDS-> MidHolder  :38
+DeepChild.run -CALLS-> Repo.save  :40
 Giraffe -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
 Giraffe -MAPS_TO-> giraffes  :6
 Giraffe.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
@@ -23,15 +30,20 @@ Indirect -EXTENDS-> BaseModel  :4
 Indirect -MAPS_TO-> base_table  :4
 LeafService -EXTENDS-> MidService  :85
 LeafService.run -CALLS-> BaseService.save  :87
+MidHolder -EXTENDS-> BaseHolder  :32
 MidService -EXTENDS-> BaseService  :82
 MissingTraitChild -EXTENDS-> BaseService  :66
 MissingTraitChild.run -CALLS-> outside ?save  :70
 NestedTraitCalls.run -CALLS-> InnerTrait.helper  :16
+OutsideHolder -EXTENDS-> outside ext:Vendor\OutsideBase  :52
+OutsideHolder.run -CALLS-> outside ?save  :54
 OutsideService -EXTENDS-> outside ext:App\Services\UnknownBase  :101
 OutsideService.run -CALLS-> outside ?save  :103
 OverrideBase -EXTENDS-> BaseService  :91
 OverrideLeaf -EXTENDS-> OverrideBase  :95
 OverrideLeaf.run -CALLS-> OverrideBase.save  :97
+OverridingHolder -EXTENDS-> BaseHolder  :24
+OverridingHolder.run -CALLS-> OtherRepo.save  :28
 OverridingService -EXTENDS-> BaseService  :74
 OverridingService.run -CALLS-> BaseService.save  :78
 OverridingService.run -CALLS-> OverridingService.save  :78
@@ -175,6 +187,7 @@ fact ArticleController.update return-type = void
 fact BaseService.save return-type = void
 fact BookController.index return-type = void
 fact BookController.show return-type = void
+fact ChildHolder.run return-type = void
 fact ChildService.run return-type = void
 fact CommentController.create return-type = void
 fact CommentController.destroy return-type = void
@@ -183,11 +196,13 @@ fact CommentController.index return-type = void
 fact CommentController.show return-type = void
 fact CommentController.store return-type = void
 fact CommentController.update return-type = void
+fact ConstShadow.run return-type = void
 fact CycleA uses = CycleB
 fact CycleB uses = CycleA
 fact CycleNested uses = CycleA
 fact CycleNested.run calls left out = 1
 fact CycleNested.run return-type = void
+fact DeepChild.run return-type = void
 fact DiamondClass uses = OuterTrait;OtherDiamondOuter
 fact DiamondClass.run return-type = void
 fact FirstTrait.save return-type = void
@@ -203,10 +218,13 @@ fact Other.save return-type = void
 fact OtherDiamondOuter uses = InnerTrait
 fact OtherInnerTrait.helper return-type = void
 fact OtherOuterTrait uses = OtherInnerTrait
+fact OtherRepo.save return-type = void
 fact OuterTrait uses = InnerTrait
+fact OutsideHolder.run return-type = void
 fact OutsideService.run return-type = void
 fact OverrideBase.save return-type = void
 fact OverrideLeaf.run return-type = void
+fact OverridingHolder.run return-type = void
 fact OverridingService.run return-type = void
 fact OverridingService.save return-type = void
 fact OwnNested uses = OuterTrait
@@ -226,6 +244,7 @@ fact PropertyCalls.callLookalikes return-type = void
 fact PropertyCalls.callNullable return-type = void
 fact PropertyCalls.callPromoted return-type = void
 fact PropertyCalls.callTyped return-type = void
+fact Repo.save return-type = void
 fact SaveTrait.save return-type = void
 fact SecondTrait.save return-type = void
 fact TagController.create return-type = void
@@ -290,7 +309,12 @@ fact UserWriter.updateTyped return-type = void
 fact UsesMissingTrait uses = OuterTrait;\Vendor\UnknownTrait
 fact UsesMissingTrait.run return-type = void
 fact web.php calls left out = 40
+field BaseHolder.plain: -  :14
+field BaseHolder.repo: Repo  :13
 field BaseModel.table: -  :7
+field ConstShadow.repo: string  :45
+field GrandBase.repo: Repo  :35
+field OverridingHolder.repo: OtherRepo  :25
 field Plain.table: -  :5
 field PropertyCalls.external: \DateTimeInterface  :18
 field PropertyCalls.intersection: UserRepository&Other  :16
@@ -308,6 +332,7 @@ file CommentController.php  -:0  [App\Http\Controllers]
 file Giraffe.php  -:0  [App\Models]
 file Indirect.php  -:0  [App\Models]
 file InheritedCalls.php  -:0  [App\Services]
+file InheritedProp.php  -:0  [App\Services]
 file NestedTraitCalls.php  -:0  [App\Services]
 file Plain.php  -:0  [App\Models]
 file PostController.php  -:0  [App\Http\Controllers]
@@ -329,6 +354,7 @@ function ArticleController.update  app/Http/Controllers/ArticleController.php:8
 function BaseService.save  app/Services/InheritedCalls.php:5
 function BookController.index  app/Http/Controllers/BookController.php:5
 function BookController.show  app/Http/Controllers/BookController.php:6
+function ChildHolder.run  app/Services/InheritedProp.php:18
 function ChildService.run  app/Services/InheritedCalls.php:9  [ChildService]
 function CommentController.create  app/Http/Controllers/CommentController.php:6
 function CommentController.destroy  app/Http/Controllers/CommentController.php:11
@@ -337,7 +363,9 @@ function CommentController.index  app/Http/Controllers/CommentController.php:5
 function CommentController.show  app/Http/Controllers/CommentController.php:8
 function CommentController.store  app/Http/Controllers/CommentController.php:7
 function CommentController.update  app/Http/Controllers/CommentController.php:10
+function ConstShadow.run  app/Services/InheritedProp.php:47
 function CycleNested.run  app/Services/NestedTraitCalls.php:58
+function DeepChild.run  app/Services/InheritedProp.php:39
 function DiamondClass.run  app/Services/NestedTraitCalls.php:92
 function FirstTrait.save  app/Services/InheritedCalls.php:50
 function InnerTrait.helper  app/Services/NestedTraitCalls.php:5
@@ -346,9 +374,12 @@ function MissingTraitChild.run  app/Services/InheritedCalls.php:69
 function NestedTraitCalls.run  app/Services/NestedTraitCalls.php:15
 function Other.save  app/Services/PropertyCalls.php:9
 function OtherInnerTrait.helper  app/Services/NestedTraitCalls.php:31
+function OtherRepo.save  app/Services/InheritedProp.php:9
+function OutsideHolder.run  app/Services/InheritedProp.php:53
 function OutsideService.run  app/Services/InheritedCalls.php:102
 function OverrideBase.save  app/Services/InheritedCalls.php:92
 function OverrideLeaf.run  app/Services/InheritedCalls.php:96
+function OverridingHolder.run  app/Services/InheritedProp.php:27
 function OverridingService.run  app/Services/InheritedCalls.php:77  [ChildService]
 function OverridingService.save  app/Services/InheritedCalls.php:75
 function OwnNested.helper  app/Services/NestedTraitCalls.php:23
@@ -367,6 +398,7 @@ function PropertyCalls.callLookalikes  app/Services/PropertyCalls.php:28
 function PropertyCalls.callNullable  app/Services/PropertyCalls.php:26
 function PropertyCalls.callPromoted  app/Services/PropertyCalls.php:24
 function PropertyCalls.callTyped  app/Services/PropertyCalls.php:22
+function Repo.save  app/Services/InheritedProp.php:5
 function SaveTrait.save  app/Services/InheritedCalls.php:16
 function SecondTrait.save  app/Services/InheritedCalls.php:54
 function TagController.create  app/Http/Controllers/TagController.php:6
@@ -419,21 +451,27 @@ table giraffes  -:6  [laravel-model-table]
 type AmbiguousNested  app/Services/NestedTraitCalls.php:38
 type AmbiguousTraits  app/Services/InheritedCalls.php:57
 type ArticleController  app/Http/Controllers/ArticleController.php:4
+type BaseHolder  app/Services/InheritedProp.php:12
 type BaseModel  app/Models/BaseModel.php:6
 type BaseService  app/Services/InheritedCalls.php:4
 type BlogPost  app/Models/BlogPost.php:6
 type BookController  app/Http/Controllers/BookController.php:4
+type ChildHolder  app/Services/InheritedProp.php:17
 type ChildService  app/Services/InheritedCalls.php:8
 type CommentController  app/Http/Controllers/CommentController.php:4
+type ConstShadow  app/Services/InheritedProp.php:44
 type CycleA  app/Services/NestedTraitCalls.php:47
 type CycleB  app/Services/NestedTraitCalls.php:51
 type CycleNested  app/Services/NestedTraitCalls.php:55
+type DeepChild  app/Services/InheritedProp.php:38
 type DiamondClass  app/Services/NestedTraitCalls.php:89
 type FirstTrait  app/Services/InheritedCalls.php:49
 type Giraffe  app/Models/Giraffe.php:6
+type GrandBase  app/Services/InheritedProp.php:34
 type Indirect  app/Models/Indirect.php:4
 type InnerTrait  app/Services/NestedTraitCalls.php:4
 type LeafService  app/Services/InheritedCalls.php:85
+type MidHolder  app/Services/InheritedProp.php:32
 type MidService  app/Services/InheritedCalls.php:82
 type MissingTraitChild  app/Services/InheritedCalls.php:66
 type MixedMissing  app/Services/NestedTraitCalls.php:81
@@ -443,16 +481,20 @@ type Other  app/Services/PropertyCalls.php:8
 type OtherDiamondOuter  app/Services/NestedTraitCalls.php:85
 type OtherInnerTrait  app/Services/NestedTraitCalls.php:30
 type OtherOuterTrait  app/Services/NestedTraitCalls.php:34
+type OtherRepo  app/Services/InheritedProp.php:8
 type OuterTrait  app/Services/NestedTraitCalls.php:8
+type OutsideHolder  app/Services/InheritedProp.php:52
 type OutsideService  app/Services/InheritedCalls.php:101
 type OverrideBase  app/Services/InheritedCalls.php:91
 type OverrideLeaf  app/Services/InheritedCalls.php:95
+type OverridingHolder  app/Services/InheritedProp.php:24
 type OverridingService  app/Services/InheritedCalls.php:74
 type OwnNested  app/Services/NestedTraitCalls.php:20
 type Plain  app/Models/Plain.php:4
 type PoisonedClass  app/Services/NestedTraitCalls.php:72
 type PostController  app/Http/Controllers/PostController.php:4
 type PropertyCalls  app/Services/PropertyCalls.php:12
+type Repo  app/Services/InheritedProp.php:4
 type SaveTrait  app/Services/InheritedCalls.php:15
 type SecondTrait  app/Services/InheritedCalls.php:53
 type TagController  app/Http/Controllers/TagController.php:4

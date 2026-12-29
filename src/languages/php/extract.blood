@@ -479,7 +479,7 @@ priv fn emit_const(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut o
         for x in t.named(c) {
             if t.kind(x) != ids.name { continue }
             let nm = names_text(t, src, x)
-            if nm.len() > 0 { out.push(grafel.extract.common.mk('F', t, c, nm, typ.clone(), [])) }
+            if nm.len() > 0 { out.push(grafel.extract.common.mk('Q', t, c, nm, typ.clone(), [])) }
             break
         }
     }
@@ -491,7 +491,7 @@ priv fn emit_enum_case(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, m
     let backing = enum_backing_of_case(ids, t, src, n)
     let valn = child_of_field(t, n, ids.f_value)
     let val = if valn == NONE { [] } else { grafel.extract.common.trim_ws(t.text(valn, src)) }
-    out.push(grafel.wire.Row { k: 'F', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n),
+    out.push(grafel.wire.Row { k: 'Q', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n),
         a: nm, b: backing, c: val })
     emit_attrs(ids, t, src, n, mut out)
 }

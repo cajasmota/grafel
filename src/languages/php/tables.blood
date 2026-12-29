@@ -96,50 +96,51 @@ priv fn table_of_name(simple: str, fmt: str) -> str {
     grafel.extract.common.format_table(simple, snake, fmt, plural)
 }
 
-priv fn is_model(decl: Decl, t: u32, base: str) -> bool {
-    if base == "" { return false }
+/// Ancestors of `start` in the project base chain, nearest first, each with its written name.
+pub fn base_chain(decl: Decl, start: u32) -> Vec<(str, u32)> {
+    let out: Vec<(str, u32)> = []
     let seen: Map<u32, bool> = []
-    let todo: Vec<u32> = [t]
-    seen.insert(t, true)
+    let todo: Vec<u32> = [start]
+    seen.insert(start, true)
     let head: u64 = 0
     while head < todo.len() {
         let cur = todo[head]
         head += 1
-        match decl.bases.get_cloned(cur) {
-            .Some(bs) => {
-                for b in bs {
-                    if b == base { return true }
-                    match decl.by_full.get_cloned(b) {
-                        .Some(next) => {
-                            if !seen.contains(next) {
-                                seen.insert(next, true)
-                                todo.push(next)
-                            }
-                        },
-                        .None => {},
+        for b in decl.bases.get_cloned(cur) ?? [] {
+            match decl.by_full.get_cloned(b.clone()) {
+                .Some(next) => {
+                    out.push((b.clone(), next))
+                    if !seen.contains(next) {
+                        seen.insert(next, true)
+                        todo.push(next)
                     }
-                }
-            },
-            .None => {},
+                },
+                .None => out.push((b.clone(), NONE)),
+            }
         }
+    }
+    out
+}
+
+priv fn is_model(decl: Decl, t: u32, base: str) -> bool {
+    if base == "" { return false }
+    for b in base_chain(decl, t) {
+        if b.0 == base { return true }
     }
     false
 }
 
 priv fn table_prop(decl: Decl, t: u32, key: str) -> str {
-    let seen: Map<u32, bool> = []
-    let cur = t
-    while !seen.contains(cur) {
-        seen.insert(cur, true)
-        match decl.props.get_cloned((cur, key.clone())) {
-            .Some(v) => return v, .None => {},
+    match decl.props.get_cloned((t, key.clone())) {
+        .Some(v) => return v,
+        .None => {},
+    }
+    for b in base_chain(decl, t) {
+        if b.1 == NONE { continue }
+        match decl.props.get_cloned((b.1, key.clone())) {
+            .Some(v) => return v,
+            .None => {},
         }
-        let next: u32 = match decl.bases.get_cloned(cur) {
-            .Some(bs) => if bs.len() > 0 { decl.by_full.get_cloned(bs[0].clone()) ?? NONE } else { NONE },
-            .None => NONE,
-        }
-        if next == NONE { return "" }
-        cur = next
     }
     ""
 }

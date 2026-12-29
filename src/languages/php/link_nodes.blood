@@ -226,7 +226,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
         }
         for i in 0..rows.len() {
             let x = rows[i]
-            if x.k == 'F' { field_spans.insert((x.s, x.e), true) }
+            if x.k == 'F' || x.k == 'Q' { field_spans.insert((x.s, x.e), true) }
             if x.k == 'M' { method_ranges.push((x.s, x.e)) }
             if x.k == 'M' {
                 let simple = text(x.a.clone())
@@ -274,7 +274,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                         sites.insert(owner, [site])
                     }
                 }
-            } else if x.k == 'F' {
+            } else if x.k == 'F' || x.k == 'Q' {
                 let owner = owner_type(types.view_of(), x.s)
                 if owner == NONE { continue }
                 let nm = text(x.a.clone())
@@ -287,10 +287,12 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                     fields.insert(key, true)
                     grafel.lean.Facts.field(mut f, owner, name, typ, x.l)
                 }
-                let ns = namespace_at(spans.view_of(), x.s)
-                let pfull = prop_type(raw_typ, imports, ns, types.view_of(), owner)
-                if pfull != "" && !prop_types.contains((owner, nm.clone())) {
-                    prop_types.insert((owner, nm.clone()), pfull)
+                if x.k == 'F' {
+                    let ns = namespace_at(spans.view_of(), x.s)
+                    let pfull = prop_type(raw_typ, imports, ns, types.view_of(), owner)
+                    if pfull != "" && !prop_types.contains((owner, nm.clone())) {
+                        prop_types.insert((owner, nm.clone()), pfull)
+                    }
                 }
                 if type_kind(types.view_of(), owner) == "enum" {
                     let val = text(x.c.clone())
