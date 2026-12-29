@@ -161,6 +161,10 @@ pub fn export_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
                 return ev(mut st, ix, mut ld, tails, a.2, fid, a.3, d + 1)
             }
         }
+        if name == "default" {
+            let de = ld.ms[ld.slot[fid.to_u64()].to_u64()].default_expr
+            if de != NO_KID { return ev(mut st, ix, mut ld, tails, de, fid, 0, d + 1) }
+        }
     }
     u(mut st.vs, "export not found")
 }

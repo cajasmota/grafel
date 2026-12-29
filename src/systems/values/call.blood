@@ -526,6 +526,9 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     if ck == K_METH {
         let recvval = val_a(st.vs, cv)
         let mname = text_at(st.vs, val_b(st.vs, cv))
+        if mname != "" && mname == st.offers.mount_method && offer_inst(st.vs, recvval) is .Some(_inst) {
+            return recvval
+        }
         if mname == "create" && val_kind(st.vs, recvval) == K_INST {
             let tag = val_child(st.vs, recvval, 0)
             if val_kind(st.vs, tag) == K_EXT && text_at(st.vs, val_a(st.vs, tag)) == "axios" {

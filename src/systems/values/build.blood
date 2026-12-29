@@ -23,6 +23,7 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
         assigns: [],
         loop_facts: ix.scoped_loops[si.to_u64()].clone(),
         has_offer: false,
+        default_expr: NO_KID,
     }
     for im in 0..ix.imports[si.to_u64()].len() {
         let (a, b, c) = ix_import_at(ix, si, im)
@@ -42,6 +43,8 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
     }
     m.has_offer = model_has_offer(m, ix.offers)
     build_tree_model(mut m)
+    let top = ix.default_top[si.to_u64()]
+    m.default_expr = top_expr_at(m, top.0, top.1)
     // Only the saved TypeScript trees lack the types; the others have them already.
     if grafel.languages.trees_lack_types(m.lang.clone()) {
         apply_fact_types(mut m, ix.scoped_fields[si.to_u64()], ix.scoped_vars[si.to_u64()])
@@ -447,6 +450,22 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
     for c in tree_kids(m.tree, n) {
         if c != NO_KID { walk(mut m, c, f, child_holder.clone(), cls) }
     }
+}
+
+/// The body of the default export, the `ord`-th top-level statement of the file.
+fn top_expr_at(m: FileModel, line: u32, ord: u32) -> u32 {
+    if line == 0 { return NO_KID }
+    let seen: u32 = 0
+    for c in tree_kids(m.tree, 0) {
+        if c == NO_KID { continue }
+        if seen == ord {
+            let kids = tree_kids(m.tree, c)
+            if tree_kind(m.tree, c) == KIND_OTHER && kids.len() == 1 && kids[0] != NO_KID { return kids[0] }
+            return c
+        }
+        seen += 1
+    }
+    NO_KID
 }
 
 fn build_tree_model(mut m: FileModel) {

@@ -36,6 +36,7 @@ pub struct Index {
     pub file_pkgs: Vec<u32>,
     pub file_lits: Vec<Vec<(str, u32)>>,
     pub file_loops: Vec<Vec<(u32, u32)>>,
+    pub default_top: Vec<(u32, u32)>,
     pub java_types: Map<(u32, u32), Vec<u32>>,
     pub go_types: Map<(str, u32), Vec<u32>>,
     pub go_lits: Map<(str, u32), Vec<u32>>,
@@ -129,6 +130,7 @@ pub struct FileModel {
     pub assigns: Vec<(str, str, u32, u32)>,
     pub loop_facts: Vec<LoopFact>,
     pub has_offer: bool,
+    pub default_expr: u32,
 }
 
 pub fn trim(mut ld: Loaded) {
@@ -203,7 +205,7 @@ pub struct Loaded {
 fn empty_model(fid: u32) -> FileModel {
     FileModel {
         fid: fid, path: "", lang: "", tree: Tree { nodes: [], kids: [], names: [] }, loops: [],
-        fns: [], classes: [], class_at: [], imports: [], exports: [], bygid: [], assigns: [], loop_facts: [], has_offer: false,
+        fns: [], classes: [], class_at: [], imports: [], exports: [], bygid: [], assigns: [], loop_facts: [], has_offer: false, default_expr: NO_KID,
     }
 }
 

@@ -97,7 +97,25 @@ priv fn emit_exports_assign(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n:
     }
 }
 
-priv fn emit_export(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn kind_is(p: bloody.treesitter.Parser, k: u32, name: str) -> bool {
+    let i = k.to_u64()
+    i < p.kinds.len() && p.kinds[i] == name
+}
+
+/// The index of `n` among the top-level statements of the file, comments left out.
+priv fn top_index(ids: Kinds, p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let parent = par(t, n)
+    if parent == bloody.treesitter.NONE || t.kind(parent) != ids.program { return bloody.treesitter.NONE }
+    let idx: u32 = 0
+    for c in t.named(parent) {
+        if c == n { break }
+        if kind_is(p, t.kind(c), "comment") { continue }
+        idx += 1
+    }
+    idx
+}
+
+priv fn emit_export(ids: Kinds, p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let src_mod = string_value(t, src, grafel.extract.common.field_child(t, n, ids.f_source))
     let text = txt(t, src, n)
     let star = src_mod.len() > 0 && !starts_with(text.clone(), b"export type") && !starts_with(text, b"export * as")
@@ -123,6 +141,11 @@ priv fn emit_export(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
         } else if v != bloody.treesitter.NONE {
             out.push(grafel.wire.Row { k: 'K', s: byte_start(t, v).to_u32(), e: byte_end(t, v).to_u32(), l: line_of(t, v), el: 0,
                 a: b"export_value".to_vec(), b: b"default".to_vec(), c: expr(ids, t, src, v, 0) })
+            let ord = top_index(ids, p, t, n)
+            if ord != bloody.treesitter.NONE {
+                out.push(grafel.wire.Row { k: 'K', s: byte_start(t, n).to_u32(), e: byte_end(t, n).to_u32(), l: line_of(t, n), el: ord,
+                    a: b"export_top".to_vec(), b: b"default".to_vec(), c: [] })
+            }
         }
     }
 }

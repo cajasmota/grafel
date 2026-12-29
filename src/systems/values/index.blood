@@ -74,7 +74,7 @@ pub fn ix_has_callname(ix: Index, mut ld: Loaded, fid: u32, name: str) -> bool {
 
 fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mut exports: Vec<Vec<(u32, u32, u32)>>,
     mut callnames: Vec<Vec<u32>>, mut file_types: Vec<Vec<u32>>, mut file_pkgs: Vec<u32>,
-    mut file_lits: Vec<Vec<(str, u32)>>, mut file_loops: Vec<Vec<(u32, u32)>>, mut scoped_fields: Vec<Vec<FieldFact>>,
+    mut file_lits: Vec<Vec<(str, u32)>>, mut file_loops: Vec<Vec<(u32, u32)>>, mut default_top: Vec<(u32, u32)>, mut scoped_fields: Vec<Vec<FieldFact>>,
     mut scoped_vars: Vec<Vec<FnFact>>, mut scoped_loops: Vec<Vec<LoopFact>>, bypath: Map<str, u32>,
     mut names: Vec<str>, mut name_at: Map<str, u32>,
     lang: str, d: [u8], base: u64, map_id: u32)
@@ -151,6 +151,8 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
         } else if kind == 'B' {
             file_loops[idx].push((l0.to_u32(), el0.to_u32()))
             loop_at.insert(s0, l0.to_u32())
+        } else if kind == 'K' {
+            if d[a.from..a.to] == b"export_top" { default_top[idx] = (l0.to_u32(), el0.to_u32()) }
         } else if kind == 'Z' {
             files[idx].place = .Some(RowPlace {
                 map: map_id,
@@ -202,7 +204,7 @@ fn scan_one_lang(mut ix: Index, lang: str, map_id: u32, len: u64)
         grafel.steps.frames_hold(mut f, ix.facts_fd[map_id.to_u64()], len, at, 4 + n)?
         let p = at - f.at
         scan_frame(mut ix.files, mut ix.imports, mut ix.exports, mut ix.callnames, mut ix.file_types,
-            mut ix.file_pkgs, mut ix.file_lits, mut ix.file_loops, mut ix.scoped_fields,
+            mut ix.file_pkgs, mut ix.file_lits, mut ix.file_loops, mut ix.default_top, mut ix.scoped_fields,
             mut ix.scoped_vars, mut ix.scoped_loops, ix.bypath,
             mut ix.names, mut ix.name_at, lang.clone(), f.buf.view_of()[p + 4..p + 4 + n], base, map_id)?
         at = base + n
@@ -290,7 +292,7 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
     let ix = Index {
         dir: dir.clone(), db: db, langs: [], facts_fd: [], files: [], bypath: [],
         names: [], name_at: [], imports: [], exports: [], callnames: [],
-        file_types: [], file_pkgs: [], file_lits: [], file_loops: [],
+        file_types: [], file_pkgs: [], file_lits: [], file_loops: [], default_top: [],
         java_types: [], go_types: [], go_lits: [],
         go_dirs: [], java_files: [], node_map: [], rev: [],
         go_mods: [], dir_lang: [], profiles: [], conf: [], env_dirs: [], env_real: [], env_example: [], test_dirs: [],
@@ -314,6 +316,7 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
         ix.scoped_vars.push([])
         ix.scoped_loops.push([])
         ix.file_loops.push([])
+        ix.default_top.push((0, 0))
     }
     scan_langs(mut ix)?
     if root != "" { load_go_mods(mut ix, root.clone())? }

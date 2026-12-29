@@ -60,7 +60,7 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
         }
         for kk in 0..ncap {
             if slot[kk] != bloody.treesitter.NONE {
-                emit(ids, caps, t, src, slot, kk.to_u32(), slot[kk], ns_kind, mut out)
+                emit(ids, caps, t, src, p, slot, kk.to_u32(), slot[kk], ns_kind, mut out)
             }
         }
     }
@@ -192,11 +192,11 @@ priv fn cap_id(p: bloody.treesitter.Parser, name: str) -> u32 fails { bloody.tre
     fail bloody.treesitter.NoSuchName { name: name.clone() }
 }
 
-priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], kk: u32, n: u32, ns: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], p: bloody.treesitter.Parser, slot: [u32], kk: u32, n: u32, ns: u32, mut out: Vec<grafel.wire.Row>) {
     if kk == caps.c_import {
         emit_import(ids, t, src, n, mut out)
     } else if kk == caps.c_export {
-        emit_export(ids, t, src, n, mut out)
+        emit_export(ids, p, t, src, n, mut out)
     } else if kk == caps.c_type_class {
         out.push(add(ids, t, n, 'T', txt(t, src, nd(slot, caps.c_type_name)), b"class", b""))
     } else if kk == caps.c_type_interface {
