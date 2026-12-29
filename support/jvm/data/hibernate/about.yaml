@@ -1,0 +1,5 @@
+name: Hibernate Reactive
+language: java
+type: data
+packages: [org.hibernate.reactive.mutiny]
+uses: [jakarta/persistence]

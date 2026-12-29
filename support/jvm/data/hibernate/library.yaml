@@ -1,0 +1,40 @@
+"org.hibernate.reactive.mutiny.Mutiny.SessionFactory":
+  params: []
+  methods:
+    "withSession": "void|org.hibernate.reactive.mutiny.Mutiny.Session"
+    "withTransaction": "void|org.hibernate.reactive.mutiny.Mutiny.Session,org.hibernate.reactive.mutiny.Mutiny.Transaction"
+    "withStatelessSession": "void|org.hibernate.reactive.mutiny.Mutiny.StatelessSession"
+"org.hibernate.reactive.mutiny.Mutiny.Session":
+  params: []
+  methods:
+    "find": "io.smallrye.mutiny.Uni<$T>"
+    "persist": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "remove": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "merge": "io.smallrye.mutiny.Uni<$T>"
+    "flush": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "createNamedQuery": "io.smallrye.mutiny.Uni<java.util.List<Object>>"
+    "createQuery": "io.smallrye.mutiny.Uni<java.util.List<Object>>"
+"org.hibernate.reactive.mutiny.Mutiny.StatelessSession":
+  params: []
+  methods:
+    "find": "io.smallrye.mutiny.Uni<$T>"
+    "get": "io.smallrye.mutiny.Uni<$T>"
+    "insert": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "update": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "delete": "io.smallrye.mutiny.Uni<java.lang.Void>"
+    "createNamedQuery": "io.smallrye.mutiny.Uni<java.util.List<Object>>"
+    "createQuery": "io.smallrye.mutiny.Uni<java.util.List<Object>>"
+"org.hibernate.reactive.mutiny.Mutiny.Transaction":
+  params: []
+  methods: {}
+"io.smallrye.mutiny.Uni":
+  params: ["T"]
+  methods:
+    "onItem": "io.smallrye.mutiny.Uni<T>"
+    "ifNull": "io.smallrye.mutiny.Uni<T>"
+    "ifNotNull": "io.smallrye.mutiny.Uni<T>"
+    "failWith": "io.smallrye.mutiny.Uni<T>"
+    "invoke": "io.smallrye.mutiny.Uni<T>|T"
+    "call": "io.smallrye.mutiny.Uni<T>|T"
+    "map": "io.smallrye.mutiny.Uni<$R>|T"
+    "replaceWith": "io.smallrye.mutiny.Uni<T>"

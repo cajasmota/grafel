@@ -281,6 +281,7 @@ priv fn table_among(r: R, fi: u32, tables: Map<u32, TableRef>, name: str) -> str
             if found.len() == 1 { chosen = found[0] }
         }
     }
+    if chosen == grafel.types.NONE { chosen = pick(r, hits.view_of(), fi) }
     if chosen == grafel.types.NONE { return "" }
     match tables.get_cloned(chosen) {
         .Some(tr) => tr.name.clone(),

@@ -16,7 +16,7 @@ priv struct LPlan { file: Vec<u32>, typ: Vec<u32>, method: Vec<Vec<u32>> }
 
 priv struct TableRef { name: str, rule: str, line: u32 }
 
-priv struct Meta { tables: Map<u32, TableRef>, annotated: Map<u32, TableRef>, queries: Map<str, QueryText>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, fallback_rule: str, fallback_mode: str }
+priv struct Meta { tables: Map<u32, TableRef>, annotated: Map<u32, TableRef>, queries: Map<str, Vec<QueryText>>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, fallback_rule: str, fallback_mode: str }
 
 priv enum Fault { Fine, Io { path: str, kind: std.sys.IoKind }, Bad { at: u64 }, Refused { why: str } }
 

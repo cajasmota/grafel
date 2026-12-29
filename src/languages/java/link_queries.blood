@@ -15,7 +15,7 @@ priv fn query_of_note(r: R, fi: u32, note: grafel.emit.Note, rule: grafel.rules.
     got
 }
 
-priv fn collect_queries(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> Map<str, QueryText> fails { grafel.wire.Corrupt } {
+priv fn collect_queries(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> Map<str, Vec<QueryText>> fails { grafel.wire.Corrupt } {
     let by_name: Map<str, Vec<QueryText>> = []
     for fi in 0..r.files.len() {
         let f = r.files[fi]
@@ -45,33 +45,53 @@ priv fn collect_queries(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u
             }
         }
     }
-    let out: Map<str, QueryText> = []
+    let out: Map<str, Vec<QueryText>> = []
     for name in by_name.keys_view() {
         let list = by_name.get_cloned(name.clone()) ?? []
         if list.len() == 1 {
-            out.insert(name.clone(), list[0].clone())
+            out.insert(name.clone(), list)
             continue
         }
-        let chosen: Option<QueryText> = .None
-        let many: u64 = 0
+        let kept: Vec<QueryText> = []
         for i in 0..list.len() {
-            if name.starts_with(list[i].class_name.clone()) {
-                chosen = .Some(list[i].clone())
-                many += 1
-            }
+            if name.starts_with(list[i].class_name.clone()) { kept.push(list[i].clone()) }
         }
-        if many == 1 {
-            if chosen is .Some(q) { out.insert(name.clone(), q) }
-        }
+        if kept.len() > 0 { out.insert(name.clone(), kept) }
     }
     out
+}
+
+/// The query of this name that belongs to the folder nearest the file, or none on a tie.
+priv fn query_near(r: R, list: [QueryText], fi: u32) -> Option<QueryText> {
+    if list.len() == 1 { return .Some(list[0].clone()) }
+    let own = f_path(r, fi).split("/")
+    let best: u64 = 0
+    let most: u64 = 0
+    let tie = false
+    for i in 0..list.len() {
+        let n = grafel.resolve.java.shared_dirs(own.view_of(), f_path(r, list[i].file))
+        if i == 0 || n > most {
+            best = i
+            most = n
+            tie = false
+        } else if n == most {
+            tie = true
+        }
+    }
+    if tie { return .None }
+    .Some(list[best].clone())
 }
 
 /// The tables a name means, read or written: a named query's, else the table of the annotated class it names.
 /// `.None` when neither has that name.
 priv fn named_query_tables(r: R, meta: Meta, fi: u32, name: str, write: bool) -> Option<Vec<str>> {
-    let .Some(q) = meta.queries.get_cloned(name.clone()) else {
+    let found: Option<QueryText> = match meta.queries.get_view(name.clone()) {
+        .Some(list) => query_near(r, list.view_of(), fi),
+        .None => .None,
+    }
+    let .Some(q) = found else {
         let t = table_among(r, fi, meta.annotated, name)
+        if t == "" { t = table_among(r, fi, meta.tables, name) }
         if t == "" { return .None }
         let one: Vec<str> = [t]
         return .Some(one)

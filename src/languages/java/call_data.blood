@@ -7,8 +7,8 @@ fn call_arg(r: R, mut w: W, e: [u8], pos: u32, sql: bool = false) -> grafel.link
     if e.len() > 0 && !(e.len() == 1 && e[0] == '?') {
         let t = infer(r, mut w, e, pos)?
         typ_s = grafel.linkrules.type_name(t, { id => get(r.texts, r.types[id.to_u64()].simple) })
-        // A list of entities is named by its element type, as a class literal is.
-        if (typ_s == "List" || typ_s == "Collection" || typ_s == "Set" || typ_s == "Iterable") && t.a.len() == 1 {
+        // A generic value such as a list or query is named by its type argument, as a class literal is.
+        if t.a.len() == 1 {
             class_literal = grafel.linkrules.type_name(t.a[0].clone(), { id => get(r.texts, r.types[id.to_u64()].simple) })
         }
         if sql {

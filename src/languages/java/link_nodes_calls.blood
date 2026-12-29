@@ -206,27 +206,78 @@ priv fn receiver_datastore(r: R, mut w: W, x: grafel.wire.Row, p: grafel.wire.Pa
     table_of_type(r, meta, t)
 }
 
+priv fn callback_params(r: R, mut w: W, c: Called, name: str) -> Vec<grafel.types.Typ> {
+    let out: Vec<grafel.types.Typ> = []
+    for i in 0..c.libs.len() {
+        if lib_method(r, c.libs[i].clone(), name.clone(), 0) is .Some(h) {
+            if grafel.extract.common.byte_at(h.spec, '|') is .Some(bar) {
+                let tail = h.spec[bar + 1..h.spec.len()].clone()
+                for q in tail.split(",") {
+                    out.push(grafel.types.subst(grafel.resolve.java.lib_typ(q), h.bind.clone()))
+                }
+                return out
+            }
+        }
+    }
+    out
+}
+
+priv fn apply_ref_rule(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], e: [u8], params: [grafel.types.Typ],
+    from: u32, pos: u32, line: u32, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) -> u64
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let rp = grafel.wire.split(e)?
+    if rp.len() < 3 { return 0 }
+    let tt = rp.at(0)
+    let np = rp.at(2)
+    let method = text(e[np.from..np.to])
+    if !grafel.linkrules.call_rule_named(rules, method.clone()) { return 0 }
+    let t = infer(r, mut w, e[tt.from..tt.to], pos)?
+    if !t.known() || t.dim > 0 { return 0 }
+    let c = chain(r, mut w, t)
+    let libs: Vec<str> = []
+    for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
+    if libs.len() == 0 { return 0 }
+    let args: Vec<grafel.linkrules.CallArg> = []
+    for i in 0..params.len() {
+        let n = grafel.linkrules.type_name(params[i].clone(), { id => get(r.texts, r.types[id.to_u64()].simple) })
+        args.push(grafel.linkrules.CallArg { typ: n, strs: [], name: "", node: grafel.types.NONE, class_literal: "" })
+    }
+    apply_call_rules(r, mut w, plan, rules, method, move libs, move args, "", from, pos, line, meta, mut o, mut counts)?
+}
+
 priv fn lean_apply_call(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], x: grafel.wire.Row, p: grafel.wire.Parts, c: Called,
     from: u32, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) -> u64 fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let name = text(x.a)
-    if !grafel.linkrules.call_rule_named(rules, name.clone()) { return 0 }
+    let rule_ok = grafel.linkrules.call_rule_named(rules, name.clone())
+    let first_ref = p.len() > 2 && p.at(2).to > p.at(2).from && x.b[p.at(2).from] == 'r'
+    if !rule_ok && !first_ref { return 0 }
+    let params = callback_params(r, mut w, c, name.clone())
+    if !rule_ok && params.len() == 0 { return 0 }
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
-    let sql_args = sql_arg_positions(rules, name.clone(), libs.view_of())
+    let sql_args: Vec<u32> = if rule_ok { sql_arg_positions(rules, name.clone(), libs.view_of()) } else { [] }
     let args: Vec<grafel.linkrules.CallArg> = []
+    let ref_unresolved: u64 = 0
     let bad: Option<u64> = .None
     if p.len() > 2 {
         for k in 2..p.len() {
             let a = p.at(k)
-            let sql = sql_args.contains((k - 2).to_u32())
-            let arg = try { call_arg(r, mut w, x.b[a.from..a.to], x.s, sql)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); grafel.linkrules.CallArg { typ: "", strs: [], name: "", node: grafel.types.NONE } } }
-            args.push(arg)
+            if rule_ok {
+                let sql = sql_args.contains((k - 2).to_u32())
+                let arg = try { call_arg(r, mut w, x.b[a.from..a.to], x.s, sql)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); grafel.linkrules.CallArg { typ: "", strs: [], name: "", node: grafel.types.NONE } } }
+                args.push(arg)
+            }
+            if k == 2 && params.len() > 0 && a.to > a.from && x.b[a.from] == 'r' {
+                ref_unresolved += apply_ref_rule(r, mut w, plan, rules, x.b[a.from..a.to], params.view_of(), from, x.s, x.l, meta, mut o, mut counts)?
+            }
         }
     }
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
-    let receiver_datastore = receiver_datastore(r, mut w, x, p, meta)?
-    apply_call_rules(r, mut w, plan, rules, name, move libs, move args, move receiver_datastore, from, x.s, x.l, meta, mut o, mut counts)?
+    let receiver_datastore = if rule_ok { receiver_datastore(r, mut w, x, p, meta)? } else { "" }
+    let u = if rule_ok { apply_call_rules(r, mut w, plan, rules, name, move libs, move args, move receiver_datastore, from, x.s, x.l, meta, mut o, mut counts)? } else { 0 }
+    u + ref_unresolved
 }
 
 priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], annotations: [u64], path: str, meta: Meta,

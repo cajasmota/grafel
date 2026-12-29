@@ -1,0 +1,47 @@
+- id: hibernate-reactive-reads
+  on: call
+  type: org.hibernate.reactive.mutiny.Mutiny.Session
+  methods: [find, createNamedQuery, createQuery]
+  vars: {table: {arg: 0, take: named_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: hibernate-reactive-writes
+  on: call
+  type: org.hibernate.reactive.mutiny.Mutiny.Session
+  methods: [persist, remove, insert, update, delete]
+  vars: {table: {arg: 0, take: named_writes}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: hibernate-reactive-reads
+  on: call
+  type: org.hibernate.reactive.mutiny.Mutiny.StatelessSession
+  methods: [find, get, createNamedQuery, createQuery]
+  vars: {table: {arg: 0, take: named_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: hibernate-reactive-writes
+  on: call
+  type: org.hibernate.reactive.mutiny.Mutiny.StatelessSession
+  methods: [persist, remove, insert, update, delete]
+  vars: {table: {arg: 0, take: named_writes}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: hibernate-reactive-query-class-reads
+  on: call
+  type: org.hibernate.reactive.mutiny.Mutiny.Session
+  method: createQuery
+  vars: {table: {arg: 1, take: named_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: hibernate-reactive-query-class-reads
+  on: call
+  type: org.hibernate.reactive.mutiny.Mutiny.StatelessSession
+  method: createQuery
+  vars: {table: {arg: 1, take: named_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
