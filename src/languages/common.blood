@@ -178,6 +178,29 @@ pub fn snake_name(s: str) -> str {
     o.into_str_lossy()
 }
 
+pub fn is_vowel(c: u8) -> bool { c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' }
+
+/// The last word of a snake name.
+pub fn last_word(s: str) -> str {
+    let cut: u64 = 0
+    for i in 0..s.len() { if s.byte(i) == '_' { cut = i + 1 } }
+    s[cut..s.len()].clone()
+}
+
+/// A snake name with its last word replaced by the plural word.
+pub fn plural_snake(s: str, plural: str) -> str {
+    let cut: u64 = 0
+    for i in 0..s.len() { if s.byte(i) == '_' { cut = i + 1 } }
+    let head: str = s[0..cut].clone()
+    "${head}$plural"
+}
+
+/// Fills `fmt` with `{model}`, `{snake}` and `{plural}`.
+pub fn format_table(simple: str, snake: str, fmt: str, plural: str) -> str {
+    let model = grafel.syntax.ascii_lower(simple.clone())
+    fmt.replace("{model}", model).replace("{snake}", snake).replace("{plural}", plural)
+}
+
 /// The byte length of a white space character at `i`, or 0. The set is Go's unicode.IsSpace.
 pub fn space_at(s: [u8], i: u64) -> u64 {
     let c = s[i]

@@ -76,3 +76,12 @@
     actions: {default: "index,store,show,update,destroy"}
   emit:
     - {fact: "http-resource", value: "{path}"}
+# Eloquent models: subclasses of Illuminate\Database\Eloquent\Model map to $table or the plural snake class name.
+- id: laravel-model-table
+  on: class
+  implements: [Model]
+  model_base: Illuminate\Database\Eloquent\Model
+  table_format: "{plural}"
+  table_key: table
+  emit:
+    - {kind: SCOPE.Datastore, name: "{plural}", shared: true, in: MAPS_TO}

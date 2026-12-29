@@ -1,5 +1,11 @@
 ArticleController.index -IMPLEMENTS-> http:GET:/articles  :24
 ArticleController.show -IMPLEMENTS-> http:GET:/articles/{slug}  :24
+BaseModel -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
+BaseModel -MAPS_TO-> base_table  :6
+BaseModel.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
+BlogPost -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
+BlogPost -MAPS_TO-> blog_posts  :6
+BlogPost.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
 BookController.index -IMPLEMENTS-> http:GET:/books  :25
 BookController.show -IMPLEMENTS-> http:GET:/books/{book_id}  :25
 CommentController.index -IMPLEMENTS-> http:GET:/comments  :23
@@ -7,6 +13,11 @@ CommentController.show -IMPLEMENTS-> http:GET:/comments/{comment}  :23
 CommentController.store -IMPLEMENTS-> http:POST:/comments  :23
 CommentController.update -IMPLEMENTS-> http:PATCH:/comments/{comment}  :23
 CommentController.update -IMPLEMENTS-> http:PUT:/comments/{comment}  :23
+Giraffe -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
+Giraffe -MAPS_TO-> giraffes  :6
+Giraffe.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
+Indirect -EXTENDS-> BaseModel  :4
+Indirect -MAPS_TO-> base_table  :4
 PostController.create -IMPLEMENTS-> http:GET:/posts/create  :21
 PostController.destroy -IMPLEMENTS-> http:DELETE:/posts/{post}  :21
 PostController.edit -IMPLEMENTS-> http:GET:/posts/{post}/edit  :21
@@ -17,6 +28,9 @@ PostController.update -IMPLEMENTS-> http:PATCH:/posts/{post}  :21
 PostController.update -IMPLEMENTS-> http:PUT:/posts/{post}  :21
 TagController.index -IMPLEMENTS-> http:GET:/tags  :22
 TagController.show -IMPLEMENTS-> http:GET:/tags/{tag}  :22
+User -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
+User -MAPS_TO-> app_users  :6
+User.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
 UserController.destroy -IMPLEMENTS-> http:DELETE:/admin/v1/users/{id}  :44
 UserController.destroy -IMPLEMENTS-> http:DELETE:/users/{id}  :13
 UserController.edit -IMPLEMENTS-> http:PATCH:/plain  :48
@@ -28,6 +42,8 @@ UserController.show -IMPLEMENTS-> http:GET:/users/{id}  :10
 UserController.store -IMPLEMENTS-> http:POST:/users  :11
 UserController.store -IMPLEMENTS-> http:POST:/v1/orders  :37
 UserController.update -IMPLEMENTS-> http:PUT:/users/{id}  :12
+UserService.create -CREATES-> User  :8
+UserService.php -IMPORTS-> User  :4
 endpoint http:DELETE:/admin/v1/users/{id}  routes/web.php:44  [laravel-route-delete]
 endpoint http:DELETE:/missing/{missing}  routes/web.php:26  [laravel-route-resource]
 endpoint http:DELETE:/posts/{post}  routes/web.php:21  [laravel-route-resource]
@@ -82,6 +98,7 @@ fact CommentController.index return-type = void
 fact CommentController.show return-type = void
 fact CommentController.store return-type = void
 fact CommentController.update return-type = void
+fact Plain.table return-type = string
 fact PostController.create return-type = void
 fact PostController.destroy return-type = void
 fact PostController.edit return-type = void
@@ -101,13 +118,24 @@ fact UserController.edit return-type = void
 fact UserController.show return-type = void
 fact UserController.store return-type = void
 fact UserController.update return-type = void
+fact UserService.create return-type = User
 fact web.php calls left out = 40
+field BaseModel.table: -  :7
+field Plain.table: -  :5
+field User.table: -  :7
 file ArticleController.php  -:0  [App\Http\Controllers]
+file BaseModel.php  -:0  [App\Models]
+file BlogPost.php  -:0  [App\Models]
 file BookController.php  -:0  [App\Http\Controllers]
 file CommentController.php  -:0  [App\Http\Controllers]
+file Giraffe.php  -:0  [App\Models]
+file Indirect.php  -:0  [App\Models]
+file Plain.php  -:0  [App\Models]
 file PostController.php  -:0  [App\Http\Controllers]
 file TagController.php  -:0  [App\Http\Controllers]
+file User.php  -:0  [App\Models]
 file UserController.php  -:0  [App\Http\Controllers]
+file UserService.php  -:0  [App\Services]
 file web.php  -:0
 function ArticleController.destroy  app/Http/Controllers/ArticleController.php:9
 function ArticleController.index  app/Http/Controllers/ArticleController.php:5
@@ -123,6 +151,7 @@ function CommentController.index  app/Http/Controllers/CommentController.php:5
 function CommentController.show  app/Http/Controllers/CommentController.php:8
 function CommentController.store  app/Http/Controllers/CommentController.php:7
 function CommentController.update  app/Http/Controllers/CommentController.php:10
+function Plain.table  app/Models/Plain.php:7
 function PostController.create  app/Http/Controllers/PostController.php:6
 function PostController.destroy  app/Http/Controllers/PostController.php:11
 function PostController.edit  app/Http/Controllers/PostController.php:9
@@ -142,12 +171,24 @@ function UserController.edit  app/Http/Controllers/UserController.php:9
 function UserController.show  app/Http/Controllers/UserController.php:5
 function UserController.store  app/Http/Controllers/UserController.php:6
 function UserController.update  app/Http/Controllers/UserController.php:7
+function UserService.create  app/Services/UserService.php:7
+table app_users  -:6  [laravel-model-table]
+table base_table  -:6  [laravel-model-table]
+table blog_posts  -:6  [laravel-model-table]
+table giraffes  -:6  [laravel-model-table]
 type ArticleController  app/Http/Controllers/ArticleController.php:4
+type BaseModel  app/Models/BaseModel.php:6
+type BlogPost  app/Models/BlogPost.php:6
 type BookController  app/Http/Controllers/BookController.php:4
 type CommentController  app/Http/Controllers/CommentController.php:4
+type Giraffe  app/Models/Giraffe.php:6
+type Indirect  app/Models/Indirect.php:4
+type Plain  app/Models/Plain.php:4
 type PostController  app/Http/Controllers/PostController.php:4
 type TagController  app/Http/Controllers/TagController.php:4
+type User  app/Models/User.php:6
 type UserController  app/Http/Controllers/UserController.php:4
+type UserService  app/Services/UserService.php:6
 web.php -IMPORTS-> ArticleController  :6
 web.php -IMPORTS-> BookController  :7
 web.php -IMPORTS-> CommentController  :5

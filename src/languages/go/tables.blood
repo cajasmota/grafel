@@ -47,8 +47,6 @@ fn table_cfg(rules: [grafel.rules.Rule]) -> TableCfg {
     c
 }
 
-fn is_vowel(c: u8) -> bool { c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' }
-
 fn irregular_plural(w: str) -> str {
     match w {
         "person" => "people", "man" => "men", "woman" => "women", "child" => "children",
@@ -95,26 +93,18 @@ fn plural_word(w: str) -> str {
     if w.ends_with("ch") || w.ends_with("sh") || w.ends_with("ss") || w.ends_with("x") {
         return "${w}es"
     }
-    if w.ends_with("y") && w.len() > 1 && !is_vowel(w.byte(w.len() - 2)) {
+    if w.ends_with("y") && w.len() > 1 && !grafel.extract.common.is_vowel(w.byte(w.len() - 2)) {
         return "${w[0..w.len() - 1]}ies"
     }
     if w.ends_with("s") { return w.clone() }
     "${w}s"
 }
 
-fn plural_name(s: str) -> str {
-    let cut: u64 = 0
-    for i in 0..s.len() {
-        if s.byte(i) == '_' { cut = i + 1 }
-    }
-    let head: str = s[0..cut].clone()
-    let tail: str = s[cut..s.len()].clone()
-    "${head}${plural_word(tail)}"
-}
-
 fn table_of_name(simple: str, fmt: str) -> str {
     let snake = grafel.extract.common.snake_name(simple.clone())
-    fmt.replace("{model}", grafel.syntax.ascii_lower(simple.clone())).replace("{snake}", snake.clone()).replace("{plural}", plural_name(snake))
+    let tail = grafel.extract.common.last_word(snake.clone())
+    let plural = grafel.extract.common.plural_snake(snake.clone(), plural_word(tail))
+    grafel.extract.common.format_table(simple, snake, fmt, plural)
 }
 
 fn tag_has_key(tag: str, key: str) -> bool {
