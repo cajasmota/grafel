@@ -1,0 +1,134 @@
+Items.tsx -IMPORTS-> index.ts  :1
+ItemsService.createItem -REQUESTS-> http:POST:/api/v1/items  :11
+ItemsService.readItems -CALLS-> outside ?get  :5
+ItemsService.readItems -REQUESTS-> http:GET:/api/v1/items  :4
+ItemsService.updateItem -REQUESTS-> http:PUT:/api/v1/items/{item_id}  :18
+addItem -CALLS-> ItemsService.createItem  :4
+addItem -REQUESTS-> http:POST:/api/v1/items  :3
+alias.ts -CALLS-> createClient  :3
+alias.ts -IMPORTS-> http.ts  :1
+axiosViaFactoryGet -CALLS-> outside ?get  :14
+axiosViaFactoryGet -REQUESTS-> http:GET:/api/v1/items  :13
+axiosViaFactoryRequest -REQUESTS-> http:GET:/api/v1/items  :9
+axios_factory.ts -CALLS-> createClient  :7
+axios_factory.ts -IMPORTS-> outside ext:axios  :1
+byPath -CALLS-> outside ?get  :4
+cached -CALLS-> cache.get  :8
+callByPath -CALLS-> byPath  :8
+callByPath -REQUESTS-> http:GET:/api/v1/items  :7
+client.gen.ts -CALLS-> createClient  :3
+client.gen.ts -IMPORTS-> http.ts  :1
+createClient -CALLS-> outside ext:axios.default.create  :4
+create_item -IMPLEMENTS-> http:POST:/api/v1/items  :12
+default_alias.ts -CALLS-> createClient  :3
+default_alias.ts -IMPORTS-> def_fac.ts  :1
+dynamic.ts -IMPORTS-> client.gen.ts  :1
+endpoint http:GET:/api/v1/items  backend/app/main.py:7  [fastapi-route]
+endpoint http:GET:/api/v1/items/{}  -:0
+endpoint http:POST:/api/v1/items  backend/app/main.py:12  [fastapi-route]
+endpoint http:PUT:/api/v1/items/{item_id}  backend/app/main.py:17  [fastapi-route]
+fact ItemsService.createItem calls left out = 1
+fact ItemsService.updateItem calls left out = 1
+fact axiosViaFactoryRequest calls left out = 1
+fact createClient calls left out = 3
+fact createClient calls left out = 8
+fact create_item calls left out = 1
+fact main.py calls left out = 1
+fact read_items calls left out = 1
+fact sendLost calls left out = 1
+fact sendUnknown calls left out = 1
+fact sendUnknownBased calls left out = 1
+fact update_item calls left out = 1
+fetchConcat -CALLS-> outside ?get  :8
+fetchConcat -REQUESTS-> http:GET:/api/v1/items/{}  :7
+fetchTemplate -CALLS-> outside ?get  :4
+fetchTemplate -REQUESTS-> http:GET:/api/v1/items/{}  :3
+field alias.ts.aliasClient: -  :0
+field axios_factory.ts.axiosViaFactory: -  :0
+field cache.ts.cache: -  :0
+field client.gen.ts.client: -  :0
+field default_alias.ts.defaultClient: -  :0
+field main.py.app: -  :0
+field main.py.router: -  :0
+field redis.ts.redisClient: -  :0
+field redis2.ts.redisAliased: -  :0
+field redis2.ts.redisDirect: -  :0
+field unknown.ts.based: -  :0
+field unknown.ts.lostUrl: -  :0
+file Items.tsx  -:0
+file alias.ts  -:0
+file axios_factory.ts  -:0
+file cache.ts  -:0
+file client.gen.ts  -:0
+file def_fac.ts  -:0
+file default_alias.ts  -:0
+file dynamic.ts  -:0
+file http.ts  -:0
+file index.ts  -:0
+file main.py  -:0
+file redis.ts  -:0
+file redis2.ts  -:0
+file sdk.gen.ts  -:0
+file unknown.ts  -:0
+file wrapper.ts  -:0
+function ItemsService.createItem  frontend/src/client/sdk.gen.ts:11
+function ItemsService.readItems  frontend/src/client/sdk.gen.ts:4
+function ItemsService.updateItem  frontend/src/client/sdk.gen.ts:18
+function addItem  frontend/src/components/Items.tsx:3
+function axiosViaFactoryGet  frontend/src/client/axios_factory.ts:13
+function axiosViaFactoryRequest  frontend/src/client/axios_factory.ts:9
+function byPath  frontend/src/client/wrapper.ts:3
+function cache.get  frontend/src/cache.ts:2
+function cached  frontend/src/cache.ts:7
+function callByPath  frontend/src/client/wrapper.ts:7
+function createClient  frontend/src/client/axios_factory.ts:3
+function createClient  frontend/src/client/def_fac.ts:1
+function createClient  frontend/src/client/http.ts:1
+function create_item  backend/app/main.py:12
+function fetchConcat  frontend/src/client/dynamic.ts:7
+function fetchTemplate  frontend/src/client/dynamic.ts:3
+function getUnknown  frontend/src/unknown.ts:18
+function loadAliased  frontend/src/client/alias.ts:5
+function loadDefault  frontend/src/client/default_alias.ts:5
+function loadItems  frontend/src/components/Items.tsx:7
+function readRedis  frontend/src/redis.ts:5
+function readRedis2  frontend/src/redis2.ts:6
+function readRedisAlias2  frontend/src/redis2.ts:10
+function read_items  backend/app/main.py:7
+function renameItem  frontend/src/components/Items.tsx:11
+function sendBased  frontend/src/unknown.ts:14
+function sendLost  frontend/src/unknown.ts:24
+function sendUnknown  frontend/src/unknown.ts:6
+function sendUnknownBased  frontend/src/unknown.ts:10
+function update_item  backend/app/main.py:17
+loadAliased -CALLS-> outside ?get  :6
+loadAliased -REQUESTS-> http:GET:/api/v1/items  :5
+loadDefault -CALLS-> outside ?get  :6
+loadDefault -REQUESTS-> http:GET:/api/v1/items  :5
+loadItems -CALLS-> ItemsService.readItems  :8
+loadItems -REQUESTS-> http:GET:/api/v1/items  :7
+main.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
+main.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :21
+main.py -IMPORTS-> outside ext:fastapi  :1
+readRedis -CALLS-> outside ?get  :6
+readRedis2 -CALLS-> outside ?get  :7
+readRedisAlias2 -CALLS-> outside ?get  :11
+read_items -IMPLEMENTS-> http:GET:/api/v1/items  :7
+redis.ts -CALLS-> outside ext:redis.createClient.createClient  :3
+redis.ts -IMPORTS-> outside ext:redis  :1
+redis2.ts -CALLS-> outside ext:redis.createClient.createClient  :3
+redis2.ts -CALLS-> outside ext:redis.createClient.redisCreate  :4
+redis2.ts -IMPORTS-> outside ext:redis  :1
+renameItem -CALLS-> ItemsService.updateItem  :12
+renameItem -REQUESTS-> http:PUT:/api/v1/items/{item_id}  :11
+sdk.gen.ts -IMPORTS-> client.gen.ts  :1
+sendBased -CALLS-> outside ?get  :15
+sendBased -REQUESTS-> http:GET:/api/v1/items  :14
+type ItemsService  frontend/src/client/sdk.gen.ts:3
+type cache  frontend/src/cache.ts:1
+unknown.ts -CALLS-> createClient  :4
+unknown.ts -CALLS-> getUnknown  :22
+unknown.ts -IMPORTS-> client.gen.ts  :1
+unknown.ts -IMPORTS-> http.ts  :1
+update_item -IMPLEMENTS-> http:PUT:/api/v1/items/{item_id}  :17
+wrapper.ts -IMPORTS-> client.gen.ts  :1

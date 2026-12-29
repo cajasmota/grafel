@@ -1,0 +1,7 @@
+namespace grafel.resolve.typescript
+
+/// Whether a module specifier names a package, not a project file, in this language.
+pub fn package_specifier(lang: str, mod: str) -> bool {
+    if lang != "typescript" { return false }
+    !mod.starts_with(".") && !mod.starts_with("@/") && !mod.starts_with("~/")
+}

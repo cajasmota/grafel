@@ -1,5 +1,5 @@
 {
- "gates": ["'express'", "\"express\"", "axios", "@angular/common/http", "node-fetch", "isomorphic-fetch", "cross-fetch", "fetch(", "RestTemplate", "WebClient", "requests", "httpx", "net/http", "pg-boss", "bullmq", "bull", "amqplib", "kafkajs", "pika", "kafka", "confluent_kafka", "github.com/segmentio/kafka-go"],
+ "gates": ["'express'", "\"express\"", "axios", "@angular/common/http", "node-fetch", "isomorphic-fetch", "cross-fetch", "fetch(", "createClient", "RestTemplate", "WebClient", "requests", "httpx", "net/http", "pg-boss", "bullmq", "bull", "amqplib", "kafkajs", "pika", "kafka", "confluent_kafka", "github.com/segmentio/kafka-go"],
  "kinds": ["axios", "requests", "fetch", "gohttp", "angular", "resttemplate", "webclient", "gohttpclient"],
  "modules": {
   "axios": "axios",
@@ -18,6 +18,9 @@
   {"type": "Client:http", "kind": "gohttpclient", "import": "net/http"}
  ],
  "new": {"RestTemplate": "resttemplate", "TestRestTemplate": "resttemplate"},
+ "clients": [
+  {"kind": "client", "factories": ["createClient"], "packages": ["@hey-api/client-fetch", "@hey-api/client-axios"], "request": "request", "url": "url", "method": "method", "base": "baseURL"}
+ ],
  "verbs": ["get", "post", "put", "patch", "delete", "head", "options"],
  "rest": {
   "getForObject": "GET", "getForEntity": "GET", "headForHeaders": "HEAD",

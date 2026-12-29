@@ -10,12 +10,22 @@ pub struct LRow {
     pub when: u32,
 }
 pub struct StoreRule { pub segment: str, pub verbs: Vec<str>, pub link: str }
+pub struct ClientRule {
+    pub kind: str,
+    pub factories: Vec<str>,
+    pub packages: Vec<str>,
+    pub request: str,
+    pub url: str,
+    pub method: str,
+    pub base: str,
+}
 pub struct HttpRules {
     pub gates: Vec<str>,
     pub kinds: Vec<str>,
     pub modules: Map<str, str>,
     pub types: Vec<(str, str, str)>,
     pub new_types: Map<str, str>,
+    pub clients: Vec<ClientRule>,
     pub verbs: Vec<str>,
     pub rest: Map<str, str>,
     pub string_keep: Vec<str>,
@@ -99,8 +109,11 @@ fn lib_lower(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     }
     out.into_str_lossy()
 }
+fn http_empty() -> HttpRules {
+    HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], clients: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [], stores: [] }
+}
 fn lib_load_http(text: [u8]) -> HttpRules needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
-    let r = HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [], stores: [] }
+    let r = http_empty()
     let top = std.json.Cursor.new(text)
     let .Some(doc) = top.next_doc()? else { return r }
     let all = lib_flat(doc)?
@@ -128,6 +141,17 @@ fn lib_load_http(text: [u8]) -> HttpRules needs { bloody.sqlite.DbFlat, std.sys.
                 } else if key == "types" {
                     for x in lib_rows(f.value)? {
                         r.types.push((lib_text(x, "type"), lib_text(x, "kind"), lib_text(x, "import")))
+                    }
+                } else if key == "clients" {
+                    for x in lib_rows(f.value)? {
+                        let kind = lib_text(x, "kind")
+                        if kind == "" { kind = "client".clone() }
+                        let factories = x.lists.get_cloned("factories") ?? []
+                        let one = lib_text(x, "factory")
+                        if one != "" { factories.push(one) }
+                        let packages = x.lists.get_cloned("packages") ?? []
+                        r.clients.push(ClientRule { kind: kind, factories: factories, packages: packages, request: lib_text(x, "request"),
+                            url: lib_text(x, "url"), method: lib_text(x, "method"), base: lib_text(x, "base") })
                     }
                 } else if key == "stores" {
                     for x in lib_rows(f.value)? {
@@ -198,9 +222,12 @@ fn lib_load_aws(text: [u8]) -> AwsRules needs { bloody.sqlite.DbFlat, std.sys.Fs
 pub fn load_http(path: str) -> HttpRules needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
     try { lib_load_http(bytes.view_of())? } catch {
-        std.json.Bad { .. } => HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [], stores: [] },
-        std.Malformed { .. } => HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [], stores: [] },
+        std.json.Bad { .. } => http_empty(),
+        std.Malformed { .. } => http_empty(),
     }
+}
+pub fn load_http_quiet(path: str) -> HttpRules needs { std.sys.Fs, bloody.sqlite.DbFlat } {
+    try { load_http(path)? } catch { std.sys.IoError { .. } => http_empty() }
 }
 pub fn load_aws(path: str) -> AwsRules needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
@@ -432,6 +459,168 @@ fn lib_uri_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     let empty: Vec<LRow> = []
     empty
 }
+fn lib_client_rule(hr: HttpRules, kind: str) -> Option<ClientRule> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    for c in hr.clients {
+        if c.kind == kind { return .Some(c.clone()) }
+    }
+    .None
+}
+fn lib_client_is_request(hr: HttpRules, lname: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    for c in hr.clients {
+        if c.request != "" && lib_lower(c.request.clone()) == lname { return true }
+    }
+    false
+}
+fn lib_client_kind_value(vs: Values, v: u32, hr: HttpRules, d: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 8 { return "".clone() }
+    let k = val_kind(vs, v)
+    if k == K_INST {
+        let tag = val_child(vs, v, 0)
+        if val_kind(vs, tag) == K_EXT {
+            let kind = text_at(vs, val_a(vs, tag))
+            if lib_client_rule(hr, kind.clone()) is .Some(_) { return kind }
+        }
+        return "".clone()
+    }
+    if k == K_CO || k == K_ALT {
+        for i in 0..val_len(vs, v) {
+            let x = lib_client_kind_value(vs, val_child(vs, v, i), hr, d + 1)
+            if x != "" { return x }
+        }
+        return "".clone()
+    }
+    if k == K_PROF { return lib_client_kind_value(vs, val_child(vs, v, 0), hr, d + 1) }
+    "".clone()
+}
+fn lib_client_body(vs: Values, v: u32, kind: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 8 { return NO_KID }
+    let k = val_kind(vs, v)
+    if k == K_INST {
+        let tag = val_child(vs, v, 0)
+        if val_kind(vs, tag) == K_EXT && text_at(vs, val_a(vs, tag)) == kind {
+            return val_child(vs, v, 1)
+        }
+        return NO_KID
+    }
+    if k == K_CO || k == K_ALT {
+        for i in 0..val_len(vs, v) {
+            let b = lib_client_body(vs, val_child(vs, v, i), kind.clone(), d + 1)
+            if b != NO_KID { return b }
+        }
+        return NO_KID
+    }
+    if k == K_PROF { return lib_client_body(vs, val_child(vs, v, 0), kind, d + 1) }
+    NO_KID
+}
+fn lib_base_ok(vs: Values, v: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let k = val_kind(vs, v)
+    k == K_S || k == K_CAT || k == K_ALT || k == K_SET || k == K_CO
+}
+fn lib_default_export_is_factory(ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fid: u32, c: ClientRule, d: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 8 { return false }
+    need(mut ld, ix, fid)
+    let m = ld.slot[fid.to_u64()]
+    if !ld.ms[m.to_u64()].exports.contains("default") { return false }
+    let (b, cname) = ld.ms[m.to_u64()].exports.get_cloned("default") ?? ("", "")
+    if b != "" {
+        match fv_resolve(ix, fid, b.clone(), tails) {
+            .Some(t) => return lib_default_export_is_factory(ix, mut ld, tails, t, c, d + 1),
+            .None => return c.factories.contains(cname.clone()),
+        }
+    }
+    if cname == "" { return false }
+    if c.factories.contains(cname.clone()) { return true }
+    if ld.ms[m.to_u64()].imports.contains(cname.clone()) {
+        let (mod2, imp2) = ld.ms[m.to_u64()].imports.get_cloned(cname) ?? ("", "")
+        if imp2 == "default" {
+            match fv_resolve(ix, fid, mod2, tails) {
+                .Some(t) => return lib_default_export_is_factory(ix, mut ld, tails, t, c, d + 1),
+                .None => {}
+            }
+        } else if c.factories.contains(imp2.clone()) {
+            return lib_client_module_ok(ix, fid, mod2, c.packages.view_of(), tails)
+        }
+    }
+    false
+}
+pub fn lib_client_default_factory(ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fid: u32, mod: str, c: ClientRule) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    match fv_resolve(ix, fid, mod, tails) {
+        .Some(t) => lib_default_export_is_factory(ix, mut ld, tails, t, c, 0),
+        .None => false,
+    }
+}
+pub fn lib_client_module_ok(ix: Index, fid: u32, mod: str, packages: [str], tails: Map<(str, str), Vec<Tail>>) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    for p in packages {
+        if mod == p || mod.starts_with("$p/") { return true }
+    }
+    if grafel.resolve.typescript.package_specifier(ix.files[fid.to_u64()].lang.clone(), mod.clone()) {
+        return false
+    }
+    match fv_resolve(ix, fid, mod.clone(), tails) {
+        .Some(t) => if t != fid { return true },
+        .None => {}
+    }
+    false
+}
+fn lib_url_has_text(mut st: Eval, v: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let es = expand(mut st.vs, v)
+    for toks in es {
+        for t in toks {
+            if t.kind == TOK_TEXT && has_alnum(t.text.clone()) { return true }
+        }
+    }
+    false
+}
+fn lib_client_base(mut st: Eval, o: u32, body: u32, key: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if key != "" {
+        let b = lib_member(mut st, o, key.clone())
+        if lib_base_ok(st.vs, b) { return b }
+        if body != NO_KID {
+            let b2 = lib_member(mut st, body, key)
+            if lib_base_ok(st.vs, b2) { return b2 }
+        }
+    }
+    lib_undef(mut st)
+}
+fn lib_generated_client(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    hr: HttpRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<LRow> = []
+    if hr.clients.len() == 0 { return out }
+    let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
+    let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
+    if recv == NO_KID { return out }
+    let lname = lib_lower(tree_name(at(mut ld, ix, fsi).tree, n))
+    if !lib_is_verb(hr, lname.clone()) && !lib_client_is_request(hr, lname.clone()) { return out }
+    let rv = lib_ev(mut st, ix, mut ld, tails, recv, fsi, fi)
+    let kind = lib_client_kind_value(st.vs, rv, hr, 0)
+    if kind == "" { return out }
+    let .Some(rule) = lib_client_rule(hr, kind.clone()) else { return out }
+    let is_req = rule.request != "" && lname == lib_lower(rule.request.clone())
+    if !is_req && !lib_is_verb(hr, lname.clone()) { return out }
+    let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
+    if pos.len() == 0 { return out }
+    let body = lib_client_body(st.vs, rv, kind, 0)
+    for o in splits(mut st.vs, pos[0]) {
+        let ok = val_kind(st.vs, o)
+        if ok == K_S || ok == K_UNDEF { continue }
+        let urlv = lib_member(mut st, o, rule.url.clone())
+        if val_kind(st.vs, urlv) == K_UNDEF { continue }
+        let verb = if is_req {
+            let mv = lib_member(mut st, o, rule.method.clone())
+            if val_kind(st.vs, mv) == K_UNDEF { lib_s(mut st, "GET") } else { mv }
+        } else {
+            lib_s(mut st, upper_ascii(lname.clone()))
+        }
+        let base = lib_client_base(mut st, o, body, rule.base.clone())
+        let has_text = lib_url_has_text(mut st, urlv)
+        let addr = if base == lib_undef(mut st) { urlv } else { lib_join(mut st, base, urlv) }
+        let lib = if has_text || base == lib_undef(mut st) { "client" } else { "client parameter" }
+        out.push(LRow { gives: "http", verb: verb, addr: addr, lib: lib, line: 0, event: "", handler: NONE, when: NONE })
+    }
+    out
+}
 pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     aws: AwsRules, hr: HttpRules, aws_file: bool, http_file: bool, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
@@ -452,6 +641,7 @@ pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
         for r in lib_uri_call(mut st, ix, mut ld, tails, hr, n, fsi, fi) { out.push(r.clone()) }
         return out
     }
+    for r in lib_generated_client(mut st, ix, mut ld, tails, hr, n, fsi, fi) { out.push(r.clone()) }
     if !http_file { return out }
     let cv = callee(mut st, ix, mut ld, tails, n, fsi, fi, 0)
     let ck = val_kind(st.vs, cv)

@@ -22,12 +22,15 @@ pub struct Eval {
     pub qr: QueueRules,
     pub qnear: Map<u32, bool>,
     pub offers: OfferRule,
+    pub clients: Vec<ClientRule>,
 }
 
 pub fn new_eval() -> Eval needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let hr = load_http_quiet("rules/needs/http.json")
+    let clients = hr.clients.clone()
     Eval { vs: new(), busy: [], busy_ret: [], gofields: [], go_importers: [], go_importers_done: false,
         assigns_at: [], assign_seen: [], pkgcache: [], pkg_busy: [], java_cls: [], evcache: [], callee_cache: [], lookup_cache: [], argcache: [], unsafe_n: 0, cycle_n: 0,
-        qr: load_queues_quiet("rules/needs/queues.json"), qnear: [], field_busy: [], offers: no_offers() }
+        qr: load_queues_quiet("rules/needs/queues.json"), qnear: [], field_busy: [], offers: no_offers(), clients: clients }
 }
 
 pub fn ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>, n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
@@ -104,6 +107,27 @@ fn graph_node_named(ix: Index, mut ld: Loaded, fid: u32, name: str) -> bool need
     }
 }
 
+fn client_call_kind(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, fi: u32, n: u32, name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let has_imp = ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.contains(name.clone())
+    if has_imp {
+        let (modn, imp) = ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.get_cloned(name.clone()) ?? ("", "")
+        for c in st.clients {
+            let named = c.factories.contains(imp.clone()) || (imp == "default"
+                && (c.factories.contains(name.clone()) || lib_client_default_factory(ix, mut ld, tails, fsi, modn.clone(), c.clone())))
+            if !named { continue }
+            if lib_client_module_ok(ix, fsi, modn.clone(), c.packages.view_of(), tails) { return c.kind.clone() }
+        }
+        return "".clone()
+    }
+    for c in st.clients {
+        if !c.factories.contains(name.clone()) { continue }
+        let v = lookup(mut st, ix, mut ld, tails, name.clone(), fsi, fi, 0, n)
+        if val_kind(st.vs, v) == K_FN { return c.kind.clone() }
+    }
+    "".clone()
+}
 fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>, n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if n == NO_KID { return undef(mut st.vs) }
     if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
@@ -196,7 +220,25 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
         return u(mut st.vs, "function")
     }
     if k == KIND_CALL || k == KIND_NEW {
-        return evcall(mut st, ix, mut ld, tails, n, fsi, fi, d + 1)
+        let v = evcall(mut st, ix, mut ld, tails, n, fsi, fi, d + 1)
+        if k == KIND_CALL && st.clients.len() > 0 {
+            let nm = tree_name(at(mut ld, ix, fsi).tree, n)
+            let ck = client_call_kind(mut st, ix, mut ld, tails, fsi, fi, n, nm)
+            if ck != "" {
+                let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d + 1)
+                let vk = val_kind(st.vs, v)
+                if vk == K_INST {
+                    let vtag = val_child(st.vs, v, 0)
+                    if val_kind(st.vs, vtag) == K_EXT { return v }
+                }
+                let body = if vk == K_O {
+                    if pos.len() > 0 { obj(mut st.vs, [spread(pos[0]), spread(v)]) } else { v }
+                } else if pos.len() > 0 { pos[0] } else { obj(mut st.vs, []) }
+                let tag = ext(mut st.vs, ck)
+                return inst(mut st.vs, tag, body)
+            }
+        }
+        return v
     }
     if k == KIND_ASSIGN {
         let kids = tree_kids(at(mut ld, ix, fsi).tree, n)

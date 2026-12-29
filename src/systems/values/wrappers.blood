@@ -239,6 +239,10 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let verb = close_val(mut e, row.verb)
     let addr = close_val(mut e, row.addr)
+    if row.gives == "http" && row.lib == "client parameter" && places(mut e.st.vs, row.addr).len() > 0 {
+        note_lost(mut e, why_vs(e.st.vs, addr), si, fi, row.origin)
+        return
+    }
     let verbs: Vec<(str, Map<u64, u8>)> = []
     if row.gives == "http" {
         let exps = expandc(mut e.st.vs, verb)
@@ -632,8 +636,8 @@ pub fn run_engine(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str
             if row.gives == "queue" { sites.retain({ x => x.sure }) }
             let wrap = is_wrapper_row(mut e, ix, mut ld, tails, rev, row.clone(), key.0, key.1, sites.clone())?
             if !wrap && passed.len() == 0 {
-                emit_row(mut e, ix, mut ld, row, key.0, key.1)?
-                continue
+                emit_row(mut e, ix, mut ld, row.clone(), key.0, key.1)?
+                if !row.lib.starts_with("client") || sites.len() == 0 { continue }
             }
             if sites.len() == 0 && passed.len() == 0 {
                 emit_row(mut e, ix, mut ld, row.clone(), key.0, key.1)?
