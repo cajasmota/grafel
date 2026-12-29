@@ -33,9 +33,55 @@
 - id: drupal-content-entity
   on: class
   annotations: {ContentEntityType: {}}
-  vars: {table: {args: [base_table]}}
+  vars:
+    id: {args: [id], optional: true}
+    table: {args: [base_table]}
   emit:
     - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: MAPS_TO}
+
+# Entity storage calls: Drupal::entityTypeManager()->getStorage(id)->load/save/delete.
+- id: drupal-entity-manager
+  on: call
+  type: Drupal
+  method: entityTypeManager
+  emit:
+    - {fact: entity-manager-call, value: entityTypeManager}
+
+- id: drupal-entity-storage
+  on: call
+  method: getStorage
+  vars:
+    id: {arg: 0, take: string}
+  emit:
+    - {fact: entity-storage-call, value: getStorage}
+
+- id: drupal-entity-storage-reads
+  on: call
+  method: load
+  emit:
+    - {fact: entity-storage-reads, value: reads}
+
+- id: drupal-entity-storage-writes
+  on: call
+  methods: [save, delete]
+  emit:
+    - {fact: entity-storage-writes, value: writes}
+
+# Database calls: Drupal::database()->query(literal SQL) reads the tables of the SQL text.
+- id: drupal-database
+  on: call
+  type: Drupal
+  method: database
+  emit:
+    - {fact: database-call, value: database}
+
+- id: drupal-database-query-reads
+  on: call
+  method: query
+  vars:
+    table: {arg: 0, take: sql_reads}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
 
 # Entity properties carrying a FieldType record the field name and type as a fact on the entity.
 - id: drupal-field-type

@@ -138,7 +138,7 @@ priv fn form_of(kind: str) -> u8 {
     }
 }
 
-priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: grafel.lean.Unknowns, mods: Map<str, str>, hooks: Map<str, (str, str)>, model_rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> Decl
+priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: grafel.lean.Unknowns, mods: Map<str, str>, hooks: Map<str, (str, str)>, model_rules: [grafel.rules.Rule], facade_cfg: FacadeCfg, mut counts: Map<str, u64>) -> (Decl, Map<str, EntityTable>)
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let by_full: Map<str, u32> = []
     let methods: Map<(u32, str), u32> = []
@@ -162,6 +162,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let prop_values: Map<(u32, str), str> = []
     let prop_types: Map<(u32, str), str> = []
     let type_order: Vec<u32> = []
+    let entities: Map<str, EntityTable> = []
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let at: u64 = 0
@@ -181,6 +182,8 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
         let method_spans: Vec<(u32, u32, u32)> = []
         let sites: Map<u32, Vec<str>> = []
         let facts: Map<(u32, str), Vec<str>> = []
+        let field_spans: Map<(u32, u32), bool> = []
+        let method_ranges: Vec<(u32, u32)> = []
         for i in 0..rows.len() {
             if rows[i].k != 'T' { continue }
             let x = rows[i]
@@ -223,6 +226,8 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
         }
         for i in 0..rows.len() {
             let x = rows[i]
+            if x.k == 'F' { field_spans.insert((x.s, x.e), true) }
+            if x.k == 'M' { method_ranges.push((x.s, x.e)) }
             if x.k == 'M' {
                 let simple = text(x.a.clone())
                 if simple == "" { continue }
@@ -383,6 +388,20 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 add_fact(mut facts, from, "attribute", val)
             }
         }
+        if facade_cfg.entity_annotation != "" {
+            for i in 0..rows.len() {
+                let x = rows[i]
+                if x.k != 'A' && x.k != 'D' { continue }
+                if field_spans.contains((x.s, x.e)) { continue }
+                let in_fn = false
+                for mr in method_ranges { if mr.0 <= x.s && x.e <= mr.1 { in_fn = true; break } }
+                if in_fn { continue }
+                let owner = owner_type(types.view_of(), x.s)
+                if owner == NONE || type_kind(types.view_of(), owner) != "class" { continue }
+                let note = grafel.extract.common.note_of(x)?
+                grafel.resolve.php.collect_entity_note(mut entities, facade_cfg, note)?
+            }
+        }
         for k in sites.keys_view() {
             let vals = sites.get_cloned(k.clone()) ?? []
             grafel.lean.Facts.node_fact(mut f, k.clone(), "loose-comparison", std.text.join(vals, ";"))
@@ -429,9 +448,9 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             .None => grafel.extract.common.link_outside(mut f, rel.owner, rel.kind, 4, rel.line, "ext:${rel.full}"),
         }
     }
-    Decl { by_full, methods, fns, type_at, fn_at, names: type_names, lines: type_lines, kinds: type_kinds,
+    (Decl { by_full, methods, fns, type_at, fn_at, names: type_names, lines: type_lines, kinds: type_kinds,
         bases: type_bases, trait_users, traits: type_traits, trait_rules, trait_aliases,
-        props: prop_values, prop_types, order: type_order }
+        props: prop_values, prop_types, order: type_order }, entities)
 }
 
 priv fn tail_of(s: str) -> str {
@@ -441,46 +460,6 @@ priv fn tail_of(s: str) -> str {
         if s.byte(i) == '\\' { return s[i + 1..s.len()].clone() }
     }
     s.clone()
-}
-
-priv fn first_bs(s: str) -> u64 {
-    for i in 0..s.len() { if s.byte(i) == '\\' { return i } }
-    s.len()
-}
-
-priv fn qualify(ns: str, raw: str) -> str {
-    if ns == "" { return raw.clone() }
-    "$ns\\$raw"
-}
-
-/// A class or function name written in `raw`, as the full name with the namespace or import alias expanded.
-priv fn import_key(ns: str, name: str) -> str {
-    if ns == "" { return name.clone() }
-    "$ns\\$name"
-}
-
-priv fn resolve_name(raw: str, imports: Map<str, str>, ns: str) -> str {
-    if raw == "" { return "" }
-    if raw.byte(0) == '\\' { return raw[1..raw.len()].clone() }
-    if raw.starts_with("namespace\\") { return qualify(ns, raw[10..raw.len()].clone()) }
-    let cut = first_bs(raw)
-    let head = raw[0..cut].clone()
-    if imports.get_cloned(import_key(ns.clone(), head.clone())) is .Some(module) {
-        if cut < raw.len() { return "$module${raw[cut..raw.len()]}" }
-        return module
-    }
-    qualify(ns, raw)
-}
-
-priv fn resolve_fn(raw: str, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str) -> str {
-    if raw == "" { return "" }
-    if raw.byte(0) == '\\' { return raw[1..raw.len()].clone() }
-    if raw.starts_with("namespace\\") { return qualify(ns, raw[10..raw.len()].clone()) }
-    let cut = first_bs(raw)
-    let key = import_key(ns, raw[0..cut].clone())
-    let found = if cut < raw.len() { imports.get_cloned(key.clone()) } else { fn_imports.get_cloned(key.clone()) }
-    if found is .Some(m) { return if cut < raw.len() { "$m${raw[cut..raw.len()]}" } else { m } }
-    qualify(ns, raw)
 }
 
 priv fn fn_at_pos(fns: [FnSpan], pos: u32, fid: u32) -> u32 {
@@ -522,9 +501,10 @@ priv fn unresolved_call(mut f: grafel.lean.Facts, from: u32, line: u32, name: st
 priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
     imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], mut unk: grafel.lean.Unknowns, mut st: Stats,
     tables: Map<u32, ModelRef>, mut model_seen: Map<(u32, u32, u8), bool>, mut model_counts: Map<str, u64>,
-    services: Map<str, u32>, service_call: ServiceCall)
+    services: Map<str, u32>, service_call: ServiceCall, facade: FacadeState, mut seen_shared: Map<(u8, str), u32>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     st.calls += 1
+    if facade_call(mut f, facade, x.clone(), from, imports, ns, decl, mut seen_shared, mut st.rules)? { return }
     let raw_name = text(x.a.clone())
     let p = grafel.wire.split(x.b)?
     if p.len() < 2 {
@@ -638,11 +618,12 @@ priv fn link_new(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: 
 priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str], decl: Decl,
     rules: [grafel.rules.Rule], class_rules: [grafel.rules.Rule], field_rules: [grafel.rules.Rule],
     read_rules: [grafel.rules.Rule], write_rules: [grafel.rules.Rule], return_rules: [grafel.rules.Rule], model_tables: Map<u32, ModelRef>,
-    services: Map<str, u32>, service_call: ServiceCall,
+    services: Map<str, u32>, service_call: ServiceCall, entities: Map<str, EntityTable>, facade_cfg: FacadeCfg,
     mut seen_shared: Map<(u8, str), u32>, mut unk: grafel.lean.Unknowns) -> Stats
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, rules: [] }
     let mut_qb = grafel.resolve.php.query_load()?
+    let facade = grafel.resolve.php.facade_load(entities, facade_cfg, mut f, mut seen_shared)
     let seen_routes: Map<(u32, u32), u32> = []
     let used_routes: Map<(u32, u32), bool> = []
     let model_seen: Map<(u32, u32, u8), bool> = []
@@ -730,7 +711,7 @@ priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str
                 }
                 grafel.resolve.php.query_call(mut f, mut mut_qb, x.clone(), from, imports, ns, vars.view_of(), mut st.rules)?
                 link_call(mut f, from, x.clone(), decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), mut unk, mut st,
-                    model_tables, mut model_seen, mut model_counts, services, service_call)?
+                    model_tables, mut model_seen, mut model_counts, services, service_call, facade, mut seen_shared)?
                 link_member_model_call(mut f, from, x.clone(), decl, imports, ns, types.view_of(), vars.view_of(), model_tables, read_rules, return_rules, 14, false, mut seen_reads, mut st)?
                 link_member_model_call(mut f, from, x, decl, imports, ns, types.view_of(), vars.view_of(), model_tables, write_rules, return_rules, 15, true, mut seen_writes, mut st)?
             }
@@ -757,7 +738,8 @@ pub fn lean_run(dir: str) -> Stats
     let hooks = load_hook_table()?
     let counts: Map<str, u64> = []
     let model_sets = model_rules()?
-    let decl = declare_body(dir.clone(), mut f, plan.nodes.view_of(), mut unk, mods, hooks, model_sets.tables.view_of(), mut counts)?
+    let facade_cfg = facade_config()?
+    let (decl, entities) = declare_body(dir.clone(), mut f, plan.nodes.view_of(), mut unk, mods, hooks, model_sets.tables.view_of(), facade_cfg, mut counts)?
     let services = emit_services(mut f, dir.clone(), root.clone(), decl, mut counts)?
     let service_call = service_call_config()?
     let rules = route_rules()?
@@ -768,7 +750,7 @@ pub fn lean_run(dir: str) -> Stats
     let st = link_calls(dir.clone(), mut f, plan.nodes.view_of(), plan.paths.view_of(), decl, rules.view_of(),
         class_rules.view_of(), fields.view_of(), model_sets.reads.view_of(), model_sets.writes.view_of(),
         model_sets.returns.view_of(), model_tables,
-        services, service_call, mut seen_shared, mut unk)?
+        services, service_call, entities, facade_cfg, mut seen_shared, mut unk)?
     let route_counts: Map<str, u64> = []
     emit_routing(mut f, dir.clone(), root, decl, mut route_counts)?
     grafel.linkrules.merge_rules(mut st.rules, route_counts)

@@ -3,7 +3,13 @@
  {"id": "drupal-route", "on": "literal", "keys": ["path", "methods", "defaults", "_controller", "_form"], "modules": [".routing.yml"], "emit": [{"fact": "route-yaml", "value": "GET"}]},
  {"id": "drupal-service", "on": "literal", "keys": ["services", "class"], "modules": [".services.yml"], "emit": [{"fact": "service-yaml", "value": "service"}]},
  {"id": "drupal-service-call", "on": "call", "type": "Drupal", "method": "service", "emit": [{"fact": "service-call", "value": "service"}]},
- {"id": "drupal-content-entity", "on": "class", "annotations": {"ContentEntityType": {}}, "vars": {"table": {"args": ["base_table"]}}, "emit": [{"kind": "SCOPE.Datastore", "name": "{table}", "shared": true, "in": "MAPS_TO"}]},
+ {"id": "drupal-content-entity", "on": "class", "annotations": {"ContentEntityType": {}}, "vars": {"id": {"args": ["id"], "optional": true}, "table": {"args": ["base_table"]}}, "emit": [{"kind": "SCOPE.Datastore", "name": "{table}", "shared": true, "in": "MAPS_TO"}]},
+ {"id": "drupal-entity-manager", "on": "call", "type": "Drupal", "method": "entityTypeManager", "emit": [{"fact": "entity-manager-call", "value": "entityTypeManager"}]},
+ {"id": "drupal-entity-storage", "on": "call", "method": "getStorage", "vars": {"id": {"arg": 0, "take": "string"}}, "emit": [{"fact": "entity-storage-call", "value": "getStorage"}]},
+ {"id": "drupal-entity-storage-reads", "on": "call", "method": "load", "emit": [{"fact": "entity-storage-reads", "value": "reads"}]},
+ {"id": "drupal-entity-storage-writes", "on": "call", "methods": ["save", "delete"], "emit": [{"fact": "entity-storage-writes", "value": "writes"}]},
+ {"id": "drupal-database", "on": "call", "type": "Drupal", "method": "database", "emit": [{"fact": "database-call", "value": "database"}]},
+ {"id": "drupal-database-query-reads", "on": "call", "method": "query", "vars": {"table": {"arg": 0, "take": "sql_reads"}}, "emit": [{"kind": "SCOPE.Datastore", "name": "{table}", "shared": true, "in": "READS"}]},
  {"id": "drupal-field-type", "on": "field", "annotations": {"FieldType": {}}, "class_any": ["ContentEntityType"], "vars": {"field": {"self": "name", "take": "name"}, "type": {"args": ["value"]}}, "emit": [{"fact": "field", "value": "{field}: {type}"}]},
  {"id": "drupal-field-type", "on": "field", "annotations": {"FieldType": {}}, "implements": ["Drupal\\Core\\Entity\\ContentEntityBase"], "class_none": ["ContentEntityType"], "vars": {"field": {"self": "name", "take": "name"}, "type": {"args": ["value"]}}, "emit": [{"fact": "field", "value": "{field}: {type}"}]}
 ]

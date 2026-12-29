@@ -117,7 +117,10 @@ fn resolve_var<A: AsksValue>(rule: grafel.rules.Rule, ti: u64, note: grafel.emit
                         else { arg_in_notes(mine, ann, key) }
                     let .Some(e) = expr else { continue }
                     found = true
-                    let .Some(c) = const_of(e, v.enum_value, v.take.clone()) else { refused = true; break }
+                    let .Some(c) = const_of(e, v.enum_value, v.take.clone()) else {
+                        if v.optional { break }
+                        refused = true; break
+                    }
                     if v.take == "sql_reads" || v.take == "sql_writes" {
                         got = grafel.linkrules.sql_tables(c.view_of(), v.take == "sql_writes")
                     } else if v.take == "jpql_reads" || v.take == "jpql_writes" {

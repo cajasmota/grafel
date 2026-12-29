@@ -13,6 +13,19 @@ CaseChild.goMixed -CALLS-> ParentBase.save  :58
 CaseChild.own -CALLS-> CaseChild.save  :62
 CaseChild.ownStatic -CALLS-> CaseChild.save  :66
 ChildWithParentCtor -EXTENDS-> ParentCtor  :8
+ConstId -MAPS_TO-> const_table  :5
+DataCalls.connectionArg -READS-> pages  :10
+DataCalls.lookalike -CALLS-> DatabaseLookalike.database  :34
+DataCalls.lookalike -CALLS-> StorageLookalike.entityTypeManager  :29
+DataCalls.lookalike -CALLS-> StorageLookalike.getStorage  :31
+DataCalls.lookalike -CALLS-> outside ?getStorage  :30
+DataCalls.lookalike -CALLS-> outside ?load  :30
+DataCalls.lookalike -CALLS-> outside ?query  :34
+DataCalls.lookalike -CREATES-> StorageLookalike  :32
+DataCalls.read -READS-> articles  :6
+DataCalls.remove -WRITES-> articles  :18
+DataCalls.unknown -READS-> articles  :24
+DataCalls.write -WRITES-> articles  :14
 EmptyTable -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :8
 EmptyTable.php -IMPORTS-> outside ext:Drupal\Core\Entity\Annotation\ContentEntityType  :4
 EmptyTable.php -IMPORTS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :5
@@ -110,6 +123,8 @@ field PlainLookalike.base_table: string  :9
 field PlainLookalike.wrong_field: -  :12
 file Article.php  -:0  [Drupal\shop\Entity]
 file AttrEntity.php  -:0  [Drupal\shop\Entity]
+file ConstId.php  -:0  [Drupal\shop\Entity]
+file DataCalls.php  -:0  [Drupal\shop]
 file EmptyTable.php  -:0  [Drupal\shop\Entity]
 file Functions.php  -:0  [Drupal\shop\Helper]
 file ImportCalls.php  -:0  [Drupal\shop\Entity]
@@ -134,6 +149,14 @@ function CaseChild.goMixed  sites/all/modules/custom/shop/ParentCalls.php:57
 function CaseChild.own  sites/all/modules/custom/shop/ParentCalls.php:61
 function CaseChild.ownStatic  sites/all/modules/custom/shop/ParentCalls.php:65
 function CaseChild.save  sites/all/modules/custom/shop/ParentCalls.php:51
+function DataCalls.connectionArg  sites/all/modules/custom/shop/DataCalls.php:9
+function DataCalls.lookalike  sites/all/modules/custom/shop/DataCalls.php:28
+function DataCalls.read  sites/all/modules/custom/shop/DataCalls.php:5
+function DataCalls.remove  sites/all/modules/custom/shop/DataCalls.php:17
+function DataCalls.unknown  sites/all/modules/custom/shop/DataCalls.php:21  [;]
+function DataCalls.write  sites/all/modules/custom/shop/DataCalls.php:13
+function DatabaseLookalike.database  sites/all/modules/custom/shop/DataCalls.php:45
+function DatabaseLookalike.query  sites/all/modules/custom/shop/DataCalls.php:46
 function DrupalDemo.go  sites/all/modules/custom/shop/ServiceCalls.php:16
 function DrupalDemo.service  sites/all/modules/custom/shop/ServiceCalls.php:15
 function DrupalDemo.unknown  sites/all/modules/custom/shop/ServiceCalls.php:17
@@ -166,6 +189,9 @@ function ShopCart.add  sites/all/modules/custom/shop/ShopCart.php:5
 function ShopController.save  sites/all/modules/custom/shop/ShopController.php:6
 function ShopController.show  sites/all/modules/custom/shop/ShopController.php:5
 function ShopForm.buildForm  sites/all/modules/custom/shop/ShopForm.php:5
+function StorageLookalike.entityTypeManager  sites/all/modules/custom/shop/DataCalls.php:39
+function StorageLookalike.getStorage  sites/all/modules/custom/shop/DataCalls.php:40
+function StorageLookalike.load  sites/all/modules/custom/shop/DataCalls.php:41
 function create_inherited_ctors  sites/all/modules/custom/shop/InheritedCtor.php:18
 function empty_debug  sites/all/modules/custom/empty/empty.module:2
 function format_text  sites/all/modules/custom/shop/src/Helper/Functions.php:4
@@ -180,6 +206,7 @@ function shop_node_insert  sites/all/modules/custom/shop/includes/helpers.inc:2
 function wrong_help  sites/all/modules/custom/shop/includes/helpers.inc:4
 table articles  -:8  [drupal-content-entity]
 table attrs  -:7  [drupal-content-entity]
+table const_table  -:5  [drupal-content-entity]
 table pages  -:7  [drupal-content-entity]
 type AnnotatedInterface  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:23
 type AnnotatedTrait  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:26
@@ -188,6 +215,9 @@ type AttrEntity  sites/all/modules/custom/shop/src/Entity/AttrEntity.php:7
 type CallsParent  sites/all/modules/custom/shop/ParentCalls.php:70
 type CaseChild  sites/all/modules/custom/shop/ParentCalls.php:50
 type ChildWithParentCtor  sites/all/modules/custom/shop/InheritedCtor.php:8
+type ConstId  sites/all/modules/custom/shop/src/Entity/ConstId.php:7
+type DataCalls  sites/all/modules/custom/shop/DataCalls.php:4
+type DatabaseLookalike  sites/all/modules/custom/shop/DataCalls.php:44
 type DrupalDemo  sites/all/modules/custom/shop/ServiceCalls.php:14
 type EmptyTable  sites/all/modules/custom/shop/src/Entity/EmptyTable.php:7
 type FalseDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:17
@@ -217,4 +247,5 @@ type SharedUserB  sites/all/modules/custom/shop/ParentCalls.php:90
 type ShopCart  sites/all/modules/custom/shop/ShopCart.php:4
 type ShopController  sites/all/modules/custom/shop/ShopController.php:4
 type ShopForm  sites/all/modules/custom/shop/ShopForm.php:4
+type StorageLookalike  sites/all/modules/custom/shop/DataCalls.php:38
 type TraitUser  sites/all/modules/custom/shop/ParentCalls.php:76

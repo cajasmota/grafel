@@ -1,0 +1,42 @@
+/// PHP name resolution: namespace, imports and function imports.
+namespace grafel.resolve.php
+
+priv fn first_bs(s: str) -> u64 {
+    for i in 0..s.len() { if s.byte(i) == '\\' { return i } }
+    s.len()
+}
+
+priv fn qualify(ns: str, raw: str) -> str {
+    if ns == "" { return raw.clone() }
+    "$ns\\$raw"
+}
+
+/// A class or function name written in `raw`, as the full name with the namespace or import alias expanded.
+priv fn import_key(ns: str, name: str) -> str {
+    if ns == "" { return name.clone() }
+    "$ns\\$name"
+}
+
+priv fn resolve_name(raw: str, imports: Map<str, str>, ns: str) -> str {
+    if raw == "" { return "" }
+    if raw.byte(0) == '\\' { return raw[1..raw.len()].clone() }
+    if raw.starts_with("namespace\\") { return qualify(ns, raw[10..raw.len()].clone()) }
+    let cut = first_bs(raw)
+    let head = raw[0..cut].clone()
+    if imports.get_cloned(import_key(ns.clone(), head.clone())) is .Some(module) {
+        if cut < raw.len() { return "$module${raw[cut..raw.len()]}" }
+        return module
+    }
+    qualify(ns, raw)
+}
+
+priv fn resolve_fn(raw: str, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str) -> str {
+    if raw == "" { return "" }
+    if raw.byte(0) == '\\' { return raw[1..raw.len()].clone() }
+    if raw.starts_with("namespace\\") { return qualify(ns, raw[10..raw.len()].clone()) }
+    let cut = first_bs(raw)
+    let key = import_key(ns, raw[0..cut].clone())
+    let found = if cut < raw.len() { imports.get_cloned(key.clone()) } else { fn_imports.get_cloned(key.clone()) }
+    if found is .Some(m) { return if cut < raw.len() { "$m${raw[cut..raw.len()]}" } else { m } }
+    qualify(ns, raw)
+}

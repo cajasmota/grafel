@@ -1,0 +1,256 @@
+/// Table links from facade calls: entity storage lookups and literal SQL queries.
+namespace grafel.resolve.php
+
+pub struct EntityTable { table: str, line: u32, rule: str }
+
+priv struct FacadeCfg {
+    manager_scope: str,
+    manager_method: str,
+    storage_method: str,
+    storage_arg: u64,
+    reads: Map<str, str>,
+    writes: Map<str, str>,
+    entity_annotation: str,
+    entity_id_key: str,
+    entity_table_key: str,
+    entity_rule: str,
+    database_scope: str,
+    database_method: str,
+    query_method: str,
+    query_arg: u64,
+    query_rule: str,
+}
+
+pub struct FacadeState {
+    cfg: FacadeCfg,
+    entities: Map<str, EntityTable>,
+}
+
+priv fn empty_cfg() -> FacadeCfg {
+    FacadeCfg {
+        manager_scope: "", manager_method: "", storage_method: "", storage_arg: 0,
+        reads: [], writes: [],
+        entity_annotation: "", entity_id_key: "", entity_table_key: "", entity_rule: "",
+        database_scope: "", database_method: "", query_method: "", query_arg: 0, query_rule: "",
+    }
+}
+
+priv fn var_first_key(v: grafel.rules.Var) -> str {
+    for p in v.parts {
+        if p.args.len() > 0 { return p.args[0].clone() }
+    }
+    ""
+}
+
+priv fn facade_config() -> FacadeCfg needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let cfg = empty_cfg()
+    if !std.sys.Fs.exists("rules/php")? { return cfg }
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list("rules/php")? {
+        if e.name != "library.json" && e.name.ends_with(".json") { names.push(e.name.clone()) }
+    }
+    names.sort_by { a, b => a.cmp(b) }
+    for name in names {
+        let rules = grafel.rules.parse_rules(name.clone(), std.sys.Fs.read("rules/php/$name")?)?
+        for r in rules {
+            if r.on == "class" && r.triggers.len() > 0 {
+                let has_store = false
+                for em in r.emit {
+                    if em.kind == "SCOPE.Datastore" && em.shared { has_store = true }
+                }
+                if has_store {
+                    let id_key = ""
+                    let table_key = ""
+                    for v in r.vars {
+                        if v.name == "id" { id_key = var_first_key(v) }
+                        else if v.name == "table" { table_key = var_first_key(v) }
+                    }
+                    if id_key != "" && table_key != "" {
+                        cfg.entity_annotation = r.triggers[0].annotation.clone()
+                        cfg.entity_id_key = id_key
+                        cfg.entity_table_key = table_key
+                        cfg.entity_rule = r.id.clone()
+                    }
+                }
+            }
+            if r.on != "call" { continue }
+            let sql_arg: u64 = 0
+            let has_sql_reads = false
+            for v in r.vars {
+                if v.take == "sql_reads" {
+                    sql_arg = v.arg
+                    has_sql_reads = true
+                }
+            }
+            for em in r.emit {
+                if em.fact == "entity-manager-call" {
+                    cfg.manager_scope = r.call_type.clone()
+                    cfg.manager_method = r.call_method.clone()
+                } else if em.fact == "entity-storage-call" {
+                    cfg.storage_method = r.call_method.clone()
+                    for v in r.vars {
+                        if v.has_arg { cfg.storage_arg = v.arg; break }
+                    }
+                } else if em.fact == "entity-storage-reads" {
+                    if r.call_method != "" { cfg.reads.insert(r.call_method.clone(), r.id.clone()) }
+                    for m in r.methods { cfg.reads.insert(m.clone(), r.id.clone()) }
+                } else if em.fact == "entity-storage-writes" {
+                    if r.call_method != "" { cfg.writes.insert(r.call_method.clone(), r.id.clone()) }
+                    for m in r.methods { cfg.writes.insert(m.clone(), r.id.clone()) }
+                } else if em.fact == "database-call" {
+                    cfg.database_scope = r.call_type.clone()
+                    cfg.database_method = r.call_method.clone()
+                } else if has_sql_reads && em.kind == "SCOPE.Datastore" && em.shared && r.call_method != "" {
+                    cfg.query_method = r.call_method.clone()
+                    cfg.query_arg = sql_arg
+                    cfg.query_rule = r.id.clone()
+                }
+            }
+        }
+    }
+    cfg
+}
+
+priv fn note_string(note: grafel.emit.Note, key: str) -> Option<str> fails { grafel.wire.Corrupt } {
+    let .Some(e) = grafel.linkrules.arg_of_note(note, key) else { return .None }
+    let .Some(vals) = grafel.extract.php.annotation_const(e.view_of(), false, "") else { return .None }
+    if vals.len() == 0 || vals[0] == "" { return .None }
+    .Some(vals[0].clone())
+}
+
+priv fn entity_pair(note: grafel.emit.Note, cfg: FacadeCfg) -> Option<(str, str)> fails { grafel.wire.Corrupt } {
+    let .Some(id) = note_string(note.clone(), cfg.entity_id_key.clone())? else { return .None }
+    let .Some(raw_table) = note_string(note, cfg.entity_table_key.clone())? else { return .None }
+    let table = grafel.linkrules.table_plain(raw_table.trim().clone())
+    if table == "" { return .None }
+    .Some((id, table))
+}
+
+pub fn collect_entity_note(mut out: Map<str, EntityTable>, cfg: FacadeCfg, note: grafel.emit.Note) fails { grafel.wire.Corrupt } {
+    if cfg.entity_annotation == "" || note.name != cfg.entity_annotation { return }
+    match entity_pair(note.clone(), cfg)? {
+        .Some(pair) => {
+            if !out.contains(pair.0.clone()) {
+                out.insert(pair.0.clone(), EntityTable { table: pair.1.clone(), line: note.line, rule: cfg.entity_rule.clone() })
+            }
+        },
+        .None => {},
+    }
+}
+
+priv fn shared_table(mut f: grafel.lean.Facts, mut seen: Map<(u8, str), u32>, table: str, rule: str, line: u32) -> u32 {
+    let kind: u8 = 9
+    let key = (kind, table.clone())
+    match seen.get_cloned(key.clone()) {
+        .Some(n) => n,
+        .None => {
+            let name = grafel.lean.Facts.str(mut f, table.clone())
+            let rid = grafel.lean.Facts.str(mut f, rule)
+            let n = grafel.lean.Facts.node(mut f, 9, 0, grafel.lean.NONE_NODE, grafel.lean.NONE_NODE, name, rid, line, 0)
+            seen.insert(key, n)
+            n
+        },
+    }
+}
+
+pub fn facade_load(entities: Map<str, EntityTable>, cfg: FacadeCfg, mut f: grafel.lean.Facts, mut seen: Map<(u8, str), u32>) -> FacadeState {
+    for id in entities.keys_view() {
+        match entities.get_cloned(id.clone()) {
+            .Some(e) => { let _ = shared_table(mut f, mut seen, e.table.clone(), e.rule.clone(), e.line) },
+            .None => {},
+        }
+    }
+    FacadeState { cfg: cfg.clone(), entities: entities.clone() }
+}
+
+priv fn scope_is(raw: str, imports: Map<str, str>, ns: str, decl: Decl, scope: str) -> bool {
+    if scope == "" { return false }
+    if decl.by_full.contains(scope.clone()) { return false }
+    resolve_name(raw, imports, ns) == scope
+}
+
+priv fn static_call_is(e: [u8], scope: str, method: str, imports: Map<str, str>, ns: str, decl: Decl) -> bool
+    fails { grafel.wire.Corrupt } {
+    if scope == "" || method == "" || e.len() == 0 || e[0] != 'K' { return false }
+    let p = grafel.wire.split(e)?
+    if p.len() < 3 { return false }
+    let raw = text(e[p.at(0).from..p.at(0).to].to_vec())
+    if text(e[p.at(1).from..p.at(1).to].to_vec()) != method { return false }
+    if !scope_is(raw, imports, ns, decl, scope) { return false }
+    true
+}
+
+pub fn facade_call(mut f: grafel.lean.Facts, state: FacadeState, x: grafel.wire.Row, from: u32,
+    imports: Map<str, str>, ns: str, decl: Decl, mut seen: Map<(u8, str), u32>, mut counts: Map<str, u64>) -> bool
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if x.b.len() == 0 || x.b[0] != 'c' { return false }
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 2 { return false }
+    let recv = x.b[p.at(0).from..p.at(0).to]
+    if recv.len() == 0 { return false }
+    let called = text(x.b[p.at(1).from..p.at(1).to].to_vec())
+    if recv[0] == 'k' {
+        let rp = grafel.wire.split(recv)?
+        if rp.len() > 0 {
+            let raw_scope = text(recv[rp.at(0).from..rp.at(0).to].to_vec())
+            if called == state.cfg.manager_method && scope_is(raw_scope.clone(), imports, ns, decl, state.cfg.manager_scope.clone()) { return true }
+            if called == state.cfg.database_method && scope_is(raw_scope, imports, ns, decl, state.cfg.database_scope.clone()) { return true }
+        }
+        return false
+    }
+    if recv[0] == 'K' {
+        if called == state.cfg.query_method &&
+            static_call_is(recv, state.cfg.database_scope.clone(), state.cfg.database_method.clone(), imports, ns, decl)? {
+            let args = read_args(x.c.view_of())?
+            if state.cfg.query_arg < args.len() {
+                let arg = args[state.cfg.query_arg]
+                if arg.tag == 'S' {
+                    let linked = false
+                    for t in grafel.linkrules.sql_tables([arg.text.clone()], false) {
+                        let table = grafel.linkrules.table_plain(t.clone())
+                        if table == "" { continue }
+                        let target = shared_table(mut f, mut seen, table, state.cfg.query_rule.clone(), x.l)
+                        let bound = grafel.lean.Facts.rule(mut f, state.cfg.query_rule.clone())?
+                        grafel.lean.Facts.link(mut f, from, 14, bound, target.to_u64() * 2, x.l)
+                        linked = true
+                    }
+                    if linked { grafel.linkrules.hit_rule(mut counts, state.cfg.query_rule.clone()) }
+                }
+            }
+            return true
+        }
+        if called == state.cfg.storage_method &&
+            static_call_is(recv, state.cfg.manager_scope.clone(), state.cfg.manager_method.clone(), imports, ns, decl)? {
+            return true
+        }
+        return false
+    }
+    if recv[0] != 'M' { return false }
+    let write = false
+    let rule_id = ""
+    if state.cfg.reads.get_cloned(called.clone()) is .Some(r) { write = false; rule_id = r }
+    else if state.cfg.writes.get_cloned(called.clone()) is .Some(r) { write = true; rule_id = r }
+    else { return false }
+    let mp = grafel.wire.split(recv)?
+    if mp.len() < 3 { return false }
+    let base = recv[mp.at(0).from..mp.at(0).to]
+    if text(recv[mp.at(1).from..mp.at(1).to].to_vec()) != state.cfg.storage_method { return false }
+    if !static_call_is(base, state.cfg.manager_scope.clone(), state.cfg.manager_method.clone(), imports, ns, decl)? { return false }
+    let args = read_args(recv[mp.at(2).from..mp.at(2).to])?
+    if state.cfg.storage_arg < args.len() {
+        let arg = args[state.cfg.storage_arg]
+        if arg.tag == 'S' {
+            match state.entities.get_cloned(arg.text.clone()) {
+                .Some(ent) => {
+                    let target = shared_table(mut f, mut seen, ent.table.clone(), ent.rule.clone(), ent.line)
+                    let bound = grafel.lean.Facts.rule(mut f, rule_id.clone())?
+                    let kind: u8 = if write { 15 } else { 14 }
+                    grafel.lean.Facts.link(mut f, from, kind, bound, target.to_u64() * 2, x.l)
+                    grafel.linkrules.hit_rule(mut counts, rule_id.clone())
+                },
+                .None => {},
+            }
+        }
+    }
+    true
+}
