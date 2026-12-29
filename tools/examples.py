@@ -73,22 +73,239 @@ def add_function(text, rel):
     return text + "\nexport function grafelEdit() {\n  return 1;\n}\n"
 
 
-DOC_EXT = (".html", ".sql", ".jrxml", ".ktr", ".kjb", ".tf", ".tfvars")  # read by a step, not by a language; .yaml documents have no edit yet
+DOC_EXT = (".html", ".sql", ".jrxml", ".ktr", ".kjb", ".tf", ".tfvars", ".yaml", ".yml", ".json")
 XML_HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n'
-EMPTY_DOC = {".html": "", ".sql": "", ".jrxml": XML_HEAD + "<jasperReport/>\n", ".ktr": XML_HEAD + "<transformation/>\n", ".kjb": XML_HEAD + "<job/>\n", ".tf": "", ".tfvars": ""}
+EMPTY_DOC = {".html": "", ".sql": "", ".jrxml": XML_HEAD + "<jasperReport/>\n", ".ktr": XML_HEAD + "<transformation/>\n", ".kjb": XML_HEAD + "<job/>\n", ".tf": "", ".tfvars": "", ".yaml": "", ".yml": "", ".json": "{}\n"}
 DOC_COPY = {".jrxml": ("</jasperReport>", "  <queryString><![CDATA[select 1 from zz_x]]></queryString>\n"),
             ".ktr": ("</transformation>", "  <step><name>zz_x</name><type>TableOutput</type><table>zz_x</table></step>\n"),
             ".kjb": ("</entries>", "    <entry><name>zz_x</name><type>SQL</type><sql>delete from zz_x</sql></entry>\n")}
 
 
+def json_has_comments(text):
+    """Whether a JSON document has a // or /* comment outside a string: such a file is not edited."""
+    i, n, quoted = 0, len(text), False
+    while i < n:
+        c = text[i]
+        if quoted:
+            if c == "\\": i += 2; continue
+            if c == '"': quoted = False
+        elif c == '"': quoted = True
+        elif c == "/" and i + 1 < n and text[i + 1] in "/*": return True
+        i += 1
+    return False
+
+
+def doc_kind(text, rel):
+    """What a YAML or JSON document is: a CloudFormation template, an OpenAPI document or settings."""
+    ext = os.path.splitext(rel)[1]
+    if ext == ".json":
+        try: obj = json.loads(text)
+        except ValueError: return "settings"
+        if isinstance(obj, dict):
+            if "Resources" in obj: return "template"
+            if "openapi" in obj or "swagger" in obj: return "api"
+        return "settings"
+    if re.search(r"(?m)^Resources\s*:", text): return "template"
+    if re.search(r"(?m)^(?:openapi|swagger)\s*:", text): return "api"
+    return "settings"
+
+
+def yaml_block_end(lines, start, indent):
+    """The line after the block whose key starts at start and is indented indent."""
+    i = start + 1
+    while i < len(lines):
+        line = lines[i]
+        if line.strip() and not line.lstrip().startswith("#") and len(line) - len(line.lstrip()) <= indent: break
+        i += 1
+    return i
+
+
+def yaml_add_key(text):
+    key = "grafelEdit"
+    while re.search(r"(?m)^" + re.escape(key) + r"\s*:", text): key += "X"
+    return text + ("" if text.endswith("\n") or text == "" else "\n") + f"{key}: true\n"
+
+
+def yaml_add_resource(text):
+    lines = text.splitlines(True)
+    at = next((i for i, l in enumerate(lines) if re.match(r"^Resources\s*:", l)), None)
+    if at is None: return yaml_add_key(text)
+    end = yaml_block_end(lines, at, 0)
+    block = lines[at + 1:end]
+    ind = None
+    for l in block:
+        if l.strip() and not l.lstrip().startswith("#"):
+            ind = len(l) - len(l.lstrip())
+            break
+    if ind is None: return yaml_add_key(text)
+    key_ind = min((len(l) - len(l.lstrip()) for l in block
+                   if l.strip() and not l.lstrip().startswith("#") and len(l) - len(l.lstrip()) > ind), default=ind + 2)
+    typ = None
+    for l in block:
+        if len(l) - len(l.lstrip()) != key_ind: continue
+        m = re.match(r"^\s*Type\s*:\s*['\"]?([A-Za-z0-9:_-]+)", l)
+        if m: typ = m.group(1); break
+    if typ is None: return yaml_add_key(text)
+    name = "GrafelEditResource"
+    while re.search(r"(?m)^\s*" + re.escape(name) + r"\s*:", text): name += "X"
+    pad = " " * ind
+    added = [f"{pad}{name}:\n", f"{pad}  Type: {typ}\n"]
+    if end > 0 and not lines[end - 1].endswith("\n"): lines[end - 1] += "\n"
+    lines[end:end] = added
+    return "".join(lines)
+
+
+def yaml_add_path(text):
+    lines = text.splitlines(True)
+    at = next((i for i, l in enumerate(lines) if re.match(r"^paths\s*:", l)), None)
+    if at is None: return yaml_add_key(text)
+    mline = re.match(r"^(paths\s*:)[ \t]*\{[ \t]*\}[ \t]*((?:#.*)?)(\r?\n?)$", lines[at])
+    if mline:
+        lines[at] = mline.group(1) + ((" " + mline.group(2)) if mline.group(2) else "") + mline.group(3)
+        rest = ""
+    else:
+        rest = lines[at].split(":", 1)[1].strip()
+        if rest.startswith("#"): rest = ""
+    if rest: return yaml_add_key(text)
+    end = yaml_block_end(lines, at, 0)
+    ind = 2
+    for l in lines[at + 1:end]:
+        if l.strip() and not l.lstrip().startswith("#"):
+            ind = len(l) - len(l.lstrip())
+            break
+    path = "/grafel-edit"
+    while path in text: path += "-more"
+    pad = " " * ind
+    added = [f"{pad}{path}:\n", f"{pad}  get:\n", f"{pad}    operationId: grafelEdit\n",
+             f"{pad}    responses:\n", f"{pad}      '200':\n", f"{pad}        description: ok\n"]
+    if end > 0 and not lines[end - 1].endswith("\n"): lines[end - 1] += "\n"
+    lines[end:end] = added
+    return "".join(lines)
+
+
+def json_add(text, kind):
+    obj = json.loads(text)
+    if isinstance(obj, dict):
+        if kind == "template":
+            res = obj.get("Resources")
+            typ = None
+            if isinstance(res, dict):
+                for v in res.values():
+                    if isinstance(v, dict) and isinstance(v.get("Type"), str):
+                        typ = v["Type"]; break
+            if typ is not None:
+                name = "GrafelEditResource"
+                while name in res: name += "X"
+                res[name] = {"Type": typ}
+        elif kind == "api":
+            paths = obj.get("paths")
+            if isinstance(paths, dict):
+                path = "/grafel-edit"
+                while path in paths: path += "-more"
+                paths[path] = {"get": {"operationId": "grafelEdit", "responses": {"200": {"description": "ok"}}}}
+        else:
+            key = "grafelEdit"
+            while key in obj: key += "X"
+            obj[key] = True
+    return json.dumps(obj, indent=2) + "\n"
+
+
+def doc_comment(text, rel):
+    """A comment alone at the top of a YAML document: every line moves, nothing else changes."""
+    return "# grafel edit\n" + text
+
+
+def json_rename_refs(obj, old, new):
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            if k in ("Ref", "DependsOn") and v == old: out[k] = new
+            elif k == "Fn::GetAtt":
+                if isinstance(v, list) and v and v[0] == old: out[k] = [new] + v[1:]
+                elif isinstance(v, str) and (v == old or v.startswith(old + ".")): out[k] = new + v[len(old):]
+                else: out[k] = json_rename_refs(v, old, new)
+            elif k == "DependsOn" and isinstance(v, list): out[k] = [new if x == old else x for x in v]
+            elif k == "$ref" and isinstance(v, str): out[k] = "/".join(new if x == old else x for x in v.split("/"))
+            else: out[k] = json_rename_refs(v, old, new)
+        return out
+    if isinstance(obj, list): return [json_rename_refs(x, old, new) for x in obj]
+    if isinstance(obj, str): return re.sub(r"\$\{" + re.escape(old) + r"(?=[}.])", "${" + new, obj)
+    return obj
+
+
+def json_rename(text):
+    obj = json.loads(text)
+    if isinstance(obj, dict) and isinstance(obj.get("Resources"), dict) and obj["Resources"]:
+        res = obj["Resources"]
+        old = next(iter(res))
+        new = old + "Edited"
+        while new in res: new += "X"
+        obj = json_rename_refs(obj, old, new)
+        res = obj["Resources"]
+        obj["Resources"] = {new if k == old else k: v for k, v in res.items()}
+    return json.dumps(obj, indent=2) + "\n"
+
+
+def yaml_rename_refs(text, old, new):
+    eo, q = re.escape(old), r"(['\"]?)"
+    text = re.sub(r"(!Ref\s+)" + q + eo + r"\2(?=[\s,\]}#]|$)", lambda m: m.group(1) + m.group(2) + new, text)
+    text = re.sub(r"(!GetAtt\s+\[?\s*)" + q + eo + r"\2(?=[.\s,\]}#]|$)", lambda m: m.group(1) + m.group(2) + new, text)
+    text = re.sub(r"\$\{" + eo + r"(?=[}.])", "${" + new, text)
+    text = re.sub(r"(\bRef\s*:\s*)" + q + eo + r"\2(?=[\s,\]}#]|$)", lambda m: m.group(1) + m.group(2) + new, text)
+    text = re.sub(r"(\bDependsOn\s*:\s*\[?\s*)" + q + eo + r"\2(?=[\s,\]}#]|$)", lambda m: m.group(1) + m.group(2) + new, text)
+    text = re.sub(r"(Fn::GetAtt\s*:\s*\[?\s*)" + q + eo + r"\2(?=[.\s,\]}#]|$)", lambda m: m.group(1) + m.group(2) + new, text)
+    text = re.sub(r"((?:^|\n)\s*-\s+)" + q + eo + r"\2[ \t]*(?=\n|$)", lambda m: m.group(1) + m.group(2) + new, text)
+    text = re.sub(r"((?:\$ref|['\"]\$ref['\"])\s*:\s*['\"]?[^'\"\n]*?/)" + eo + r"(?=['\"/?#\s]|$)", lambda m: m.group(1) + new, text)
+    return text
+
+
+def yaml_rename(text):
+    lines = text.splitlines(True)
+    at = next((i for i, l in enumerate(lines) if re.match(r"^Resources\s*:", l)), None)
+    if at is None: return text
+    end = yaml_block_end(lines, at, 0)
+    ind = None
+    for i in range(at + 1, end):
+        l = lines[i]
+        if l.strip() and not l.lstrip().startswith("#"):
+            ind = len(l) - len(l.lstrip()); break
+    if ind is None: return text
+    for i in range(at + 1, end):
+        l = lines[i]
+        if not l.strip() or l.lstrip().startswith("#"): continue
+        if len(l) - len(l.lstrip()) != ind: continue
+        m = re.match(r"^(\s*)(['\"]?)([^'\":\s]+)\2\s*:", l)
+        if not m: continue
+        old = m.group(3)
+        new = old + "Edited"
+        while re.search(r"(?m)^\s*" + re.escape(new) + r"\s*:", text): new += "X"
+        lines[i] = l[:m.start(3)] + new + l[m.end(3):]
+        return yaml_rename_refs("".join(lines), old, new)
+    return text
+
+
+def doc_rename(text, rel):
+    """Another name for a resource of a CloudFormation or SAM template."""
+    if doc_kind(text, rel) != "template": return text
+    if rel.endswith(".json"): return json_rename(text)
+    return yaml_rename(text)
+
+
 def doc_add(text, rel):
     """An element or a statement added to the document, so that it gives a link: a table or a query of another name, or a component."""
-    if rel.endswith(".sql"): return text + "\ncreate table zz_x (id int);\n"
-    if rel.endswith(".tf"): return text + '\nresource "aws_sqs_queue" "zz_x" {\n  name = "zz_x"\n}\n'
-    if rel.endswith(".tfvars"): return text + '\nzz_x = "zz"\n'
+    ext = os.path.splitext(rel)[1]
+    if ext == ".sql": return text + "\ncreate table zz_x (id int);\n"
+    if ext == ".tf": return text + '\nresource "aws_sqs_queue" "zz_x" {\n  name = "zz_x"\n}\n'
+    if ext == ".tfvars": return text + '\nzz_x = "zz"\n'
+    if ext in (".yaml", ".yml", ".json"):
+        kind = doc_kind(text, rel)
+        if ext == ".json": return json_add(text, kind)
+        if kind == "template": return yaml_add_resource(text)
+        if kind == "api": return yaml_add_path(text)
+        return yaml_add_key(text)
     # A copy of an element gives no new link: the link is to the same target. A component the template does not use yet does.
-    if rel.endswith(".html"): return text + "\n<visits-page></visits-page>\n"
-    close, copy = DOC_COPY[os.path.splitext(rel)[1]]
+    if ext == ".html": return text + "\n<visits-page></visits-page>\n"
+    close, copy = DOC_COPY[ext]
     i = text.rfind(close)  # the last closing tag ends the document
     return text + copy if i < 0 else text[:i] + copy + text[i:]
 
@@ -98,12 +315,54 @@ def doc_empty(text, rel):
     return EMPTY_DOC[os.path.splitext(rel)[1]]
 
 
-def document_files(folder, source_paths):
-    """The documents that a step read and made a node or a link of, by path, sorted: a document that no step reads is not chosen."""
+def document_files(folder, source_paths, root):
+    """The documents that a step read, by path, sorted: a document that no step reads is not chosen."""
     c = sqlite3.connect(pathlib.Path(os.path.abspath(f"{folder}/graph.db")).as_uri() + "?mode=ro", uri=True)
     try: rows = c.execute("select f.path from file f where exists (select 1 from node n where n.file = f.node) or exists (select 1 from link l where l.src = f.node) order by f.path").fetchall()
     finally: c.close()
-    return [p for (p,) in rows if p not in source_paths and p.endswith(DOC_EXT)]
+    out = [p for (p,) in rows if p not in source_paths and p.endswith(DOC_EXT)]
+    base = os.path.realpath(root)
+    seen = set(out)
+    def add(rel):
+        rel = rel.replace(os.sep, "/")
+        if rel in seen or rel in source_paths or not rel.endswith((".yaml", ".yml", ".json")): return
+        seen.add(rel); out.append(rel)
+    for d, ds, fs in os.walk(folder):
+        for f in fs:
+            if f != "inputs" and f != "resolve.others.names": continue
+            try: text = open(os.path.join(d, f), encoding="utf-8", errors="replace").read()
+            except OSError: continue
+            for line in text.splitlines():
+                if not line: continue
+                path = line.split("\t")[-1] if f == "inputs" else line
+                if not os.path.isabs(path): continue
+                real = os.path.realpath(path)
+                if not os.path.exists(real): continue
+                try: rel = os.path.relpath(real, base)
+                except ValueError: continue
+                if not rel.startswith(".."): add(rel)
+    out.sort()
+    kept = []
+    for rel in out:
+        if rel.endswith(".json"):
+            try: text = open(f"{root}/{rel}", encoding="utf-8", errors="replace").read()
+            except OSError: continue
+            if json_has_comments(text): continue
+        kept.append(rel)
+    return kept
+
+
+def doc_reader_error(folder, rel):
+    """The program's own reader error for a YAML document, from index.log and the open lines, or ''."""
+    try: log = open(f"{folder}/index.log", encoding="utf-8", errors="replace").read()
+    except OSError: return ""
+    if not re.search(r"^grafel: docs: .* [1-9][0-9]* open$", log, re.M): return ""
+    try:
+        with open(f"{folder}/cross/docs/open.txt", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.startswith(rel + ":"): return line.strip()
+    except OSError: pass
+    return ""
 
 
 def differ_text(change, want, got):
@@ -169,6 +428,11 @@ def linked_lines(folder):
 
 
 SHORT = set()  # the examples after --short get three of the edits: a comment, a function, a comment at the top
+EXAMPLE_POS = {}
+
+def example_pos(name):
+    if not EXAMPLE_POS: EXAMPLE_POS.update({n: i for i, n in enumerate(all_names())})
+    return EXAMPLE_POS.get(name, 0)
 
 def edit_one(name):
     """Edits a copy of the project several times. After each edit the index that was edited must equal an index made fresh: the graph and the search rows by path."""
@@ -199,7 +463,7 @@ def edit_one(name):
         run("git", "add", "-Af", cwd=p); run(*git, "commit", "-qm", "x", cwd=p)
         ok, got = index(f"{tmp}/i")
         if not ok: return name, "failed", got + "\n"
-        docs = document_files(f"{tmp}/i", set(srcs))
+        docs = document_files(f"{tmp}/i", set(srcs), p)
         if not srcs and not docs: return name, "failed", "no source file to edit\n"
         def comment():
             # As before, the write opens and empties the file before the comment is written.
@@ -271,20 +535,54 @@ def edit_one(name):
                         return name, "differs", f"{label}: typescript was linked\n{log[-2000:]}"
                 elif not re.search(r"^grafel: typescript: linked ", log, re.M):
                     return name, "differs", f"{label}: typescript was not linked\n{log[-2000:]}"
-        # The first two documents: the first gets a copy that gives a link, the second is emptied. Each is checked like a source edit.
-        doc_edits = [] if name in SHORT else list(zip(docs[:2], (doc_add, doc_empty)))
+        # The documents are checked like source edits. For each example and kind of YAML or JSON document one gets a
+        # comment (YAML), an addition and a rename (templates); the chosen document turns with the example's name.
+        doc_edits = []
+        if name not in SHORT:
+            new_exts = (".yaml", ".yml", ".json")
+            json_docs = sorted(d for d in docs if d.endswith(new_exts))
+            old_docs = [d for d in docs if not d.endswith(new_exts)]
+            groups = {}
+            for rel in json_docs:
+                with open(f"{p}/{rel}", encoding="utf-8", newline="") as f: text = f.read()
+                groups.setdefault(doc_kind(text, rel), []).append(rel)
+            pos = example_pos(name)
+            for kind in sorted(groups):
+                group = groups[kind]
+                ydocs = [d for d in group if d.endswith((".yaml", ".yml"))]
+                if ydocs: doc_edits.append((ydocs[pos % len(ydocs)], doc_comment))
+                doc_edits.append((group[pos % len(group)], doc_add))
+                if kind == "template": doc_edits.append((group[(pos + 1) % len(group)], doc_rename))
+            if json_docs: doc_edits.append((json_docs[(pos + 2) % len(json_docs)], doc_empty))
+            # The documents of other kinds: the first gets an addition, the second is emptied.
+            if old_docs: doc_edits.append((old_docs[0], doc_add))
+            if len(old_docs) > 1: doc_edits.append((old_docs[1], doc_empty))
+        c = sqlite3.connect(pathlib.Path(os.path.abspath(f"{tmp}/i/graph.db")).as_uri() + "?mode=ro", uri=True)
+        try: graph_docs = {x for (x,) in c.execute("select f.path from file f where exists (select 1 from node n where n.file = f.node) or exists (select 1 from link l where l.src = f.node)").fetchall()}
+        finally: c.close()
         before, changed = dump(f"{tmp}/i/graph.db"), []
         for k, (rel, change) in enumerate(doc_edits, len(steps) + 1):
             with open(f"{p}/{rel}", encoding="utf-8", newline="") as f: text = f.read()
-            with open(f"{p}/{rel}", "w", encoding="utf-8", newline="") as f: f.write(change(text, rel))
+            new = change(text, rel)
+            ext = os.path.splitext(rel)[1]
+            if ext == ".json":
+                try: json.loads(new)
+                except ValueError as e: return name, "failed", f"{rel} edited: not JSON: {e}\n"
+            with open(f"{p}/{rel}", "w", encoding="utf-8", newline="") as f: f.write(new)
             run("git", "add", "-A", cwd=p)
             ok_fresh, want = index(f"{tmp}/j{k}")
             ok, got = index(f"{tmp}/i", edit=True)
             if not ok_fresh or not ok: return name, "failed", (got if not ok else want) + "\n"
+            if ext in (".yaml", ".yml"):
+                err = doc_reader_error(f"{tmp}/i", rel)
+                if err: return name, "failed", f"{rel} edited: reader error: {err}\n"
             if want != got: return name, "differs", differ_text(f"change {k}: {rel} edited", want, got)
             if whole_line(f"{tmp}/i"): return name, "differs", f"{rel} edited: {whole_line(f'{tmp}/i')}\n"
             now = dump(f"{tmp}/i/graph.db"); changed.append(now != before); before = now
-        if doc_edits and not any(changed): return name, "failed", f"an edit of {doc_edits[0][0]} changes nothing\n"
+        # A graph document must give a different graph when edited; a settings file need not.
+        for (rel, change), ch in zip(doc_edits, changed):
+            if not ch and change is not doc_comment and rel in graph_docs:
+                return name, "failed", f"an edit of {rel} changes nothing\n"
         # A comment at the end moves nothing: no step of src/steps/ may run for it.
         if srcs:
             with open(f"{p}/{last}", "a", encoding="utf-8", newline="") as f: f.write("\n" + add_comment("", last))
