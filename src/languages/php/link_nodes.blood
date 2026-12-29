@@ -591,7 +591,7 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
         }
         return
     }
-    let ctype: u32 = match receiver_type(recv, x.s, types, vars, imports, ns, decl)? {
+    let ctype: u32 = match receiver_type(recv, x.s, types, vars, imports, fn_imports, ns, decl)? {
         .Some(t) => t,
         .None => NONE,
     }
@@ -738,8 +738,8 @@ priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str
                 grafel.resolve.php.query_call(mut f, mut mut_qb, x.clone(), from, imports, ns, vars.view_of(), mut st.rules)?
                 link_call(mut f, from, x.clone(), decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), mut unk, mut st,
                     model_tables, mut model_seen, mut model_counts, services, service_call, facade, mut seen_shared)?
-                link_member_model_call(mut f, from, x.clone(), decl, imports, ns, types.view_of(), vars.view_of(), model_tables, read_rules, return_rules, 14, false, mut seen_reads, mut st)?
-                link_member_model_call(mut f, from, x, decl, imports, ns, types.view_of(), vars.view_of(), model_tables, write_rules, return_rules, 15, true, mut seen_writes, mut st)?
+                link_member_model_call(mut f, from, x.clone(), decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), model_tables, read_rules, return_rules, 14, false, mut seen_reads, mut st)?
+                link_member_model_call(mut f, from, x, decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), model_tables, write_rules, return_rules, 15, true, mut seen_writes, mut st)?
             }
         }
         emit_routes(mut f, fid, rows.view_of(), decl, imports, spans.view_of(), rules, mut seen_routes, mut used_routes, mut st)?

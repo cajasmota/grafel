@@ -148,9 +148,9 @@ priv fn model_expr_type(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: 
     .None
 }
 
-priv fn model_receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, ns: str,
+priv fn model_receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str,
     decl: Decl, tables: Map<u32, ModelRef>, returns: [grafel.rules.Rule]) -> Option<u32> fails { grafel.wire.Corrupt } {
-    match receiver_type(recv, pos, types, vars, imports, ns, decl)? {
+    match receiver_type(recv, pos, types, vars, imports, fn_imports, ns, decl)? {
         .Some(t) => return .Some(t),
         .None => {},
     }
@@ -164,7 +164,7 @@ priv fn model_receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], im
 }
 
 pub fn link_member_model_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
-    imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], tables: Map<u32, ModelRef>, rules: [grafel.rules.Rule],
+    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], tables: Map<u32, ModelRef>, rules: [grafel.rules.Rule],
     returns: [grafel.rules.Rule], kind: u8, infer: bool, mut seen: Map<(u32, u32), bool>, mut st: Stats)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let p = grafel.wire.split(x.b)?
@@ -176,9 +176,9 @@ pub fn link_member_model_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wir
     let .Some(rid) = model_call_rule(rules, called) else { return }
     let ctype: Option<u32> = .None
     if infer {
-        ctype = model_receiver_type(recv, x.s, types, vars, imports, ns, decl, tables, returns)?
+        ctype = model_receiver_type(recv, x.s, types, vars, imports, fn_imports, ns, decl, tables, returns)?
     } else {
-        ctype = receiver_type(recv, x.s, types, vars, imports, ns, decl)?
+        ctype = receiver_type(recv, x.s, types, vars, imports, fn_imports, ns, decl)?
     }
     let .Some(c) = ctype else { return }
     match tables.get_view(c) {

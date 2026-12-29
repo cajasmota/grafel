@@ -36,6 +36,27 @@ FactoryLeaf -EXTENDS-> FactoryMid  :22
 FactoryLeaf.run -CALLS-> FactoryBase.make  :24
 FactoryLeaf.run -CALLS-> Repo.save  :24
 FactoryMid -EXTENDS-> FactoryBase  :13
+FunctionPropCalls.imported -CALLS-> ResultRepo.save  :73
+FunctionPropCalls.imported -CALLS-> holderProvider  :73
+FunctionPropCalls.inherited -CALLS-> ResultRepo.save  :85
+FunctionPropCalls.inherited -CALLS-> childHolderProvider  :85
+FunctionPropCalls.lookalikes -CALLS-> childHolderProvider  :100
+FunctionPropCalls.lookalikes -CALLS-> externalHolderProvider  :95
+FunctionPropCalls.lookalikes -CALLS-> holderProvider  :96
+FunctionPropCalls.lookalikes -CALLS-> intersectionHolderProvider  :94
+FunctionPropCalls.lookalikes -CALLS-> outside ?save  :93
+FunctionPropCalls.lookalikes -CALLS-> unionHolderProvider  :93
+FunctionPropCalls.nullable -CALLS-> ResultRepo.save  :77
+FunctionPropCalls.nullable -CALLS-> nullableHolderProvider  :77
+FunctionPropCalls.nullableProperty -CALLS-> ResultRepo.save  :81
+FunctionPropCalls.nullableProperty -CALLS-> holderProvider  :81
+FunctionPropCalls.overridden -CALLS-> AltResultRepo.save  :89
+FunctionPropCalls.overridden -CALLS-> overrideHolderProvider  :89
+FunctionPropCalls.php -IMPORTS-> holderProvider  :3
+FunctionPropCalls.run -CALLS-> ResultRepo.save  :68
+FunctionPropCalls.run -CALLS-> holderProvider  :68
+FunctionPropCalls.run -CALLS-> outside ?save  :69
+FunctionPropCalls.run -CALLS-> unknownProvider  :69
 Giraffe -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
 Giraffe -MAPS_TO-> giraffes  :6
 Giraffe.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
@@ -95,6 +116,14 @@ PostController.show -IMPLEMENTS-> http:GET:/posts/{post}  :21
 PostController.store -IMPLEMENTS-> http:POST:/posts  :21
 PostController.update -IMPLEMENTS-> http:PATCH:/posts/{post}  :21
 PostController.update -IMPLEMENTS-> http:PUT:/posts/{post}  :21
+PropChild -EXTENDS-> PropBase  :27
+PropChild.inheritedProperty -CALLS-> ResultRepo.save  :29
+PropOverride -EXTENDS-> PropBase  :33
+PropOverride.overriddenProperty -CALLS-> AltResultRepo.save  :37
+PropUnionOverride -EXTENDS-> PropBase  :49
+PropUnionOverride.unionOverrideProperty -CALLS-> outside ?save  :53
+PropUntypedOverride -EXTENDS-> PropBase  :41
+PropUntypedOverride.untypedOverrideProperty -CALLS-> outside ?save  :45
 PropertyCalls.callLookalikes -CALLS-> outside ?save  :29
 PropertyCalls.callNullable -CALLS-> UserRepository.save  :26
 PropertyCalls.callPromoted -CALLS-> UserRepository.save  :24
@@ -231,6 +260,7 @@ endpoint http:PUT:/comments/{comment}  routes/web.php:23  [laravel-route-api-res
 endpoint http:PUT:/missing/{missing}  routes/web.php:26  [laravel-route-resource]
 endpoint http:PUT:/posts/{post}  routes/web.php:21  [laravel-route-resource]
 endpoint http:PUT:/users/{id}  routes/web.php:12  [laravel-route-put]
+fact AltResultRepo.save return-type = void
 fact AltService.save return-type = void
 fact AmbiguousNested uses = OuterTrait;OtherOuterTrait
 fact AmbiguousNested.run return-type = void
@@ -271,6 +301,13 @@ fact FactoryBase.unknown return-type = void
 fact FactoryChild.run return-type = void
 fact FactoryLeaf.run return-type = void
 fact FirstTrait.save return-type = void
+fact FunctionPropCalls.imported return-type = void
+fact FunctionPropCalls.inherited return-type = void
+fact FunctionPropCalls.lookalikes return-type = void
+fact FunctionPropCalls.nullable return-type = void
+fact FunctionPropCalls.nullableProperty return-type = void
+fact FunctionPropCalls.overridden return-type = void
+fact FunctionPropCalls.run return-type = void
 fact InnerTrait.helper return-type = void
 fact LateBase.make return-type = static
 fact LateBase.save return-type = void
@@ -317,6 +354,10 @@ fact PostController.index return-type = void
 fact PostController.show return-type = void
 fact PostController.store return-type = void
 fact PostController.update return-type = void
+fact PropChild.inheritedProperty return-type = void
+fact PropOverride.overriddenProperty return-type = void
+fact PropUnionOverride.unionOverrideProperty return-type = void
+fact PropUntypedOverride.untypedOverrideProperty return-type = void
 fact PropertyCalls.callLookalikes return-type = void
 fact PropertyCalls.callNullable return-type = void
 fact PropertyCalls.callPromoted return-type = void
@@ -331,6 +372,7 @@ fact Repo.save return-type = void
 fact Repo.save return-type = void
 fact RepoService.save return-type = void
 fact RepoService.save return-type = void
+fact ResultRepo.save return-type = void
 fact ReturnCalls.run return-type = void
 fact SaveTrait.save return-type = void
 fact SecondTrait.save return-type = void
@@ -405,10 +447,17 @@ fact UserWriter.updateNew return-type = void
 fact UserWriter.updateTyped return-type = void
 fact UsesMissingTrait uses = OuterTrait;\Vendor\UnknownTrait
 fact UsesMissingTrait.run return-type = void
+fact childHolderProvider return-type = PropChild
+fact externalHolderProvider return-type = \Vendor\OutsideHolder
 fact externalProvider return-type = \Vendor\RepoProvider
+fact holderProvider return-type = Holder
+fact intersectionHolderProvider return-type = Holder&AltResultRepo
 fact intersectionProvider return-type = RepoService&AltService
+fact nullableHolderProvider return-type = ?Holder
 fact nullableProvider return-type = ?RepoService
+fact overrideHolderProvider return-type = PropOverride
 fact repoProvider return-type = RepoService
+fact unionHolderProvider return-type = Holder|AltResultRepo
 fact unionProvider return-type = RepoService|AltService
 fact web.php calls left out = 40
 field BaseHolder.plain: -  :14
@@ -416,8 +465,19 @@ field BaseHolder.repo: Repo  :13
 field BaseModel.table: -  :7
 field ConstShadow.repo: string  :45
 field GrandBase.repo: Repo  :35
+field Holder.intersection: ResultRepo&AltResultRepo  :17
+field Holder.nullable: ?ResultRepo  :18
+field Holder.repo: ResultRepo  :14
+field Holder.union: ResultRepo|AltResultRepo  :16
+field Holder.untyped: -  :15
 field OverridingHolder.repo: OtherRepo  :25
 field Plain.table: -  :5
+field PropBase.baseRepo: ResultRepo  :22
+field PropBase.baseUnion: ResultRepo|AltResultRepo  :24
+field PropBase.baseUntyped: -  :23
+field PropOverride.baseRepo: AltResultRepo  :34
+field PropUnionOverride.baseRepo: ResultRepo|AltResultRepo  :50
+field PropUntypedOverride.baseRepo: -  :42
 field PropertyCalls.external: \DateTimeInterface  :18
 field PropertyCalls.intersection: UserRepository&Other  :16
 field PropertyCalls.noType: -  :14
@@ -431,6 +491,7 @@ file BaseModel.php  -:0  [App\Models]
 file BlogPost.php  -:0  [App\Models]
 file BookController.php  -:0  [App\Http\Controllers]
 file CommentController.php  -:0  [App\Http\Controllers]
+file FunctionPropCalls.php  -:0  [App\Services]
 file Giraffe.php  -:0  [App\Models]
 file Indirect.php  -:0  [App\Models]
 file InheritedCalls.php  -:0  [App\Services]
@@ -450,6 +511,7 @@ file UserReader.php  -:0  [App\Services]
 file UserService.php  -:0  [App\Services]
 file UserWriter.php  -:0  [App\Services]
 file web.php  -:0
+function AltResultRepo.save  app/Services/FunctionPropCalls.php:10
 function AltService.save  app/Services/ReturnCalls.php:11
 function AmbiguousNested.run  app/Services/NestedTraitCalls.php:42
 function AmbiguousTraits.run  app/Services/InheritedCalls.php:61
@@ -483,6 +545,13 @@ function FactoryBase.unknown  app/Services/ParentFactoryCalls.php:10
 function FactoryChild.run  app/Services/ParentFactoryCalls.php:16
 function FactoryLeaf.run  app/Services/ParentFactoryCalls.php:23
 function FirstTrait.save  app/Services/InheritedCalls.php:50
+function FunctionPropCalls.imported  app/Services/FunctionPropCalls.php:72
+function FunctionPropCalls.inherited  app/Services/FunctionPropCalls.php:84
+function FunctionPropCalls.lookalikes  app/Services/FunctionPropCalls.php:92
+function FunctionPropCalls.nullable  app/Services/FunctionPropCalls.php:76
+function FunctionPropCalls.nullableProperty  app/Services/FunctionPropCalls.php:80
+function FunctionPropCalls.overridden  app/Services/FunctionPropCalls.php:88
+function FunctionPropCalls.run  app/Services/FunctionPropCalls.php:67
 function InnerTrait.helper  app/Services/NestedTraitCalls.php:5
 function LateBase.make  app/Services/ParentFactoryCalls.php:35
 function LateBase.save  app/Services/ParentFactoryCalls.php:36
@@ -519,6 +588,10 @@ function PostController.index  app/Http/Controllers/PostController.php:5
 function PostController.show  app/Http/Controllers/PostController.php:8
 function PostController.store  app/Http/Controllers/PostController.php:7
 function PostController.update  app/Http/Controllers/PostController.php:10
+function PropChild.inheritedProperty  app/Services/FunctionPropCalls.php:28
+function PropOverride.overriddenProperty  app/Services/FunctionPropCalls.php:36
+function PropUnionOverride.unionOverrideProperty  app/Services/FunctionPropCalls.php:52
+function PropUntypedOverride.untypedOverrideProperty  app/Services/FunctionPropCalls.php:44
 function PropertyCalls.__construct  app/Services/PropertyCalls.php:20  [UserRepository]
 function PropertyCalls.callLookalikes  app/Services/PropertyCalls.php:28
 function PropertyCalls.callNullable  app/Services/PropertyCalls.php:26
@@ -535,6 +608,7 @@ function Repo.save  app/Services/InheritedProp.php:5
 function Repo.save  app/Services/ParentFactoryCalls.php:5
 function RepoService.save  app/Services/MethodReturnCalls.php:5
 function RepoService.save  app/Services/ReturnCalls.php:7
+function ResultRepo.save  app/Services/FunctionPropCalls.php:6
 function ReturnCalls.run  app/Services/ReturnCalls.php:27
 function SaveTrait.save  app/Services/InheritedCalls.php:16
 function SecondTrait.save  app/Services/InheritedCalls.php:54
@@ -589,16 +663,25 @@ function UserWriter.unknown  app/Services/UserWriter.php:51
 function UserWriter.updateNew  app/Services/UserWriter.php:33
 function UserWriter.updateTyped  app/Services/UserWriter.php:21  [User]
 function UsesMissingTrait.run  app/Services/NestedTraitCalls.php:67
+function childHolderProvider  app/Services/FunctionPropCalls.php:58
+function externalHolderProvider  app/Services/FunctionPropCalls.php:63
 function externalProvider  app/Services/ReturnCalls.php:22
+function holderProvider  app/Services/FunctionPropCalls.php:57
+function intersectionHolderProvider  app/Services/FunctionPropCalls.php:62
 function intersectionProvider  app/Services/ReturnCalls.php:20
+function nullableHolderProvider  app/Services/FunctionPropCalls.php:60
 function nullableProvider  app/Services/ReturnCalls.php:16
+function overrideHolderProvider  app/Services/FunctionPropCalls.php:59
 function repoProvider  app/Services/ReturnCalls.php:14
+function unionHolderProvider  app/Services/FunctionPropCalls.php:61
 function unionProvider  app/Services/ReturnCalls.php:18
+function unknownProvider  app/Services/FunctionPropCalls.php:64
 function unknownProvider  app/Services/ReturnCalls.php:24
 table app_users  -:6  [laravel-model-table]
 table base_table  -:6  [laravel-model-table]
 table blog_posts  -:6  [laravel-model-table]
 table giraffes  -:6  [laravel-model-table]
+type AltResultRepo  app/Services/FunctionPropCalls.php:9
 type AltService  app/Services/ReturnCalls.php:10
 type AmbiguousNested  app/Services/NestedTraitCalls.php:38
 type AmbiguousTraits  app/Services/InheritedCalls.php:57
@@ -624,8 +707,10 @@ type FactoryChild  app/Services/ParentFactoryCalls.php:15
 type FactoryLeaf  app/Services/ParentFactoryCalls.php:22
 type FactoryMid  app/Services/ParentFactoryCalls.php:13
 type FirstTrait  app/Services/InheritedCalls.php:49
+type FunctionPropCalls  app/Services/FunctionPropCalls.php:66
 type Giraffe  app/Models/Giraffe.php:6
 type GrandBase  app/Services/InheritedProp.php:34
+type Holder  app/Services/FunctionPropCalls.php:13
 type Indirect  app/Models/Indirect.php:4
 type InnerTrait  app/Services/NestedTraitCalls.php:4
 type LateBase  app/Services/ParentFactoryCalls.php:34
@@ -657,6 +742,11 @@ type OwnNested  app/Services/NestedTraitCalls.php:20
 type Plain  app/Models/Plain.php:4
 type PoisonedClass  app/Services/NestedTraitCalls.php:72
 type PostController  app/Http/Controllers/PostController.php:4
+type PropBase  app/Services/FunctionPropCalls.php:21
+type PropChild  app/Services/FunctionPropCalls.php:27
+type PropOverride  app/Services/FunctionPropCalls.php:33
+type PropUnionOverride  app/Services/FunctionPropCalls.php:49
+type PropUntypedOverride  app/Services/FunctionPropCalls.php:41
 type PropertyCalls  app/Services/PropertyCalls.php:12
 type ProviderBase  app/Services/MethodReturnCalls.php:8
 type ProviderChild  app/Services/MethodReturnCalls.php:24
@@ -664,6 +754,7 @@ type Repo  app/Services/InheritedProp.php:4
 type Repo  app/Services/ParentFactoryCalls.php:4
 type RepoService  app/Services/MethodReturnCalls.php:4
 type RepoService  app/Services/ReturnCalls.php:6
+type ResultRepo  app/Services/FunctionPropCalls.php:5
 type ReturnCalls  app/Services/ReturnCalls.php:26
 type SaveTrait  app/Services/InheritedCalls.php:15
 type SecondTrait  app/Services/InheritedCalls.php:53

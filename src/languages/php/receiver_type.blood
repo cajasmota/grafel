@@ -18,11 +18,11 @@ priv fn prop_type(raw: str, imports: Map<str, str>, ns: str, types: [Ty], owner:
     resolve_name(t, imports, ns)
 }
 
-pub fn function_node(raw_name: str, imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> {
+pub fn function_node(raw_name: str, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> {
     if raw_name == "" { return .None }
-    let full = resolve_name(raw_name.clone(), imports, ns)
+    let full = resolve_fn(raw_name.clone(), imports, fn_imports, ns)
     let target: Option<u32> = decl.fns.get_cloned(full)
-    if target is .None && raw_name.byte(0) != '\\' && !raw_name.contains("\\") && !imports.contains(import_key(ns.clone(), raw_name.clone())) {
+    if target is .None && raw_name.byte(0) != '\\' && !raw_name.contains("\\") && !fn_imports.contains(import_key(ns.clone(), raw_name.clone())) {
         return decl.fns.get_cloned(raw_name.clone())
     }
     target
@@ -113,7 +113,7 @@ priv fn match_type(e: [u8], pos: u32, types: [Ty], imports: Map<str, str>, ns: s
     if first == NONE { return .None }
     .Some(first)}
 
-priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, ns: str, decl: Decl)
+priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl)
     -> Option<u32> fails { grafel.wire.Corrupt } {
     if recv.len() == 0 { return .None }
     if recv[0] == 't' {
@@ -143,7 +143,7 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
         if mp.len() < 2 { return .None }
         let base = recv[mp.at(0).from..mp.at(0).to]
         let method = text(recv[mp.at(1).from..mp.at(1).to].to_vec())
-        let owner: u32 = match receiver_type(base, pos, types, vars, imports, ns, decl)? {
+        let owner: u32 = match receiver_type(base, pos, types, vars, imports, fn_imports, ns, decl)? {
             .Some(t) => t,
             .None => return .None,
         }
@@ -184,7 +184,7 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
         let fp = grafel.wire.split(recv)?
         if fp.len() < 1 { return .None }
         let raw = text(recv[fp.at(0).from..fp.at(0).to].to_vec())
-        match function_node(raw, imports, ns, decl) {
+        match function_node(raw, imports, fn_imports, ns, decl) {
             .Some(t) => match decl.returns.get_cloned(t) {
                 .Some(full) => return decl.by_full.get_cloned(full),
                 .None => return .None,
@@ -216,7 +216,7 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
         let i1 = p.at(1)
         let base = recv[i0.from..i0.to]
         let prop = text(recv[i1.from..i1.to].to_vec())
-        let owner: u32 = match receiver_type(base, pos, types, vars, imports, ns, decl)? {
+        let owner: u32 = match receiver_type(base, pos, types, vars, imports, fn_imports, ns, decl)? {
             .Some(t) => t,
             .None => return .None,
         }
