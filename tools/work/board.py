@@ -158,9 +158,11 @@ def build_state(items, runs):
                         "other" if host else "this", host, t.get("changed"), None))
     for path in sorted(glob.glob(os.path.join(work.HOME, "now", "*.json"))):
         d = load_json(path, None)
-        if not isinstance(d, dict) or not pid_alive(d.get("pid")): continue
+        if not isinstance(d, dict): continue
+        if d.get("pid") is not None and not pid_alive(d.get("pid")): continue
         kind = d.get("kind")
-        what = {"review": "reviewing", "merge": "merging", "measure": "measuring"}.get(kind, str(kind or "working"))
+        what = {"review": "reviewing", "merge": "merging", "measure": "measuring",
+                "correct": "correcting", "subagent": "correcting"}.get(kind, str(kind or "working"))
         key = d.get("key") or ""; it = by_key.get(key)
         ek, et = epic_name(it) if it else (None, None)
         m = d.get("machine"); grp = "this" if m in (None, "", "here") else "other"

@@ -366,6 +366,14 @@
         reviewNodes.push(cardNode(t, {
           col: 'review', epicText: epicText(t), meta: v ? v.replace(/^keep with /i, '') : 'waits for a reviewer'
         })); });
+      const correctNodes = [];
+      jobs.filter((j) => j.kind === 'correct' || j.kind === 'subagent').forEach((j) => {
+        const info = infoFor(j.key, j);
+        if (!pass(info.key, info.title, info.epic, info.epic_title)) return;
+        correctNodes.push(cardNode(info, {
+          col: 'correcting', running: true, what: j.what || 'correcting',
+          epicText: epicText(info), meta: 'subagent ' + (j.what || 'correcting') + ' ' + fmtMinutes(j.started, now), started: j.started
+        })); });
       const finishNodes = [];
       jobs.filter((j) => j.kind === 'merge' || j.kind === 'measure').forEach((j) => {
         const info = infoFor(j.key, j);
@@ -389,6 +397,7 @@
       colsToAdd.push(column('next', 'Next', nextCards.length + ' ready, ' + ideas + ' ideas', nextNodes));
       colsToAdd.push(column('building', 'Building', buildBusy + ' of ' + buildSlots, buildNodes));
       colsToAdd.push(column('review', 'Review', reviewNodes.length, reviewNodes));
+      if (correctNodes.length) colsToAdd.push(column('correcting', 'Correcting · subagents', correctNodes.length, correctNodes));
       colsToAdd.push(column('finishing', 'Finishing', finishNodes.length, finishNodes)); colsToAdd.push(column('done', doneTitle, doneList.length, doneNodes));
       colsToAdd.forEach((c) => cols.appendChild(c)); prevLoc.clear();
       curLoc.forEach((x) => prevLoc.add(x)); prevReady = true;
