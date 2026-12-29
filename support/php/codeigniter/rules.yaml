@@ -48,3 +48,15 @@
   table_key: table
   emit:
     - {kind: SCOPE.Datastore, name: "model", shared: true, in: MAPS_TO}
+# Resource and presenter routes in Routes.php: $routes->resource/presenter.
+- id: codeigniter-resource
+  on: call
+  method: resource
+  emit:
+    - {fact: route-resource, value: "index GET {path};new GET {path}/new;show GET {path}/{id};edit GET {path}/{id}/edit;create POST {path};update PUT {path}/{id};update PATCH {path}/{id};delete DELETE {path}/{id}"}
+
+- id: codeigniter-resource
+  on: call
+  method: presenter
+  emit:
+    - {fact: route-resource, value: "index GET {path};show GET {path}/{id};create POST {path};update PUT {path}/{id};update PATCH {path}/{id};delete DELETE {path}/{id}"}

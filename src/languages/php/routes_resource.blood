@@ -1,0 +1,143 @@
+/// Resource routes: options, controller names and action filtering.
+namespace grafel.resolve.php
+
+priv struct ResourceOpts {
+    has_only: bool,
+    only: Vec<str>,
+    has_except: bool,
+    except: Vec<str>,
+    has_controller: bool,
+    controller: str,
+    ok: bool,
+}
+
+priv fn resource_spec(rule: grafel.rules.Rule) -> Option<str> {
+    for em in rule.emit {
+        if em.fact == "route-resource" { return .Some(em.value.clone()) }
+    }
+    .None
+}
+
+priv fn action_list(e: WalkExpr) -> Option<Vec<str>> {
+    if e.tag != 'A' { return .None }
+    let out: Vec<str> = []
+    for x in e.elems {
+        if x.tag != 'S' { return .None }
+        out.push(x.text.clone())
+    }
+    .Some(out)
+}
+
+priv fn resource_options(args: [WalkExpr]) -> ResourceOpts {
+    let opts = ResourceOpts { has_only: false, only: [], has_except: false, except: [],
+        has_controller: false, controller: "", ok: true }
+    if args.len() < 2 { return opts }
+    let arr = args[1].clone()
+    if arr.tag != 'A' {
+        opts.ok = false
+        return opts
+    }
+    for item in arr.elems {
+        if item.tag != 'K' || item.elems.len() < 2 { continue }
+        let key = item.elems[0].clone()
+        let val = item.elems[1].clone()
+        if key.tag != 'S' { continue }
+        if key.text == "only" {
+            opts.has_only = true
+            match action_list(val) {
+                .Some(list) => opts.only = list,
+                .None => opts.ok = false,
+            }
+        } else if key.text == "except" {
+            opts.has_except = true
+            match action_list(val) {
+                .Some(list) => opts.except = list,
+                .None => opts.ok = false,
+            }
+        } else if key.text == "controller" {
+            opts.has_controller = true
+            if val.tag == 'S' || val.tag == 'C' {
+                let s = val.text.trim().clone()
+                if s != "" { opts.controller = s }
+            }
+        }
+    }
+    opts
+}
+
+priv fn action_kept(action: str, opts: ResourceOpts) -> bool {
+    if opts.has_only && !opts.only.contains(action.clone()) { return false }
+    if opts.has_except && opts.except.contains(action.clone()) { return false }
+    true
+}
+
+priv fn studly(raw: str) -> str {
+    let s = raw.trim().clone()
+    let from: u64 = 0
+    while from < s.len() && s.byte(from) == '/' { from += 1 }
+    let to = s.len()
+    while to > from && s.byte(to - 1) == '/' { to -= 1 }
+    let out = std.bytes.Bytes.new()
+    let up = true
+    let i = from
+    while i < to {
+        let c = s.byte(i)
+        let alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        if !alpha {
+            up = true
+        } else if up {
+            if c >= 'a' && c <= 'z' { out.push_byte(c - 32) } else { out.push_byte(c) }
+            up = false
+        } else {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+priv fn split_action(entry: str) -> Option<(str, str, str)> {
+    let e = entry.trim().clone()
+    let a = e.len()
+    for i in 0..e.len() { if e.byte(i) == ' ' { a = i; break } }
+    if a >= e.len() { return .None }
+    let rest = e[a + 1..e.len()].trim().clone()
+    let b = rest.len()
+    for i in 0..rest.len() { if rest.byte(i) == ' ' { b = i; break } }
+    if b >= rest.len() { return .None }
+    .Some((e[0..a].clone(), rest[0..b].clone(), rest[b + 1..rest.len()].trim().clone()))
+}
+
+priv fn emit_member_resource(mut f: grafel.lean.Facts, fid: u32, rule: grafel.rules.Rule, spec: str,
+    args: [WalkExpr], line: u32, imports: Map<str, str>, ns: str, decl: Decl,
+    mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut st: Stats)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if args.len() == 0 || args[0].tag != 'S' || args[0].text.trim() == "" { return }
+    let opts = resource_options(args)
+    if !opts.ok { return }
+    let raw = args[0].text.trim().clone()
+    let .Some(base) = route_path(raw.clone()) else { return }
+    let explicit = opts.has_controller
+    let controller = if explicit { opts.controller.clone() } else { studly(raw.clone()) }
+    let rid = rule.id.clone()
+    for entry in spec.split(";") {
+        match split_action(entry) {
+            .Some(parts) => {
+                let action = parts.0
+                let verb = parts.1
+                let template = parts.2
+                if !action_kept(action.clone(), opts.clone()) { continue }
+                let .Some(path) = route_path(template.replace("{path}", base.clone())) else { continue }
+                if path == "" { continue }
+                let target: Option<u32> = if explicit && controller == "" {
+                    .None
+                } else {
+                    resource_target(explicit, controller.clone(), action.clone(), imports, ns.clone(), decl)
+                }
+                emit_route_at(mut f, fid, rid.clone(), verb, path, target, line, mut seen, mut used, mut st)?
+            },
+            .None => {},
+        }
+    }
+}
+

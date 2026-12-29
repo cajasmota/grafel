@@ -1,44 +1,156 @@
 EmptyModel -EXTENDS-> outside ext:CodeIgniter\Model  :7
 EmptyModel.php -IMPORTS-> outside ext:CodeIgniter\Model  :5
-Files.view -IMPLEMENTS-> http:GET:/files/{path}  :13
-Health.check -IMPLEMENTS-> http:GET:/health  :16
+Files.view -IMPLEMENTS-> http:GET:/files/{path}  :14
+Health.check -IMPLEMENTS-> http:GET:/health  :17
+ItemController.create -IMPLEMENTS-> http:POST:/items  :31
+ItemController.delete -IMPLEMENTS-> http:DELETE:/items/{id}  :31
+ItemController.index -IMPLEMENTS-> http:GET:/items  :31
+ItemController.show -IMPLEMENTS-> http:GET:/items/{id}  :31
+ItemController.update -IMPLEMENTS-> http:PATCH:/items/{id}  :31
+ItemController.update -IMPLEMENTS-> http:PUT:/items/{id}  :31
 LegacyPhotoModel -EXTENDS-> outside ext:CodeIgniter\Model  :3
 LegacyPhotoModel -MAPS_TO-> photos  :3
 MissingModel -EXTENDS-> outside ext:CodeIgniter\Model  :7
 MissingModel.php -IMPORTS-> outside ext:CodeIgniter\Model  :5
 PhotoModel -EXTENDS-> outside ext:CodeIgniter\Model  :5
 PhotoModel -MAPS_TO-> photos  :5
-Posts.one -IMPLEMENTS-> http:GET:/posts/{segment}  :14
-Routes.php -CALLS-> outside ?delete  :11
-Routes.php -CALLS-> outside ?patch  :12
+Photos.create -IMPLEMENTS-> http:POST:/photos  :28
+Photos.delete -IMPLEMENTS-> http:DELETE:/photos/{id}  :28
+Photos.edit -IMPLEMENTS-> http:GET:/photos/{id}/edit  :28
+Photos.index -IMPLEMENTS-> http:GET:/photos  :28
+Photos.new -IMPLEMENTS-> http:GET:/photos/new  :28
+Photos.show -IMPLEMENTS-> http:GET:/photos/{id}  :28
+Photos.update -IMPLEMENTS-> http:PATCH:/photos/{id}  :28
+Photos.update -IMPLEMENTS-> http:PUT:/photos/{id}  :28
+Posts.create -IMPLEMENTS-> http:POST:/posts  :33
+Posts.delete -IMPLEMENTS-> http:DELETE:/posts/{id}  :33
+Posts.index -IMPLEMENTS-> http:GET:/posts  :33
+Posts.one -IMPLEMENTS-> http:GET:/posts/{segment}  :15
+Posts.show -IMPLEMENTS-> http:GET:/posts/{id}  :33
+Posts.update -IMPLEMENTS-> http:PATCH:/posts/{id}  :33
+Posts.update -IMPLEMENTS-> http:PUT:/posts/{id}  :33
+Routes.php -CALLS-> outside ?delete  :12
+Routes.php -CALLS-> outside ?patch  :13
 Routes.php -IMPORTS-> Users  :5
+Routes.php -IMPORTS-> Zebra  :6
+Tags.index -IMPLEMENTS-> http:GET:/tags  :29
+Tags.show -IMPLEMENTS-> http:GET:/tags/{id}  :29
 UserModel -EXTENDS-> outside ext:CodeIgniter\Model  :7
 UserModel -MAPS_TO-> users  :7
 UserModel.php -IMPORTS-> outside ext:CodeIgniter\Model  :5
-Users.create -IMPLEMENTS-> http:POST:/users  :8
-Users.delete -IMPLEMENTS-> http:DELETE:/users/{id}  :11
-Users.hash -IMPLEMENTS-> http:GET:/hashes/{hash}  :15
-Users.index -IMPLEMENTS-> http:GET:/users  :7
-Users.patch -IMPLEMENTS-> http:PATCH:/users/{id}  :12
-Users.show -IMPLEMENTS-> http:GET:/users/{id}  :9
-Users.update -IMPLEMENTS-> http:PUT:/users/{id}  :10
-endpoint http:DELETE:/users/{id}  app/Config/Routes.php:11  [codeigniter-route]
-endpoint http:GET:/files/{path}  app/Config/Routes.php:13  [codeigniter-route]
-endpoint http:GET:/hashes/{hash}  app/Config/Routes.php:15  [codeigniter-route]
-endpoint http:GET:/health  app/Config/Routes.php:16  [codeigniter-route]
-endpoint http:GET:/missing  app/Config/Routes.php:21  [codeigniter-route]
-endpoint http:GET:/posts/{segment}  app/Config/Routes.php:14  [codeigniter-route]
-endpoint http:GET:/users  app/Config/Routes.php:7  [codeigniter-route]
-endpoint http:GET:/users/{id}  app/Config/Routes.php:9  [codeigniter-route]
-endpoint http:PATCH:/users/{id}  app/Config/Routes.php:12  [codeigniter-route]
-endpoint http:POST:/unknown  app/Config/Routes.php:22  [codeigniter-route]
-endpoint http:POST:/users  app/Config/Routes.php:8  [codeigniter-route]
-endpoint http:PUT:/users/{id}  app/Config/Routes.php:10  [codeigniter-route]
+Users.create -IMPLEMENTS-> http:POST:/users  :9
+Users.delete -IMPLEMENTS-> http:DELETE:/users/{id}  :12
+Users.hash -IMPLEMENTS-> http:GET:/hashes/{hash}  :16
+Users.index -IMPLEMENTS-> http:GET:/users  :8
+Users.patch -IMPLEMENTS-> http:PATCH:/users/{id}  :13
+Users.show -IMPLEMENTS-> http:GET:/users/{id}  :10
+Users.update -IMPLEMENTS-> http:PUT:/users/{id}  :11
+Zebra.create -IMPLEMENTS-> http:POST:/zebras  :40
+Zebra.delete -IMPLEMENTS-> http:DELETE:/zebras/{id}  :40
+Zebra.index -IMPLEMENTS-> http:GET:/zebras  :40
+Zebra.show -IMPLEMENTS-> http:GET:/zebras/{id}  :40
+Zebra.update -IMPLEMENTS-> http:PATCH:/zebras/{id}  :40
+Zebra.update -IMPLEMENTS-> http:PUT:/zebras/{id}  :40
+endpoint http:DELETE:/ghosts/{id}  app/Config/Routes.php:30  [codeigniter-resource]
+endpoint http:DELETE:/items/{id}  app/Config/Routes.php:31  [codeigniter-resource]
+endpoint http:DELETE:/photos/{id}  app/Config/Routes.php:28  [codeigniter-resource]
+endpoint http:DELETE:/posts/{id}  app/Config/Routes.php:33  [codeigniter-resource]
+endpoint http:DELETE:/rctrl/{id}  app/Config/Routes.php:36  [codeigniter-resource]
+endpoint http:DELETE:/users/{id}  app/Config/Routes.php:12  [codeigniter-route]
+endpoint http:DELETE:/zebras/{id}  app/Config/Routes.php:40  [codeigniter-resource]
+endpoint http:GET:/files/{path}  app/Config/Routes.php:14  [codeigniter-route]
+endpoint http:GET:/ghosts  app/Config/Routes.php:30  [codeigniter-resource]
+endpoint http:GET:/ghosts/new  app/Config/Routes.php:30  [codeigniter-resource]
+endpoint http:GET:/ghosts/{id}  app/Config/Routes.php:30  [codeigniter-resource]
+endpoint http:GET:/ghosts/{id}/edit  app/Config/Routes.php:30  [codeigniter-resource]
+endpoint http:GET:/hashes/{hash}  app/Config/Routes.php:16  [codeigniter-route]
+endpoint http:GET:/health  app/Config/Routes.php:17  [codeigniter-route]
+endpoint http:GET:/items  app/Config/Routes.php:31  [codeigniter-resource]
+endpoint http:GET:/items/new  app/Config/Routes.php:31  [codeigniter-resource]
+endpoint http:GET:/items/{id}  app/Config/Routes.php:31  [codeigniter-resource]
+endpoint http:GET:/items/{id}/edit  app/Config/Routes.php:31  [codeigniter-resource]
+endpoint http:GET:/lookalike  app/Config/Routes.php:32  [codeigniter-resource]
+endpoint http:GET:/lookalike/new  app/Config/Routes.php:32  [codeigniter-resource]
+endpoint http:GET:/lookalike/{id}  app/Config/Routes.php:32  [codeigniter-resource]
+endpoint http:GET:/lookalike/{id}/edit  app/Config/Routes.php:32  [codeigniter-resource]
+endpoint http:GET:/missing  app/Config/Routes.php:22  [codeigniter-route]
+endpoint http:GET:/photos  app/Config/Routes.php:28  [codeigniter-resource]
+endpoint http:GET:/photos/new  app/Config/Routes.php:28  [codeigniter-resource]
+endpoint http:GET:/photos/{id}  app/Config/Routes.php:28  [codeigniter-resource]
+endpoint http:GET:/photos/{id}/edit  app/Config/Routes.php:28  [codeigniter-resource]
+endpoint http:GET:/posts  app/Config/Routes.php:33  [codeigniter-resource]
+endpoint http:GET:/posts/{id}  app/Config/Routes.php:33  [codeigniter-resource]
+endpoint http:GET:/posts/{segment}  app/Config/Routes.php:15  [codeigniter-route]
+endpoint http:GET:/rctrl  app/Config/Routes.php:36  [codeigniter-resource]
+endpoint http:GET:/rctrl/new  app/Config/Routes.php:36  [codeigniter-resource]
+endpoint http:GET:/rctrl/{id}  app/Config/Routes.php:36  [codeigniter-resource]
+endpoint http:GET:/rctrl/{id}/edit  app/Config/Routes.php:36  [codeigniter-resource]
+endpoint http:GET:/tags  app/Config/Routes.php:29  [codeigniter-resource]
+endpoint http:GET:/tags/{id}  app/Config/Routes.php:29  [codeigniter-resource]
+endpoint http:GET:/users  app/Config/Routes.php:8  [codeigniter-route]
+endpoint http:GET:/users/{id}  app/Config/Routes.php:10  [codeigniter-route]
+endpoint http:GET:/zebras  app/Config/Routes.php:40  [codeigniter-resource]
+endpoint http:GET:/zebras/new  app/Config/Routes.php:40  [codeigniter-resource]
+endpoint http:GET:/zebras/{id}  app/Config/Routes.php:40  [codeigniter-resource]
+endpoint http:GET:/zebras/{id}/edit  app/Config/Routes.php:40  [codeigniter-resource]
+endpoint http:PATCH:/ghosts/{id}  app/Config/Routes.php:30  [codeigniter-resource]
+endpoint http:PATCH:/items/{id}  app/Config/Routes.php:31  [codeigniter-resource]
+endpoint http:PATCH:/lookalike/{id}  app/Config/Routes.php:32  [codeigniter-resource]
+endpoint http:PATCH:/photos/{id}  app/Config/Routes.php:28  [codeigniter-resource]
+endpoint http:PATCH:/posts/{id}  app/Config/Routes.php:33  [codeigniter-resource]
+endpoint http:PATCH:/rctrl/{id}  app/Config/Routes.php:36  [codeigniter-resource]
+endpoint http:PATCH:/users/{id}  app/Config/Routes.php:13  [codeigniter-route]
+endpoint http:PATCH:/zebras/{id}  app/Config/Routes.php:40  [codeigniter-resource]
+endpoint http:POST:/ghosts  app/Config/Routes.php:30  [codeigniter-resource]
+endpoint http:POST:/items  app/Config/Routes.php:31  [codeigniter-resource]
+endpoint http:POST:/photos  app/Config/Routes.php:28  [codeigniter-resource]
+endpoint http:POST:/posts  app/Config/Routes.php:33  [codeigniter-resource]
+endpoint http:POST:/rctrl  app/Config/Routes.php:36  [codeigniter-resource]
+endpoint http:POST:/unknown  app/Config/Routes.php:23  [codeigniter-route]
+endpoint http:POST:/users  app/Config/Routes.php:9  [codeigniter-route]
+endpoint http:POST:/zebras  app/Config/Routes.php:40  [codeigniter-resource]
+endpoint http:PUT:/ghosts/{id}  app/Config/Routes.php:30  [codeigniter-resource]
+endpoint http:PUT:/items/{id}  app/Config/Routes.php:31  [codeigniter-resource]
+endpoint http:PUT:/lookalike/{id}  app/Config/Routes.php:32  [codeigniter-resource]
+endpoint http:PUT:/photos/{id}  app/Config/Routes.php:28  [codeigniter-resource]
+endpoint http:PUT:/posts/{id}  app/Config/Routes.php:33  [codeigniter-resource]
+endpoint http:PUT:/rctrl/{id}  app/Config/Routes.php:36  [codeigniter-resource]
+endpoint http:PUT:/users/{id}  app/Config/Routes.php:11  [codeigniter-route]
+endpoint http:PUT:/zebras/{id}  app/Config/Routes.php:40  [codeigniter-resource]
 fact Files.view return-type = void
 fact Health.check return-type = void
-fact Other.php calls left out = 1
+fact ItemController.create return-type = void
+fact ItemController.delete return-type = void
+fact ItemController.index return-type = void
+fact ItemController.show return-type = void
+fact ItemController.update return-type = void
+fact Other.php calls left out = 2
+fact Photos.create return-type = void
+fact Photos.delete return-type = void
+fact Photos.edit return-type = void
+fact Photos.index return-type = void
+fact Photos.new return-type = void
+fact Photos.show return-type = void
+fact Photos.update return-type = void
+fact Posts.create return-type = void
+fact Posts.delete return-type = void
+fact Posts.edit return-type = void
+fact Posts.index return-type = void
+fact Posts.new return-type = void
 fact Posts.one return-type = void
-fact Routes.php calls left out = 15
+fact Posts.show return-type = void
+fact Posts.update return-type = void
+fact Rctrl.create return-type = void
+fact Rctrl.delete return-type = void
+fact Rctrl.edit return-type = void
+fact Rctrl.index return-type = void
+fact Rctrl.new return-type = void
+fact Rctrl.show return-type = void
+fact Rctrl.update return-type = void
+fact Routes.php calls left out = 28
+fact Tags.create return-type = void
+fact Tags.index return-type = void
+fact Tags.show return-type = void
 fact Users.create return-type = void
 fact Users.delete return-type = void
 fact Users.hash return-type = void
@@ -46,6 +158,11 @@ fact Users.index return-type = void
 fact Users.patch return-type = void
 fact Users.show return-type = void
 fact Users.update return-type = void
+fact Zebra.create return-type = void
+fact Zebra.delete return-type = void
+fact Zebra.index return-type = void
+fact Zebra.show return-type = void
+fact Zebra.update return-type = void
 field EmptyModel.table: -  :8
 field Fake.table: -  :6
 field LegacyPhotoModel.table: -  :4
@@ -55,17 +172,51 @@ file EmptyModel.php  -:0  [App\Models]
 file Fake.php  -:0  [App\Models]
 file Files.php  -:0  [App\Controllers]
 file Health.php  -:0  [App\Controllers]
+file ItemController.php  -:0  [App\Controllers]
 file LegacyPhotoModel.php  -:0
 file MissingModel.php  -:0  [App\Models]
 file Other.php  -:0  [Config]
 file PhotoModel.php  -:0  [App\Models]
+file Photos.php  -:0  [App\Controllers]
 file Posts.php  -:0  [App\Controllers]
+file Rctrl.php  -:0  [App\Controllers]
 file Routes.php  -:0  [Config]
+file Tags.php  -:0  [App\Controllers]
 file UserModel.php  -:0  [App\Models]
 file Users.php  -:0  [App\Controllers]
+file Zebra.php  -:0  [App\Controllers\Api]
 function Files.view  app/Controllers/Files.php:6
 function Health.check  app/Controllers/Health.php:6
-function Posts.one  app/Controllers/Posts.php:6
+function ItemController.create  app/Controllers/ItemController.php:8
+function ItemController.delete  app/Controllers/ItemController.php:10
+function ItemController.index  app/Controllers/ItemController.php:6
+function ItemController.show  app/Controllers/ItemController.php:7
+function ItemController.update  app/Controllers/ItemController.php:9
+function Photos.create  app/Controllers/Photos.php:10
+function Photos.delete  app/Controllers/Photos.php:12
+function Photos.edit  app/Controllers/Photos.php:9
+function Photos.index  app/Controllers/Photos.php:6
+function Photos.new  app/Controllers/Photos.php:7
+function Photos.show  app/Controllers/Photos.php:8
+function Photos.update  app/Controllers/Photos.php:11
+function Posts.create  app/Controllers/Posts.php:10
+function Posts.delete  app/Controllers/Posts.php:12
+function Posts.edit  app/Controllers/Posts.php:9
+function Posts.index  app/Controllers/Posts.php:6
+function Posts.new  app/Controllers/Posts.php:7
+function Posts.one  app/Controllers/Posts.php:13
+function Posts.show  app/Controllers/Posts.php:8
+function Posts.update  app/Controllers/Posts.php:11
+function Rctrl.create  app/Controllers/Rctrl.php:10
+function Rctrl.delete  app/Controllers/Rctrl.php:12
+function Rctrl.edit  app/Controllers/Rctrl.php:9
+function Rctrl.index  app/Controllers/Rctrl.php:6
+function Rctrl.new  app/Controllers/Rctrl.php:7
+function Rctrl.show  app/Controllers/Rctrl.php:8
+function Rctrl.update  app/Controllers/Rctrl.php:11
+function Tags.create  app/Controllers/Tags.php:8
+function Tags.index  app/Controllers/Tags.php:6
+function Tags.show  app/Controllers/Tags.php:7
 function Users.create  app/Controllers/Users.php:7
 function Users.delete  app/Controllers/Users.php:10
 function Users.hash  app/Controllers/Users.php:12
@@ -73,15 +224,25 @@ function Users.index  app/Controllers/Users.php:6
 function Users.patch  app/Controllers/Users.php:11
 function Users.show  app/Controllers/Users.php:8
 function Users.update  app/Controllers/Users.php:9
+function Zebra.create  app/Controllers/Api/Zebra.php:8
+function Zebra.delete  app/Controllers/Api/Zebra.php:10
+function Zebra.index  app/Controllers/Api/Zebra.php:6
+function Zebra.show  app/Controllers/Api/Zebra.php:7
+function Zebra.update  app/Controllers/Api/Zebra.php:9
 table photos  -:3  [codeigniter-model]
 table users  -:7  [codeigniter-model]
 type EmptyModel  app/Models/EmptyModel.php:7
 type Fake  app/Models/Fake.php:5
 type Files  app/Controllers/Files.php:5
 type Health  app/Controllers/Health.php:5
+type ItemController  app/Controllers/ItemController.php:5
 type LegacyPhotoModel  app/Models/LegacyPhotoModel.php:3
 type MissingModel  app/Models/MissingModel.php:7
 type PhotoModel  app/Models/PhotoModel.php:5
+type Photos  app/Controllers/Photos.php:5
 type Posts  app/Controllers/Posts.php:5
+type Rctrl  app/Controllers/Rctrl.php:5
+type Tags  app/Controllers/Tags.php:5
 type UserModel  app/Models/UserModel.php:7
 type Users  app/Controllers/Users.php:5
+type Zebra  app/Controllers/Api/Zebra.php:5

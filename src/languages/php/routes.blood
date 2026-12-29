@@ -8,7 +8,7 @@ priv struct RouteGroup { s: u32, e: u32, prefix: str }
 priv struct ResSpec { action: str, verb: str, path_kind: u8 }
 priv struct ResState { allowed: Vec<str>, base: Vec<str>, name: str, tail: str, param: str, ok: bool }
 
-/// Rule tables of PHP that name a route call: on call, with an http or http-resource fact.
+/// Rule tables of PHP that name a route call: on call, with an http, http-resource or route-resource fact.
 pub fn route_rules() -> Vec<grafel.rules.Rule>
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
     let out: Vec<grafel.rules.Rule> = []
@@ -23,7 +23,7 @@ pub fn route_rules() -> Vec<grafel.rules.Rule>
         for r in rules {
             if r.on != "call" { continue }
             let http = false
-            for em in r.emit { if em.fact == "http" || em.fact == "http-resource" { http = true } }
+            for em in r.emit { if em.fact == "http" || em.fact == "http-resource" || em.fact == "route-resource" { http = true } }
             if http { out.push(r.clone()) }
         }
     }
@@ -69,25 +69,10 @@ priv fn read_exprs(b: [u8], mut at: u64) -> Vec<WalkExpr> fails { grafel.wire.Co
     out
 }
 
-/// The arguments of a member call as expressions; only literal strings are known.
-priv fn read_member_args(c: [u8]) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
-    let out: Vec<WalkExpr> = []
-    if c.len() == 0 || c[0] != 'a' { return out }
-    let parts = grafel.wire.split(c)?
-    for i in 0..parts.len() {
-        let sp = parts.at(i)
-        let e = c[sp.from..sp.to]
-        if e.len() > 0 && e[0] == 's' {
-            let p = grafel.wire.split(e)?
-            if p.len() > 0 {
-                let s = p.at(0)
-                out.push(WalkExpr { tag: 'S', text: std.text.from_utf8_lossy(e[s.from..s.to]), elems: [] })
-                continue
-            }
-        }
-        out.push(WalkExpr { tag: '?', text: "", elems: [] })
-    }
-    out
+/// The arguments of a member call as expressions.
+priv fn read_args(b: [u8]) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    read_exprs(b, mut at)?
 }
 
 priv fn read_call(b: [u8]) -> CallExpr fails { grafel.wire.Corrupt } {
@@ -474,6 +459,24 @@ priv fn dest_member(controller: str, method: str, decl: Decl) -> Option<u32> {
     }
 }
 
+priv fn class_option(controller: str, imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> {
+    let full = resolve_name(controller.clone(), imports, ns)
+    match decl.by_full.get_cloned(full) {
+        .Some(c) => .Some(c),
+        .None => controller_node(controller, decl),
+    }
+}
+
+priv fn resource_target(explicit: bool, controller: str, action: str,
+    imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> {
+    if controller == "" { return .None }
+    let cls: Option<u32> = if explicit { class_option(controller, imports, ns, decl) } else { controller_node(controller, decl) }
+    match cls {
+        .Some(c) => decl.methods.get_cloned((c, action.clone())),
+        .None => .None,
+    }
+}
+
 priv fn route_path(raw: str) -> Option<str> {
     let s = raw.trim().clone()
     let o = std.bytes.Bytes.new()
@@ -525,8 +528,8 @@ priv fn routes_receiver(x: grafel.wire.Row) -> bool fails { grafel.wire.Corrupt 
     std.text.from_utf8_lossy(recv[r1.from..r1.to]) == "routes"
 }
 
-priv fn emit_route(mut f: grafel.lean.Facts, fid: u32, rule: grafel.rules.Rule, verb: str, path: str,
-    handler: Option<(str, str)>, line: u32, imports: Map<str, str>, ns: str, decl: Decl, simple: bool,
+priv fn emit_route_at(mut f: grafel.lean.Facts, fid: u32, rule_id: str, verb: str, path: str,
+    target: Option<u32>, line: u32,
     mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut st: Stats)
     fails { grafel.emit.BadEmit } {
     let ep_name = "http:$verb:$path"
@@ -535,25 +538,32 @@ priv fn emit_route(mut f: grafel.lean.Facts, fid: u32, rule: grafel.rules.Rule, 
     let ep = match seen.get_cloned(key.clone()) {
         .Some(n) => n,
         .None => {
-            let rid = grafel.lean.Facts.str(mut f, rule.id.clone())
+            let rid = grafel.lean.Facts.str(mut f, rule_id.clone())
             let n = grafel.lean.Facts.node(mut f, 7, 0, fid, fid, name_id, rid, line, 0)
             seen.insert(key, n)
             n
         },
     }
-    grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
-    let target: Option<u32> = match handler {
-        .Some((controller, meth)) => if simple { dest_member(controller, meth, decl) } else { dest(controller, meth, imports, ns, decl) },
-        .None => .None,
-    }
+    grafel.linkrules.hit_rule(mut st.rules, rule_id.clone())
     if target is .Some(mn) {
         let lk = (mn, ep)
         if !used.contains(lk.clone()) {
             used.insert(lk, true)
-            let bound = grafel.lean.Facts.rule(mut f, rule.id.clone())?
+            let bound = grafel.lean.Facts.rule(mut f, rule_id.clone())?
             grafel.lean.Facts.link(mut f, mn, 4, bound, ep.to_u64() * 2, line)
         }
     }
+}
+
+priv fn emit_route(mut f: grafel.lean.Facts, fid: u32, rule_id: str, verb: str, path: str,
+    handler: Option<(str, str)>, line: u32, imports: Map<str, str>, ns: str, decl: Decl, simple: bool,
+    mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut st: Stats)
+    fails { grafel.emit.BadEmit } {
+    let target: Option<u32> = match handler {
+        .Some((controller, meth)) => if simple { dest_member(controller, meth, decl) } else { dest(controller, meth, imports, ns, decl) },
+        .None => .None,
+    }
+    emit_route_at(mut f, fid, rule_id, verb, path, target, line, mut seen, mut used, mut st)?
 }
 
 priv fn join_piece(prefix: str, piece: str) -> str {
@@ -670,7 +680,7 @@ pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], 
                 .Some(h) => handler_parts(h),
                 .None => .None,
             }
-            emit_route(mut f, fid, rule.clone(), verb, full_path, handler, x.l, imports, ns.clone(), decl, false, mut seen, mut used, mut st)?
+            emit_route(mut f, fid, rule.id.clone(), verb, full_path, handler, x.l, imports, ns.clone(), decl, false, mut seen, mut used, mut st)?
         }
     }
 }
@@ -681,9 +691,16 @@ pub fn emit_member_route(mut f: grafel.lean.Facts, x: grafel.wire.Row, fid: u32,
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     if x.k != 'C' || !routes_receiver(x.clone())? { return }
     let method = text(x.a.clone())
+    let args = read_args(x.c.view_of())?
     for rule in rules {
         if rule.call_type != "" || rule.call_method != method { continue }
-        let args = read_member_args(x.c.view_of())?
+        match resource_spec(rule.clone()) {
+            .Some(spec) => {
+                emit_member_resource(mut f, fid, rule.clone(), spec, args.view_of(), x.l, imports, ns.clone(), decl, mut seen, mut used, mut st)?
+                continue
+            },
+            .None => {},
+        }
         let pi = arg_index(rule, "path", 0)
         let raw_path = match arg_of(args.view_of(), pi) {
             .Some(a) => if a.tag == 'S' { a.text.clone() } else { "" },
@@ -698,6 +715,6 @@ pub fn emit_member_route(mut f: grafel.lean.Facts, x: grafel.wire.Row, fid: u32,
             .None => .None,
         }
         if handler.is_none() { continue }
-        emit_route(mut f, fid, rule.clone(), verb, path, handler, x.l, imports, ns.clone(), decl, true, mut seen, mut used, mut st)?
+        emit_route(mut f, fid, rule.id.clone(), verb, path, handler, x.l, imports, ns.clone(), decl, true, mut seen, mut used, mut st)?
     }
 }

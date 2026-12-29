@@ -3,6 +3,7 @@
 namespace Config;
 
 use App\Controllers\Users;
+use App\Controllers\Api\Zebra;
 
 $routes->get('users', 'Users::index');
 $routes->post('users', 'Users::create');
@@ -23,3 +24,17 @@ $routes->post('unknown', 'Users::nope');
 $routes->get('lookalike', $handler);
 $other->get('wrong-receiver', 'Users::index');
 $routes->add('not-a-verb', 'Users::index');
+
+$routes->resource('photos');
+$routes->resource('tags', ['only' => ['index', 'show']]);
+$routes->resource('ghosts');
+$routes->resource('items', ['controller' => ItemController::class]);
+$routes->resource('lookalike', ['except' => ['create', 'delete']]);
+$routes->presenter('posts');
+$routes->resource($dynamic);
+$other->resource('wrong-receiver');
+$routes->resource('rctrl', ['controller' => $ctrl]);
+$routes->resource('nofilter', ['only' => $only]);
+$routes->resource('nofilter2', ['except' => $except]);
+$routes->resource('nofilter3', ['only' => [SOME]]);
+$routes->resource('zebras', ['controller' => Zebra::class]);
