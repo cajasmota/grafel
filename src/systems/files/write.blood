@@ -27,6 +27,7 @@ pub fn files_write(root: str, dir: str, rules: [FRule], names: [str], out: str) 
     seen.names = []
     let read_ok: Vec<str> = []
     let tables: Vec<TableRef> = []
+    let drops = TableDrops { active: [], cut: [] }
     let refs: Vec<NameRef> = []
     let open: Vec<str> = []
     let inputs = std.bytes.Bytes.new()
@@ -52,7 +53,7 @@ pub fn files_write(root: str, dir: str, rules: [FRule], names: [str], out: str) 
                 inputs.push_str("$sum\t$abs\n")
                 if script_file(rel.clone(), rules) {
                     let text = std.text.from_utf8_lossy(b.view_of())
-                    if scan_script(rel.clone(), text, mut tables) { read_ok.push(rel.clone()) }
+                    if scan_script(rel.clone(), text, mut tables, mut drops) { read_ok.push(rel.clone()) }
                     continue
                 }
                 let tree: Option<grafel.documents.Tree> = try { .Some(grafel.documents.read(rel.clone(), b.view_of())?) } catch {
@@ -63,10 +64,11 @@ pub fn files_write(root: str, dir: str, rules: [FRule], names: [str], out: str) 
                 }
                 let .Some(t) = tree else { continue }
                 read_ok.push(rel.clone())
-                scan_file(rel.clone(), t, rules.clone(), mut tables, mut refs)
+                scan_file(rel.clone(), t, rules.clone(), mut tables, mut refs, mut drops)
             },
         }
     }
+    finish_tables(mut tables, drops)
     let ents = std.bytes.Bytes.new()
     let links = std.bytes.Bytes.new()
     for rel in read_ok.clone() {

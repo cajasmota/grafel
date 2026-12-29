@@ -5,6 +5,9 @@ namespace grafel.filetables
 /// `namespace` and `method` name the function of the rule when there is one.
 pub struct TableRef { from: str, via: str, line: u32, kind: str, table: str, type_qname: str, method: str }
 
+/// Dropped table names still suppressed, and the table count when each was last dropped.
+struct TableDrops { active: Map<str, bool>, cut: Map<str, u64> }
+
 /// A file names another file by the name in `value`; `kind` is the rule's `emit`.
 pub struct NameRef { from: str, line: u32, kind: str, value: str }
 
@@ -109,8 +112,17 @@ fn plain_table(text: str) -> str {
     s[start..s.len()].clone()
 }
 
+/// Whether a ref to the table belongs now; a create clears the drop of its name.
+fn ref_allowed(mut drops: TableDrops, kind: str, table: str) -> bool {
+    if kind == "CREATES" {
+        let _ = drops.active.remove(table)
+        return true
+    }
+    !drops.active.contains(table)
+}
+
 /// Adds what the rules of this file's ending say about its tree.
-pub fn scan_file(rel: str, t: grafel.documents.Tree, rules: [FRule], mut tables: Vec<TableRef>, mut names: Vec<NameRef>) {
+pub fn scan_file(rel: str, t: grafel.documents.Tree, rules: [FRule], mut tables: Vec<TableRef>, mut names: Vec<NameRef>, mut drops: TableDrops) {
     let frags = sql_fragments(t)
     let root_node = grafel.documents.root(t)
     for r in rules {
@@ -136,12 +148,15 @@ pub fn scan_file(rel: str, t: grafel.documents.Tree, rules: [FRule], mut tables:
                         for write in [false, true] {
                             let kind = if write { "WRITES".clone() } else { "READS".clone() }
                             for table in grafel.linkrules.sql_tables([value.clone()], write) {
+                                if !ref_allowed(mut drops, kind.clone(), table.clone()) { continue }
                                 tables.push(TableRef { from: rel.clone(), via: "".clone(), line, kind: kind.clone(), table: table.clone(), type_qname: qname.clone(), method: method.clone() })
                             }
                         }
                     } else if r.take == "table" {
                         let table = plain_table(value)
-                        if table != "" { tables.push(TableRef { from: rel.clone(), via: "".clone(), line, kind: r.emit.clone(), table: table, type_qname: "".clone(), method: "".clone() }) }
+                        if table != "" && ref_allowed(mut drops, r.emit.clone(), table.clone()) {
+                            tables.push(TableRef { from: rel.clone(), via: "".clone(), line, kind: r.emit.clone(), table: table, type_qname: "".clone(), method: "".clone() })
+                        }
                     } else {
                         names.push(NameRef { from: rel.clone(), line, kind: r.emit.clone(), value: value.clone() })
                     }
@@ -159,22 +174,69 @@ pub fn script_file(rel: str, rules: [FRule]) -> bool {
     false
 }
 
-/// Adds what one SQL script creates and what it and its views read and write; true when it says anything.
-pub fn scan_script(rel: str, text: str, mut tables: Vec<TableRef>) -> bool {
-    let said = false
-    for p in grafel.documents.sql_script(text) {
-        let name = grafel.text.after_last(p.name.clone(), '.')
-        let via = if p.made is .Some(.View) && name != "" { name.clone() } else { "" }
-        if (p.made is .Some(.Table) || p.made is .Some(.View)) && name != "" {
-            tables.push(TableRef { from: rel.clone(), via: "".clone(), line: p.line + 1, kind: "CREATES".clone(), table: name.clone(), type_qname: "".clone(), method: "".clone() })
-            said = true
+/// Removes table refs added before a drop when no later create put them back.
+pub fn finish_tables(mut tables: Vec<TableRef>, drops: TableDrops) {
+    let keep: Vec<TableRef> = []
+    let i: u64 = tables.len()
+    while i > 0 {
+        i -= 1
+        let r: Option<TableRef> = try { .Some(tables.pop()?) } catch { NotFound => .None }
+        if r is .Some(x) {
+            let gone = match drops.cut.get_cloned(x.table.clone()) {
+                .Some(at) => i < at,
+                .None => false,
+            }
+            if !gone { keep.push(move x) }
         }
-        for u in p.uses {
-            let table = grafel.text.after_last(u.table.clone(), '.')
-            if table == "" { continue }
-            let kind = if u.write { "WRITES".clone() } else { "READS".clone() }
-            tables.push(TableRef { from: rel.clone(), via: via.clone(), line: u.line + 1, kind, table, type_qname: "".clone(), method: "".clone() })
-            said = true
+    }
+    while keep.len() > 0 {
+        let r: Option<TableRef> = try { .Some(keep.pop()?) } catch { NotFound => .None }
+        if r is .Some(x) { tables.push(move x) }
+    }
+}
+
+/// Adds what one SQL script creates and what it and its views read and write; true when it says anything.
+pub fn scan_script(rel: str, text: str, mut tables: Vec<TableRef>, mut drops: TableDrops) -> bool {
+    let said = false
+    let outside_reads: Map<str, bool> = []
+    let outside_writes: Map<str, bool> = []
+    for op in grafel.documents.sql_script_ops(text) {
+        if op is .Drop(d) {
+            let table = grafel.text.after_last(d.name.clone(), '.')
+            if table != "" {
+                drops.active.insert(table.clone(), true)
+                drops.cut.insert(table.clone(), tables.len())
+                let _ = outside_reads.remove(table.clone())
+                let _ = outside_writes.remove(table)
+            }
+            continue
+        }
+        if op is .Part(p) {
+            let name = grafel.text.after_last(p.name.clone(), '.')
+            let via = if p.made is .Some(.View) && name != "" { name.clone() } else { "" }
+            if (p.made is .Some(.Table) || p.made is .Some(.View)) && name != "" {
+                let _ = drops.active.remove(name.clone())
+                tables.push(TableRef { from: rel.clone(), via: "".clone(), line: p.line + 1, kind: "CREATES".clone(), table: name.clone(), type_qname: "".clone(), method: "".clone() })
+                said = true
+            }
+            let outside = p.made is .None
+            for u in p.uses {
+                let table = grafel.text.after_last(u.table.clone(), '.')
+                if table == "" { continue }
+                let kind = if u.write { "WRITES".clone() } else { "READS".clone() }
+                if !ref_allowed(mut drops, kind.clone(), table.clone()) { continue }
+                if outside {
+                    if u.write {
+                        if outside_writes.contains(table.clone()) { continue }
+                        outside_writes.insert(table.clone(), true)
+                    } else {
+                        if outside_reads.contains(table.clone()) { continue }
+                        outside_reads.insert(table.clone(), true)
+                    }
+                }
+                tables.push(TableRef { from: rel.clone(), via: via.clone(), line: u.line + 1, kind, table, type_qname: "".clone(), method: "".clone() })
+                said = true
+            }
         }
     }
     said

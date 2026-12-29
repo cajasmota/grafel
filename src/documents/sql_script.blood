@@ -7,37 +7,61 @@ pub enum SqlMade { Table, View, Function }
 /// One created thing, or the script's own statements when made is .None.
 pub struct SqlPart { made: Option<SqlMade>, name: str, line: u32, uses: Vec<SqlUse> }
 
+/// A table a script drops, with its schema when written; the line counts from 0.
+pub struct SqlDrop { name: str, line: u32 }
+
+/// One step of a script in text order: a created thing or a query statement, or a drop.
+pub enum SqlScriptOp { Part(SqlPart), Drop(SqlDrop) }
+
 struct SqlScriptState {
-    parts: Vec<SqlPart>,
-    outside: Vec<SqlUse>,
-    outside_line: u32,
-    outside_seen: bool,
+    ops: Vec<SqlScriptOp>,
     temps: Map<str, bool>,
 }
 
 /// The parts of an SQL script in text order, then its outside statements when they use tables.
 pub fn sql_script(text: str) -> Vec<SqlPart> {
-    let (toks, lines) = sql_tokens(text)
-    let st = SqlScriptState {
-        parts: [],
-        outside: [],
-        outside_line: 0,
-        outside_seen: false,
-        temps: [],
+    let parts: Vec<SqlPart> = []
+    let outside: Vec<SqlUse> = []
+    let outside_line: u32 = 0
+    let outside_seen = false
+    for op in sql_script_ops(text) {
+        if op is .Part(p) {
+            if p.made is .None {
+                if !outside_seen {
+                    outside_line = p.line
+                    outside_seen = true
+                }
+                for u in p.uses { sql_add(mut outside, u.table.clone(), u.write, u.line) }
+            } else {
+                parts.push(p.clone())
+            }
+        }
     }
+    if outside_seen {
+        parts.push(SqlPart { made: .None, name: "", line: outside_line, uses: outside })
+    }
+    parts
+}
+
+/// The script's created things, its statements that use tables, and its table drops, in text order.
+pub fn sql_script_ops(text: str) -> Vec<SqlScriptOp> {
+    let (toks, lines) = sql_tokens(text)
+    let st = SqlScriptState { ops: [], temps: [] }
     let i: u64 = 0
     let n = toks.len()
     while i < n {
         if toks[i] == ";" { i += 1; continue }
         i = sql_script_step(toks.view_of(), lines.view_of(), i, n, mut st)
     }
-    if st.outside_seen {
-        st.parts.push(SqlPart { made: .None, name: "", line: st.outside_line, uses: st.outside })
-    }
-    st.parts
+    st.ops
 }
 
 fn sql_script_step(toks: [str], lines: [u32], start: u64, end: u64, mut st: SqlScriptState) -> u64 {
+    if sql_eq_ci(toks[start], "drop") {
+        let stop = sql_stmt_end(toks, start, end)
+        sql_script_collect_drops(toks, lines, start, stop, mut st)
+        return sql_script_past(stop, end)
+    }
     let (made, temp) = sql_script_kind(toks, start, end)
     if made is .Some(m) {
         if m is .Function { return sql_script_function(toks, lines, start, end, mut st) }
@@ -51,6 +75,28 @@ fn sql_script_step(toks: [str], lines: [u32], start: u64, end: u64, mut st: SqlS
         sql_script_add_outside(mut st, uses, lines[start])
     }
     sql_script_past(stop, end)
+}
+
+fn sql_script_collect_drops(toks: [str], lines: [u32], start: u64, stop: u64, mut st: SqlScriptState) {
+    let pos = start + 1
+    if pos >= stop { return }
+    if sql_eq_ci(toks[pos], "temporary") { return }
+    if !sql_eq_ci(toks[pos], "table") { return }
+    pos += 1
+    if pos + 1 < stop && sql_eq_ci(toks[pos], "if") && sql_eq_ci(toks[pos + 1], "exists") { pos += 2 }
+    if pos < stop && sql_eq_ci(toks[pos], "only") { pos += 1 }
+    let at = pos
+    while at < stop {
+        if !sql_is_name(toks[at]) { break }
+        let line = lines[at]
+        let (name, next) = sql_name(toks, at)
+        if name != "" && !sql_script_is_temp(st.temps, name.clone()) {
+            st.ops.push(SqlScriptOp.Drop(SqlDrop { name, line }))
+        }
+        at = next
+        if at < stop && toks[at] == "," { at += 1; continue }
+        break
+    }
 }
 
 fn sql_script_kind(toks: [str], start: u64, end: u64) -> (Option<SqlMade>, bool) {
@@ -157,7 +203,7 @@ fn sql_script_store(mut st: SqlScriptState, move made: SqlMade, move name: str, 
         sql_script_add_outside(mut st, uses, line)
     } else if name != "" {
         let kept = sql_script_filter(st.temps, uses)
-        st.parts.push(SqlPart { made: .Some(made), name, line, uses: kept })
+        st.ops.push(SqlScriptOp.Part(SqlPart { made: .Some(made), name, line, uses: kept }))
     }
 }
 
@@ -273,11 +319,5 @@ fn sql_script_is_temp(temps: Map<str, bool>, name: str) -> bool {
 fn sql_script_add_outside(mut st: SqlScriptState, uses: Vec<SqlUse>, line: u32) {
     let kept = sql_script_filter(st.temps, uses)
     if kept.len() == 0 { return }
-    if !st.outside_seen {
-        st.outside_line = line
-        st.outside_seen = true
-    }
-    for i in 0..kept.len() {
-        sql_add(mut st.outside, kept[i].table.clone(), kept[i].write, kept[i].line)
-    }
+    st.ops.push(SqlScriptOp.Part(SqlPart { made: .None, name: "", line, uses: kept }))
 }
