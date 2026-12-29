@@ -3,7 +3,8 @@
 namespace grafel.world
 
 /// What a frame says: the words of its names and signatures, its calls, types and functions, its package and its imports.
-pub struct Said { path: str, package: str, names: Set<str>, texts: Set<str>, signature: Set<str>, calls: Set<str>, types: Set<str>, funs: Set<str>, imports: Vec<(str, str, str)> }
+/// `wild` names the modules the file imports or exports whole, so its used names are not a complete list.
+pub struct Said { path: str, package: str, names: Set<str>, texts: Set<str>, signature: Set<str>, calls: Set<str>, types: Set<str>, funs: Set<str>, imports: Vec<(str, str, str)>, wild: Set<str> }
 
 /// Reads a frame. A word is a longest run of letters, digits, `_` and `$` that does not begin with a digit.
 /// Only ASCII letters count: a byte of 128 or more ends a word.
@@ -20,6 +21,7 @@ pub fn said(frame: [u8]) -> Said fails { grafel.wire.Corrupt } {
     let types: Set<str> = Set.new()
     let funs: Set<str> = Set.new()
     let imports: Vec<(str, str, str)> = []
+    let wild: Set<str> = Set.new()
     while at < frame.len() {
         let r = grafel.wire.get_row(frame, mut at)?
         let k = r.k
@@ -63,8 +65,11 @@ pub fn said(frame: [u8]) -> Said fails { grafel.wire.Corrupt } {
         if k == 'I' {
             imports.push((std.text.from_utf8_lossy(r.a), std.text.from_utf8_lossy(r.b), std.text.from_utf8_lossy(r.c)))
         }
+        if k == 'E' && r.a.len() == 1 && r.a[0] == '*' && r.b.len() > 0 {
+            let _ = wild.insert(std.text.from_utf8_lossy(r.b))
+        }
     }
-    Said { path, package, names, texts, signature, calls, types, funs, imports }
+    Said { path, package, names, texts, signature, calls, types, funs, imports, wild }
 }
 
 /// The text of the first argument of a call expression; a part that is no literal is `?`.
@@ -120,15 +125,22 @@ pub fn modules(frame: [u8]) -> Set<str> fails { grafel.wire.Corrupt } {
     out
 }
 
-/// True when the frame has an `E` row with a module: the file passes names on.
-pub fn reexports(frame: [u8]) -> bool fails { grafel.wire.Corrupt } {
+/// A name a file passes on from another module: the name it gives it, or `*`, the module it comes from,
+/// and the name it had there.
+pub struct Pass { pub name: str, pub module: str, pub orig: str }
+
+/// What the frame passes on: its `E` rows with a module, and with `imports` also its `I` rows with a module.
+pub fn passes(frame: [u8], imports: bool) -> Vec<Pass> fails { grafel.wire.Corrupt } {
+    let out: Vec<Pass> = []
     let at: u64 = 0
     let _ = grafel.wire.get_str(frame, mut at)?
     while at < frame.len() {
         let r = grafel.wire.get_row(frame, mut at)?
-        if r.k == 'E' && r.b.len() > 0 { return true }
+        if (r.k == 'E' || (imports && r.k == 'I')) && r.b.len() > 0 {
+            out.push(Pass { name: std.text.from_utf8_lossy(r.a), module: std.text.from_utf8_lossy(r.b), orig: std.text.from_utf8_lossy(r.c) })
+        }
     }
-    false
+    out
 }
 
 /// A digest of what other files can see: the rows in order, by kind, a, b and c, with no places. Two frames with

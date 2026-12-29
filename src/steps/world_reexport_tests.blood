@@ -1,0 +1,365 @@
+/// Edit tests for files behind re-exports in a small world: a name through a re-export or __init__.py finds its
+/// declaration as in a fresh index.
+namespace grafel.steps
+
+priv fn reexport_lab(name: str, tmp: std.test.TempDir) -> grafel.testkit.Lab needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { std.sys.IoError } {
+    let lab = grafel.testkit.lab(name.clone(), tmp)?
+    lab.write("client.ts", "export class Client {\n  constructor(path: string) {}\n}\n")?
+    lab.write("caller.ts", "import { Client } from \"./mid\";\n\nexport function use() {\n  return 1;\n}\n")?
+    lab
+}
+
+test "typescript named re-export in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw1")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = reexport_lab("rw1", tmp)?
+        lab.write("mid.ts", "export { Client } from \"./client\";\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("caller.ts", "import { Client } from \"./mid\";\n\nexport function use() {\n  new Client(\"/orders\");\n  return 1;\n}\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 3")
+    }
+}
+
+test "typescript star re-export in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = reexport_lab("rw2", tmp)?
+        lab.write("mid.ts", "export * from \"./client\";\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("caller.ts", "import { Client } from \"./mid\";\n\nexport function use() {\n  new Client(\"/orders\");\n  return 1;\n}\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 3")
+    }
+}
+
+test "typescript chain of re-exports in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw3")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = reexport_lab("rw3", tmp)?
+        lab.write("mid2.ts", "export { Client } from \"./client\";\n")?
+        lab.write("mid.ts", "export { Client } from \"./mid2\";\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("caller.ts", "import { Client } from \"./mid\";\n\nexport function use() {\n  new Client(\"/orders\");\n  return 1;\n}\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 4")
+    }
+}
+
+test "python package __init__ re-export in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw4")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rw4", tmp)?
+        lab.write("pkg/client.py", "class Client:\n    def __init__(self, path):\n        self.path = path\n")?
+        lab.write("pkg/__init__.py", "from .client import Client\n")?
+        lab.write("use.py", "from pkg import Client\n\ndef go():\n    return 1\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("use.py", "from pkg import Client\n\ndef go():\n    Client(\"/orders\")\n    return 1\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 3")
+    }
+}
+
+test "typescript tsconfig path alias re-export in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw5")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rw5", tmp)?
+        lab.write("tsconfig.json", "{\"compilerOptions\":{\"paths\":{\"@/*\":[\"src/*\"]}}}\n")?
+        lab.write("src/client.ts", "export class Client {\n  constructor(path: string) {}\n}\n")?
+        lab.write("src/mid.ts", "export { Client } from \"@/client\";\n")?
+        lab.write("src/caller.ts", "import { Client } from \"./mid\";\n\nexport function use() {\n  return 1;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("src/caller.ts", "import { Client } from \"./mid\";\n\nexport function use() {\n  new Client(\"/orders\");\n  return 1;\n}\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 3")
+    }
+}
+
+test "typescript baseUrl re-export in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw6")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rw6", tmp)?
+        lab.write("tsconfig.json", "{\"compilerOptions\":{\"baseUrl\":\"src\"}}\n")?
+        lab.write("src/client.ts", "export class Client {\n  constructor(path: string) {}\n}\n")?
+        lab.write("src/mid.ts", "export { Client } from \"client\";\n")?
+        lab.write("src/caller.ts", "import { Client } from \"./mid\";\n\nexport function use() {\n  return 1;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("src/caller.ts", "import { Client } from \"./mid\";\n\nexport function use() {\n  new Client(\"/orders\");\n  return 1;\n}\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 3")
+    }
+}
+
+test "typescript workspace package name re-export in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw7")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rw7", tmp)?
+        lab.write("package.json", "{\"private\":true,\"workspaces\":[\"packages/*\"]}\n")?
+        lab.write("tsconfig.json", "{\"compilerOptions\":{\"paths\":{\"@acme/*\":[\"packages/*/src/index\"]}}}\n")?
+        lab.write("packages/client/package.json", "{\"name\":\"@acme/client\"}\n")?
+        lab.write("packages/client/src/index.ts", "export class Client {\n  constructor(path: string) {}\n}\n")?
+        lab.write("packages/app/src/mid.ts", "export { Client } from \"@acme/client\";\n")?
+        lab.write("packages/app/src/caller.ts", "import { Client } from \"./mid\";\n\nexport function use() {\n  return 1;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("packages/app/src/caller.ts", "import { Client } from \"./mid\";\n\nexport function use() {\n  new Client(\"/orders\");\n  return 1;\n}\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 3")
+    }
+}
+
+test "typescript circle of re-exports in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw8")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = reexport_lab("rw8", tmp)?
+        lab.write("a.ts", "export { Client } from \"./client\";\nexport * from \"./b\";\n")?
+        lab.write("b.ts", "export * from \"./a\";\n")?
+        lab.write("caller.ts", "import { Client } from \"./a\";\n\nexport function use() {\n  return 1;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("caller.ts", "import { Client } from \"./a\";\n\nexport function use() {\n  new Client(\"/orders\");\n  return 1;\n}\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 4")
+    }
+}
+
+test "typescript chain of three re-exports in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw9")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = reexport_lab("rw9", tmp)?
+        lab.write("mid3.ts", "export { Client } from \"./client\";\n")?
+        lab.write("mid2.ts", "export { Client } from \"./mid3\";\n")?
+        lab.write("mid.ts", "export { Client } from \"./mid2\";\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("caller.ts", "import { Client } from \"./mid\";\n\nexport function use() {\n  new Client(\"/orders\");\n  return 1;\n}\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 5")
+    }
+}
+
+test "typescript barrel over the limit links the whole language" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw10")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rw10", tmp)?
+        let barrel = ""
+        for i in 0..101 {
+            lab.write("m$i.ts", "export const v$i = $i;\n")?
+            barrel = "${barrel}export * from \"./m$i\";\n"
+        }
+        lab.write("barrel.ts", barrel.clone())?
+        lab.write("caller.ts", "import { v0 } from \"./barrel\";\n\nexport function use() {\n  const x = v0;\n  return 1;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("caller.ts", "import { v0 } from \"./barrel\";\n\nexport function use() {\n  const x = 2;\n  return 1;\n}\n")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked whole: barrel.ts passes on 101 modules whose names are not known")
+    }
+}
+
+test "typescript re-export unchanged keeps the world small" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw11")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = reexport_lab("rw11", tmp)?
+        lab.write("mid.ts", "export { Client } from \"./client\";\n")?
+        lab.write("caller.ts", "import { Client } from \"./mid\";\n\nexport function use() {\n  new Client(\"/orders\");\n  const x = 1;\n  return x;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("caller.ts", "import { Client } from \"./mid\";\n\nexport function use() {\n  new Client(\"/orders\");\n  const x = 100;\n  return x;\n}\n")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 3")
+    }
+}
+
+test "typescript renamed re-export chain in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw12")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rw12", tmp)?
+        lab.write("client.ts", "export class Client {\n  constructor(path: string) {}\n}\n")?
+        lab.write("a.ts", "export { Client as Inner } from \"./client\";\n")?
+        lab.write("mid.ts", "export { Inner as Public } from \"./a\";\n")?
+        lab.write("caller.ts", "import { Public } from \"./mid\";\n\nexport function use() {\n  return 1;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("caller.ts", "import { Public } from \"./mid\";\n\nexport function use() {\n  new Public(\"/orders\");\n  return 1;\n}\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 4")
+    }
+}
+
+test "python __init__ submodule import in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw13")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rw13", tmp)?
+        lab.write("pkg/client.py", "class Client:\n    def __init__(self, path):\n        self.path = path\n")?
+        lab.write("pkg/__init__.py", "from . import client\n")?
+        lab.write("use.py", "import pkg\n\ndef go():\n    return 1\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("use.py", "import pkg\n\ndef go():\n    pkg.client.Client(\"/orders\")\n    return 1\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 3")
+    }
+}
+
+test "python module re-export chain in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw14")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rw14", tmp)?
+        lab.write("client.py", "class Client:\n    def __init__(self, path):\n        self.path = path\n")?
+        lab.write("a.py", "from client import Client as Inner\n")?
+        lab.write("mid.py", "from a import Inner as Public\n")?
+        lab.write("use.py", "from mid import Public\n\ndef go():\n    return 1\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("use.py", "from mid import Public\n\ndef go():\n    Public(\"/orders\")\n    return 1\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 4")
+    }
+}
+
+test "python __init__ implicit submodule in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw15")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rw15", tmp)?
+        lab.write("pkg/client.py", "class Client:\n    def __init__(self, path):\n        self.path = path\n")?
+        lab.write("pkg/__init__.py", "")?
+        lab.write("use.py", "import pkg\n\ndef go():\n    return 1\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("use.py", "import pkg\n\ndef go():\n    pkg.client.Client(\"/orders\")\n    return 1\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 3")
+    }
+}
+
+test "typescript used name fixpoint in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw16")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rw16", tmp)?
+        lab.write("client.ts", "export class Client {\n  constructor(path: string) {}\n}\n")?
+        lab.write("a.ts", "export { Client as Inner } from \"./client\";\nexport function foo() { return 1; }\n")?
+        lab.write("mid.ts", "export { Inner as Public } from \"./a\";\n")?
+        lab.write("caller.ts", "import { foo } from \"./a\";\nimport { Public } from \"./mid\";\n\nexport function use() {\n  return foo();\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("caller.ts", "import { foo } from \"./a\";\nimport { Public } from \"./mid\";\n\nexport function use() {\n  new Public(\"/orders\");\n  return foo();\n}\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 4")
+    }
+}
+
+test "typescript named barrel keeps only used modules in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw17")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rw17", tmp)?
+        lab.write("used.ts", "export class Used {\n  constructor(path: string) {}\n}\n")?
+        lab.write("other.ts", "export class Other {\n  constructor(path: string) {}\n}\n")?
+        lab.write("barrel.ts", "export { Used } from \"./used\";\nexport { Other } from \"./other\";\n")?
+        lab.write("caller.ts", "import { Used } from \"./barrel\";\n\nexport function use() {\n  return 1;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("caller.ts", "import { Used } from \"./barrel\";\n\nexport function use() {\n  new Used(\"/orders\");\n  return 1;\n}\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 3")
+    }
+}
+
+test "python import chain keeps only used modules in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw18")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rw18", tmp)?
+        lab.write("m9.py", "def f9():\n    return 9\n")?
+        for i in 0..9 {
+            let nxt = 9 - i
+            lab.write("m${nxt - 1}.py", "import m$nxt\n\ndef f${nxt - 1}():\n    return 1\n")?
+        }
+        lab.write("use.py", "from m0 import f0\n\ndef go():\n    return 1\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("use.py", "from m0 import f0\n\ndef go():\n    f0()\n    return 1\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 2")
+    }
+}
+
+test "python package import does not mark all submodules in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rw19")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rw19", tmp)?
+        lab.write("pkg/__init__.py", "from . import m1\nfrom . import m2\nfrom . import m3\n")?
+        lab.write("pkg/m1.py", "def f1():\n    return 1\n")?
+        lab.write("pkg/m2.py", "def f2():\n    return 2\n")?
+        lab.write("pkg/m3.py", "def f3():\n    return 3\n")?
+        lab.write("use.py", "import pkg\n\ndef go():\n    return 1\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("use.py", "import pkg\n\ndef go():\n    pkg.m1.f1()\n    return 1\n")?
+        lab.save("call")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of 3")
+    }
+}

@@ -100,26 +100,9 @@ fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
     while at < r.facts.len() { load_frame(mut r, offers, mut at, mut rows, mut spare)? }
-    load_tsconfigs(mut r); load_nest(mut r, r.world)?
+    r.tsconfigs = grafel.resolve.typescript.load_tsconfigs(r.root.clone(), r.p.by_path)
+    load_nest(mut r, r.world)?
     r
-}
-
-fn load_tsconfigs(mut r: R) needs { std.sys.Fs } {
-    let seen: Map<str, bool> = []
-    for i in 0..r.p.files.len() {
-        let d = grafel.files.parent(r.p.files[i].path.clone())
-        loop {
-            if seen.contains(d) { break }
-            seen.insert(d.clone(), true)
-            let key = if d == "" { "tsconfig.json" } else { "$d/tsconfig.json" }
-            match read_config(r.root.clone(), key.clone(), 0) {
-                .Some(cfg) => r.tsconfigs.insert(key.clone(), cfg),
-                .None => {}
-            }
-            if d == "" { break }
-            d = grafel.files.parent(d)
-        }
-    }
 }
 
 fn rows_import_offer(rows: [grafel.wire.Row], of: grafel.values.OfferRule) -> bool {
@@ -180,13 +163,7 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, mut at: u64, mut rows: Vec<
         if rows[i].k == 'G' { grafel.extract.common.add_tparam(mut r.p.types, file.types, rows[i]) }
     }
     r.meta.push(move fm)
-    r.p.by_path.insert(path.clone(), fi)
-    // A file App.TS is also found as App.ts, unless there is one.
-    let bytes = std.bytes.of_str(path)
-    let dot = bytes.len()
-    while dot > 0 && bytes[dot - 1] != '.' { dot -= 1 }
-    let usual = "${path[0..dot]}${grafel.syntax.ascii_lower(path[dot..path.len()])}"
-    if usual != path && r.p.by_path.get_cloned(usual) is .None { r.p.by_path.insert(usual, fi) }
+    grafel.resolve.typescript.put_path(mut r.p.by_path, path.clone(), fi)
     r.p.files.push(move file)
 }
 

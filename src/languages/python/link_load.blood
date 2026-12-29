@@ -316,41 +316,12 @@ fn leave(mut r: R, old: Stand) {
     release(mut r, slot)
 }
 
-fn dir_of(p: str) -> str {
-    let i = p.len()
-    while i > 0 {
-        i -= 1
-        if p.byte(i) == '/' { return grafel.types.join_path(p[0..i].clone(), "") }
-    }
-    "."
-}
-
 fn file_at(r: R, base: str, p: str) -> u32 {
-    let b = grafel.types.join_path(base, p)
-    if r.p.by_path.get_cloned("$b.py") is .Some(f) { return f }
-    if r.p.by_path.get_cloned(grafel.types.join_path(b, "__init__.py")) is .Some(f) { return f }
-    grafel.types.NONE
+    grafel.resolve.python.file_at_in(r.p.by_path, base, p)
 }
 
 fn module_file(r: R, from: u32, spec: str) -> u32 {
-    let dir = dir_of(r.p.files[from.to_u64()].path)
-    let rel: u64 = 0
-    while rel < spec.len() && spec.byte(rel) == '.' { rel += 1 }
-    let tail = spec[rel..spec.len()].clone()
-    let p = tail.replace(".", "/")
-    if rel > 0 {
-        while rel > 1 {
-            dir = dir_of(dir)
-            rel -= 1
-        }
-        return file_at(r, dir, p)
-    }
-    loop {
-        let f = file_at(r, dir, p)
-        if f != grafel.types.NONE && f != from { return f }
-        if dir == "." || dir == "/" { return grafel.types.NONE }
-        dir = dir_of(dir)
-    }
+    grafel.resolve.python.module_file_at(r.p.files[from.to_u64()].path.clone(), from, spec, r.p.by_path)
 }
 
 struct Spot { f: u32, name: str }

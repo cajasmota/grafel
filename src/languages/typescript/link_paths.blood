@@ -3,17 +3,6 @@ namespace grafel.resolve.typescript
 
 fn mod_of(r: R, f: u32) -> u32 { r.p.files[f.to_u64()].types[0] }
 
-fn join_path(dir: str, spec: str) -> str { grafel.types.join_path(dir, spec) }
-
-fn dir_of(path: str) -> str {
-    let i = path.len()
-    while i > 0 {
-        i -= 1
-        if path.byte(i) == '/' { return path[0..i].clone() }
-    }
-    "."
-}
-
 fn ref_of(m: Map<str, grafel.types.Ref>, name: str) -> Option<(str, str)> {
     match m.get_view(name) {
         .Some(x) => .Some((x.module.clone(), x.name.clone())),

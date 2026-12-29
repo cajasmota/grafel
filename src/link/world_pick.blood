@@ -12,6 +12,9 @@ pub struct Ways { pub by_package: bool, pub by_import: bool, pub always: str, pu
 /// Over this many files the world is not small: the whole language is linked.
 priv const MAX_FILES: u64 = 500
 
+/// Over this many unnamed modules from one barrel the world is not small: the whole language is linked.
+priv const MAX_PASSES: u64 = 100
+
 /// The walk gives up with this reason.
 pub struct Stop { pub why: str }
 
@@ -29,7 +32,8 @@ priv struct Found { id: i64, path: str, pkg: str }
 priv struct Todo { words: Vec<str>, pkgs: Vec<str>, imports: Vec<str> }
 
 /// The walk so far: the files of the world, in the order they came, how many of them are read, and the types found.
-priv struct Walk { files: Set<str>, order: Vec<str>, next: u64, types: Vec<i64>, typed: Set<i64> }
+/// `unknown` names the files whose passed names are not a known list: whole-module imports and exports and what they lead to.
+priv struct Walk { files: Set<str>, order: Vec<str>, next: u64, types: Vec<i64>, typed: Set<i64>, unknown: Set<str> }
 
 const SQL_TYPES: str = "select n.id, f.path, n2.extra from node n join file f on f.node = n.file join node n2 on n2.id = f.node where n.name = ?1 and n.kind = 3 and f.lang = ?2 and +n.id < 1000000000"
 const SQL_FUNS: str = "select f.path from node n join file f on f.node = n.file where n.name = ?1 and n.kind = 4 and f.lang = ?2 and +n.id < 1000000000 order by f.source, f.path limit 2"
@@ -72,23 +76,53 @@ priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> Vec<str> n
     }
     let entries = places(dir, lang)?
     let at_of: Map<str, Place> = Map.new()
-    for i in 0..entries.len() { at_of.insert(entries[i].path.clone(), entries[i].place) }
+    let order: Vec<str> = []
+    for i in 0..entries.len() {
+        at_of.insert(entries[i].path.clone(), entries[i].place)
+        order.push(entries[i].path.clone())
+    }
+    let paths = if ways.by_import {
+        grafel.languages.world_paths(lang.clone(), "$dir/$lang", move order)?
+    } else {
+        grafel.languages.WorldPaths.None
+    }
+    let used: Set<str> = Set.new()
+    let unknown: Set<str> = Set.new()
+    for i in 0..changed.len() {
+        for x in changed[i].names.items_view() { let _ = used.insert(x.clone()) }
+        for m in changed[i].wild.items_view() {
+            if grafel.languages.world_module(changed[i].path.clone(), m.clone(), paths) is .Some(target) {
+                let _ = unknown.insert(target)
+            }
+        }
+        if grafel.languages.world_wild_import(lang.clone()) {
+            for j in 0..changed[i].imports.len() {
+                let im_mod = changed[i].imports[j].1.clone()
+                let im_orig = changed[i].imports[j].2.clone()
+                if im_orig == "*" && im_mod.len() > 0 {
+                    if grafel.languages.world_module(changed[i].path.clone(), im_mod, paths) is .Some(target) {
+                        let _ = unknown.insert(target)
+                    }
+                }
+            }
+        }
+    }
     let fd = std.sys.Fs.open("$dir/$lang/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
-    let w = Walk { files: Set.new(), order: Vec.new(), next: 0, types: Vec.new(), typed: Set.new() }
+    let w = Walk { files: Set.new(), order: Vec.new(), next: 0, types: Vec.new(), typed: Set.new(), unknown }
     let seen: Map<str, Vec<Found>> = Map.new()
     for i in 0..changed.len() { add(mut w, changed[i].path.clone())? }
     if ways.always != "" {
         for p in global_files(q, lang, ways.always.clone())? { add(mut w, p.clone())? }
     }
-    close_world(q, lang, ways.clone(), fd, at_of, changed, mut w, mut seen)?
+    close_world(q, lang, ways.clone(), fd, at_of, mut used, changed, paths, mut w, mut seen)?
     // The files that extend or implement a type of the world, and then their signatures.
     let found_types = w.types.clone()
     for id in found_types {
         let subs = extending(q, id)?
         for p in subs { add(mut w, p.clone())? }
     }
-    close_world(q, lang, ways.clone(), fd, at_of, changed, mut w, mut seen)?
+    close_world(q, lang, ways.clone(), fd, at_of, mut used, changed, paths, mut w, mut seen)?
     // For each name a changed file imports, the smallest file that declares this namespace: else it looks like one from outside.
     // Not with `by_import`: the imports are the links, and a local name is no namespace there.
     let asked: Set<str> = Set.new()
@@ -128,36 +162,52 @@ priv fn add(mut w: Walk, move path: str) fails { Stop } {
 }
 
 /// Reads every file of the world that is not read yet: the changed ones by their names, the others by their signatures.
-priv fn close_world(q: Queries, lang: str, ways: Ways, fd: std.os.Fd, at_of: Map<str, Place>, changed: [Said], mut w: Walk,
-    mut seen: Map<str, Vec<Found>>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
+priv fn close_world(q: Queries, lang: str, ways: Ways, fd: std.os.Fd, at_of: Map<str, Place>, mut used: Set<str>,
+    changed: [Said], paths: grafel.languages.WorldPaths, mut w: Walk, mut seen: Map<str, Vec<Found>>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
     fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
-    while w.next < w.order.len() {
-        let path = w.order[w.next].clone()
-        w.next += 1
-        let chg = is_changed(changed, path.clone())
-        let t = if chg {
-            changed_todo(changed, path.clone())
-        } else {
-            let got: Option<Place> = at_of.get_cloned(path.clone())
-            let .Some(p) = got else { fail Stop { why: "the frame of $path is not in syntax.index" } }
-            let frame = read_frame(fd, p, path.clone())?
-            let s = try { said(frame.view_of())? } catch {
-                grafel.wire.Corrupt { .. } => fail Stop { why: "a frame does not read: $path" },
+    loop {
+        let before = used.len()
+        while w.next < w.order.len() {
+            let path = w.order[w.next].clone()
+            w.next += 1
+            let chg = is_changed(changed, path.clone())
+            let frame: Vec<u8> = if chg {
+                if ways.by_import {
+                    let got: Option<Place> = at_of.get_cloned(path.clone())
+                    let .Some(p) = got else { fail Stop { why: "the frame of $path is not in syntax.index" } }
+                    read_frame(fd, p, path.clone())?
+                } else {
+                    []
+                }
+            } else {
+                let got: Option<Place> = at_of.get_cloned(path.clone())
+                let .Some(p) = got else { fail Stop { why: "the frame of $path is not in syntax.index" } }
+                read_frame(fd, p, path.clone())?
             }
-            todo_of(s)
+            let t = if chg {
+                changed_todo(changed, path.clone())
+            } else {
+                let s = try { said(frame.view_of())? } catch {
+                    grafel.wire.Corrupt { .. } => fail Stop { why: "a frame does not read: $path" },
+                }
+                todo_of(s)
+            }
+            if chg { expand(q, lang.clone(), false, mut w, mut seen, quoted_todo(changed, path.clone()))? }
+            if ways.by_import {
+                import_step(q, lang.clone(), fd, at_of, path, chg, t, ways, frame.view_of(), paths, mut used, mut w)?
+            } else {
+                expand(q, lang.clone(), ways.by_package, mut w, mut seen, t)?
+            }
         }
-        if chg { expand(q, lang.clone(), false, mut w, mut seen, quoted_todo(changed, path.clone()))? }
-        if ways.by_import {
-            import_step(q, lang.clone(), fd, at_of.clone(), path, chg, t, ways, mut w)?
-        } else {
-            expand(q, lang.clone(), ways.by_package, mut w, mut seen, t)?
-        }
+        if used.len() == before { break }
+        w.next = 0
     }
 }
 
 /// With `by_import`, the neighbours of a changed file all belong to the world; those of another file only when they
-/// declare a word of its signature or pass names on. Types a file declares are the types of the world.
-priv fn import_step(q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>, path: str, chg: bool, t: Todo, ways: Ways, mut w: Walk)
+/// declare a word of its signature or pass names on. Re-exported files belong too, filtered by changed names.
+priv fn import_step(q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>, path: str, chg: bool, t: Todo, ways: Ways,
+    frame: [u8], paths: grafel.languages.WorldPaths, mut used: Set<str>, mut w: Walk)
     needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     let decls = declared(q, path.clone(), lang.clone())?
     for i in 0..decls.len() {
@@ -169,8 +219,49 @@ priv fn import_step(q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>
     let nbrs = imports_of(q, path.clone(), lang.clone())?
     for i in 0..nbrs.len() {
         let n = nbrs[i].clone()
-        let keep = chg || declares_one_of(q, n.clone(), lang.clone(), t.words.view_of())? || passes_names(fd, at_of.clone(), n.clone())?
+        let keep = chg || declares_one_of(q, n.clone(), lang.clone(), t.words.view_of())?
+            || passes_names(fd, at_of, n.clone(), lang.clone(), used, w.unknown.contains(n.clone()))?
         if keep { add(mut w, n)? }
+    }
+    if frame.len() > 0 {
+        let imports = grafel.languages.world_passes_imports(lang.clone(), path.clone())
+        let passed = try { grafel.world.passes(frame, imports)? } catch {
+            grafel.wire.Corrupt { .. } => fail Stop { why: "a frame does not read: $path" },
+        }
+        let unknown = w.unknown.contains(path.clone())
+        let take: Vec<Pass> = []
+        let loose: u64 = 0
+        for i in 0..passed.len() {
+            let ps = passed[i].clone()
+            let named = used.contains(ps.name.clone())
+                || (ps.orig != "" && ps.orig != "*" && used.contains(ps.orig.clone()))
+            if ps.name == "*" || unknown || named {
+                if ps.name == "*" || unknown { loose += 1 }
+                take.push(ps)
+            }
+        }
+        if loose > MAX_PASSES { fail Stop { why: "$path passes on $loose modules whose names are not known" } }
+        for i in 0..take.len() {
+            let ps = take[i].clone()
+            if ps.name != "*" && !unknown && ps.orig != "" && ps.orig != "*" { let _ = used.insert(ps.orig.clone()) }
+            if grafel.languages.world_module(path.clone(), ps.module.clone(), paths) is .Some(target) {
+                if unknown { let _ = w.unknown.insert(target.clone()) }
+                add(mut w, target)?
+            }
+            if grafel.languages.world_submodule(path.clone(), ps.module.clone(), ps.orig.clone(), paths) is .Some(target) {
+                if unknown { let _ = w.unknown.insert(target.clone()) }
+                add(mut w, target)?
+            }
+        }
+        // A package's implicit submodules are reached as attributes without an import row.
+        if grafel.languages.world_implicit_submodules(lang.clone(), path.clone()) {
+            for x in used.items_view() {
+                if grafel.languages.world_submodule(path.clone(), ".", x.clone(), paths) is .Some(target) {
+                    if unknown { let _ = w.unknown.insert(target.clone()) }
+                    add(mut w, target)?
+                }
+            }
+        }
     }
     if chg && ways.importers {
         for p in importers_of(q, path, lang)? { add(mut w, p.clone())? }
@@ -221,11 +312,19 @@ priv fn declares_one_of(q: Queries, path: str, lang: str, words: [str]) -> bool 
     false
 }
 
-/// True when the file has an `E` row with a module: it passes names on, so its frame is read.
-priv fn passes_names(fd: std.os.Fd, at_of: Map<str, Place>, path: str) -> bool needs { std.sys.Fs } fails { Stop, std.sys.IoError, grafel.wire.Corrupt } {
+/// True when the file passes a name on that the walk uses, or a whole module on, so its frame is read.
+priv fn passes_names(fd: std.os.Fd, at_of: Map<str, Place>, path: str, lang: str, used: Set<str>, unknown: bool) -> bool
+    needs { std.sys.Fs } fails { Stop, std.sys.IoError, grafel.wire.Corrupt } {
     let got: Option<Place> = at_of.get_cloned(path.clone())
     let .Some(p) = got else { fail Stop { why: "the frame of $path is not in syntax.index" } }
-    grafel.world.reexports(read_frame(fd, p, path)?.view_of())?
+    let imports = grafel.languages.world_passes_imports(lang, path.clone())
+    let ps = grafel.world.passes(read_frame(fd, p, path)?.view_of(), imports)?
+    for i in 0..ps.len() {
+        let x = ps[i].clone()
+        if x.name == "*" || unknown || used.contains(x.name.clone())
+            || (x.orig != "" && x.orig != "*" && used.contains(x.orig.clone())) { return true }
+    }
+    false
 }
 
 /// The names, packages and imports of the changed files with this path: old and new frame together.

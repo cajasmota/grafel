@@ -12,6 +12,60 @@ pub fn world_ways(lang: str) -> Option<grafel.world.Ways> {
     }
 }
 
+/// The module resolver of a language for the small world's re-export walk.
+pub enum WorldPaths {
+    Python(grafel.resolve.python.WorldPaths),
+    TypeScript(grafel.resolve.typescript.WorldPaths),
+    None,
+}
+
+/// Builds the resolver once from the language's files, in `paths` order.
+pub fn world_paths(lang: str, dir: str, move paths: Vec<str>) -> WorldPaths needs { std.sys.Fs } fails { grafel.world.Stop } {
+    match lang {
+        "python" => WorldPaths.Python(grafel.resolve.python.world_paths(move paths)),
+        "typescript" => {
+            let raw = try {
+                std.sys.Fs.read("$dir/src.path")?
+            } catch {
+                std.sys.IoError { .. } => fail grafel.world.Stop { why: "the TypeScript root does not read" },
+            }
+            let root = std.text.from_utf8_lossy(raw.view_of()).trim().clone()
+            WorldPaths.TypeScript(grafel.resolve.typescript.world_paths(root, move paths))
+        }
+        _ => fail grafel.world.Stop { why: "no module resolver for $lang" },
+    }
+}
+
+/// The project file a module written in `from` names, for the small world's re-export walk.
+pub fn world_module(from: str, module: str, paths: WorldPaths) -> Option<str> {
+    match paths {
+        .Python(p) => grafel.resolve.python.world_module(from, module, p),
+        .TypeScript(t) => grafel.resolve.typescript.world_module(from, module, t),
+        .None => .None,
+    }
+}
+
+/// The submodule a named pass can also name, when the language's resolver has that rule.
+pub fn world_submodule(from: str, module: str, name: str, paths: WorldPaths) -> Option<str> {
+    match paths {
+        .Python(p) => grafel.resolve.python.world_submodule(from, module, name, p),
+        .TypeScript(_) => .None,
+        .None => .None,
+    }
+}
+
+/// True when the imports of this file pass names on from their modules (any Python file).
+pub fn world_passes_imports(lang: str, path: str) -> bool {
+    let _ = path
+    lang == "python"
+}
+
+/// True when a plain module import binds the whole module (TypeScript `import * as x` and `require`).
+pub fn world_wild_import(lang: str) -> bool { lang == "typescript" }
+
+/// True when the implicit submodules of a package are reached by attributes without an import.
+pub fn world_implicit_submodules(lang: str, path: str) -> bool { lang == "python" && path.ends_with("__init__.py") }
+
 /// Whether the linker of a language is started by its own branch and not by `resolve_run`.
 pub fn world_own(lang: str) -> bool { lang == "csharp" }
 

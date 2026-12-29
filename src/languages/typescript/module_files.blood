@@ -1,31 +1,52 @@
 /// Finds the project file a TypeScript module specifier names.
 namespace grafel.resolve.typescript
 
+pub fn join_path(dir: str, spec: str) -> str { grafel.types.join_path(dir, spec) }
+
+pub fn dir_of(path: str) -> str {
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' { return path[0..i].clone() }
+    }
+    "."
+}
+
 /// The name of a path without its JavaScript ending: `a.js` is `a`, so `./a.js` finds `a.ts` as well as `a.js`.
-fn without_js_ending(p: str) -> str {
+pub fn without_js_ending(p: str) -> str {
     for e in [".mjs", ".cjs", ".jsx", ".js"] {
         if p.ends_with(e) { return p[0..p.len() - e.len()].clone() }
     }
     p.clone()
 }
 
+/// Adds a file path, and its usual lower-case ending when that is free, to `by_path`.
+pub fn put_path(mut by_path: Map<str, u32>, path: str, fi: u32) {
+    let _ = by_path.insert(path.clone(), fi)
+    let bytes = std.bytes.of_str(path.clone())
+    let dot = bytes.len()
+    while dot > 0 && bytes[dot - 1] != '.' { dot -= 1 }
+    let usual = "${path[0..dot]}${grafel.syntax.ascii_lower(path[dot..path.len()])}"
+    if usual != path && by_path.get_cloned(usual.clone()) is .None { let _ = by_path.insert(usual, fi) }
+}
+
 /// The file a project path names, or NONE. The files tried, in order: `a.ts`, `a.tsx`, `a.js`, `a.jsx`, then
 /// `a/index` with the same endings; the path as it is last. A file of any ending is one module.
-fn file_at(r: R, p: str) -> u32 {
+pub fn file_at(by_path: Map<str, u32>, p: str) -> u32 {
     let base = without_js_ending(p)
     for ext in [".ts", ".tsx", ".vue"] {
-        if r.p.by_path.get_cloned("$base$ext") is .Some(f) { return f }
+        if by_path.get_cloned("$base$ext") is .Some(f) { return f }
     }
     for ext in [".web.tsx", ".native.tsx", ".ios.tsx", ".android.tsx"] {
-        if r.p.by_path.get_cloned("$base$ext") is .Some(f) { return f }
+        if by_path.get_cloned("$base$ext") is .Some(f) { return f }
     }
     for ext in [".js", ".jsx"] {
-        if r.p.by_path.get_cloned("$base$ext") is .Some(f) { return f }
+        if by_path.get_cloned("$base$ext") is .Some(f) { return f }
     }
     for ext in [".ts", ".tsx", ".vue", ".web.tsx", ".native.tsx", ".ios.tsx", ".android.tsx", ".js", ".jsx"] {
-        if r.p.by_path.get_cloned("$base/index$ext") is .Some(f) { return f }
+        if by_path.get_cloned("$base/index$ext") is .Some(f) { return f }
     }
-    r.p.by_path.get_cloned(p) ?? grafel.types.NONE
+    by_path.get_cloned(p) ?? grafel.types.NONE
 }
 
 fn pattern_rest(pat: str, spec: str) -> Option<str> {
@@ -41,14 +62,14 @@ fn pattern_rest(pat: str, spec: str) -> Option<str> {
     }
 }
 
-fn through_paths(r: R, cfg: TsConfig, spec: str) -> u32 {
+pub fn through_paths(by_path: Map<str, u32>, cfg: TsConfig, spec: str) -> u32 {
     for i in 0..cfg.paths.len() {
         let pat = cfg.paths[i].pattern.clone()
         match pattern_rest(pat, spec.clone()) {
             .Some(rest) => {
                 for k in 0..cfg.paths[i].targets.len() {
                     let target = cfg.paths[i].targets[k].clone()
-                    let f = file_at(r, target.replace("*", rest.clone()))
+                    let f = file_at(by_path, target.replace("*", rest.clone()))
                     if f != grafel.types.NONE { return f }
                 }
             }
@@ -56,6 +77,77 @@ fn through_paths(r: R, cfg: TsConfig, spec: str) -> u32 {
         }
     }
     grafel.types.NONE
+}
+
+/// Turns an import path into a project file, or NONE for a library. A relative import is relative to the importing
+/// file; another is tried through the paths, then the baseUrl, of the nearest tsconfig.json above it, then as it is.
+pub fn module_file_at(from_path: str, spec: str, by_path: Map<str, u32>, root: str, tsconfigs: Map<str, TsConfig>) -> u32 {
+    let path = from_path
+    if spec.starts_with(".") {
+        return file_at(by_path, join_path(dir_of(path), spec))
+    }
+    let d = grafel.files.parent(path)
+    loop {
+        let key = if d == "" { "tsconfig.json" } else { "$d/tsconfig.json" }
+        if tsconfigs.get_cloned(key) is .Some(cfg) {
+            let hit = through_paths(by_path, cfg, spec.clone())
+            if hit != grafel.types.NONE { return hit }
+            match cfg.base.clone() {
+                .Some(b) => {
+                    let f = file_at(by_path, join_path(b, spec.clone()))
+                    if f != grafel.types.NONE { return f }
+                }
+                .None => {}
+            }
+            break
+        }
+        if d == "" { break }
+        d = grafel.files.parent(d)
+    }
+    file_at(by_path, spec)
+}
+
+/// Reads the tsconfig.json above each file (and its parents) once, keyed by path from the root.
+pub fn load_tsconfigs(root: str, by_path: Map<str, u32>) -> Map<str, TsConfig> needs { std.sys.Fs } {
+    let seen: Map<str, bool> = []
+    let out: Map<str, TsConfig> = []
+    for p in by_path.keys_view() {
+        let d = grafel.files.parent(p.clone())
+        loop {
+            if seen.contains(d.clone()) { break }
+            seen.insert(d.clone(), true)
+            let key = if d == "" { "tsconfig.json" } else { "$d/tsconfig.json" }
+            match read_config(root.clone(), key.clone(), 0) {
+                .Some(cfg) => out.insert(key.clone(), cfg),
+                .None => {}
+            }
+            if d == "" { break }
+            d = grafel.files.parent(d)
+        }
+    }
+    out
+}
+
+pub struct WorldPaths {
+    pub by_path: Map<str, u32>,
+    pub paths: Vec<str>,
+    pub root: str,
+    pub tsconfigs: Map<str, TsConfig>,
+}
+
+pub fn world_paths(root: str, move paths: Vec<str>) -> WorldPaths needs { std.sys.Fs } {
+    let by_path: Map<str, u32> = Map.new()
+    for i in 0..paths.len() {
+        put_path(mut by_path, paths[i].clone(), i.to_u32())
+    }
+    let tsconfigs = load_tsconfigs(root.clone(), by_path)
+    WorldPaths { by_path, paths, root: root.clone(), tsconfigs }
+}
+
+pub fn world_module(from: str, spec: str, wp: WorldPaths) -> Option<str> {
+    let f = module_file_at(from, spec, wp.by_path, wp.root, wp.tsconfigs)
+    if f == grafel.types.NONE { return .None }
+    .Some(wp.paths[f.to_u64()].clone())
 }
 
 /// A name re-exported by a project file from a module outside the project: its module and original name.
@@ -80,27 +172,5 @@ fn external_export_of(r: R, fi: u32, name: str, depth: u32) -> Option<(str, str)
 }
 
 fn module_file(r: R, from: u32, spec: str) -> u32 {
-    let path = r.p.files[from.to_u64()].path.clone()
-    if spec.starts_with(".") {
-        return file_at(r, join_path(dir_of(path), spec))
-    }
-    let d = grafel.files.parent(path)
-    loop {
-        let key = if d == "" { "tsconfig.json" } else { "$d/tsconfig.json" }
-        if r.tsconfigs.get_cloned(key) is .Some(cfg) {
-            let hit = through_paths(r, cfg, spec.clone())
-            if hit != grafel.types.NONE { return hit }
-            match cfg.base.clone() {
-                .Some(b) => {
-                    let f = file_at(r, join_path(b, spec.clone()))
-                    if f != grafel.types.NONE { return f }
-                }
-                .None => {}
-            }
-            break
-        }
-        if d == "" { break }
-        d = grafel.files.parent(d)
-    }
-    file_at(r, spec.clone())
+    module_file_at(r.p.files[from.to_u64()].path.clone(), spec, r.p.by_path, r.root, r.tsconfigs)
 }

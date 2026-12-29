@@ -1,0 +1,69 @@
+/// One resolver of Python module names: the full link and the small world both ask it.
+namespace grafel.resolve.python
+
+pub fn dir_of(p: str) -> str {
+    let i = p.len()
+    while i > 0 {
+        i -= 1
+        if p.byte(i) == '/' { return grafel.types.join_path(p[0..i].clone(), "") }
+    }
+    "."
+}
+
+pub fn file_at_in(by_path: Map<str, u32>, base: str, p: str) -> u32 {
+    let b = grafel.types.join_path(base, p)
+    if by_path.get_cloned("$b.py") is .Some(f) { return f }
+    if by_path.get_cloned(grafel.types.join_path(b, "__init__.py")) is .Some(f) { return f }
+    grafel.types.NONE
+}
+
+pub fn module_file_at(from_path: str, from_fi: u32, spec: str, by_path: Map<str, u32>) -> u32 {
+    let dir = dir_of(from_path)
+    let rel: u64 = 0
+    while rel < spec.len() && spec.byte(rel) == '.' { rel += 1 }
+    let tail = spec[rel..spec.len()].clone()
+    let p = tail.replace(".", "/")
+    if rel > 0 {
+        while rel > 1 {
+            dir = dir_of(dir)
+            rel -= 1
+        }
+        return file_at_in(by_path, dir, p)
+    }
+    loop {
+        let f = file_at_in(by_path, dir.clone(), p.clone())
+        if f != grafel.types.NONE && f != from_fi { return f }
+        if dir == "." || dir == "/" { return grafel.types.NONE }
+        dir = dir_of(dir)
+    }
+}
+
+pub struct WorldPaths {
+    pub by_path: Map<str, u32>,
+    pub paths: Vec<str>,
+}
+
+pub fn world_paths(move paths: Vec<str>) -> WorldPaths {
+    let by_path: Map<str, u32> = Map.new()
+    for i in 0..paths.len() {
+        let _ = by_path.insert(paths[i].clone(), i.to_u32())
+    }
+    WorldPaths { by_path, paths }
+}
+
+pub fn world_module(from: str, spec: str, wp: WorldPaths) -> Option<str> {
+    let fi = wp.by_path.get_cloned(from.clone()) ?? grafel.types.NONE
+    let f = module_file_at(from, fi, spec, wp.by_path)
+    if f == grafel.types.NONE { return .None }
+    .Some(wp.paths[f.to_u64()].clone())
+}
+
+/// The submodule a pass names as well as its module: `from . import client` also names `.client`.
+pub fn world_submodule(from: str, base: str, name: str, wp: WorldPaths) -> Option<str> {
+    if name == "" || name == "*" { return .None }
+    let b = if base.ends_with(".") { base[0..base.len() - 1].clone() } else { base.clone() }
+    let fi = wp.by_path.get_cloned(from.clone()) ?? grafel.types.NONE
+    let f = module_file_at(from, fi, "$b.$name", wp.by_path)
+    if f == grafel.types.NONE { return .None }
+    .Some(wp.paths[f.to_u64()].clone())
+}
