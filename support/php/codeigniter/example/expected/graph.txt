@@ -12,6 +12,11 @@ LegacyPhotoModel -EXTENDS-> outside ext:CodeIgniter\Model  :3
 LegacyPhotoModel -MAPS_TO-> photos  :3
 MissingModel -EXTENDS-> outside ext:CodeIgniter\Model  :7
 MissingModel.php -IMPORTS-> outside ext:CodeIgniter\Model  :5
+NestedCalls.nullable -CALLS-> ChildRepo.save  :35
+NestedCalls.run -CALLS-> ChildRepo.save  :28
+NestedCalls.run -CALLS-> UserRepository.save  :29
+NestedCalls.run -CALLS-> outside ?save  :30
+NestedCalls.typedVariants -CALLS-> outside ?save  :39
 Orders.deleteOrder -CALLS-> outside ?delete  :23
 Orders.deleteOrder -WRITES-> orders  :23
 Orders.index -READS-> orders  :8
@@ -43,10 +48,12 @@ Routes.php -IMPORTS-> Users  :5
 Routes.php -IMPORTS-> Zebra  :6
 Tags.index -IMPLEMENTS-> http:GET:/tags  :29
 Tags.show -IMPLEMENTS-> http:GET:/tags/{id}  :29
+UserActions.createOnly -CALLS-> outside ?save  :49
 UserActions.createOnly -CREATES-> MissingModel  :46
 UserActions.createOnly -CREATES-> UserModel  :45
 UserActions.createOnly -CREATES-> outside ?GhostModel  :48
 UserActions.dynamic -CREATES-> UserModel  :40
+UserActions.lookalike -CALLS-> outside ?save  :33
 UserActions.lookalike -CREATES-> Fake  :31
 UserActions.php -IMPORTS-> Fake  :5
 UserActions.php -IMPORTS-> MissingModel  :6
@@ -55,6 +62,7 @@ UserActions.readOne -CREATES-> UserModel  :11
 UserActions.readOne -READS-> users  :12
 UserActions.staticRead -READS-> users  :27
 UserActions.writeMany -CALLS-> outside ?delete  :23
+UserActions.writeMany -CALLS-> outside ?save  :20
 UserActions.writeMany -CALLS-> outside ?update  :22
 UserActions.writeMany -CREATES-> UserModel  :19
 UserActions.writeMany -WRITES-> users  :20
@@ -140,6 +148,7 @@ endpoint http:PUT:/posts/{id}  app/Config/Routes.php:33  [codeigniter-resource]
 endpoint http:PUT:/rctrl/{id}  app/Config/Routes.php:36  [codeigniter-resource]
 endpoint http:PUT:/users/{id}  app/Config/Routes.php:11  [codeigniter-route]
 endpoint http:PUT:/zebras/{id}  app/Config/Routes.php:40  [codeigniter-resource]
+fact ChildRepo.save return-type = void
 fact Files.view return-type = void
 fact Health.check return-type = void
 fact ItemController.create return-type = void
@@ -147,6 +156,9 @@ fact ItemController.delete return-type = void
 fact ItemController.index return-type = void
 fact ItemController.show return-type = void
 fact ItemController.update return-type = void
+fact NestedCalls.nullable return-type = void
+fact NestedCalls.run return-type = void
+fact NestedCalls.typedVariants return-type = void
 fact Orders.deleteOrder calls left out = 2
 fact Orders.deleteOrder return-type = void
 fact Orders.index calls left out = 3
@@ -190,12 +202,13 @@ fact Routes.php calls left out = 28
 fact Tags.create return-type = void
 fact Tags.index return-type = void
 fact Tags.show return-type = void
-fact UserActions.createOnly calls left out = 2
+fact UserActions.createOnly calls left out = 1
 fact UserActions.dynamic calls left out = 1
-fact UserActions.lookalike calls left out = 4
+fact UserActions.lookalike calls left out = 2
 fact UserActions.readOne calls left out = 4
 fact UserActions.staticRead calls left out = 1
-fact UserActions.writeMany calls left out = 2
+fact UserActions.writeMany calls left out = 1
+fact UserRepository.save return-type = void
 fact Users.create return-type = void
 fact Users.delete return-type = void
 fact Users.hash return-type = void
@@ -211,8 +224,16 @@ fact Zebra.update return-type = void
 field EmptyModel.table: -  :8
 field Fake.table: -  :6
 field LegacyPhotoModel.table: -  :4
+field NestedCalls.repo: UserRepository  :25
 field PhotoModel.table: -  :6
+field ServiceHolder.repo: UserRepository  :21
 field UserModel.table: -  :8
+field UserRepository.child: ChildRepo  :10
+field UserRepository.external: \stdClass  :14
+field UserRepository.intersection: ChildRepo&Other  :13
+field UserRepository.noType: -  :15
+field UserRepository.nullable: ?ChildRepo  :11
+field UserRepository.union: ChildRepo|\stdClass  :12
 file EmptyModel.php  -:0  [App\Models]
 file Fake.php  -:0  [App\Models]
 file Files.php  -:0  [App\Controllers]
@@ -220,6 +241,7 @@ file Health.php  -:0  [App\Controllers]
 file ItemController.php  -:0  [App\Controllers]
 file LegacyPhotoModel.php  -:0
 file MissingModel.php  -:0  [App\Models]
+file NestedCalls.php  -:0  [App\Controllers]
 file Orders.php  -:0  [App\Controllers]
 file Other.php  -:0  [Config]
 file PhotoModel.php  -:0  [App\Models]
@@ -232,6 +254,7 @@ file UserActions.php  -:0  [App\Controllers]
 file UserModel.php  -:0  [App\Models]
 file Users.php  -:0  [App\Controllers]
 file Zebra.php  -:0  [App\Controllers\Api]
+function ChildRepo.save  app/Controllers/NestedCalls.php:6
 function Files.view  app/Controllers/Files.php:6
 function Health.check  app/Controllers/Health.php:6
 function ItemController.create  app/Controllers/ItemController.php:8
@@ -239,6 +262,9 @@ function ItemController.delete  app/Controllers/ItemController.php:10
 function ItemController.index  app/Controllers/ItemController.php:6
 function ItemController.show  app/Controllers/ItemController.php:7
 function ItemController.update  app/Controllers/ItemController.php:9
+function NestedCalls.nullable  app/Controllers/NestedCalls.php:34
+function NestedCalls.run  app/Controllers/NestedCalls.php:27  [ServiceHolder]
+function NestedCalls.typedVariants  app/Controllers/NestedCalls.php:38
 function Orders.deleteOrder  app/Controllers/Orders.php:21
 function Orders.index  app/Controllers/Orders.php:6
 function Orders.lookup  app/Controllers/Orders.php:30
@@ -278,6 +304,7 @@ function UserActions.lookalike  app/Controllers/UserActions.php:30
 function UserActions.readOne  app/Controllers/UserActions.php:10
 function UserActions.staticRead  app/Controllers/UserActions.php:26
 function UserActions.writeMany  app/Controllers/UserActions.php:18
+function UserRepository.save  app/Controllers/NestedCalls.php:17
 function Users.create  app/Controllers/Users.php:7
 function Users.delete  app/Controllers/Users.php:10
 function Users.hash  app/Controllers/Users.php:12
@@ -294,6 +321,7 @@ table orders  -:8  [codeigniter-query-builder-reads]
 table photos  -:3  [codeigniter-model]
 table typed_orders  -:27  [codeigniter-query-builder-reads]
 table users  -:7  [codeigniter-model]
+type ChildRepo  app/Controllers/NestedCalls.php:5
 type EmptyModel  app/Models/EmptyModel.php:7
 type Fake  app/Models/Fake.php:5
 type Files  app/Controllers/Files.php:5
@@ -301,13 +329,16 @@ type Health  app/Controllers/Health.php:5
 type ItemController  app/Controllers/ItemController.php:5
 type LegacyPhotoModel  app/Models/LegacyPhotoModel.php:3
 type MissingModel  app/Models/MissingModel.php:7
+type NestedCalls  app/Controllers/NestedCalls.php:24
 type Orders  app/Controllers/Orders.php:5
 type PhotoModel  app/Models/PhotoModel.php:5
 type Photos  app/Controllers/Photos.php:5
 type Posts  app/Controllers/Posts.php:5
 type Rctrl  app/Controllers/Rctrl.php:5
+type ServiceHolder  app/Controllers/NestedCalls.php:20
 type Tags  app/Controllers/Tags.php:5
 type UserActions  app/Controllers/UserActions.php:9
 type UserModel  app/Models/UserModel.php:7
+type UserRepository  app/Controllers/NestedCalls.php:9
 type Users  app/Controllers/Users.php:5
 type Zebra  app/Controllers/Api/Zebra.php:5

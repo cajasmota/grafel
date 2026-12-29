@@ -1,0 +1,76 @@
+namespace grafel.resolve.php
+
+priv fn clean_type(raw: str) -> str {
+    let s = raw.trim().clone()
+    if s.len() > 0 && s.byte(0) == '?' { s = s[1..s.len()].trim().clone() }
+    if s.contains("|") || s.contains("&") || s.contains(" ") || s.contains("(") || s.contains(")") ||
+        s.contains("[") || s.contains("]") || s.contains(",") { return "" }
+    s
+}
+
+priv fn prop_type(raw: str, imports: Map<str, str>, ns: str, types: [Ty], owner: u32) -> str {
+    let t = clean_type(raw)
+    if t == "" { return "" }
+    if t == "self" || t == "static" {
+        for ty in types { if ty.node == owner { return ty.full.clone() } }
+        return ""
+    }
+    resolve_name(t, imports, ns)
+}
+
+priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, ns: str, decl: Decl)
+    -> Option<u32> fails { grafel.wire.Corrupt } {
+    if recv.len() == 0 { return .None }
+    if recv[0] == 't' {
+        let t = owner_type(types, pos)
+        if t == NONE { return .None }
+        return .Some(t)
+    }
+    if recv[0] == 'v' {
+        let vp = grafel.wire.split(recv)?
+        if vp.len() == 0 { return .None }
+        let vname = text(recv[vp.at(0).from..vp.at(0).to].to_vec())
+        let ty = clean_type(local_type(vars, vname, pos))
+        if ty == "self" || ty == "static" {
+            let t = owner_type(types, pos)
+            if t == NONE { return .None }
+            return .Some(t)
+        }
+        if ty != "" {
+            let full_ty = resolve_name(ty, imports, ns)
+            return decl.by_full.get_cloned(full_ty)
+        }
+    }
+    if recv[0] == 'P' {
+        let p = grafel.wire.split(recv)?
+        if p.len() < 2 { return .None }
+        let i0 = p.at(0)
+        let i1 = p.at(1)
+        let base = recv[i0.from..i0.to]
+        let prop = text(recv[i1.from..i1.to].to_vec())
+        let owner: u32 = match receiver_type(base, pos, types, vars, imports, ns, decl)? {
+            .Some(t) => t,
+            .None => return .None,
+        }
+        let full = match prop_type_of(decl, owner, prop) {
+            .Some(f) => f,
+            .None => return .None,
+        }
+        return decl.by_full.get_cloned(full)
+    }
+    .None
+}
+
+priv fn prop_type_of(decl: Decl, owner: u32, prop: str) -> Option<str> {
+    let seen: Map<u32, bool> = []
+    let cur = owner
+    while !seen.contains(cur) {
+        seen.insert(cur, true)
+        if decl.prop_types.get_cloned((cur, prop.clone())) is .Some(v) { return .Some(v) }
+        let bs = decl.bases.get_cloned(cur) ?? []
+        cur = if bs.len() == 0 { NONE } else { decl.by_full.get_cloned(bs[0].clone()) ?? NONE }
+        if cur == NONE { return .None }
+    }
+    .None
+}
+

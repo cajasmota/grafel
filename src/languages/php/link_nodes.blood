@@ -19,7 +19,7 @@ priv struct Decl {
     kinds: Map<u32, str>
     bases: Map<u32, Vec<str>>
     props: Map<(u32, str), str>
-    field_types: Map<(u32, str), str>
+    prop_types: Map<(u32, str), str>
     order: Vec<u32>
 }
 
@@ -165,8 +165,8 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let type_kinds: Map<u32, str> = []
     let type_bases: Map<u32, Vec<str>> = []
     let prop_values: Map<(u32, str), str> = []
+    let prop_types: Map<(u32, str), str> = []
     let type_order: Vec<u32> = []
-    let field_types: Map<(u32, str), str> = []
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let at: u64 = 0
@@ -276,16 +276,18 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 if owner == NONE { continue }
                 let nm = text(x.a.clone())
                 if nm == "" { continue }
-                let raw_ty = text(x.b.clone())
-                if raw_ty != "" && !field_types.contains((owner, nm.clone())) {
-                    field_types.insert((owner, nm.clone()), raw_ty)
-                }
                 let name = grafel.lean.Facts.str(mut f, nm.clone())
-                let typ = grafel.lean.Facts.str(mut f, text(x.b.clone()))
+                let raw_typ = text(x.b.clone())
+                let typ = grafel.lean.Facts.str(mut f, raw_typ.clone())
                 let key = owner.to_u64() * 4294967296 + name.to_u64()
                 if !fields.contains(key) {
                     fields.insert(key, true)
                     grafel.lean.Facts.field(mut f, owner, name, typ, x.l)
+                }
+                let ns = namespace_at(spans.view_of(), x.s)
+                let pfull = prop_type(raw_typ, imports, ns, types.view_of(), owner)
+                if pfull != "" && !prop_types.contains((owner, nm.clone())) {
+                    prop_types.insert((owner, nm.clone()), pfull)
                 }
                 if type_kind(types.view_of(), owner) == "enum" {
                     let val = text(x.c.clone())
@@ -377,7 +379,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
         }
     }
     Decl { by_full, methods, fns, type_at, fn_at, names: type_names, lines: type_lines, kinds: type_kinds,
-        bases: type_bases, props: prop_values, field_types, order: type_order }
+        bases: type_bases, props: prop_values, prop_types, order: type_order }
 }
 
 priv fn tail_of(s: str) -> str {
@@ -469,13 +471,6 @@ priv fn local_type(vars: [Local], name: str, pos: u32) -> str {
     typ
 }
 
-priv fn clean_type(raw: str) -> str {
-    let s = raw.trim().clone()
-    if s.len() > 0 && s.byte(0) == '?' { s = s[1..s.len()].trim().clone() }
-    if s.contains("|") || s.contains("&") || s.contains(" ") || s.contains("(") || s.contains(")") ||
-        s.contains("[") || s.contains("]") || s.contains(",") { return "" }
-    s
-}
 
 priv fn unresolved_call(mut f: grafel.lean.Facts, from: u32, line: u32, name: str, mut unk: grafel.lean.Unknowns, mut st: Stats) {
     if grafel.lean.Unknowns.take(mut unk, from, name.clone()) {
@@ -484,44 +479,6 @@ priv fn unresolved_call(mut f: grafel.lean.Facts, from: u32, line: u32, name: st
     }
 }
 
-priv fn class_of_type(raw: str, owner: u32, imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> {
-    let ty = clean_type(raw)
-    if ty == "" { return .None }
-    if ty == "self" || ty == "static" {
-        if owner == NONE { return .None }
-        return .Some(owner)
-    }
-    decl.by_full.get_cloned(resolve_name(ty, imports, ns))
-}
-
-priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, ns: str, decl: Decl)
-    -> Option<u32> fails { grafel.wire.Corrupt } {
-    if recv.len() == 0 { return .None }
-    if recv[0] == 't' {
-        let t = owner_type(types, pos)
-        if t == NONE { return .None }
-        return .Some(t)
-    }
-    if recv[0] == 'v' {
-        let vp = grafel.wire.split(recv)?
-        if vp.len() == 0 { return .None }
-        let vname = text(recv[vp.at(0).from..vp.at(0).to].to_vec())
-        let owner = owner_type(types, pos)
-        return class_of_type(local_type(vars, vname, pos), owner, imports, ns, decl)
-    }
-    if recv[0] == 'P' {
-        let pp = grafel.wire.split(recv)?
-        if pp.len() < 2 { return .None }
-        let base = recv[pp.at(0).from..pp.at(0).to].clone()
-        if base.len() != 1 || base[0] != 't' { return .None }
-        let owner = owner_type(types, pos)
-        if owner == NONE { return .None }
-        let member = text(recv[pp.at(1).from..pp.at(1).to].to_vec())
-        let raw = decl.field_types.get_cloned((owner, member)) ?? ""
-        return class_of_type(raw, owner, imports, ns, decl)
-    }
-    .None
-}
 
 priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
     imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], mut unk: grafel.lean.Unknowns, mut st: Stats,
