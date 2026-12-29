@@ -41,3 +41,19 @@ class NestedCalls {
         $this->repo->external->save();
     }
 }
+
+class ChainNode {
+    public function next(): ChainNode {
+        return $this;
+    }
+
+    public function save(): void {}
+}
+
+class ChainCalls {
+    private ChainNode $node;
+
+    public function run(): void {
+        $this->node->next()->next()->next()->next()->next()->next()->next()->next()->next()->next()->save();
+    }
+}

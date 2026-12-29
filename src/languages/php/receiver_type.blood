@@ -30,6 +30,8 @@ pub fn function_node(raw_name: str, imports: Map<str, str>, fn_imports: Map<str,
 
 priv enum CoalesceSide { Unknown, Invalid, Known(u32) }
 
+priv enum Recv { Unknown, NoProject, Project(u32) }
+
 /// The newest variable row visible at pos: before it for an expression on a right side, at it for a call.
 priv fn var_row(vars: [Local], name: str, pos: u32, before: bool) -> Option<u64> {
     let found = false
@@ -74,195 +76,261 @@ priv fn var_side(vname: str, pos: u32, types: [Ty], vars: [Local], imports: Map<
 }
 
 /// The project type a method's declared return type names, resolved at its call site.
-priv fn method_return(decl: Decl, method_node: u32, receiver: u32) -> Option<u32> {
-    if decl.method_static.contains(method_node) { return .Some(receiver) }
-    let target: u32 = match decl.returns.get_cloned(method_node) {
-        .Some(full) => match decl.by_full.get_cloned(full) {
-            .Some(t) => t,
-            .None => return .None,
-        },
-        .None => return .None,
+priv fn method_return(decl: Decl, method_node: u32, receiver: u32) -> Recv {
+    if decl.method_static.contains(method_node) { return .Project(receiver) }
+    let full = match decl.returns.get_cloned(method_node) {
+        .Some(f) => f,
+        .None => return if decl.return_written.contains(method_node) { .NoProject } else { .Unknown },
     }
     if decl.method_self.contains(method_node) {
-        match decl.kinds.get_cloned(target) {
-            .Some(k) => if k == "trait" { return trait_single_class(decl, target) },
+        match decl.by_full.get_cloned(full.clone()) {
+            .Some(target) => match decl.kinds.get_cloned(target) {
+                .Some(k) => if k == "trait" {
+                    return match trait_single_class(decl, target) {
+                        .Some(c) => .Project(c),
+                        .None => .NoProject,
+                    }
+                },
+                .None => {},
+            },
             .None => {},
         }
     }
-    .Some(target)
+    match decl.by_full.get_cloned(full) {
+        .Some(t) => .Project(t),
+        .None => .NoProject,
+    }
 }
 
-priv fn method_return_type(decl: Decl, cls: u32, method: str) -> Option<u32> {
+priv fn method_return_type(decl: Decl, cls: u32, method: str) -> Recv {
     let target: u32 = match find_method(decl, cls, method) {
         .One(t) => t,
-        .Many => return .None,
-        .Missing => return .None,
-        .None => return .None,
+        .Many => return .NoProject,
+        .Missing => return .Unknown,
+        .None => return .Unknown,
     }
     method_return(decl, target, cls)
 }
 
 priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl)
     -> Option<u32> fails { grafel.wire.Corrupt } {
-    receiver_type_at(recv, pos, types, vars, imports, fn_imports, ns, decl, 0, 0)?
+    match receiver_type_at(recv, pos, types, vars, imports, fn_imports, ns, decl, 0, 0)? {
+        .Project(t) => .Some(t),
+        .Unknown => .None,
+        .NoProject => .None,
+    }
 }
 
 priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64, match_depth: u64)
-    -> Option<u32> fails { grafel.wire.Corrupt } {
-    if recv.len() == 0 || match_depth > 16 { return .None }
+    -> Recv fails { grafel.wire.Corrupt } {
+    if recv.len() == 0 || match_depth > 16 { return .Unknown }
     if recv[0] == 'L' {
-        if depth > 12 { return .None }
+        if depth > 16 { return .Unknown }
         let lp = grafel.wire.split(recv)?
-        if lp.len() < 1 { return .None }
+        if lp.len() < 1 { return .Unknown }
         let i0 = lp.at(0)
         return receiver_type_at(recv[i0.from..i0.to], pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
     }
     if recv[0] == 't' {
         let t = owner_type(types, pos)
-        if t == NONE { return .None }
-        return .Some(t)
+        if t == NONE { return .Unknown }
+        return .Project(t)
     }
     if recv[0] == 'v' {
         let vp = grafel.wire.split(recv)?
-        if vp.len() == 0 { return .None }
+        if vp.len() == 0 { return .Unknown }
         let vname = text(recv[vp.at(0).from..vp.at(0).to].to_vec())
-        match var_side(vname.clone(), pos, types, vars, imports, ns, decl) {
-            .Known(t) => return .Some(t),
-            .Invalid => return .None,
-            .Unknown => {},
+        let idx_opt = var_row(vars, vname, pos, false)
+        let raw_ty = match idx_opt {
+            .Some(i) => vars[i].typ.trim().clone(),
+            .None => "",
         }
-        let idx = match var_row(vars, vname, pos, false) {
+        let ty = clean_type(raw_ty.clone())
+        let low = grafel.syntax.ascii_lower(ty.clone())
+        if low == "self" || low == "static" {
+            let t = owner_type(types, pos)
+            if t == NONE { return .NoProject }
+            return .Project(t)
+        }
+        if ty != "" {
+            let full_ty = resolve_name(ty, imports, ns)
+            match decl.by_full.get_cloned(full_ty) {
+                .Some(t) => return .Project(t),
+                .None => return .NoProject,
+            }
+        }
+        if raw_ty.len() > 0 { return .NoProject }
+        let idx = match idx_opt {
             .Some(i) => i,
-            .None => return .None,
+            .None => return .Unknown,
         }
         let v = vars[idx]
         let expr = v.expr.clone()
-        if expr.len() == 0 { return .None }
+        if expr.len() == 0 { return .Unknown }
         let epos = if v.s > 0 { v.s - 1 } else { 0 }
-        if expr[0] == 'j' {
+        let tag = expr[0]
+        if tag == 'j' {
             return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)?
         }
-        if expr[0] == 'z' {
+        if tag == 'z' {
             return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)?
         }
-        if depth > 0 || expr[0] == 'L' {
-            if depth > 12 { return .None }
+        if tag == 'E' || tag == 'L' || depth > 0 {
+            if depth > 16 { return .Unknown }
             return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
         }
+        return .Unknown
     }
     if recv[0] == 'j' {
         let mp = grafel.wire.split(recv)?
-        if mp.len() == 0 { return .None }
+        if mp.len() == 0 { return .Unknown }
         let found: Option<u32> = .None
         for i in 0..mp.len() {
             let part = recv[mp.at(i).from..mp.at(i).to]
-            let t = match receiver_type_at(part, pos, types, vars, imports, fn_imports, ns, decl, depth, match_depth + 1)? {
-                .Some(t) => t,
-                .None => return .None,
-            }
-            if found is .Some(prev) {
-                if prev != t { return .None }
-            } else {
-                found = .Some(t)
+            match receiver_type_at(part, pos, types, vars, imports, fn_imports, ns, decl, depth, match_depth + 1)? {
+                .Project(t) => {
+                    if found is .Some(prev) {
+                        if prev != t { return .NoProject }
+                    } else {
+                        found = .Some(t)
+                    }
+                },
+                .NoProject => return .NoProject,
+                .Unknown => return .Unknown,
             }
         }
-        return found
+        match found {
+            .Some(t) => return .Project(t),
+            .None => return .Unknown,
+        }
     }
     if recv[0] == 'z' {
-        match coalesce_result(recv, pos, types, vars, imports, fn_imports, ns, decl, 0, match_depth)? {
-            .Known(t) => return .Some(t),
-            .Unknown => return .None,
-            .Invalid => return .None,
+        return match coalesce_result(recv, pos, types, vars, imports, fn_imports, ns, decl, 0, match_depth)? {
+            .Known(t) => .Project(t),
+            .Unknown => .Unknown,
+            .Invalid => .NoProject,
+        }
+    }
+    if recv[0] == 'E' {
+        if depth > 8 { return .Unknown }
+        let ep = grafel.wire.split(recv)?
+        if ep.len() < 2 { return .Unknown }
+        let left = recv[ep.at(0).from..ep.at(0).to]
+        let right = recv[ep.at(1).from..ep.at(1).to]
+        let lt = receiver_type_at(left, pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
+        let rt = receiver_type_at(right, pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
+        match lt {
+            .Project(a) => match rt {
+                .Project(b) => if a == b { return .Project(a) } else { return .NoProject },
+                .Unknown => return .Project(a),
+                .NoProject => return .Project(a),
+            },
+            .NoProject => return .NoProject,
+            .Unknown => return rt,
         }
     }
     if recv[0] == 'M' {
         let mp = grafel.wire.split(recv)?
-        if mp.len() < 2 { return .None }
+        if mp.len() < 2 { return .Unknown }
         let base = recv[mp.at(0).from..mp.at(0).to]
         let method = text(recv[mp.at(1).from..mp.at(1).to].to_vec())
         let owner: u32 = match receiver_type_at(base, pos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)? {
-            .Some(t) => t,
-            .None => return .None,
+            .Project(t) => t,
+            .NoProject => return .NoProject,
+            .Unknown => return .Unknown,
         }
         match find_method(decl, owner, method) {
             .One(method_node) => return method_return(decl, method_node, owner),
-            .Many => return .None,
-            .Missing => return .None,
-            .None => return .None,
+            .Many => return .NoProject,
+            .Missing => return .Unknown,
+            .None => return .Unknown,
         }
     }
     if recv[0] == 'K' {
         let kp = grafel.wire.split(recv)?
-        if kp.len() < 2 { return .None }
+        if kp.len() < 2 { return .Unknown }
         let raw_scope = text(recv[kp.at(0).from..kp.at(0).to].to_vec())
         let method = text(recv[kp.at(1).from..kp.at(1).to].to_vec())
         if grafel.syntax.ascii_lower(raw_scope.clone()) == "parent" {
             let base: u32 = match parent_base(types, pos, decl) {
                 .Some(b) => b,
-                .None => return .None,
+                .None => return .Unknown,
             }
             let owner: u32 = match parent_owner(types, pos, decl) {
                 .Some(o) => o,
-                .None => return .None,
+                .None => return .Unknown,
             }
             match method_in_chain(decl, base, method) {
                 .Some(method_node) => return method_return(decl, method_node, owner),
-                .None => return .None,
+                .None => return .Unknown,
             }
         }
         let cls: u32 = match class_node(raw_scope, pos, imports, ns, types, decl) {
             .Some(c) => c,
-            .None => return .None,
+            .None => return .Unknown,
         }
         return method_return_type(decl, cls, method)
     }
     if recv[0] == 'F' {
         let fp = grafel.wire.split(recv)?
-        if fp.len() < 1 { return .None }
+        if fp.len() < 1 { return .Unknown }
         let raw = text(recv[fp.at(0).from..fp.at(0).to].to_vec())
         match function_node(raw, imports, fn_imports, ns, decl) {
             .Some(t) => match decl.returns.get_cloned(t) {
-                .Some(full) => return decl.by_full.get_cloned(full),
-                .None => return .None,
+                .Some(full) => match decl.by_full.get_cloned(full) {
+                    .Some(r) => return .Project(r),
+                    .None => return .NoProject,
+                },
+                .None => return if decl.return_written.contains(t) { .NoProject } else { .Unknown },
             },
-            .None => return .None,
+            .None => return .Unknown,
         }
     }
     if recv[0] == 'p' {
         let pp = grafel.wire.split(recv)?
-        if pp.len() < 2 { return .None }
+        if pp.len() < 2 { return .Unknown }
         let raw_scope = text(recv[pp.at(0).from..pp.at(0).to].to_vec())
         let member = text(recv[pp.at(1).from..pp.at(1).to].to_vec())
         let cls: u32 = match class_node(raw_scope, pos, imports, ns, types, decl) {
             .Some(c) => c,
-            .None => return .None,
+            .None => return .Unknown,
         }
-        return static_property_type(decl, cls, member)
+        match static_property_type(decl, cls, member) {
+            .Some(t) => return .Project(t),
+            .None => return .Unknown,
+        }
     }
     if recv[0] == 'N' {
         let np = grafel.wire.split(recv)?
-        if np.len() < 1 { return .None }
+        if np.len() < 1 { return .Unknown }
         let raw = text(recv[np.at(0).from..np.at(0).to].to_vec())
-        return class_node(raw, pos, imports, ns, types, decl)
+        match class_node(raw, pos, imports, ns, types, decl) {
+            .Some(c) => return .Project(c),
+            .None => return .Unknown,
+        }
     }
     if recv[0] == 'P' {
         let p = grafel.wire.split(recv)?
-        if p.len() < 2 { return .None }
+        if p.len() < 2 { return .Unknown }
         let i0 = p.at(0)
         let i1 = p.at(1)
         let base = recv[i0.from..i0.to]
         let prop = text(recv[i1.from..i1.to].to_vec())
         let owner: u32 = match receiver_type_at(base, pos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)? {
-            .Some(t) => t,
-            .None => return .None,
+            .Project(t) => t,
+            .NoProject => return .NoProject,
+            .Unknown => return .Unknown,
         }
         let full = match prop_type_of(decl, owner, prop) {
             .Some(f) => f,
-            .None => return .None,
+            .None => return .Unknown,
         }
-        return decl.by_full.get_cloned(full)
+        match decl.by_full.get_cloned(full) {
+            .Some(t) => return .Project(t),
+            .None => return .NoProject,
+        }
     }
-    .None
+    .Unknown
 }
 
 priv fn coalesce_result(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64, match_depth: u64)
@@ -319,8 +387,9 @@ priv fn coalesce_side(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: Ma
     }
     if tag == 'F' || tag == 'P' {
         match receiver_type_at(e, pos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)? {
-            .Some(t) => return .Known(t),
-            .None => return .Invalid,
+            .Project(t) => return .Known(t),
+            .Unknown => return .Unknown,
+            .NoProject => return .Invalid,
         }
     }
     .Invalid

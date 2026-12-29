@@ -28,6 +28,7 @@ priv struct Decl {
     prop_types: Map<(u32, str), str>
     static_props: Map<(u32, str), str>
     returns: Map<u32, str>
+    return_written: Map<u32, bool>
     method_static: Map<u32, bool>
     method_self: Map<u32, bool>
     order: Vec<u32>
@@ -171,6 +172,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let prop_types: Map<(u32, str), str> = []
     let static_props: Map<(u32, str), str> = []
     let returns: Map<u32, str> = []
+    let return_written: Map<u32, bool> = []
     let method_static: Map<u32, bool> = []
     let method_self: Map<u32, bool> = []
     let type_order: Vec<u32> = []
@@ -255,6 +257,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 let ret = text(x.b.clone())
                 if ret != "" {
                     add_fact(mut facts, node, "return-type", ret.clone())
+                    return_written.insert(node, true)
                     let ty = clean_type(ret.clone())
                     if ty != "" {
                         let ns = namespace_at(spans.view_of(), x.s)
@@ -481,7 +484,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     }
     (Decl { by_full, methods, method_returns, method_owner, fns, type_at, fn_at, names: type_names, lines: type_lines, kinds: type_kinds,
         bases: type_bases, trait_users, traits: type_traits, trait_rules, trait_aliases,
-        props: prop_values, prop_types, static_props, returns, method_static, method_self, order: type_order }, entities)
+        props: prop_values, prop_types, static_props, returns, return_written, method_static, method_self, order: type_order }, entities)
 }
 
 priv fn tail_of(s: str) -> str {

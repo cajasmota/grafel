@@ -37,7 +37,7 @@ priv struct Ids {
     const_declaration: u32
     const_element: u32
     enum_case: u32
-    binary_expression: u32
+    binary_expression: u32, conditional_expression: u32
     parenthesized_expression: u32
     match_expression: u32, match_conditional_expression: u32, match_default_expression: u32
     member_call_expression: u32
@@ -132,7 +132,7 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         const_declaration: p.kind_id("const_declaration")?,
         const_element: p.kind_id("const_element")?,
         enum_case: p.kind_id("enum_case")?,
-        binary_expression: p.kind_id("binary_expression")?,
+        binary_expression: p.kind_id("binary_expression")?, conditional_expression: p.kind_id("conditional_expression")?,
         parenthesized_expression: p.kind_id("parenthesized_expression")?,
         match_expression: p.kind_id("match_expression")?, match_conditional_expression: p.kind_id("match_conditional_expression")?, match_default_expression: p.kind_id("match_default_expression")?,
         member_call_expression: p.kind_id("member_call_expression")?,
