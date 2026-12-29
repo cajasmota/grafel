@@ -1,35 +1,50 @@
 EmptyModel -EXTENDS-> outside ext:CodeIgniter\Model  :7
 EmptyModel.php -IMPORTS-> outside ext:CodeIgniter\Model  :5
+Files.view -IMPLEMENTS-> http:GET:/files/{path}  :13
+Health.check -IMPLEMENTS-> http:GET:/health  :16
 LegacyPhotoModel -EXTENDS-> outside ext:CodeIgniter\Model  :3
 LegacyPhotoModel -MAPS_TO-> photos  :3
 MissingModel -EXTENDS-> outside ext:CodeIgniter\Model  :7
 MissingModel.php -IMPORTS-> outside ext:CodeIgniter\Model  :5
 PhotoModel -EXTENDS-> outside ext:CodeIgniter\Model  :5
 PhotoModel -MAPS_TO-> photos  :5
-Routes.php -CALLS-> outside ?delete  :10
-Routes.php -CALLS-> outside ?patch  :11
+Posts.one -IMPLEMENTS-> http:GET:/posts/{segment}  :14
+Routes.php -CALLS-> outside ?delete  :11
+Routes.php -CALLS-> outside ?patch  :12
 Routes.php -IMPORTS-> Users  :5
 UserModel -EXTENDS-> outside ext:CodeIgniter\Model  :7
 UserModel -MAPS_TO-> users  :7
 UserModel.php -IMPORTS-> outside ext:CodeIgniter\Model  :5
 Users.create -IMPLEMENTS-> http:POST:/users  :8
-Users.delete -IMPLEMENTS-> http:DELETE:/users/{id}  :10
+Users.delete -IMPLEMENTS-> http:DELETE:/users/{id}  :11
+Users.hash -IMPLEMENTS-> http:GET:/hashes/{hash}  :15
 Users.index -IMPLEMENTS-> http:GET:/users  :7
-Users.patch -IMPLEMENTS-> http:PATCH:/users/{id}  :11
-Users.update -IMPLEMENTS-> http:PUT:/users/{id}  :9
-endpoint http:DELETE:/users/{id}  app/Config/Routes.php:10  [codeigniter-route]
-endpoint http:GET:/missing  app/Config/Routes.php:13  [codeigniter-route]
+Users.patch -IMPLEMENTS-> http:PATCH:/users/{id}  :12
+Users.show -IMPLEMENTS-> http:GET:/users/{id}  :9
+Users.update -IMPLEMENTS-> http:PUT:/users/{id}  :10
+endpoint http:DELETE:/users/{id}  app/Config/Routes.php:11  [codeigniter-route]
+endpoint http:GET:/files/{path}  app/Config/Routes.php:13  [codeigniter-route]
+endpoint http:GET:/hashes/{hash}  app/Config/Routes.php:15  [codeigniter-route]
+endpoint http:GET:/health  app/Config/Routes.php:16  [codeigniter-route]
+endpoint http:GET:/missing  app/Config/Routes.php:21  [codeigniter-route]
+endpoint http:GET:/posts/{segment}  app/Config/Routes.php:14  [codeigniter-route]
 endpoint http:GET:/users  app/Config/Routes.php:7  [codeigniter-route]
-endpoint http:PATCH:/users/{id}  app/Config/Routes.php:11  [codeigniter-route]
-endpoint http:POST:/unknown  app/Config/Routes.php:14  [codeigniter-route]
+endpoint http:GET:/users/{id}  app/Config/Routes.php:9  [codeigniter-route]
+endpoint http:PATCH:/users/{id}  app/Config/Routes.php:12  [codeigniter-route]
+endpoint http:POST:/unknown  app/Config/Routes.php:22  [codeigniter-route]
 endpoint http:POST:/users  app/Config/Routes.php:8  [codeigniter-route]
-endpoint http:PUT:/users/{id}  app/Config/Routes.php:9  [codeigniter-route]
+endpoint http:PUT:/users/{id}  app/Config/Routes.php:10  [codeigniter-route]
+fact Files.view return-type = void
+fact Health.check return-type = void
 fact Other.php calls left out = 1
-fact Routes.php calls left out = 9
+fact Posts.one return-type = void
+fact Routes.php calls left out = 15
 fact Users.create return-type = void
 fact Users.delete return-type = void
+fact Users.hash return-type = void
 fact Users.index return-type = void
 fact Users.patch return-type = void
+fact Users.show return-type = void
 fact Users.update return-type = void
 field EmptyModel.table: -  :8
 field Fake.table: -  :6
@@ -38,24 +53,35 @@ field PhotoModel.table: -  :6
 field UserModel.table: -  :8
 file EmptyModel.php  -:0  [App\Models]
 file Fake.php  -:0  [App\Models]
+file Files.php  -:0  [App\Controllers]
+file Health.php  -:0  [App\Controllers]
 file LegacyPhotoModel.php  -:0
 file MissingModel.php  -:0  [App\Models]
 file Other.php  -:0  [Config]
 file PhotoModel.php  -:0  [App\Models]
+file Posts.php  -:0  [App\Controllers]
 file Routes.php  -:0  [Config]
 file UserModel.php  -:0  [App\Models]
 file Users.php  -:0  [App\Controllers]
+function Files.view  app/Controllers/Files.php:6
+function Health.check  app/Controllers/Health.php:6
+function Posts.one  app/Controllers/Posts.php:6
 function Users.create  app/Controllers/Users.php:7
-function Users.delete  app/Controllers/Users.php:9
+function Users.delete  app/Controllers/Users.php:10
+function Users.hash  app/Controllers/Users.php:12
 function Users.index  app/Controllers/Users.php:6
-function Users.patch  app/Controllers/Users.php:10
-function Users.update  app/Controllers/Users.php:8
+function Users.patch  app/Controllers/Users.php:11
+function Users.show  app/Controllers/Users.php:8
+function Users.update  app/Controllers/Users.php:9
 table photos  -:3  [codeigniter-model]
 table users  -:7  [codeigniter-model]
 type EmptyModel  app/Models/EmptyModel.php:7
 type Fake  app/Models/Fake.php:5
+type Files  app/Controllers/Files.php:5
+type Health  app/Controllers/Health.php:5
 type LegacyPhotoModel  app/Models/LegacyPhotoModel.php:3
 type MissingModel  app/Models/MissingModel.php:7
 type PhotoModel  app/Models/PhotoModel.php:5
+type Posts  app/Controllers/Posts.php:5
 type UserModel  app/Models/UserModel.php:7
 type Users  app/Controllers/Users.php:5

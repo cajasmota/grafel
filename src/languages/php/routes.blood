@@ -474,7 +474,7 @@ priv fn dest_member(controller: str, method: str, decl: Decl) -> Option<u32> {
     }
 }
 
-priv fn route_path(raw: str) -> str {
+priv fn route_path(raw: str) -> Option<str> {
     let s = raw.trim().clone()
     let o = std.bytes.Bytes.new()
     let i: u64 = 0
@@ -484,11 +484,19 @@ priv fn route_path(raw: str) -> str {
             while j < s.len() && s.byte(j) != ')' { j += 1 }
             if j < s.len() {
                 let name = s[i + 2..j].clone()
-                if name == "num" || name == "any" || name == "segment" || name == "hash" {
+                if name == "num" {
                     o.push_str("{id}")
-                    i = j + 1
-                    continue
+                } else if name == "any" {
+                    o.push_str("{path}")
+                } else if name == "segment" {
+                    o.push_str("{segment}")
+                } else if name == "hash" {
+                    o.push_str("{hash}")
+                } else {
+                    return .None
                 }
+                i = j + 1
+                continue
             }
         }
         o.push_byte(s.byte(i))
@@ -500,8 +508,8 @@ priv fn route_path(raw: str) -> str {
     while from < to && x.byte(from) == '/' { from += 1 }
     while to > from && x.byte(to - 1) == '/' { to -= 1 }
     let y = x[from..to].clone()
-    if y == "" { return "/" }
-    "/$y"
+    if y == "" { return .Some("/") }
+    .Some("/$y")
 }
 
 priv fn routes_receiver(x: grafel.wire.Row) -> bool fails { grafel.wire.Corrupt } {
@@ -682,7 +690,7 @@ pub fn emit_member_route(mut f: grafel.lean.Facts, x: grafel.wire.Row, fid: u32,
             .None => "",
         }
         if raw_path == "" { continue }
-        let path = route_path(raw_path)
+        let .Some(path) = route_path(raw_path) else { continue }
         let verb = verb_of(rule)
         let hi = arg_index(rule, "handler", 1)
         let handler: Option<(str, str)> = match arg_of(args.view_of(), hi) {
