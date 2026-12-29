@@ -15,6 +15,11 @@ endpoint http:POST:/users  app/Config/Routes.php:8  [codeigniter-route]
 endpoint http:PUT:/users/{id}  app/Config/Routes.php:9  [codeigniter-route]
 fact Other.php calls left out = 1
 fact Routes.php calls left out = 9
+fact Users.create return-type = void
+fact Users.delete return-type = void
+fact Users.index return-type = void
+fact Users.patch return-type = void
+fact Users.update return-type = void
 file Other.php  -:0  [Config]
 file Routes.php  -:0  [Config]
 file Users.php  -:0  [App\Controllers]

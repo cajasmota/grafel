@@ -16,6 +16,8 @@ priv struct Decl {
     fn_at: Map<(u32, u32, u32), u32>
 }
 
+priv struct Rel { owner: u32, full: str, line: u32, kind: u8 }
+
 /// Repository, folders and files. Returns their nodes in syntax.facts order.
 priv struct FileNodes { paths: Vec<str>, nodes: Vec<u32> }
 
@@ -77,6 +79,34 @@ priv fn declare_files(dir: str, infos: [ModuleInfo], mut f: grafel.lean.Facts) -
 
 priv fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
 
+
+priv fn add_fact(mut facts: Map<(u32, str), Vec<str>>, node: u32, key: str, val: str) {
+    let k = (node, key.clone())
+    if !facts.modify(k, { v => if !v.contains(val.clone()) { v.push(val.clone()) } }) {
+        facts.insert((node, key.clone()), [val.clone()])
+    }
+}
+
+priv fn put_facts(mut f: grafel.lean.Facts, facts: Map<(u32, str), Vec<str>>) {
+    for k in facts.keys_view() {
+        let vals = facts.get_cloned(k.clone()) ?? []
+        grafel.lean.Facts.node_fact(mut f, k.0, k.1.clone(), std.text.join(vals, ";"))
+    }
+}
+
+priv fn attribute_value(x: grafel.wire.Row) -> str fails { grafel.wire.Corrupt } {
+    let out = text(x.a.clone())
+    let pairs = grafel.extract.common.parse_note_args(x.b.clone())?
+    if pairs.len() == 0 { return out }
+    out = "$out("
+    for i in 0..pairs.len() {
+        if i > 0 { out = "$out, " }
+        if pairs[i].0 != "value" { out = "${out}${pairs[i].0}=" }
+        out = "${out}${text(pairs[i].1)}"
+    }
+    "$out)"
+}
+
 priv fn namespace_at(spans: [(u32, u32, str)], pos: u32) -> str {
     let i = spans.len()
     while i > 0 {
@@ -115,6 +145,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let fn_at: Map<(u32, u32, u32), u32> = []
     let fields: Map<u64, bool> = []
     let pending: Vec<(u32, str, u32)> = []
+    let rels: Vec<Rel> = []
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let at: u64 = 0
@@ -133,6 +164,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
         let types: Vec<Ty> = []
         let method_spans: Vec<(u32, u32, u32)> = []
         let sites: Map<u32, Vec<str>> = []
+        let facts: Map<(u32, str), Vec<str>> = []
         for i in 0..rows.len() {
             if rows[i].k != 'T' { continue }
             let x = rows[i]
@@ -155,7 +187,13 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             let node = grafel.lean.Facts.node(mut f, 3, form_of(text(x.b.clone())), owner, fid, name, NONE, x.l, length)
             if !by_full.contains(full.clone()) { by_full.insert(full.clone(), node) }
             if !type_at.contains((fid, x.s, x.e)) { type_at.insert((fid, x.s, x.e), node) }
+            let backing = text(x.c.clone())
+            if backing != "" { add_fact(mut facts, node, "enum-backing", backing) }
             types.push(Ty { s: x.s, e: x.e, node, full })
+        }
+        let imports: Map<str, str> = []
+        for i in 0..rows.len() {
+            if rows[i].k == 'I' { imports.insert(import_key(namespace_at(spans.view_of(), rows[i].s), text(rows[i].a.clone())), text(rows[i].b.clone())) }
         }
         for i in 0..rows.len() {
             let x = rows[i]
@@ -171,6 +209,8 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 let extra = if params == "" { NONE } else { grafel.lean.Facts.str(mut f, params) }
                 let length = if x.el >= x.l { x.el - x.l + 1 } else { 0 }
                 let node = grafel.lean.Facts.node(mut f, 4, form, owner_node, fid, name, extra, x.l, length)
+                let ret = text(x.b.clone())
+                if ret != "" { add_fact(mut facts, node, "return-type", ret) }
                 method_spans.push((x.s, x.e, node))
                 if !fn_at.contains((fid, x.s, x.e)) { fn_at.insert((fid, x.s, x.e), node) }
                 if in_type {
@@ -215,15 +255,54 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                     fields.insert(key, true)
                     grafel.lean.Facts.field(mut f, owner, name, typ, x.l)
                 }
+                let val = text(x.c.clone())
+                if val != "" {
+                    add_fact(mut facts, owner, "enum-case", "${text(x.a.clone())}=$val")
+                }
+            } else if x.k == 'X' || x.k == 'Y' {
+                let owner = owner_type(types.view_of(), x.s)
+                if owner != NONE {
+                    let raw = text(x.a.clone())
+                    let ns = namespace_at(spans.view_of(), x.s)
+                    let full_name = resolve_name(raw, imports, ns)
+                    if full_name != "" {
+                        let kind: u8 = if x.k == 'X' { 3 } else { 4 }
+                        rels.push(Rel { owner, full: full_name, line: x.l, kind })
+                    }
+                }
+            } else if x.k == 'U' {
+                let owner = owner_type(types.view_of(), x.s)
+                if owner != NONE {
+                    let nm = text(x.a.clone())
+                    if nm != "" { add_fact(mut facts, owner, "uses", nm) }
+                }
             } else if x.k == 'I' {
                 let module = text(x.b.clone())
                 if module != "" { pending.push((fid, module, x.l)) }
+            }
+        }
+        for i in 0..rows.len() {
+            let x = rows[i]
+            if x.k != 'A' { continue }
+            let from = owner_type(types.view_of(), x.s)
+            let k = method_spans.len()
+            while k > 0 {
+                k -= 1
+                if method_spans[k].0 <= x.s && x.e <= method_spans[k].1 {
+                    from = method_spans[k].2
+                    break
+                }
+            }
+            if from != NONE {
+                let val = attribute_value(x)?
+                add_fact(mut facts, from, "attribute", val)
             }
         }
         for k in sites.keys_view() {
             let vals = sites.get_cloned(k.clone()) ?? []
             grafel.lean.Facts.node_fact(mut f, k.clone(), "loose-comparison", std.text.join(vals, ";"))
         }
+        put_facts(mut f, facts)
         fi += 1
     }
     for imp in move pending {
@@ -239,6 +318,12 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                     },
                 }
             },
+        }
+    }
+    for rel in rels {
+        match by_full.get_cloned(rel.full.clone()) {
+            .Some(t) => grafel.extract.common.link_node(mut f, rel.owner, t, rel.kind, 2, rel.line),
+            .None => grafel.extract.common.link_outside(mut f, rel.owner, rel.kind, 4, rel.line, "ext:${rel.full}"),
         }
     }
     Decl { by_full, methods, fns, type_at, fn_at }
@@ -264,13 +349,18 @@ priv fn qualify(ns: str, raw: str) -> str {
 }
 
 /// A class or function name written in `raw`, as the full name with the namespace or import alias expanded.
+priv fn import_key(ns: str, name: str) -> str {
+    if ns == "" { return name.clone() }
+    "$ns\\$name"
+}
+
 priv fn resolve_name(raw: str, imports: Map<str, str>, ns: str) -> str {
     if raw == "" { return "" }
     if raw.byte(0) == '\\' { return raw[1..raw.len()].clone() }
     if raw.starts_with("namespace\\") { return qualify(ns, raw[10..raw.len()].clone()) }
     let cut = first_bs(raw)
     let head = raw[0..cut].clone()
-    if imports.get_cloned(head.clone()) is .Some(module) {
+    if imports.get_cloned(import_key(ns.clone(), head.clone())) is .Some(module) {
         if cut < raw.len() { return "$module${raw[cut..raw.len()]}" }
         return module
     }
@@ -349,7 +439,7 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
     if recv.len() == 0 {
         let full = resolve_name(raw_name.clone(), imports, ns)
         let target: Option<u32> = decl.fns.get_cloned(full)
-        if target is .None && raw_name.byte(0) != '\\' && !raw_name.contains("\\") && !imports.contains(raw_name.clone()) {
+        if target is .None && raw_name.byte(0) != '\\' && !raw_name.contains("\\") && !imports.contains(import_key(ns.clone(), raw_name.clone())) {
             target = decl.fns.get_cloned(raw_name.clone())
         }
         match target {
@@ -450,7 +540,7 @@ priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str
         }
         let imports: Map<str, str> = []
         for i in 0..rows.len() {
-            if rows[i].k == 'I' { imports.insert(text(rows[i].a.clone()), text(rows[i].b.clone())) }
+            if rows[i].k == 'I' { imports.insert(import_key(namespace_at(spans.view_of(), rows[i].s), text(rows[i].a.clone())), text(rows[i].b.clone())) }
         }
         let types: Vec<Ty> = []
         for i in 0..rows.len() {

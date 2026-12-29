@@ -11,6 +11,11 @@ endpoint http:GET:/users/{id}  routes/web.php:5  [laravel-route-get]
 endpoint http:PATCH:/users/{id}  routes/web.php:9  [laravel-route-patch]
 endpoint http:POST:/users  routes/web.php:6  [laravel-route-post]
 endpoint http:PUT:/users/{id}  routes/web.php:7  [laravel-route-put]
+fact UserController.destroy return-type = void
+fact UserController.edit return-type = void
+fact UserController.show return-type = void
+fact UserController.store return-type = void
+fact UserController.update return-type = void
 fact web.php calls left out = 10
 file UserController.php  -:0  [App\Http\Controllers]
 file web.php  -:0

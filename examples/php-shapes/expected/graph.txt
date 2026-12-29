@@ -1,3 +1,5 @@
+Cart -EXTENDS-> Base  :15
+Cart -IMPLEMENTS-> I  :15
 Cart.php -IMPORTS-> outside ext:App\Util\Money  :3
 Greeter.make -CALLS-> Greeter.__construct  :10
 Greeter.make -CREATES-> Greeter  :10
@@ -13,9 +15,29 @@ Runner.run -CALLS-> helper  :19
 Runner.run -CALLS-> outside ?helper  :17
 Runner.run -CREATES-> Greeter  :14
 Runner.run -CREATES-> outside ?Missing  :20
+fact Cart attribute = Route("/users");Tag("shop");Column;Id
+fact Cart uses = T;U
+fact Cart.save attribute = Handler;Logged;Input
+fact Cart.save return-type = ?Cart
+fact Cart.total return-type = int
+fact Greeter.hello return-type = void
+fact Greeter.make return-type = Greeter
+fact Kind enum-backing = string
+fact Kind enum-case = A="a";B="b"
+fact LegacyHelper.run return-type = string
+fact Other.hello return-type = void
+fact Runner.helper return-type = void
+fact Runner.run return-type = void
 fact broken.php syntax = errors
-field Cart.count: int  :9
-field Kind.A: -  :6
+fact greeting return-type = void
+fact helper return-type = void
+fact legacy_hook return-type = void
+fact legacy_install return-type = void
+fact legacy_theme return-type = void
+field Cart.count: int  :21
+field Cart.name: ?string  :19
+field Kind.A: string  :9
+field Kind.B: string  :10
 field LegacyHelper.name: string  :3
 file Cart.php  -:0  [App\Shop]
 file Greeter.php  -:0  [App\Services]
@@ -26,7 +48,9 @@ file legacy.install  -:0
 file legacy.module  -:0  [App\Legacy]
 file legacy.theme  -:0
 function Broken.oops  src/broken.php:3
-function Cart.total  src/Cart.php:10  [int]
+function Cart.noReturn  src/Cart.php:29  [int|string]
+function Cart.save  src/Cart.php:25  [int|string;?array]
+function Cart.total  src/Cart.php:22  [int]
 function Greeter.__construct  src/Greeter.php:5
 function Greeter.hello  src/Greeter.php:7
 function Greeter.make  src/Greeter.php:9
@@ -35,17 +59,19 @@ function Other.hello  src/Greeter.php:15
 function Runner.helper  src/Runner.php:9
 function Runner.run  src/Runner.php:11  [G]
 function greeting  src/Greeter.php:18
-function helper  src/Cart.php:14
+function helper  src/Cart.php:31
 function legacy_hook  src/legacy.module:4
 function legacy_install  src/legacy.install:2
 function legacy_theme  src/legacy.theme:2
 legacy.module -IMPORTS-> outside ext:App\Util\Other  :3
+type Base  src/Cart.php:7
 type Broken  src/broken.php:2
-type Cart  src/Cart.php:7
+type Cart  src/Cart.php:13
 type Greeter  src/Greeter.php:4
-type I  src/Cart.php:5
-type Kind  src/Cart.php:6
+type I  src/Cart.php:6
+type Kind  src/Cart.php:8
 type LegacyHelper  src/legacy.inc:2
 type Other  src/Greeter.php:14
 type Runner  src/Runner.php:8
 type T  src/Cart.php:4
+type U  src/Cart.php:5
