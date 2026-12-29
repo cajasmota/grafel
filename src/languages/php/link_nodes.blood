@@ -24,6 +24,7 @@ priv struct Decl {
     trait_aliases: Map<(u32, str), Vec<TraitAlias>>
     props: Map<(u32, str), str>
     prop_types: Map<(u32, str), str>
+    static_props: Map<(u32, str), str>
     order: Vec<u32>
 }
 
@@ -161,6 +162,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let trait_aliases: Map<(u32, str), Vec<TraitAlias>> = []
     let prop_values: Map<(u32, str), str> = []
     let prop_types: Map<(u32, str), str> = []
+    let static_props: Map<(u32, str), str> = []
     let type_order: Vec<u32> = []
     let entities: Map<str, EntityTable> = []
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
@@ -226,7 +228,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
         }
         for i in 0..rows.len() {
             let x = rows[i]
-            if x.k == 'F' || x.k == 'Q' { field_spans.insert((x.s, x.e), true) }
+            if x.k == 'F' || x.k == 'G' || x.k == 'Q' { field_spans.insert((x.s, x.e), true) }
             if x.k == 'M' { method_ranges.push((x.s, x.e)) }
             if x.k == 'M' {
                 let simple = text(x.a.clone())
@@ -274,7 +276,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                         sites.insert(owner, [site])
                     }
                 }
-            } else if x.k == 'F' || x.k == 'Q' {
+            } else if x.k == 'F' || x.k == 'G' || x.k == 'Q' {
                 let owner = owner_type(types.view_of(), x.s)
                 if owner == NONE { continue }
                 let nm = text(x.a.clone())
@@ -287,11 +289,15 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                     fields.insert(key, true)
                     grafel.lean.Facts.field(mut f, owner, name, typ, x.l)
                 }
-                if x.k == 'F' {
+                if x.k == 'F' || x.k == 'G' {
                     let ns = namespace_at(spans.view_of(), x.s)
                     let pfull = prop_type(raw_typ, imports, ns, types.view_of(), owner)
-                    if pfull != "" && !prop_types.contains((owner, nm.clone())) {
-                        prop_types.insert((owner, nm.clone()), pfull)
+                    if pfull != "" {
+                        if x.k == 'F' && !prop_types.contains((owner, nm.clone())) {
+                            prop_types.insert((owner, nm.clone()), pfull)
+                        } else if x.k == 'G' && !static_props.contains((owner, nm.clone())) {
+                            static_props.insert((owner, nm.clone()), pfull)
+                        }
                     }
                 }
                 if type_kind(types.view_of(), owner) == "enum" {
@@ -452,7 +458,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     }
     (Decl { by_full, methods, fns, type_at, fn_at, names: type_names, lines: type_lines, kinds: type_kinds,
         bases: type_bases, trait_users, traits: type_traits, trait_rules, trait_aliases,
-        props: prop_values, prop_types, order: type_order }, entities)
+        props: prop_values, prop_types, static_props, order: type_order }, entities)
 }
 
 priv fn tail_of(s: str) -> str {

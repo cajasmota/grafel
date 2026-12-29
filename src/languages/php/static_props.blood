@@ -1,0 +1,17 @@
+/// PHP static property recognition in declaration prefixes.
+namespace grafel.extract.php
+
+priv fn count_word(raw: [u8], word: [u8]) -> u64 {
+    let out: u64 = 0
+    let i: u64 = 0
+    while i + word.len() <= raw.len() {
+        let b = if i == 0 { 0 } else { raw[i - 1] }
+        let before_ok = !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_')
+        let after = i + word.len()
+        let a = if after >= raw.len() { 0 } else { raw[after] }
+        let after_ok = !((a >= 'a' && a <= 'z') || (a >= 'A' && a <= 'Z') || (a >= '0' && a <= '9') || a == '_')
+        if before_ok && after_ok && grafel.extract.common.bytes_eq(raw[i..after], word) { out += 1; i = after; continue }
+        i += 1
+    }
+    out
+}

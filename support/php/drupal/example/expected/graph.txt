@@ -83,7 +83,16 @@ ShopController.save -IMPLEMENTS-> http:GET:/shop/{id}/save  :7
 ShopController.save -IMPLEMENTS-> http:POST:/shop/{id}/save  :7
 ShopController.show -IMPLEMENTS-> http:GET:/shop/{id}  :2
 ShopForm -IMPLEMENTS-> http:GET:/shop/new  :12
+StaticPropChild -EXTENDS-> StaticPropHolder  :21
+StaticPropChild.run -CALLS-> Repo.save  :23
+StaticPropHolder.plain -CALLS-> outside ?save  :17
+StaticPropHolder.run -CALLS-> Repo.save  :13
 TraitUser -EXTENDS-> ParentBase  :76
+TypedStaticHolder -EXTENDS-> ExtraBase  :31
+TypedStaticHolder.instanceLookalike -CALLS-> outside ?save  :40
+TypedStaticHolder.selfType -CALLS-> ExtraBase.shared  :38
+TypedStaticHolder.staticType -CALLS-> ExtraBase.shared  :39
+TypedStaticHolder.unionLookalike -CALLS-> outside ?save  :41
 create_inherited_ctors -CALLS-> OverridingCtor.__construct  :20
 create_inherited_ctors -CALLS-> ParentCtor.__construct  :19
 create_inherited_ctors -CREATES-> ChildWithParentCtor  :19
@@ -107,6 +116,7 @@ fact BaseOwnAndTrait uses = BaseTrait
 fact BaseWithTrait uses = BaseTrait
 fact ChildTraitUser.run calls left out = 1
 fact EmptyTable attribute = ContentEntityType(id="empty", base_table="")
+fact ExtraBase.shared return-type = void
 fact ImportCalls.constLookalike calls left out = 1
 fact LeafChild.go calls left out = 1
 fact MissingTable attribute = ContentEntityType(id="missing")
@@ -115,10 +125,18 @@ fact PageVariant attribute = ContentEntityType(id="page_variant", base_table="pa
 fact ParentChild.__construct calls left out = 1
 fact Plain return-type = string
 fact PlainLookalike attribute = FieldType("string")
+fact Repo.save return-type = void
 fact SharedUserA uses = SharedParent
 fact SharedUserB uses = SharedParent
 fact ShopCart service = shop.cart
+fact StaticPropChild.run return-type = void
+fact StaticPropHolder.plain return-type = void
+fact StaticPropHolder.run return-type = void
 fact TraitUser uses = CallsParent
+fact TypedStaticHolder.instanceLookalike return-type = void
+fact TypedStaticHolder.selfType return-type = void
+fact TypedStaticHolder.staticType return-type = void
+fact TypedStaticHolder.unionLookalike return-type = void
 fact empty.module module = Empty
 fact format_text return-type = string
 fact shop.module module = Shop
@@ -135,6 +153,14 @@ field Page.plain: -  :17
 field Page.summary: -  :14
 field PlainLookalike.base_table: string  :9
 field PlainLookalike.wrong_field: -  :12
+field StaticPropHolder.plain: -  :10
+field StaticPropHolder.repo: Repo  :9
+field TypedStaticHolder.instance: Repo  :36
+field TypedStaticHolder.plain: -  :33
+field TypedStaticHolder.repo: Repo  :32
+field TypedStaticHolder.selfp: self  :34
+field TypedStaticHolder.staticp: static  :35
+field TypedStaticHolder.union: Repo|OtherRepo  :42
 file Article.php  -:0  [Drupal\shop\Entity]
 file AttrEntity.php  -:0  [Drupal\shop\Entity]
 file ConstId.php  -:0  [Drupal\shop\Entity]
@@ -152,6 +178,7 @@ file ServiceCalls.php  -:0  [Drupal\shop]
 file ShopCart.php  -:0  [Drupal\shop]
 file ShopController.php  -:0  [Drupal\shop]
 file ShopForm.php  -:0  [Drupal\shop]
+file StaticPropCalls.php  -:0  [Drupal\shop]
 file empty.module  -:0
 file helpers.inc  -:0
 file shop.module  -:0
@@ -179,6 +206,7 @@ function DatabaseLookalike.query  sites/all/modules/custom/shop/DataCalls.php:46
 function DrupalDemo.go  sites/all/modules/custom/shop/ServiceCalls.php:16
 function DrupalDemo.service  sites/all/modules/custom/shop/ServiceCalls.php:15
 function DrupalDemo.unknown  sites/all/modules/custom/shop/ServiceCalls.php:17
+function ExtraBase.shared  sites/all/modules/custom/shop/StaticPropCalls.php:28
 function GrandBase.__construct  sites/all/modules/custom/shop/ParentCalls.php:34
 function GrandBase.work  sites/all/modules/custom/shop/ParentCalls.php:35
 function ImportCalls.constLookalike  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:32
@@ -208,15 +236,23 @@ function ParentChild.staticSave  sites/all/modules/custom/shop/ParentCalls.php:2
 function ParentCtor.__construct  sites/all/modules/custom/shop/InheritedCtor.php:5
 function ParentExternal.run  sites/all/modules/custom/shop/ParentCalls.php:28
 function Plain  sites/all/modules/custom/shop/src/Helper/Functions.php:10
+function Repo.save  sites/all/modules/custom/shop/StaticPropCalls.php:5
 function ServiceCalls.run  sites/all/modules/custom/shop/ServiceCalls.php:5
 function SharedParent.viaShared  sites/all/modules/custom/shop/ParentCalls.php:81
 function ShopCart.add  sites/all/modules/custom/shop/ShopCart.php:5
 function ShopController.save  sites/all/modules/custom/shop/ShopController.php:6
 function ShopController.show  sites/all/modules/custom/shop/ShopController.php:5
 function ShopForm.buildForm  sites/all/modules/custom/shop/ShopForm.php:5
+function StaticPropChild.run  sites/all/modules/custom/shop/StaticPropCalls.php:22
+function StaticPropHolder.plain  sites/all/modules/custom/shop/StaticPropCalls.php:16
+function StaticPropHolder.run  sites/all/modules/custom/shop/StaticPropCalls.php:12
 function StorageLookalike.entityTypeManager  sites/all/modules/custom/shop/DataCalls.php:39
 function StorageLookalike.getStorage  sites/all/modules/custom/shop/DataCalls.php:40
 function StorageLookalike.load  sites/all/modules/custom/shop/DataCalls.php:41
+function TypedStaticHolder.instanceLookalike  sites/all/modules/custom/shop/StaticPropCalls.php:40
+function TypedStaticHolder.selfType  sites/all/modules/custom/shop/StaticPropCalls.php:38
+function TypedStaticHolder.staticType  sites/all/modules/custom/shop/StaticPropCalls.php:39
+function TypedStaticHolder.unionLookalike  sites/all/modules/custom/shop/StaticPropCalls.php:41
 function create_inherited_ctors  sites/all/modules/custom/shop/InheritedCtor.php:18
 function empty_debug  sites/all/modules/custom/empty/empty.module:2
 function format_text  sites/all/modules/custom/shop/src/Helper/Functions.php:4
@@ -252,6 +288,7 @@ type DataCalls  sites/all/modules/custom/shop/DataCalls.php:4
 type DatabaseLookalike  sites/all/modules/custom/shop/DataCalls.php:44
 type DrupalDemo  sites/all/modules/custom/shop/ServiceCalls.php:14
 type EmptyTable  sites/all/modules/custom/shop/src/Entity/EmptyTable.php:7
+type ExtraBase  sites/all/modules/custom/shop/StaticPropCalls.php:27
 type FalseDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:17
 type GrandBase  sites/all/modules/custom/shop/ParentCalls.php:33
 type ImportCalls  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:11
@@ -277,6 +314,7 @@ type ParentCtor  sites/all/modules/custom/shop/InheritedCtor.php:4
 type ParentExternal  sites/all/modules/custom/shop/ParentCalls.php:27
 type Plain  sites/all/modules/custom/shop/src/Helper/Functions.php:8
 type PlainLookalike  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:8
+type Repo  sites/all/modules/custom/shop/StaticPropCalls.php:4
 type ServiceCalls  sites/all/modules/custom/shop/ServiceCalls.php:4
 type SharedParent  sites/all/modules/custom/shop/ParentCalls.php:80
 type SharedUserA  sites/all/modules/custom/shop/ParentCalls.php:86
@@ -284,5 +322,8 @@ type SharedUserB  sites/all/modules/custom/shop/ParentCalls.php:90
 type ShopCart  sites/all/modules/custom/shop/ShopCart.php:4
 type ShopController  sites/all/modules/custom/shop/ShopController.php:4
 type ShopForm  sites/all/modules/custom/shop/ShopForm.php:4
+type StaticPropChild  sites/all/modules/custom/shop/StaticPropCalls.php:21
+type StaticPropHolder  sites/all/modules/custom/shop/StaticPropCalls.php:8
 type StorageLookalike  sites/all/modules/custom/shop/DataCalls.php:38
 type TraitUser  sites/all/modules/custom/shop/ParentCalls.php:76
+type TypedStaticHolder  sites/all/modules/custom/shop/StaticPropCalls.php:31

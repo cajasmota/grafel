@@ -43,6 +43,7 @@ priv struct Ids {
     member_access_expression: u32
     nullsafe_member_access_expression: u32
     scoped_call_expression: u32
+    scoped_property_access_expression: u32
     function_call_expression: u32
     object_creation_expression: u32
     anonymous_class: u32
@@ -133,6 +134,7 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         member_access_expression: p.kind_id("member_access_expression")?,
         nullsafe_member_access_expression: p.kind_id("nullsafe_member_access_expression")?,
         scoped_call_expression: p.kind_id("scoped_call_expression")?,
+        scoped_property_access_expression: p.kind_id("scoped_property_access_expression")?,
         function_call_expression: p.kind_id("function_call_expression")?,
         object_creation_expression: p.kind_id("object_creation_expression")?,
         anonymous_class: p.kind_id("anonymous_class")?,
@@ -464,10 +466,15 @@ priv fn emit_property(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
         emit_doc_annotations_span(t, src, n, t.start(c), t.end(c), mut out)
         let nm = variable_name(t, src, child_of_field(t, c, ids.f_name))
         if nm.len() == 0 { continue }
+        let prefix = src[t.start(n)..t.start(c)]
+        let statics = count_word(prefix, b"static")
+        let ptyp = typ.clone()
+        if ptyp.len() == 0 && statics >= 2 { ptyp = b"static" }
+        let k: u8 = if statics > 0 { 'G' } else { 'F' }
         let dv = child_of_field(t, c, ids.f_default_value)
         let init = std.bytes.Bytes.new()
         if dv != NONE { put_expr(ids, t, src, dv, mut init) }
-        out.push(grafel.extract.common.mk('F', t, c, nm, typ.clone(), init.into_vec()))
+        out.push(grafel.extract.common.mk(k, t, c, nm, ptyp, init.into_vec()))
     }
 }
 

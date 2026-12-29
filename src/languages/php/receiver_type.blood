@@ -41,6 +41,17 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
             return decl.by_full.get_cloned(full_ty)
         }
     }
+    if recv[0] == 'p' {
+        let pp = grafel.wire.split(recv)?
+        if pp.len() < 2 { return .None }
+        let raw_scope = text(recv[pp.at(0).from..pp.at(0).to].to_vec())
+        let member = text(recv[pp.at(1).from..pp.at(1).to].to_vec())
+        let cls: u32 = match class_node(raw_scope, pos, imports, ns, types, decl) {
+            .Some(c) => c,
+            .None => return .None,
+        }
+        return static_property_type(decl, cls, member)
+    }
     if recv[0] == 'P' {
         let p = grafel.wire.split(recv)?
         if p.len() < 2 { return .None }
@@ -132,3 +143,17 @@ priv fn trait_prop(decl: Decl, owner: u32, prop: str) -> PropPick {
     .None
 }
 
+priv fn static_property_type(decl: Decl, cls: u32, member: str) -> Option<u32> {
+    match decl.static_props.get_cloned((cls, member.clone())) {
+        .Some(f) => return decl.by_full.get_cloned(f),
+        .None => {},
+    }
+    for b in base_chain(decl, cls) {
+        if b.1 == NONE { continue }
+        match decl.static_props.get_cloned((b.1, member.clone())) {
+            .Some(f) => return decl.by_full.get_cloned(f),
+            .None => {},
+        }
+    }
+    .None
+}

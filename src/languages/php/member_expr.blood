@@ -38,6 +38,15 @@ pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8
         let args = emit_args(ids, t, src, n)
         return grafel.wire.op('K', [raw, nm, args])
     }
+    if k == ids.scoped_property_access_expression {
+        let scope = child_of_field(t, n, ids.f_scope)
+        let name_node = child_of_field(t, n, ids.f_name)
+        if scope == NONE || name_node == NONE || t.kind(name_node) != ids.variable_name { return grafel.wire.op('?', []) }
+        let raw = names_text(t, src, scope)
+        let nm = variable_name(t, src, name_node)
+        if raw.len() == 0 || nm.len() == 0 { return grafel.wire.op('?', []) }
+        return grafel.wire.op('p', [raw, nm])
+    }
     if k == ids.function_call_expression {
         let fn_node = child_of_field(t, n, ids.f_function)
         if fn_node == NONE { return grafel.wire.op('?', []) }
