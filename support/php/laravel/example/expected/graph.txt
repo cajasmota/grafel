@@ -42,6 +42,16 @@ UserController.show -IMPLEMENTS-> http:GET:/users/{id}  :10
 UserController.store -IMPLEMENTS-> http:POST:/users  :11
 UserController.store -IMPLEMENTS-> http:POST:/v1/orders  :37
 UserController.update -IMPLEMENTS-> http:PUT:/users/{id}  :12
+UserReader.activeCount -READS-> app_users  :25
+UserReader.activeQuery -READS-> app_users  :21
+UserReader.findStatic -READS-> app_users  :9
+UserReader.firstStatic -READS-> app_users  :17
+UserReader.fromInstance -READS-> app_users  :29
+UserReader.fromNew -CREATES-> User  :33
+UserReader.fromNew -READS-> app_users  :34
+UserReader.listAll -READS-> app_users  :13
+UserReader.php -IMPORTS-> Plain  :4
+UserReader.php -IMPORTS-> User  :5
 UserService.create -CREATES-> User  :8
 UserService.php -IMPORTS-> User  :4
 endpoint http:DELETE:/admin/v1/users/{id}  routes/web.php:44  [laravel-route-delete]
@@ -118,6 +128,24 @@ fact UserController.edit return-type = void
 fact UserController.show return-type = void
 fact UserController.store return-type = void
 fact UserController.update return-type = void
+fact UserReader.activeCount calls left out = 2
+fact UserReader.activeCount return-type = void
+fact UserReader.activeQuery calls left out = 2
+fact UserReader.activeQuery return-type = void
+fact UserReader.findStatic calls left out = 1
+fact UserReader.findStatic return-type = void
+fact UserReader.firstStatic calls left out = 1
+fact UserReader.firstStatic return-type = void
+fact UserReader.fromInstance calls left out = 1
+fact UserReader.fromInstance return-type = void
+fact UserReader.fromNew calls left out = 1
+fact UserReader.fromNew return-type = void
+fact UserReader.listAll calls left out = 1
+fact UserReader.listAll return-type = void
+fact UserReader.lookalike calls left out = 1
+fact UserReader.lookalike return-type = void
+fact UserReader.unknown calls left out = 1
+fact UserReader.unknown return-type = void
 fact UserService.create return-type = User
 fact web.php calls left out = 40
 field BaseModel.table: -  :7
@@ -135,6 +163,7 @@ file PostController.php  -:0  [App\Http\Controllers]
 file TagController.php  -:0  [App\Http\Controllers]
 file User.php  -:0  [App\Models]
 file UserController.php  -:0  [App\Http\Controllers]
+file UserReader.php  -:0  [App\Services]
 file UserService.php  -:0  [App\Services]
 file web.php  -:0
 function ArticleController.destroy  app/Http/Controllers/ArticleController.php:9
@@ -171,6 +200,15 @@ function UserController.edit  app/Http/Controllers/UserController.php:9
 function UserController.show  app/Http/Controllers/UserController.php:5
 function UserController.store  app/Http/Controllers/UserController.php:6
 function UserController.update  app/Http/Controllers/UserController.php:7
+function UserReader.activeCount  app/Services/UserReader.php:24
+function UserReader.activeQuery  app/Services/UserReader.php:20
+function UserReader.findStatic  app/Services/UserReader.php:8
+function UserReader.firstStatic  app/Services/UserReader.php:16
+function UserReader.fromInstance  app/Services/UserReader.php:28  [User]
+function UserReader.fromNew  app/Services/UserReader.php:32
+function UserReader.listAll  app/Services/UserReader.php:12
+function UserReader.lookalike  app/Services/UserReader.php:37
+function UserReader.unknown  app/Services/UserReader.php:41
 function UserService.create  app/Services/UserService.php:7
 table app_users  -:6  [laravel-model-table]
 table base_table  -:6  [laravel-model-table]
@@ -188,6 +226,7 @@ type PostController  app/Http/Controllers/PostController.php:4
 type TagController  app/Http/Controllers/TagController.php:4
 type User  app/Models/User.php:6
 type UserController  app/Http/Controllers/UserController.php:4
+type UserReader  app/Services/UserReader.php:7
 type UserService  app/Services/UserService.php:6
 web.php -IMPORTS-> ArticleController  :6
 web.php -IMPORTS-> BookController  :7

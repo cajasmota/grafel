@@ -85,3 +85,9 @@
   table_key: table
   emit:
     - {kind: SCOPE.Datastore, name: "{plural}", shared: true, in: MAPS_TO}
+# Eloquent model reads: find, first, all, get and count on a model, a query chain or a model instance.
+- id: laravel-model-read
+  on: call
+  methods: [find, first, all, get, count]
+  emit:
+    - {fact: "model-read", value: model}

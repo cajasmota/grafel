@@ -1,9 +1,9 @@
 /// PHP framework call routes from the rule tables: explicit verbs, controller handlers and resources.
 namespace grafel.resolve.php
 
-priv struct WalkExpr { tag: u8, text: str, elems: Vec<WalkExpr> }
-priv struct ChainCall { name: str, args: Vec<WalkExpr> }
-priv struct CallExpr { args: Vec<WalkExpr>, chain: Vec<ChainCall> }
+pub struct WalkExpr { tag: u8, text: str, elems: Vec<WalkExpr> }
+pub struct ChainCall { name: str, args: Vec<WalkExpr> }
+pub struct CallExpr { args: Vec<WalkExpr>, chain: Vec<ChainCall> }
 priv struct RouteGroup { s: u32, e: u32, prefix: str }
 priv struct ResSpec { action: str, verb: str, path_kind: u8 }
 priv struct ResState { allowed: Vec<str>, base: Vec<str>, name: str, tail: str, param: str, ok: bool }
@@ -75,7 +75,7 @@ priv fn read_args(b: [u8]) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
     read_exprs(b, mut at)?
 }
 
-priv fn read_call(b: [u8]) -> CallExpr fails { grafel.wire.Corrupt } {
+pub fn read_call(b: [u8]) -> CallExpr fails { grafel.wire.Corrupt } {
     let at: u64 = 0
     let args = read_exprs(b, mut at)?
     let chain: Vec<ChainCall> = []
