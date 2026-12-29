@@ -1,8 +1,0 @@
-{
- "CodeIgniter\\Database\\BaseConnection": {"methods": {"table": "CodeIgniter\\Database\\BaseBuilder"}},
- "CodeIgniter\\Database\\ConnectionInterface": {"methods": {"table": "CodeIgniter\\Database\\BaseBuilder"}},
- "CodeIgniter\\Database\\BaseBuilder": {"methods": {"get": "CodeIgniter\\Database\\ResultInterface", "insert": "bool", "update": "bool", "delete": "bool"}},
- "CodeIgniter\\Database\\MySQLi\\Connection": {"extends": ["CodeIgniter\\Database\\BaseConnection"]},
- "CodeIgniter\\Database\\Postgre\\Connection": {"extends": ["CodeIgniter\\Database\\BaseConnection"]},
- "CodeIgniter\\Database\\SQLite3\\Connection": {"extends": ["CodeIgniter\\Database\\BaseConnection"]}
-}
