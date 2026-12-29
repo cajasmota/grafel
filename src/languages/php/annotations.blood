@@ -165,9 +165,13 @@ pub fn annotation_const(e: [u8], is_enum: bool, take: str) -> Option<Vec<str>> {
 
 /// Docblock annotations on a declaration, as `D` rows with the declaration's span and the annotation's line.
 pub fn emit_doc_annotations(t: bloody.treesitter.Tree, src: [u8], decl: u32, mut out: Vec<grafel.wire.Row>) {
+    emit_doc_annotations_span(t, src, decl, t.start(decl), t.end(decl), mut out)
+}
+
+/// Docblock annotations on a declaration, with the given span for the rows.
+pub fn emit_doc_annotations_span(t: bloody.treesitter.Tree, src: [u8], decl: u32, s: u32, e: u32, mut out: Vec<grafel.wire.Row>) {
     let .Some((start, end)) = docblock_before(src, t.start(decl)) else { return }
     let ds = t.start(decl)
-    let de = t.end(decl)
     let dl = t.line(decl)
     let i = start
     while i < end {
@@ -184,7 +188,7 @@ pub fn emit_doc_annotations(t: bloody.treesitter.Tree, src: [u8], decl: u32, mut
         let name = tail(src[ns..ne].to_vec().view_of())
         if name.len() > 0 {
             let line = line_at(src, i, ds, dl)
-            out.push(grafel.wire.Row { k: 'D', s: ds, e: de, l: line, el: line, a: name, b: args, c: [] })
+            out.push(grafel.wire.Row { k: 'D', s: s, e: e, l: line, el: line, a: name, b: args, c: [] })
         }
         i = if after > i { after } else { i + 1 }
     }

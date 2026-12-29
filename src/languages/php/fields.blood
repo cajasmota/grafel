@@ -1,0 +1,97 @@
+/// Field annotation rules for PHP: facts on an entity for its annotated properties.
+namespace grafel.resolve.php
+
+/// The field rules of rules/php that trigger on an annotation.
+pub fn field_rules() -> Vec<grafel.rules.Rule> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let out: Vec<grafel.rules.Rule> = []
+    if !std.sys.Fs.exists("rules/php")? { return out }
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list("rules/php")? {
+        if e.name != "library.json" && e.name.ends_with(".json") { names.push(e.name.clone()) }
+    }
+    names.sort_by { a, b => a.cmp(b) }
+    for name in names {
+        let rules = grafel.rules.parse_rules(name.clone(), std.sys.Fs.read("rules/php/$name")?)?
+        for r in rules {
+            if r.on == "field" && r.triggers.len() > 0 { out.push(r.clone()) }
+        }
+    }
+    out
+}
+
+priv fn type_full(types: [Ty], node: u32) -> str {
+    for t in types { if t.node == node { return t.full.clone() } }
+    ""
+}
+
+priv fn add_super(mut m: Map<u32, Vec<str>>, owner: u32, name: str) {
+    let list: Vec<str> = m.get_cloned(owner) ?? []
+    if name == "" || list.contains(name.clone()) { return }
+    list.push(name.clone())
+    m.insert(owner, move list)
+}
+
+/// Applies field rules to the property notes of one file.
+pub fn apply_field_notes(mut f: grafel.lean.Facts, rules: [grafel.rules.Rule], types: [Ty], fns: [FnSpan],
+    rows: [grafel.wire.Row], spans: [(u32, u32, str)], imports: Map<str, str>, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if rules.len() == 0 { return }
+    let notes: Vec<grafel.emit.Note> = []
+    for x in rows {
+        if x.k != 'A' && x.k != 'D' { continue }
+        notes.push(grafel.extract.common.note_of(x)?)
+    }
+    let class_notes: Map<u32, Vec<grafel.emit.Note>> = []
+    for x in rows {
+        if x.k != 'A' && x.k != 'D' { continue }
+        let owner = owner_type(types, x.s)
+        if owner == NONE || type_kind(types, owner) != "class" { continue }
+        let skip = false
+        for y in rows {
+            if y.k == 'F' && y.s == x.s && y.e == x.e { skip = true; break }
+        }
+        for fspan in fns {
+            if fspan.s <= x.s && x.e <= fspan.e { skip = true; break }
+        }
+        if skip { continue }
+        let note = grafel.extract.common.note_of(x)?
+        class_notes.push_entry(owner, note)
+    }
+    let supers: Map<u32, Vec<str>> = []
+    for x in rows {
+        if x.k != 'X' { continue }
+        let owner = owner_type(types, x.s)
+        if owner == NONE { continue }
+        let raw = text(x.a.clone())
+        let ns = namespace_at(spans, x.s)
+        add_super(mut supers, owner, resolve_name(raw, imports, ns))
+    }
+    let facts: Map<(u32, str), Vec<str>> = []
+    for x in rows {
+        if x.k != 'F' { continue }
+        let owner = owner_type(types, x.s)
+        if owner == NONE || type_kind(types, owner) != "class" { continue }
+        let mine: Vec<grafel.emit.Note> = []
+        for n in notes {
+            if n.s == x.s && n.e == x.e { mine.push(n.clone()) }
+        }
+        if mine.len() == 0 { continue }
+        let field_name = text(x.a.clone())
+        if field_name == "" { continue }
+        let cn: Vec<grafel.emit.Note> = class_notes.get_cloned(owner) ?? []
+        let names: Vec<str> = supers.get_cloned(owner) ?? []
+        let full = type_full(types, owner)
+        let simple = tail_of(full)
+        for ni in 0..mine.len() {
+            let ready = mine[ni].clone()
+            ready.args.push(("$$self", std.bytes.of_str(field_name.clone())))
+            let once: Vec<grafel.emit.Note> = [ready]
+            let out = grafel.linkrules.facts_for(rules, "field", once.view_of(), cn.view_of(), names.view_of(),
+                field_name.clone(), simple.clone(),
+                { e, en, take => grafel.extract.php.annotation_const(e, en, take) },
+                { _ => "" }, grafel.linkrules.no_asks(), mut counts)?
+            for j in 0..out.len() { add_fact(mut facts, owner, out[j].0.clone(), out[j].1.clone()) }
+        }
+    }
+    put_facts(mut f, facts)
+}

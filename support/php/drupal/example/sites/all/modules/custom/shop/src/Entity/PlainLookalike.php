@@ -7,6 +7,9 @@ namespace Drupal\shop\Entity;
 // #[ContentEntityType(id: "commented", base_table: "commented")]
 class PlainLookalike {
     public string $base_table = "lookalike";
+
+    #[FieldType("string")]
+    public $wrong_field;
 }
 
 /** @ContentEntityType(id = "first", base_table = "first_table") */

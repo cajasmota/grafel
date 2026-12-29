@@ -68,6 +68,11 @@ pub fn apply_class_notes(mut f: grafel.lean.Facts, rules: [grafel.rules.Rule], t
         if x.k != 'A' && x.k != 'D' { continue }
         let owner = owner_type(types, x.s)
         if owner == NONE { continue }
+        let on_field = false
+        for y in rows {
+            if y.k == 'F' && y.s == x.s && y.e == x.e { on_field = true; break }
+        }
+        if on_field { continue }
         let in_fn = false
         for fspan in fns {
             if fspan.s <= x.s && x.e <= fspan.e { in_fn = true; break }

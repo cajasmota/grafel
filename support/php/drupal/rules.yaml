@@ -28,3 +28,22 @@
   vars: {table: {args: [base_table]}}
   emit:
     - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: MAPS_TO}
+
+# Entity properties carrying a FieldType record the field name and type as a fact on the entity.
+- id: drupal-field-type
+  on: field
+  annotations: {FieldType: {}}
+  class_any: [ContentEntityType]
+  vars: {field: {self: name, take: name}, type: {args: [value]}}
+  emit:
+    - {fact: field, value: "{field}: {type}"}
+
+# An entity that extends ContentEntityBase without the annotation gets the same field fact.
+- id: drupal-field-type
+  on: field
+  annotations: {FieldType: {}}
+  implements: [Drupal\Core\Entity\ContentEntityBase]
+  class_none: [ContentEntityType]
+  vars: {field: {self: name, take: name}, type: {args: [value]}}
+  emit:
+    - {fact: field, value: "{field}: {type}"}

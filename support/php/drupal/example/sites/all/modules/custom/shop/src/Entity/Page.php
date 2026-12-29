@@ -9,4 +9,10 @@ use Drupal\Core\Entity\ContentEntityBase;
  *   base_table = "pages",
  * )
  */
-class Page extends ContentEntityBase {}
+class Page extends ContentEntityBase {
+    /** @FieldType("text") */
+    public $summary;
+
+    /** FieldType("wrong") in text is not an annotation */
+    public $plain;
+}

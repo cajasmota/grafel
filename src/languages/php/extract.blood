@@ -348,19 +348,26 @@ priv fn emit_trait_use(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, m
 }
 
 priv fn emit_attrs(ids: Ids, t: bloody.treesitter.Tree, src: [u8], owner: u32, mut out: Vec<grafel.wire.Row>) {
+    emit_attrs_span(ids, t, src, owner, NONE, NONE, mut out)
+}
+
+/// Emits the attributes of `owner`; a span other than NONE is the span of each row instead of the attribute's own.
+priv fn emit_attrs_span(ids: Ids, t: bloody.treesitter.Tree, src: [u8], owner: u32, s: u32, e: u32, mut out: Vec<grafel.wire.Row>) {
     for c in t.named(owner) {
         if t.kind(c) != ids.attribute_list { continue }
         for g in t.named(c) {
             if t.kind(g) != ids.attribute_group { continue }
             for a in t.named(g) {
                 if t.kind(a) != ids.attribute { continue }
-                emit_attribute(ids, t, src, a, mut out)
+                let rs = if s == NONE { t.start(a) } else { s }
+                let re = if e == NONE { t.end(a) } else { e }
+                emit_attribute(ids, t, src, a, rs, re, mut out)
             }
         }
     }
 }
 
-priv fn emit_attribute(ids: Ids, t: bloody.treesitter.Tree, src: [u8], a: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit_attribute(ids: Ids, t: bloody.treesitter.Tree, src: [u8], a: u32, s: u32, e: u32, mut out: Vec<grafel.wire.Row>) {
     let name_node = NONE
     for c in t.named(a) {
         let ck = t.kind(c)
@@ -388,7 +395,7 @@ priv fn emit_attribute(ids: Ids, t: bloody.treesitter.Tree, src: [u8], a: u32, m
             grafel.wire.put_str(mut args, rawval.view_of())
         }
     }
-    out.push(grafel.wire.Row { k: 'A', s: t.start(a), e: t.end(a), l: t.line(a), el: t.end_line(a), a: name, b: args.into_vec(), c: [] })
+    out.push(grafel.wire.Row { k: 'A', s: s, e: e, l: t.line(a), el: t.end_line(a), a: name, b: args.into_vec(), c: [] })
 }
 
 priv fn params_text(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
@@ -417,7 +424,8 @@ priv fn emit_method(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
         for p in t.named(plist) {
             let k = t.kind(p)
             if k == ids.simple_parameter || k == ids.variadic_parameter || k == ids.property_promotion_parameter {
-                emit_attrs(ids, t, src, p, mut out)
+                if k == ids.property_promotion_parameter { emit_attrs_span(ids, t, src, p, t.start(p), t.end(p), mut out) }
+                else { emit_attrs(ids, t, src, p, mut out) }
                 let vn = first_var(ids, t, child_of_field(t, p, ids.f_name))
                 let pn = variable_name(t, src, vn)
                 let pt = grafel.extract.common.type_of(t, src, child_of_field(t, p, ids.f_type))
@@ -438,9 +446,10 @@ priv fn emit_method(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
 
 priv fn emit_property(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let typ = grafel.extract.common.type_of(t, src, child_of_field(t, n, ids.f_type))
-    emit_attrs(ids, t, src, n, mut out)
     for c in t.named(n) {
         if t.kind(c) != ids.property_element { continue }
+        emit_attrs_span(ids, t, src, n, t.start(c), t.end(c), mut out)
+        emit_doc_annotations_span(t, src, n, t.start(c), t.end(c), mut out)
         let nm = variable_name(t, src, child_of_field(t, c, ids.f_name))
         if nm.len() == 0 { continue }
         let dv = child_of_field(t, c, ids.f_default_value)
