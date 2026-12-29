@@ -1,0 +1,19 @@
+fact empty.module module = Empty
+fact shop.module module = Shop
+fact shop_entity_insert hook = entity_insert
+fact shop_form_alter hook = form_alter
+fact shop_help hook = help
+fact shop_node_insert hook = node_insert
+file empty.module  -:0
+file helpers.inc  -:0
+file shop.module  -:0
+file shop.php  -:0
+function empty_debug  sites/all/modules/custom/empty/empty.module:2
+function other_help  sites/all/modules/custom/shop/shop.module:5
+function shop_entity_insert  sites/all/modules/custom/shop/shop.module:3
+function shop_form_alter  sites/all/modules/custom/shop/shop.module:2  [;;]
+function shop_form_alter_extra  sites/all/modules/custom/shop/shop.module:4
+function shop_help  sites/all/modules/custom/shop/includes/helpers.inc:3
+function shop_menu  sites/all/modules/custom/shop/shop.php:2
+function shop_node_insert  sites/all/modules/custom/shop/includes/helpers.inc:2
+function wrong_help  sites/all/modules/custom/shop/includes/helpers.inc:4

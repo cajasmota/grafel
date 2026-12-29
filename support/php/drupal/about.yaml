@@ -1,0 +1,5 @@
+name: Drupal
+language: php
+type: framework
+packages: [drupal/core]
+uses: []

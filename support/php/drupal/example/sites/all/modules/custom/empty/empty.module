@@ -1,0 +1,2 @@
+<?php
+function empty_debug() {}

@@ -1,0 +1,7 @@
+<?php
+function shop_form_alter(&$form, $form_state, $form_id) {}
+function shop_entity_insert($entity) {}
+function shop_form_alter_extra() {}
+function other_help() {}
+// function shop_menu() {}
+$text = "shop_help";

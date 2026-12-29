@@ -17,7 +17,31 @@ priv struct Decl {
 }
 
 /// Repository, folders and files. Returns their nodes in syntax.facts order.
-priv fn declare_files(dir: str, mut f: grafel.lean.Facts) -> (Vec<str>, Vec<u32>) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+priv struct FileNodes { paths: Vec<str>, nodes: Vec<u32> }
+
+priv fn file_node(mut folders: Map<str, u32>, mut f: grafel.lean.Facts, repo: u32, path: str, extra: u32) -> u32 {
+    let owner = repo
+    let from: u64 = 0
+    for i in 0..path.len() {
+        if path.byte(i) != '/' { continue }
+        let dirp = path[0..i].clone()
+        let n = match folders.get_cloned(dirp.clone()) {
+            .Some(n) => n,
+            .None => {
+                let own = grafel.lean.Facts.str(mut f, path[from..i])
+                let n = grafel.lean.Facts.node(mut f, 1, 0, owner, NONE, own, NONE, 0, 0)
+                folders.insert(dirp, n)
+                n
+            },
+        }
+        owner = n
+        from = i + 1
+    }
+    let name = grafel.lean.Facts.str(mut f, path[from..path.len()].clone())
+    grafel.lean.Facts.node(mut f, 2, 7, owner, NONE, name, extra, 0, 0)
+}
+
+priv fn declare_files(dir: str, infos: [ModuleInfo], mut f: grafel.lean.Facts) -> FileNodes needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let at: u64 = 0
@@ -29,34 +53,26 @@ priv fn declare_files(dir: str, mut f: grafel.lean.Facts) -> (Vec<str>, Vec<u32>
     let folders: Map<str, u32> = []
     let paths: Vec<str> = []
     let nodes: Vec<u32> = []
+    let by_path: Map<str, u32> = []
     while grafel.extract.common.read_frame(fd, mut at, mut buf)? {
         let path = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
         let ns = ""
         for r in rows { if r.k == 'P' { ns = text(r.a); break } }
-        let owner = repo
-        let from: u64 = 0
-        for i in 0..path.len() {
-            if path.byte(i) != '/' { continue }
-            let dirp = path[0..i].clone()
-            let n = match folders.get_cloned(dirp.clone()) {
-                .Some(n) => n,
-                .None => {
-                    let own = grafel.lean.Facts.str(mut f, path[from..i])
-                    let n = grafel.lean.Facts.node(mut f, 1, 0, owner, NONE, own, NONE, 0, 0)
-                    folders.insert(dirp, n)
-                    n
-                },
-            }
-            owner = n
-            from = i + 1
-        }
-        let name = grafel.lean.Facts.str(mut f, path[from..path.len()].clone())
         let pkg = grafel.lean.Facts.str(mut f, ns)
-        let node = grafel.lean.Facts.node(mut f, 2, 7, owner, NONE, name, pkg, 0, 0)
+        let node = file_node(mut folders, mut f, repo, path.clone(), pkg)
+        by_path.insert(path.clone(), node)
         paths.push(path)
         nodes.push(node)
     }
-    (paths, nodes)
+    for info in infos {
+        if info.name == "" || info.machine == "" { continue }
+        let want = if info.dir == "" { "${info.machine}.module" } else { "${info.dir}/${info.machine}.module" }
+        match by_path.get_cloned(want) {
+            .Some(node) => grafel.lean.Facts.node_fact(mut f, node, "module", info.name.clone()),
+            .None => {},
+        }
+    }
+    FileNodes { paths, nodes }
 }
 
 priv fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
@@ -90,7 +106,7 @@ priv fn form_of(kind: str) -> u8 {
     }
 }
 
-priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: grafel.lean.Unknowns) -> Decl
+priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: grafel.lean.Unknowns, mods: Map<str, str>, hooks: Map<str, (str, str)>, mut counts: Map<str, u64>) -> Decl
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let by_full: Map<str, u32> = []
     let methods: Map<(u32, str), u32> = []
@@ -107,7 +123,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let spare: Vec<grafel.wire.Row> = []
     let fi: u64 = 0
     while grafel.extract.common.read_frame(fd, mut at, mut buf)? {
-        let _ = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
+        let path = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
         rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
         let fid = files[fi]
         let spans: Vec<(u32, u32, str)> = []
@@ -164,6 +180,13 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                     let ns = namespace_at(spans.view_of(), x.s)
                     let full = if ns == "" { simple.clone() } else { "$ns\\$simple" }
                     if !fns.contains(full.clone()) { fns.insert(full, node) }
+                    match hook_of(path.clone(), simple.clone(), mods, hooks) {
+                        .Some(h) => {
+                            grafel.lean.Facts.node_fact(mut f, node, h.0.clone(), h.1.clone())
+                            grafel.linkrules.hit_rule(mut counts, h.2.clone())
+                        },
+                        .None => {},
+                    }
                 }
                 grafel.lean.Unknowns.add(mut unk, simple)
             } else if x.k == 'S' {
@@ -485,13 +508,18 @@ pub fn lean_run(dir: str) -> Stats
     grafel.wire.check_facts(dir)?
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
+    let root = root_of(dir.clone())?
+    let infos = load_modules(dir.clone(), root)?
     let f = grafel.lean.facts_new()
     let unk = grafel.lean.unknowns_new()
-    let (paths, files) = declare_files(dir.clone(), mut f)?
-    let _ = paths
-    let decl = declare_body(dir.clone(), mut f, files.view_of(), mut unk)?
+    let plan = declare_files(dir.clone(), infos.view_of(), mut f)?
+    let mods = module_map(infos.view_of(), plan.paths.view_of())
+    let hooks = load_hook_table()?
+    let counts: Map<str, u64> = []
+    let decl = declare_body(dir.clone(), mut f, plan.nodes.view_of(), mut unk, mods, hooks, mut counts)?
     let rules = route_rules()?
-    let st = link_calls(dir.clone(), mut f, files.view_of(), decl, rules.view_of(), mut unk)?
+    let st = link_calls(dir.clone(), mut f, plan.nodes.view_of(), decl, rules.view_of(), mut unk)?
+    grafel.linkrules.merge_rules(mut st.rules, counts)
     grafel.lean.Facts.left_out(mut f, unk)
     grafel.lean.Facts.flush(mut f, out, 1)?
     let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
