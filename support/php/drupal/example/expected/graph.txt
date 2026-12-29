@@ -6,6 +6,12 @@ Article.php -IMPORTS-> outside ext:Drupal\Core\Field\FieldType  :6
 AttrEntity -MAPS_TO-> attrs  :7
 AttrEntity.php -IMPORTS-> outside ext:Drupal\Core\Entity\Annotation\ContentEntityType  :4
 AttrEntity.php -IMPORTS-> outside ext:Drupal\Core\Field\FieldType  :5
+CallsParent.viaTrait -CALLS-> ParentBase.save  :72
+CaseChild -EXTENDS-> ParentBase  :50
+CaseChild.go -CALLS-> ParentBase.save  :54
+CaseChild.goMixed -CALLS-> ParentBase.save  :58
+CaseChild.own -CALLS-> CaseChild.save  :62
+CaseChild.ownStatic -CALLS-> CaseChild.save  :66
 ChildWithParentCtor -EXTENDS-> ParentCtor  :8
 EmptyTable -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :8
 EmptyTable.php -IMPORTS-> outside ext:Drupal\Core\Entity\Annotation\ContentEntityType  :4
@@ -19,7 +25,13 @@ ImportCalls.php -IMPORTS-> outside ext:Drupal\shop\Helper\format_text  :9
 ImportCalls.plainClassLookalike -CALLS-> outside ?Plain  :29
 ImportCalls.sameAliasClass -CALLS-> Article.ignored  :21
 ImportCalls.sameAliasFunction -CALLS-> format_text  :17
+LeafChild -EXTENDS-> MidBase  :42
+LeafChild.go -CALLS-> GrandBase.__construct  :45
+LeafChild.go -CALLS-> GrandBase.work  :44
+MidBase -EXTENDS-> GrandBase  :38
 MissingTable -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :11
+Outer2 -EXTENDS-> OuterBase2  :99
+Outer2.make -CALLS-> outside ?save  :103
 OutsideCtor -EXTENDS-> outside ext:Drupal\shop\UnknownBase  :15
 OverridingCtor -EXTENDS-> ParentCtor  :11
 Page -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :12
@@ -29,15 +41,27 @@ PageVariant -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :8
 PageVariant -MAPS_TO-> pages  :7
 PageVariant.php -IMPORTS-> outside ext:Drupal\Core\Entity\Annotation\ContentEntityType  :4
 PageVariant.php -IMPORTS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :5
+ParentChild -EXTENDS-> ParentBase  :10
+ParentChild.__construct -CALLS-> ParentBase.__construct  :12
+ParentChild.__construct -CALLS-> ParentBase.save  :13
+ParentChild.__construct -CALLS-> ParentChild.save  :15
+ParentChild.save -CALLS-> ParentChild.save  :19
+ParentChild.staticSave -CALLS-> ParentChild.save  :23
+ParentExternal -EXTENDS-> outside ext:Vendor\OutsideBase  :27
+ParentExternal.run -CALLS-> outside ?save  :29
 ServiceCalls.run -CALLS-> DrupalDemo.service  :10
 ServiceCalls.run -CALLS-> ShopCart.add  :6
 ServiceCalls.run -CALLS-> outside ?add  :9
 ServiceCalls.run -CALLS-> outside ?go  :7
 ServiceCalls.run -CALLS-> outside ?unknown  :8
+SharedParent.viaShared -CALLS-> outside ?save  :82
+SharedUserA -EXTENDS-> ParentBase  :86
+SharedUserB -EXTENDS-> ParentBase  :90
 ShopController.save -IMPLEMENTS-> http:GET:/shop/{id}/save  :7
 ShopController.save -IMPLEMENTS-> http:POST:/shop/{id}/save  :7
 ShopController.show -IMPLEMENTS-> http:GET:/shop/{id}  :2
 ShopForm -IMPLEMENTS-> http:GET:/shop/new  :12
+TraitUser -EXTENDS-> ParentBase  :76
 create_inherited_ctors -CALLS-> OverridingCtor.__construct  :20
 create_inherited_ctors -CALLS-> ParentCtor.__construct  :19
 create_inherited_ctors -CREATES-> ChildWithParentCtor  :19
@@ -57,12 +81,17 @@ fact AttrEntity field = count: integer;name: string
 fact AttrEntity.__construct attribute = FieldType("string")
 fact EmptyTable attribute = ContentEntityType(id="empty", base_table="")
 fact ImportCalls.constLookalike calls left out = 1
+fact LeafChild.go calls left out = 1
 fact MissingTable attribute = ContentEntityType(id="missing")
 fact Page field = summary: text
 fact PageVariant attribute = ContentEntityType(id="page_variant", base_table="pages")
+fact ParentChild.__construct calls left out = 1
 fact Plain return-type = string
 fact PlainLookalike attribute = FieldType("string")
+fact SharedUserA uses = SharedParent
+fact SharedUserB uses = SharedParent
 fact ShopCart service = shop.cart
+fact TraitUser uses = CallsParent
 fact empty.module module = Empty
 fact format_text return-type = string
 fact shop.module module = Shop
@@ -87,6 +116,7 @@ file ImportCalls.php  -:0  [Drupal\shop\Entity]
 file InheritedCtor.php  -:0  [Drupal\shop]
 file Page.php  -:0  [Drupal\shop\Entity]
 file PageVariant.php  -:0  [Drupal\shop\Entity]
+file ParentCalls.php  -:0  [Drupal\shop]
 file PlainLookalike.php  -:0  [Drupal\shop\Entity]
 file ServiceCalls.php  -:0  [Drupal\shop]
 file ShopCart.php  -:0  [Drupal\shop]
@@ -98,19 +128,40 @@ file shop.module  -:0
 file shop.php  -:0
 function Article.ignored  sites/all/modules/custom/shop/src/Entity/Article.php:20
 function AttrEntity.__construct  sites/all/modules/custom/shop/src/Entity/AttrEntity.php:12  [string]
+function CallsParent.viaTrait  sites/all/modules/custom/shop/ParentCalls.php:71
+function CaseChild.go  sites/all/modules/custom/shop/ParentCalls.php:53
+function CaseChild.goMixed  sites/all/modules/custom/shop/ParentCalls.php:57
+function CaseChild.own  sites/all/modules/custom/shop/ParentCalls.php:61
+function CaseChild.ownStatic  sites/all/modules/custom/shop/ParentCalls.php:65
+function CaseChild.save  sites/all/modules/custom/shop/ParentCalls.php:51
 function DrupalDemo.go  sites/all/modules/custom/shop/ServiceCalls.php:16
 function DrupalDemo.service  sites/all/modules/custom/shop/ServiceCalls.php:15
 function DrupalDemo.unknown  sites/all/modules/custom/shop/ServiceCalls.php:17
+function GrandBase.__construct  sites/all/modules/custom/shop/ParentCalls.php:34
+function GrandBase.work  sites/all/modules/custom/shop/ParentCalls.php:35
 function ImportCalls.constLookalike  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:32
 function ImportCalls.importedAlias  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:12
 function ImportCalls.importedPlain  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:24
 function ImportCalls.plainClassLookalike  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:28
 function ImportCalls.sameAliasClass  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:20
 function ImportCalls.sameAliasFunction  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:16
+function LeafChild.go  sites/all/modules/custom/shop/ParentCalls.php:43
+function MidBase.own  sites/all/modules/custom/shop/ParentCalls.php:39
+function Outer2.make  sites/all/modules/custom/shop/ParentCalls.php:100
+function OuterBase2.__construct  sites/all/modules/custom/shop/ParentCalls.php:95
+function OuterBase2.save  sites/all/modules/custom/shop/ParentCalls.php:96
 function OverridingCtor.__construct  sites/all/modules/custom/shop/InheritedCtor.php:12
+function ParentBase.__construct  sites/all/modules/custom/shop/ParentCalls.php:5
+function ParentBase.save  sites/all/modules/custom/shop/ParentCalls.php:6
+function ParentBase.work  sites/all/modules/custom/shop/ParentCalls.php:7
+function ParentChild.__construct  sites/all/modules/custom/shop/ParentCalls.php:11
+function ParentChild.save  sites/all/modules/custom/shop/ParentCalls.php:18
+function ParentChild.staticSave  sites/all/modules/custom/shop/ParentCalls.php:22
 function ParentCtor.__construct  sites/all/modules/custom/shop/InheritedCtor.php:5
+function ParentExternal.run  sites/all/modules/custom/shop/ParentCalls.php:28
 function Plain  sites/all/modules/custom/shop/src/Helper/Functions.php:10
 function ServiceCalls.run  sites/all/modules/custom/shop/ServiceCalls.php:5
+function SharedParent.viaShared  sites/all/modules/custom/shop/ParentCalls.php:81
 function ShopCart.add  sites/all/modules/custom/shop/ShopCart.php:5
 function ShopController.save  sites/all/modules/custom/shop/ShopController.php:6
 function ShopController.show  sites/all/modules/custom/shop/ShopController.php:5
@@ -134,22 +185,36 @@ type AnnotatedInterface  sites/all/modules/custom/shop/src/Entity/PlainLookalike
 type AnnotatedTrait  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:26
 type Article  sites/all/modules/custom/shop/src/Entity/Article.php:8
 type AttrEntity  sites/all/modules/custom/shop/src/Entity/AttrEntity.php:7
+type CallsParent  sites/all/modules/custom/shop/ParentCalls.php:70
+type CaseChild  sites/all/modules/custom/shop/ParentCalls.php:50
 type ChildWithParentCtor  sites/all/modules/custom/shop/InheritedCtor.php:8
 type DrupalDemo  sites/all/modules/custom/shop/ServiceCalls.php:14
 type EmptyTable  sites/all/modules/custom/shop/src/Entity/EmptyTable.php:7
 type FalseDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:17
+type GrandBase  sites/all/modules/custom/shop/ParentCalls.php:33
 type ImportCalls  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:11
+type LeafChild  sites/all/modules/custom/shop/ParentCalls.php:42
+type MidBase  sites/all/modules/custom/shop/ParentCalls.php:38
 type MisplacedDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:31
 type MissingTable  sites/all/modules/custom/shop/src/Entity/EmptyTable.php:10
 type NonLiteralTable  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:20
+type Outer2  sites/all/modules/custom/shop/ParentCalls.php:99
+type OuterBase2  sites/all/modules/custom/shop/ParentCalls.php:94
 type OutsideCtor  sites/all/modules/custom/shop/InheritedCtor.php:15
 type OverridingCtor  sites/all/modules/custom/shop/InheritedCtor.php:11
 type Page  sites/all/modules/custom/shop/src/Entity/Page.php:12
 type PageVariant  sites/all/modules/custom/shop/src/Entity/PageVariant.php:7
+type ParentBase  sites/all/modules/custom/shop/ParentCalls.php:4
+type ParentChild  sites/all/modules/custom/shop/ParentCalls.php:10
 type ParentCtor  sites/all/modules/custom/shop/InheritedCtor.php:4
+type ParentExternal  sites/all/modules/custom/shop/ParentCalls.php:27
 type Plain  sites/all/modules/custom/shop/src/Helper/Functions.php:8
 type PlainLookalike  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:8
 type ServiceCalls  sites/all/modules/custom/shop/ServiceCalls.php:4
+type SharedParent  sites/all/modules/custom/shop/ParentCalls.php:80
+type SharedUserA  sites/all/modules/custom/shop/ParentCalls.php:86
+type SharedUserB  sites/all/modules/custom/shop/ParentCalls.php:90
 type ShopCart  sites/all/modules/custom/shop/ShopCart.php:4
 type ShopController  sites/all/modules/custom/shop/ShopController.php:4
 type ShopForm  sites/all/modules/custom/shop/ShopForm.php:4
+type TraitUser  sites/all/modules/custom/shop/ParentCalls.php:76

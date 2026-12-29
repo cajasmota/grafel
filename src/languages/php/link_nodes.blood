@@ -18,6 +18,7 @@ priv struct Decl {
     lines: Map<u32, u32>
     kinds: Map<u32, str>
     bases: Map<u32, Vec<str>>
+    trait_users: Map<u32, Vec<u32>>
     props: Map<(u32, str), str>
     prop_types: Map<(u32, str), str>
     order: Vec<u32>
@@ -124,20 +125,6 @@ priv fn namespace_at(spans: [(u32, u32, str)], pos: u32) -> str {
     ""
 }
 
-priv fn owner_type(types: [Ty], pos: u32) -> u32 {
-    let i = types.len()
-    while i > 0 {
-        i -= 1
-        if types[i].s <= pos && pos < types[i].e { return types[i].node }
-    }
-    NONE
-}
-
-priv fn type_kind(types: [Ty], node: u32) -> str {
-    for t in types { if t.node == node { return t.kind.clone() } }
-    ""
-}
-
 priv fn form_of(kind: str) -> u8 {
     match kind {
         "class" => 1,
@@ -164,6 +151,8 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let type_lines: Map<u32, u32> = []
     let type_kinds: Map<u32, str> = []
     let type_bases: Map<u32, Vec<str>> = []
+    let trait_users: Map<u32, Vec<u32>> = []
+    let pending_uses: Vec<(u32, str)> = []
     let prop_values: Map<(u32, str), str> = []
     let prop_types: Map<(u32, str), str> = []
     let type_order: Vec<u32> = []
@@ -190,7 +179,11 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             if rows[i].k != 'T' { continue }
             let x = rows[i]
             let simple = text(x.a.clone())
-            if simple == "" { continue }
+            let kind = text(x.b.clone())
+            if simple == "" {
+                if kind == "anonymous" { types.push(Ty { s: x.s, e: x.e, node: NONE, full: "", kind }) }
+                continue
+            }
             let ns = namespace_at(spans.view_of(), x.s)
             let parent = owner_type(types.view_of(), x.s)
             let full = ""
@@ -205,12 +198,11 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             }
             let name = grafel.lean.Facts.str(mut f, simple.clone())
             let length = if x.el >= x.l { x.el - x.l + 1 } else { 0 }
-            let node = grafel.lean.Facts.node(mut f, 3, form_of(text(x.b.clone())), owner, fid, name, NONE, x.l, length)
+            let node = grafel.lean.Facts.node(mut f, 3, form_of(kind.clone()), owner, fid, name, NONE, x.l, length)
             if !by_full.contains(full.clone()) { by_full.insert(full.clone(), node) }
             if !type_at.contains((fid, x.s, x.e)) { type_at.insert((fid, x.s, x.e), node) }
             let backing = text(x.c.clone())
             if backing != "" { add_fact(mut facts, node, "enum-backing", backing) }
-            let kind = text(x.b.clone())
             types.push(Ty { s: x.s, e: x.e, node, full, kind: kind.clone() })
             type_names.insert(node, simple.clone())
             type_lines.insert(node, x.l)
@@ -323,7 +315,11 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 let owner = owner_type(types.view_of(), x.s)
                 if owner != NONE {
                     let nm = text(x.a.clone())
-                    if nm != "" { add_fact(mut facts, owner, "uses", nm) }
+                    if nm != "" {
+                        add_fact(mut facts, owner, "uses", nm.clone())
+                        let ns = namespace_at(spans.view_of(), x.s)
+                        pending_uses.push((owner, resolve_name(nm, imports, ns)))
+                    }
                 }
             } else if x.k == 'I' {
                 let module = text(x.b.clone())
@@ -354,6 +350,21 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
         put_facts(mut f, facts)
         fi += 1
     }
+    for u in move pending_uses {
+        if u.1 == "" { continue }
+        match by_full.get_cloned(u.1.clone()) {
+            .Some(tr) => {
+                if tr != u.0 {
+                    let list = trait_users.get_cloned(tr) ?? []
+                    if !list.contains(u.0) {
+                        list.push(u.0)
+                        trait_users.insert(tr, list)
+                    }
+                }
+            },
+            .None => {},
+        }
+    }
     for imp in move pending {
         let module = imp.1.clone()
         let target: Option<u32> = if imp.3 == "function" { fns.get_cloned(module.clone()) }
@@ -379,7 +390,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
         }
     }
     Decl { by_full, methods, fns, type_at, fn_at, names: type_names, lines: type_lines, kinds: type_kinds,
-        bases: type_bases, props: prop_values, prop_types, order: type_order }
+        bases: type_bases, trait_users, props: prop_values, prop_types, order: type_order }
 }
 
 priv fn tail_of(s: str) -> str {
@@ -429,19 +440,6 @@ priv fn resolve_fn(raw: str, imports: Map<str, str>, fn_imports: Map<str, str>, 
     let found = if cut < raw.len() { imports.get_cloned(key.clone()) } else { fn_imports.get_cloned(key.clone()) }
     if found is .Some(m) { return if cut < raw.len() { "$m${raw[cut..raw.len()]}" } else { m } }
     qualify(ns, raw)
-}
-
-priv fn class_node(raw: str, pos: u32, imports: Map<str, str>, ns: str, types: [Ty], decl: Decl) -> Option<u32> {
-    let r = raw.trim().clone()
-    if r == "" { return .None }
-    if r == "self" || r == "static" {
-        let t = owner_type(types, pos)
-        if t == NONE { return .None }
-        return .Some(t)
-    }
-    if r == "parent" { return .None }
-    let full = resolve_name(r, imports, ns)
-    decl.by_full.get_cloned(full)
 }
 
 priv fn fn_at_pos(fns: [FnSpan], pos: u32, fid: u32) -> u32 {
@@ -515,6 +513,22 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
         let rp = grafel.wire.split(recv)?
         let raw_scope = if rp.len() > 0 { text(recv[rp.at(0).from..rp.at(0).to].to_vec()) } else { "" }
         if service_call_scope_ok(raw_scope, called, imports, ns, decl, service_call) { return }
+        if grafel.syntax.ascii_lower(raw_scope.clone()) == "parent" {
+            match parent_base(types, x.s, decl) {
+                .Some(base) => {
+                    grafel.resolve.php.model_call(mut f, tables, base, called.clone(), from, x.l, mut model_seen, mut model_counts)?
+                    match method_in_chain(decl, base, called.clone()) {
+                        .Some(t) => {
+                            st.project += 1
+                            grafel.extract.common.link_node(mut f, from, t, 1, 2, x.l)
+                        },
+                        .None => unresolved_call(mut f, from, x.l, called, mut unk, mut st),
+                    }
+                },
+                .None => unresolved_call(mut f, from, x.l, called, mut unk, mut st),
+            }
+            return
+        }
         match class_node(raw_scope, x.s, imports, ns, types, decl) {
             .Some(c) => {
                 grafel.resolve.php.model_call(mut f, tables, c, called.clone(), from, x.l, mut model_seen, mut model_counts)?
@@ -622,7 +636,11 @@ priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str
             if rows[i].k != 'T' { continue }
             let x = rows[i]
             let simple = text(x.a.clone())
-            if simple == "" { continue }
+            let kind = text(x.b.clone())
+            if simple == "" {
+                if kind == "anonymous" { types.push(Ty { s: x.s, e: x.e, node: NONE, full: "", kind }) }
+                continue
+            }
             let ns = namespace_at(spans.view_of(), x.s)
             let parent = owner_type(types.view_of(), x.s)
             let full = ""
@@ -635,7 +653,7 @@ priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str
             }
             let node = decl.type_at.get_cloned((fid, x.s, x.e)) ?? NONE
             if node == NONE { continue }
-            types.push(Ty { s: x.s, e: x.e, node, full, kind: text(x.b.clone()) })
+            types.push(Ty { s: x.s, e: x.e, node, full, kind })
         }
         let fns: Vec<FnSpan> = []
         for i in 0..rows.len() {

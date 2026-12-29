@@ -1,0 +1,101 @@
+/// PHP type and parent scope lookups: lexical type, base chain, traits and anonymous classes.
+namespace grafel.resolve.php
+
+priv fn owner_type(types: [Ty], pos: u32) -> u32 {
+    let i = types.len()
+    while i > 0 {
+        i -= 1
+        if types[i].kind == "anonymous" { continue }
+        if types[i].s <= pos && pos < types[i].e { return types[i].node }
+    }
+    NONE
+}
+
+priv fn type_kind(types: [Ty], node: u32) -> str {
+    for t in types { if t.node == node { return t.kind.clone() } }
+    ""
+}
+
+priv fn in_anonymous(types: [Ty], pos: u32) -> bool {
+    for t in types {
+        if t.kind == "anonymous" && t.s <= pos && pos < t.e { return true }
+    }
+    false
+}
+
+priv fn class_node(raw: str, pos: u32, imports: Map<str, str>, ns: str, types: [Ty], decl: Decl) -> Option<u32> {
+    let r = raw.trim().clone()
+    if r == "" { return .None }
+    let low = grafel.syntax.ascii_lower(r.clone())
+    if low == "self" || low == "static" {
+        if in_anonymous(types, pos) { return .None }
+        let t = owner_type(types, pos)
+        if t == NONE { return .None }
+        return .Some(t)
+    }
+    if low == "parent" {
+        if in_anonymous(types, pos) { return .None }
+        let t = owner_type(types, pos)
+        if t == NONE { return .None }
+        let bs = decl.bases.get_cloned(t) ?? []
+        if bs.len() != 1 { return .None }
+        return decl.by_full.get_cloned(bs[0].clone())
+    }
+    let full = resolve_name(r, imports, ns)
+    decl.by_full.get_cloned(full)
+}
+
+/// The single project base of the lexical class, or of the one class using the trait.
+priv fn parent_base(types: [Ty], pos: u32, decl: Decl) -> Option<u32> {
+    if in_anonymous(types, pos) { return .None }
+    let t = owner_type(types, pos)
+    if t == NONE { return .None }
+    let owner = t
+    if type_kind(types, owner) == "trait" {
+        let users = decl.trait_users.get_cloned(owner) ?? []
+        let classes: Vec<u32> = []
+        for u in users {
+            let is_class = match decl.kinds.get_cloned(u) {
+                .Some(k) => k == "class",
+                .None => false,
+            }
+            if !is_class { continue }
+            if !classes.contains(u) { classes.push(u) }
+        }
+        if classes.len() != 1 { return .None }
+        owner = classes[0]
+    }
+    let bases: Vec<u32> = []
+    for b in decl.bases.get_cloned(owner) ?? [] {
+        match decl.by_full.get_cloned(b) {
+            .Some(n) => if !bases.contains(n) { bases.push(n) },
+            .None => {},
+        }
+    }
+    if bases.len() != 1 { return .None }
+    .Some(bases[0])
+}
+
+/// The nearest project ancestor, starting at `start`, that declares `name`.
+priv fn method_in_chain(decl: Decl, start: u32, name: str) -> Option<u32> {
+    let seen: Map<u32, bool> = []
+    let todo: Vec<u32> = [start]
+    let head: u64 = 0
+    while head < todo.len() {
+        let cur = todo[head]
+        head += 1
+        if seen.contains(cur) { continue }
+        seen.insert(cur, true)
+        match decl.methods.get_cloned((cur, name.clone())) {
+            .Some(m) => return .Some(m),
+            .None => {},
+        }
+        for b in decl.bases.get_cloned(cur) ?? [] {
+            match decl.by_full.get_cloned(b) {
+                .Some(next) => if !seen.contains(next) { todo.push(next) },
+                .None => {},
+            }
+        }
+    }
+    .None
+}
