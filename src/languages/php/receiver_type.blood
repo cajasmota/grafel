@@ -74,6 +74,12 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
         }
         return static_property_type(decl, cls, member)
     }
+    if recv[0] == 'N' {
+        let np = grafel.wire.split(recv)?
+        if np.len() < 1 { return .None }
+        let raw = text(recv[np.at(0).from..np.at(0).to].to_vec())
+        return class_node(raw, pos, imports, ns, types, decl)
+    }
     if recv[0] == 'P' {
         let p = grafel.wire.split(recv)?
         if p.len() < 2 { return .None }

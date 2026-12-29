@@ -4,6 +4,11 @@ namespace grafel.extract.php
 pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     if n == NONE { return grafel.wire.op('?', []) }
     let k = t.kind(n)
+    if k == ids.parenthesized_expression {
+        let inner = t.named(n)
+        if inner.len() > 0 { return expr_of(ids, t, src, inner[0]) }
+        return grafel.wire.op('?', [])
+    }
     if k == ids.variable_name {
         let v = variable_name(t, src, n)
         if grafel.extract.common.bytes_eq(v.view_of(), b"this") { return grafel.wire.op('t', []) }
