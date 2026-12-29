@@ -27,6 +27,20 @@
   emit:
     - {fact: query-hold, value: "query"}
 
+- id: query-hold
+  on: call
+  type: "@tanstack/vue-query.useQuery"
+  method: useQuery
+  emit:
+    - {fact: query-hold, value: "query"}
+
+- id: query-hold
+  on: call
+  type: "@tanstack/vue-query.useInfiniteQuery"
+  method: useInfiniteQuery
+  emit:
+    - {fact: query-hold, value: "query"}
+
 # A client method invalidates or refetches every query whose key has this prefix.
 - id: query-refresh
   on: call

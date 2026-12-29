@@ -1,5 +1,9 @@
+Lookalike -CALLS-> useQuery  :4
+Lookalike.vue -IMPORTS-> local.ts  :1
 fact loadNotes calls left out = 1
 fact loadReports calls left out = 1
+fact notes calls left out = 1
+fact pages calls left out = 1
 fact refreshExact calls left out = 1
 fact refreshSharedRoot calls left out = 1
 fact reload calls left out = 1
@@ -7,25 +11,38 @@ fact saveNote calls left out = 1
 fact useLibrarySpread calls left out = 1
 fact useShared calls left out = 1
 fact useSharedRoot calls left out = 1
+field Lookalike.vue.options: -  :0
 field groupKeys.all: -  :9
 field keys.ts.REPORTS_KEY: -  :0
 field keys.ts.groupKeys: -  :0
 field keys.ts.noteKeys: -  :0
 field noteKeys.all: -  :1
+field notes.vue.data: -  :0
+field pages.vue.pages: -  :0
+field refresh.vue.queryClient: -  :0
+file Lookalike.vue  -:0
 file keys.ts  -:0
 file legacy.ts  -:0
 file local.ts  -:0
+file local.ts  -:0
 file notes.ts  -:0
 file notes.ts  -:0
+file notes.vue  -:0
+file pages.vue  -:0
 file refresh.ts  -:0
+file refresh.vue  -:0
 file shared.ts  -:0
 function LocalCache.invalidateQueries  src/local.ts:4
+function Lookalike  vue/src/Lookalike.vue:1
 function groupKeys.list  src/keys.ts:11
 function loadNotes  src/notes.ts:4
 function loadReports  src/notes.ts:8
 function noteKeys.entity  src/keys.ts:4
 function noteKeys.one  src/keys.ts:3
 function noteKeys.types  src/keys.ts:5
+function notes  vue/src/notes.vue:1
+function pages  vue/src/pages.vue:1
+function refresh  vue/src/refresh.vue:1
 function refreshAll  src/refresh.ts:27
 function refreshEither  src/refresh.ts:47
 function refreshExact  src/refresh.ts:23
@@ -49,6 +66,7 @@ function useNoteExactOnly  src/notes.ts:24
 function useLabelTypes  src/notes.ts:36
 function useNotes  src/notes.ts:16
 function usePartialNotes  src/notes.ts:44
+function useQuery  vue/src/local.ts:1
 function useReports  src/notes.ts:28
 function useSaveNote  src/refresh.ts:5
 function useShared  mobile/src/notes.ts:3
@@ -56,12 +74,21 @@ function useSharedRoot  src/shared.ts:3
 function useUnknownFirst  src/notes.ts:48
 legacy.ts -IMPORTS-> outside ext:react-query  :1
 local.ts -IMPORTS-> keys.ts  :1
+notes -CALLS-> outside ext:@tanstack/vue-query.useQuery.useQuery  :4
 notes.ts -IMPORTS-> keys.ts  :1
 notes.ts -IMPORTS-> outside ext:@tanstack/react-query  :1
 notes.ts -IMPORTS-> outside ext:@tanstack/react-query  :1
+notes.vue -IMPORTS-> outside ext:@tanstack/vue-query  :1
+pages -CALLS-> outside ext:@tanstack/vue-query.useInfiniteQuery.useInfiniteQuery  :4
+pages.vue -IMPORTS-> outside ext:@tanstack/vue-query  :1
+refresh -CALLS-> outside ?invalidateQueries  :5
+refresh -CALLS-> outside ext:@tanstack/vue-query.useQueryClient.useQueryClient  :4
+refresh -TRIGGERS-> notes  :5
+refresh -TRIGGERS-> pages  :5
 refresh.ts -IMPORTS-> keys.ts  :1
 refresh.ts -IMPORTS-> notes.ts  :1
 refresh.ts -IMPORTS-> outside ext:@tanstack/react-query  :1
+refresh.vue -IMPORTS-> outside ext:@tanstack/vue-query  :1
 refreshAll -CALLS-> outside ?invalidateQueries  :28
 refreshEither -CALLS-> outside ?invalidateQueries  :48
 refreshEither -TRIGGERS-> useEitherKey  :48

@@ -1,5 +1,5 @@
 name: TanStack Query
 language: typescript
 type: web
-packages: ["@tanstack/react-query", "react-query"]
+packages: ["@tanstack/react-query", "react-query", "@tanstack/vue-query"]
 uses: []
