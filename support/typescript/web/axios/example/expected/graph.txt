@@ -1,0 +1,61 @@
+Api -CREATES-> ArticlesApi  :19
+ArticleList -CALLS-> createUser  :46
+ArticleList -CALLS-> findArticles  :47
+ArticleList -CALLS-> loadArticles  :45
+ArticleList -CALLS-> lookalike  :50
+ArticleList -CALLS-> updateArticle  :48
+ArticleList -CALLS-> upperGet  :49
+ArticleList.vue -IMPORTS-> api.ts  :1
+ArticleList.vue -IMPORTS-> outside ext:@/api  :1
+ArticleList.vue -IMPORTS-> outside ext:axios  :1
+ArticlesApi.find -CALLS-> outside ext:axios.default.get  :14
+ArticlesApi.find -REQUESTS-> http:GET:/api/articles  :13
+api.ts -CREATES-> Api  :22
+api.ts -IMPORTS-> outside ext:axios  :1
+createUser -CALLS-> outside ext:@/api.requestClient.post  :11
+createUser -REQUESTS-> http:POST:/api/users  :10
+createUserByClient -CALLS-> outside ext:@/api.requestClient.post  :4
+createUserByClient -REQUESTS-> http:POST:/api/users/by-client  :3
+endpoint http:GET:/api/articles  -:0
+endpoint http:GET:/api/upper  -:0
+endpoint http:POST:/api/articles/1  -:0
+endpoint http:POST:/api/users  -:0
+endpoint http:POST:/api/users/by-client  -:0
+field Api.articles: -  :18
+field api.ts.api: -  :0
+field api.ts.requestClient: -  :0
+file ArticleList.vue  -:0
+file api.ts  -:0
+file users.ts  -:0
+findArticles -CALLS-> ArticlesApi.find  :15
+findArticles -REQUESTS-> http:GET:/api/articles  :14
+function ArticleList  src/views/ArticleList.vue:1
+function ArticlesApi.find  src/api.ts:13
+function LookalikeStore.get  src/views/ArticleList.vue:31
+function LookalikeStore.post  src/views/ArticleList.vue:35
+function createUser  src/views/ArticleList.vue:10
+function createUserByClient  src/users.ts:3
+function findArticles  src/views/ArticleList.vue:14
+function loadArticles  src/views/ArticleList.vue:6
+function loadByUrl  src/views/ArticleList.vue:26
+function lookalike  src/views/ArticleList.vue:40
+function requestClient.get  src/api.ts:4
+function requestClient.post  src/api.ts:7
+function updateArticle  src/views/ArticleList.vue:18
+function upperGet  src/views/ArticleList.vue:22
+loadArticles -CALLS-> outside ext:axios.default.get  :7
+loadArticles -REQUESTS-> http:GET:/api/articles  :6
+loadByUrl -CALLS-> outside ext:axios.default.get  :27
+lookalike -CALLS-> LookalikeStore.get  :42
+lookalike -CREATES-> LookalikeStore  :41
+requestClient.get -CALLS-> outside ext:axios.default.get  :5
+requestClient.post -CALLS-> outside ext:axios.default.post  :8
+type Api  src/api.ts:18
+type ArticlesApi  src/api.ts:12
+type LookalikeStore  src/views/ArticleList.vue:30
+type requestClient  src/api.ts:3
+updateArticle -CALLS-> outside ext:axios.default.axios  :19
+updateArticle -REQUESTS-> http:POST:/api/articles/1  :18
+upperGet -CALLS-> outside ext:axios.default.GET  :23
+upperGet -REQUESTS-> http:GET:/api/upper  :22
+users.ts -IMPORTS-> outside ext:@/api  :1

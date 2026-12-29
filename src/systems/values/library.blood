@@ -239,7 +239,7 @@ pub fn load_aws(path: str) -> AwsRules needs { std.sys.Fs, bloody.sqlite.DbFlat 
 fn lib_kind(r: HttpRules, i: u64) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if i < r.kinds.len() { r.kinds[i].clone() } else { "" }
 }
-fn lib_is_verb(r: HttpRules, s: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } { r.verbs.contains(s.clone()) }
+fn lib_is_verb(r: HttpRules, s: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } { r.verbs.contains(lib_lower(s)) }
 fn lib_is_form_verb(r: HttpRules, s: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     lib_is_verb(r, s.clone()) || s == "postForm" || s == "putForm" || s == "patchForm"
 }
@@ -360,7 +360,8 @@ fn lib_axiosm(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     if pos.len() == 0 { return [] }
     let verb_s = upper_ascii(meth.replace("Form", ""))
     let verb = lib_s(mut st, verb_s)
-    let ci: u64 = if meth.starts_with("post") || meth.starts_with("put") || meth.starts_with("patch") { 2 } else { 1 }
+    let lm = lib_lower(meth.clone())
+    let ci: u64 = if lm.starts_with("post") || lm.starts_with("put") || lm.starts_with("patch") { 2 } else { 1 }
     let cfg = if ci < pos.len() { pos[ci] } else { lib_obj_empty(mut st) }
     lib_axios(mut st, cfg, .Some(pos[0]), .Some(verb), inst_body)
 }

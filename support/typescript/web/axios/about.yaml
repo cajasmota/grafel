@@ -1,0 +1,5 @@
+name: Axios
+language: typescript
+type: web
+packages: [axios]
+uses: []

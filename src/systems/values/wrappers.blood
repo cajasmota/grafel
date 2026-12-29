@@ -453,7 +453,7 @@ fn add_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     let ap = places(mut e.st.vs, rw.verb).len() + places(mut e.st.vs, rw.addr).len()
         + (if rw.handler != NONE { places(mut e.st.vs, rw.handler).len() } else { 0 })
         + (if rw.when != NONE { places(mut e.st.vs, rw.when).len() } else { 0 })
-    if ap == 0 {
+    if ap == 0 && (rw.gives != "http" || at(mut ld, ix, wsi).fns[wfi.to_u64()].cls == NONE) {
         emit_row(mut e, ix, mut ld, rw, wsi, wfi)?
         return
     }
@@ -635,9 +635,12 @@ pub fn run_engine(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str
             let sites = sites_of(mut e, ix, mut ld, tails, rev, key.0, key.1)?
             if row.gives == "queue" { sites.retain({ x => x.sure }) }
             let wrap = is_wrapper_row(mut e, ix, mut ld, tails, rev, row.clone(), key.0, key.1, sites.clone())?
+            // A method of a class or object that makes a request is a client method: its callers get the request too.
+            let client_method = row.gives == "http" && at(mut ld, ix, key.0).fns[key.1.to_u64()].cls != NONE
+                && places(mut e.st.vs, row.verb).len() == 0 && places(mut e.st.vs, row.addr).len() == 0
             if !wrap && passed.len() == 0 {
                 emit_row(mut e, ix, mut ld, row.clone(), key.0, key.1)?
-                if !row.lib.starts_with("client") || sites.len() == 0 { continue }
+                if sites.len() == 0 || (!row.lib.starts_with("client") && !client_method) { continue }
             }
             if sites.len() == 0 && passed.len() == 0 {
                 emit_row(mut e, ix, mut ld, row.clone(), key.0, key.1)?
