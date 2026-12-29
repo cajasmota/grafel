@@ -8,6 +8,9 @@
     HttpPut: {verb: PUT}
     HttpDelete: {verb: DELETE}
     HttpPatch: {verb: PATCH}
+    HttpHead: {verb: HEAD}
+    HttpOptions: {verb: OPTIONS}
+    NonAction: {skip: "1"}
   vars:
     verb: {}
     path:
@@ -19,3 +22,31 @@
         - args: [value, Template, template]
   emit:
     - {kind: http_endpoint_definition, name: "http:{verb}:{path}", in: IMPLEMENTS}
+
+# A conventional controller action: no [Route] on the class, so controller and action name the default path.
+- id: aspnet-conventional-endpoint
+  on: method
+  class_ends: [Controller]
+  class_none: [Route]
+  implements: [Controller, ControllerBase]
+  annotations:
+    HttpGet: {verb: GET}
+    HttpPost: {verb: POST}
+    HttpPut: {verb: PUT}
+    HttpDelete: {verb: DELETE}
+    HttpPatch: {verb: PATCH}
+    HttpHead: {verb: HEAD}
+    HttpOptions: {verb: OPTIONS}
+    AcceptVerbs: {verb_arg: value}
+    NonAction: {skip: "1"}
+    Route: {skip: "1"}
+    HttpAny: {verb: ANY, default: "1"}
+  vars:
+    verb:
+      parts:
+        - args: [verb_arg]
+    controller: {args: [$controller]}
+    action: {args: [$action]}
+    template: {args: [value, Template, template, Route], optional: true}
+  emit:
+    - {kind: http_endpoint_definition, name: "http:{verb}:/{controller}/{action}", in: IMPLEMENTS}

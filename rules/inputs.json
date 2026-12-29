@@ -3,5 +3,5 @@
   {"language": "java", "names": ["application.yml", "application.yaml", "application.properties", "application-*.yml", "application-*.properties", "pom.xml", "build.gradle", "build.gradle.kts"], "endings": [".sql"]},
   {"language": "python", "names": ["pyproject.toml", "setup.cfg"]},
   {"language": "go", "names": ["go.mod"]},
-  {"language": "csharp", "names": ["appsettings.json"]}
+  {"language": "csharp", "names": ["appsettings.json"], "endings": [".csproj"]}
 ]

@@ -1,0 +1,56 @@
+namespace grafel.resolve.csharp
+
+priv fn route_receiver(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if depth > 12 || e.len() == 0 { return .None }
+    let tag = e[0]
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return .None }
+        let a = p.at(0)
+        let name = text(e[a.from..a.to])
+        if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
+            if grafel.linkrules.simple_type_name(text(row.b)) == "WebApplication" { return .Some("".clone()) }
+            if row.c.len() > 0 {
+                if expr_is_webapp(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? { return .Some("".clone()) }
+                match map_group_path(r, mut w, fi, row.c.clone(), row.s, depth + 1)? {
+                    .Some(prefix) => return .Some(prefix),
+                    .None => {}
+                }
+            }
+            return .None
+        }
+        let at = type_at(r, w.fi, pos)
+        if at != NONE {
+            if grafel.linkrules.simple_type_name(field_type_text(r, at, name.clone())) == "WebApplication" { return .Some("".clone()) }
+            if field_init(r, at, name) is .Some(q) {
+                if expr_is_webapp(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? { return .Some("".clone()) }
+                match map_group_path(r, mut w, fi, q.0.clone(), q.1, depth + 1)? {
+                    .Some(prefix) => return .Some(prefix),
+                    .None => {}
+                }
+            }
+        }
+        return .None
+    }
+    if tag == 'c' {
+        if expr_is_webapp(r, mut w, fi, e.clone(), pos, depth + 1)? { return .Some("".clone()) }
+        return map_group_path(r, mut w, fi, e.clone(), pos, depth + 1)?
+    }
+    .None
+}
+
+priv fn map_group_path(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if depth > 12 || e.len() == 0 || e[0] != 'c' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 3 { return .None }
+    let m = p.at(1)
+    if text(e[m.from..m.to]) != "MapGroup" { return .None }
+    let recv = p.at(0)
+    let .Some(prefix) = route_receiver(r, mut w, fi, e[recv.from..recv.to], pos, depth + 1)? else { return .None }
+    let a = p.at(2)
+    let .Some(vals) = consts_expr(e[a.from..a.to], 0)? else { return .None }
+    if vals.len() == 0 { return .None }
+    let seg = route_path_norm(vals[0].clone())
+    if seg == "" { return .None }
+    .Some(add_group_prefix(prefix, seg))
+}

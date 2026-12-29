@@ -269,11 +269,9 @@ fn ef_attr_is(got: str, want: str) -> bool {
 
 /// The table named by an attribute on a type, or "".
 fn ef_table_attribute(r: R, cfg: grafel.linkrules.ModelTable, t: u32) -> str fails { grafel.wire.Corrupt } {
-    let ty = r.tys[t.to_u64()]
-    let notes = r.files[ty.file.to_u64()].notes
+    let notes = type_notes(r, t)
     for i in 0..notes.len() {
         let n = notes[i]
-        if n.s != ty.s || n.e != ty.e { continue }
         if !ef_attr_is(n.name.clone(), cfg.table_attribute.clone()) { continue }
         for ai in 0..n.args.len() {
             let got = ef_const_str(n.args[ai].1.clone(), 0)?

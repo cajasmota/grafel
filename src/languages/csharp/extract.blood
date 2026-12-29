@@ -209,13 +209,20 @@ fn simple_node(t: bloody.treesitter.Tree, ids: Kinds, n: u32) -> u32 {
     n
 }
 
+priv fn strip_attribute_suffix(raw: [u8]) -> Vec<u8> {
+    let s = text(raw.clone())
+    if s.len() > 9 && s.ends_with("Attribute") { return std.bytes.of_str(s[0..s.len() - 9].clone()) }
+    raw.to_vec()
+}
+
 fn emit_attrs(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, owner: u32, mut out: Vec<grafel.wire.Row>) {
     for c in t.named(owner) {
         if t.kind(c) != ids.attribute_list { continue }
         for a in t.named(c) {
             if t.kind(a) != ids.attribute { continue }
             let nm = simple_node(t, ids, t.child(a, ids.f_name))
-            let name = if nm == NONE { [] } else { t.text(nm, src) }
+            let raw_name = if nm == NONE { [] } else { t.text(nm, src) }
+            let name = strip_attribute_suffix(raw_name)
             let args = std.bytes.Bytes.new()
             for arglist in t.named(a) {
                 if t.kind(arglist) != ids.attribute_argument_list { continue }
@@ -493,11 +500,24 @@ priv fn emit_using(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut
     out.push(grafel.extract.common.mk('I', t, n, std.bytes.of_str(target), std.bytes.of_str(f), std.bytes.of_str(alias)))
 }
 
+priv fn type_modifiers(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    for c in t.named(n) {
+        if t.kind(c) != ids.modifier { continue }
+        let m = text(t.text(c, src))
+        if m == "public" || m == "internal" || m == "private" || m == "protected" || m == "static" || m == "abstract" || m == "sealed" || m == "partial" {
+            if b.len() > 0 { b.push_byte(32) }
+            b.push_str(m)
+        }
+    }
+    b.into_vec()
+}
+
 priv fn handle_type(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, ns: str, kind: str, mut out: Vec<grafel.wire.Row>) {
     let name_node = t.child(n, ids.f_name)
     let name = if name_node == NONE { [] } else { t.text(name_node, src) }
     let local_name = text(name.clone())
-    out.push(grafel.extract.common.mk('T', t, n, name, std.bytes.of_str(kind), []))
+    out.push(grafel.extract.common.mk('T', t, n, name, std.bytes.of_str(kind), type_modifiers(t, src, ids, n)))
     emit_attrs(t, src, ids, n, mut out)
     for c in t.named(n) {
         if t.kind(c) != ids.type_parameter_list { continue }
@@ -627,6 +647,10 @@ priv fn emit_member(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, fo
     cbytes.push_str(form_used)
     cbytes.push_byte(';')
     write_params(mut cbytes, plist)
+    cbytes.push_byte('|')
+    cbytes.push_str(member_visibility(t, src, ids, n))
+    cbytes.push_byte('|')
+    cbytes.push_str(member_mods(t, src, ids, n))
     out.push(grafel.extract.common.mk('M', t, n, name, ret, cbytes.into_vec()))
     let body = t.child(n, ids.f_body)
     if body != NONE {
@@ -649,6 +673,24 @@ priv fn emit_member(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, fo
             }
         }
     }
+}
+
+priv fn member_visibility(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -> str {
+    let vis = "private"
+    for c in t.named(n) {
+        if t.kind(c) != ids.modifier { continue }
+        let m = text(t.text(c, src))
+        if m == "public" || m == "protected" || m == "internal" { vis = m } else if m == "private" { vis = "private" }
+    }
+    vis
+}
+
+priv fn member_mods(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -> str {
+    for c in t.named(n) {
+        if t.kind(c) != ids.modifier { continue }
+        if grafel.extract.common.bytes_eq(t.text(c, src), b"static") { return "static".clone() }
+    }
+    ""
 }
 
 priv fn is_extension_method(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32) -> bool {

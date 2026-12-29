@@ -1,0 +1,503 @@
+/// Conventional MVC controller actions and the files the small world needs for them.
+namespace grafel.resolve.csharp
+
+const CONVENTIONAL_RULE: str = "aspnet-conventional-endpoint"
+const ATTRIBUTE_RULE: str = "aspnet-endpoint"
+
+fn rules_without_conventional(rules: [grafel.rules.Rule]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for i in 0..rules.len() {
+        let rule = rules[i]
+        if rule.id != CONVENTIONAL_RULE { out.push(rule.clone()) }
+    }
+    out
+}
+
+
+priv fn without_convention(rules: [grafel.rules.Rule]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for i in 0..rules.len() {
+        let rule = rules[i]
+        if rule.class_ends.len() > 0 && rule.implements.len() == 0 { continue }
+        out.push(rule.clone())
+    }
+    out
+}
+
+priv fn controller_route_name(rule: grafel.rules.Rule, name: str) -> str {
+    for i in 0..rule.class_ends.len() {
+        let suffix = rule.class_ends[i].clone()
+        if suffix.len() > 0 && name.len() > suffix.len() && name.ends_with(suffix) {
+            return name[0..name.len() - suffix.len()].clone()
+        }
+    }
+    ""
+}
+
+priv fn class_notes_with_bases(r: R, t: u32) -> Vec<grafel.emit.Note> {
+    let out: Vec<grafel.emit.Note> = []
+    let todo: Vec<u32> = [t]
+    let seen: Vec<u32> = []
+    let at: u64 = 0
+    while at < todo.len() {
+        let cur = todo[at]
+        at += 1
+        if seen.contains(cur) { continue }
+        seen.push(cur)
+        let ty = r.tys[cur.to_u64()]
+        let notes = type_notes(r, cur)
+        for i in 0..notes.len() { out.push(notes[i].clone()) }
+        for bi in 0..ty.bases.len() {
+            let raw = ty.bases[bi].text.trim().clone()
+            let target = find_type(r, raw, ty.ns.clone(), ty.file, cur)
+            if target != NONE && !seen.contains(target) { todo.push(target) }
+        }
+    }
+    out
+}
+
+priv fn trigger_fixed(rule: grafel.rules.Rule, name: str, key: str) -> bool {
+    for i in 0..rule.triggers.len() {
+        if rule.triggers[i].annotation != name { continue }
+        for j in 0..rule.triggers[i].fixed.len() {
+            if rule.triggers[i].fixed[j].0 == key { return true }
+        }
+    }
+    false
+}
+
+priv fn trigger_fixed_value(rule: grafel.rules.Rule, name: str, key: str) -> str {
+    for i in 0..rule.triggers.len() {
+        if rule.triggers[i].annotation != name { continue }
+        for j in 0..rule.triggers[i].fixed.len() {
+            if rule.triggers[i].fixed[j].0 == key { return rule.triggers[i].fixed[j].1.clone() }
+        }
+    }
+    ""
+}
+
+priv fn default_note_name(rule: grafel.rules.Rule) -> str {
+    for i in 0..rule.triggers.len() {
+        for j in 0..rule.triggers[i].fixed.len() {
+            if rule.triggers[i].fixed[j].0 == "default" { return rule.triggers[i].annotation.clone() }
+        }
+    }
+    ""
+}
+
+priv fn note_has_template(rule: grafel.rules.Rule, note: grafel.emit.Note) -> bool fails { grafel.wire.Corrupt } {
+    let vkey = trigger_fixed_value(rule, note.name.clone(), "verb_arg")
+    for vi in 0..rule.vars.len() {
+        let v = rule.vars[vi]
+        for pi in 0..v.parts.len() {
+            let part = v.parts[pi]
+            if part.on_class || part.annotation != "" { continue }
+            for ki in 0..part.args.len() {
+                let key = part.args[ki].clone()
+                if key.starts_with("$") { continue }
+                if key == vkey { continue }
+                let .Some(e) = grafel.linkrules.arg_of_note(note, key) else { continue }
+                let _ = consts_expr(e.view_of(), 0)?
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv fn method_skips(rule: grafel.rules.Rule, notes: [grafel.emit.Note]) -> bool {
+    for i in 0..notes.len() {
+        if trigger_fixed(rule, notes[i].name.clone(), "skip") { return true }
+    }
+    false
+}
+
+priv fn member_key(mem: MemberRow) -> str {
+    "${mem.name}|${std.text.join(mem.params.clone(), ";")}"
+}
+
+priv fn same_note(a: grafel.emit.Note, b: grafel.emit.Note) -> bool {
+    if a.name != b.name || a.args.len() != b.args.len() { return false }
+    for i in 0..a.args.len() {
+        if a.args[i].0 != b.args[i].0 { return false }
+        if !grafel.extract.common.bytes_eq(a.args[i].1, b.args[i].1) { return false }
+    }
+    true
+}
+
+priv fn add_member_notes(r: R, mem: MemberRow, mut out: Vec<grafel.emit.Note>) {
+    let notes = notes_of(r.files[mem.file.to_u64()].notes.view_of(), mem.s, mem.e)
+    for i in 0..notes.len() {
+        let n = notes[i]
+        let dup = false
+        for j in 0..out.len() { if same_note(out[j], n) { dup = true } }
+        if !dup { out.push(n.clone()) }
+    }
+}
+
+priv fn hierarchy_member_notes(r: R, hier: [u32], key: str, skip_type: u32, mut out: Vec<grafel.emit.Note>) {
+    for hi in 0..hier.len() {
+        let cur = hier[hi]
+        if cur == skip_type { continue }
+        let members = r.tys[cur.to_u64()].members
+        for mi in 0..members.len() {
+            let mem = members[mi]
+            if mem.form != "method" || mem.vis != "public" || mem.is_static { continue }
+            if member_key(mem) != key { continue }
+            add_member_notes(r, mem, mut out)
+        }
+    }
+}
+
+priv fn emit_conventional_note(only: [grafel.rules.Rule], plan: Plan, file: u32, node: u32,
+    mnotes: [grafel.emit.Note], class_notes: [grafel.emit.Note], names: [str], class_name: str,
+    controller: str, action: str, note: grafel.emit.Note,
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let ready = grafel.emit.Note { name: note.name.clone(), args: note.args.clone(), s: note.s, e: note.e, line: note.line }
+    ready.args.push(("$$controller", grafel.wire.op(83, [std.bytes.of_str(controller.clone())])))
+    ready.args.push(("$$action", grafel.wire.op(83, [std.bytes.of_str(action.clone())])))
+    let bad: Option<u64> = .None
+    let applied = grafel.linkrules.apply_annotation(only, ready, mnotes, class_notes, "method", node, names, class_name.clone(),
+        { e, en, take =>
+            let _ = en
+            let _ = take
+            try { route_consts(e, controller.clone(), action.clone())? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } }
+        },
+        { j => { let _ = j; "" } }, grafel.linkrules.no_asks(), mut counts)?;
+    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    write_applied(mut f, mut seen, plan, file, applied)?
+}
+
+priv fn emit_accept_verb(only: [grafel.rules.Rule], plan: Plan, file: u32, node: u32,
+    mnotes: [grafel.emit.Note], class_notes: [grafel.emit.Note], names: [str], class_name: str,
+    controller: str, action: str, base_note: grafel.emit.Note, verb: str,
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let args: Vec<(str, Vec<u8>)> = []
+    for aj in 0..base_note.args.len() {
+        if base_note.args[aj].0 == "verb_arg" { continue }
+        args.push((base_note.args[aj].0.clone(), base_note.args[aj].1.clone()))
+    }
+    args.push(("verb_arg".clone(), grafel.wire.op(83, [std.bytes.of_str(verb)])))
+    let syn = grafel.emit.Note { name: base_note.name.clone(), args: args, s: base_note.s, e: base_note.e, line: base_note.line }
+    emit_conventional_note(only, plan, file, node, mnotes, class_notes, names, class_name, controller, action, syn, mut f, mut seen, mut counts)?
+}
+
+
+priv fn has_mod(mods: str, name: str) -> bool {
+    for w in mods.split(" ") {
+        if w == name { return true }
+    }
+    false
+}
+
+priv fn class_parent_ids(r: R, t: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let ty = r.tys[t.to_u64()]
+    for bi in 0..ty.bases.len() {
+        let raw = ty.bases[bi].text.trim().clone()
+        let target = find_type(r, raw, ty.ns.clone(), ty.file, t)
+        if target != NONE && r.tys[target.to_u64()].kind == "class" && !out.contains(target) { out.push(target) }
+    }
+    out
+}
+
+priv fn hierarchy_types(r: R, t: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let todo: Vec<u32> = [t]
+    let at: u64 = 0
+    while at < todo.len() {
+        let cur = todo[at]
+        at += 1
+        if out.contains(cur) { continue }
+        out.push(cur)
+        for p in class_parent_ids(r, cur) {
+            if !out.contains(p) && !todo.contains(p) { todo.push(p) }
+        }
+    }
+    out
+}
+
+fn concrete_public_class(r: R, ti: u32) -> bool {
+    let ty = r.tys[ti.to_u64()]
+    if ty.kind != "class" { return false }
+    if !has_mod(ty.mods.clone(), "public") { return false }
+    if has_mod(ty.mods.clone(), "abstract") || has_mod(ty.mods.clone(), "static") { return false }
+    if ty.arity > 0 || ty.tparams.len() > 0 { return false }
+    true
+}
+
+priv fn conventional_type_ok(r: R, ti: u32, rule: grafel.rules.Rule) -> bool {
+    if !concrete_public_class(r, ti) { return false }
+    controller_route_name(rule, r.tys[ti.to_u64()].name.clone()) != ""
+}
+
+priv fn conventional_class(r: R, ti: u32, rule: grafel.rules.Rule) -> bool {
+    let ty = r.tys[ti.to_u64()]
+    if ty.kind != "class" { return false }
+    if controller_route_name(rule, ty.name.clone()) == "" { return false }
+    let class_notes = class_notes_with_bases(r, ti)
+    let names = class_super_names(r, ti)
+    grafel.linkrules.class_ok(rule, class_notes.view_of(), names.view_of(), ty.name.clone())
+}
+
+fn apply_conventional(r: R, plan: Plan, rules: [grafel.rules.Rule], gate: Map<str, bool>, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let found = false
+    let ri: u64 = 0
+    for i in 0..rules.len() {
+        if rules[i].id == CONVENTIONAL_RULE { ri = i; found = true }
+    }
+    if !found { return }
+    let rule = rules[ri]
+    let only: Vec<grafel.rules.Rule> = []
+    only.push(rule.clone())
+    let default_name = default_note_name(rule)
+    for ti in 0..r.tys.len() {
+        let ty = r.tys[ti]
+        if !conventional_type_ok(r, ti.to_u32(), rule) { continue }
+        if !gate.contains(r.files[ty.file.to_u64()].project.clone()) { continue }
+        let class_notes = class_notes_with_bases(r, ti.to_u32())
+        let names = class_super_names(r, ti.to_u32())
+        let class_name = ty.name.clone()
+        if !grafel.linkrules.class_ok(rule, class_notes.view_of(), names.view_of(), class_name.clone()) { continue }
+        let controller = controller_route_name(rule, ty.name.clone())
+        if controller == "" { continue }
+        let hier = hierarchy_types(r, ti.to_u32())
+        let emitted: Vec<str> = []
+        for hi in 0..hier.len() {
+            let cur = hier[hi]
+            let members = r.tys[cur.to_u64()].members.len()
+            for mi in 0..members {
+                let mem = r.tys[cur.to_u64()].members[mi]
+                if mem.form != "method" || mem.vis != "public" || mem.is_static { continue }
+                let key = member_key(mem)
+                if emitted.contains(key.clone()) { continue }
+                emitted.push(key.clone())
+                let mnotes: Vec<grafel.emit.Note> = []
+                hierarchy_member_notes(r, hier.view_of(), key.clone(), NONE, mut mnotes)
+                if method_skips(rule, mnotes.view_of()) { continue }
+                let templated = false
+                for ni in 0..mnotes.len() {
+                    let mn = mnotes[ni]
+                    let vkey = trigger_fixed_value(rule, mn.name.clone(), "verb_arg")
+                    if vkey == "" && !trigger_fixed(rule, mn.name.clone(), "verb") { continue }
+                    if note_has_template(rule, mn)? { templated = true }
+                }
+                if templated { continue }
+                let verbs: u64 = 0
+                for ni in 0..mnotes.len() {
+                    let mn = mnotes[ni]
+                    let vkey = trigger_fixed_value(rule, mn.name.clone(), "verb_arg")
+                    if vkey != "" {
+                        verbs += 1
+                        for ai in 0..mn.args.len() {
+                            if mn.args[ai].0 != vkey { continue }
+                            match consts_expr(mn.args[ai].1.view_of(), 0)? {
+                                .Some(vals) => {
+                                    for vi in 0..vals.len() {
+                                        let verb = vals[vi].trim().clone()
+                                        if verb == "" { continue }
+                                        let used_note = grafel.emit.Note { name: mn.name.clone(), args: mn.args.clone(), s: mn.s, e: mn.e, line: mem.l }
+                                        emit_accept_verb(only.view_of(), plan, mem.file, mem.node, mnotes.view_of(), class_notes.view_of(), names.view_of(),
+                                            class_name.clone(), controller.clone(), mem.name.clone(), used_note, verb, mut f, mut seen, mut counts)?
+                                    }
+                                },
+                                .None => {}
+                            }
+                        }
+                        continue
+                    }
+                    if !trigger_fixed(rule, mn.name.clone(), "verb") { continue }
+                    verbs += 1
+                    let used_note = grafel.emit.Note { name: mn.name.clone(), args: mn.args.clone(), s: mn.s, e: mn.e, line: mem.l }
+                    emit_conventional_note(only.view_of(), plan, mem.file, mem.node, mnotes.view_of(), class_notes.view_of(), names.view_of(),
+                        class_name.clone(), controller.clone(), mem.name.clone(), used_note, mut f, mut seen, mut counts)?
+                }
+                if verbs == 0 && default_name != "" {
+                    let no_args: Vec<(str, Vec<u8>)> = []
+                    let mark = grafel.emit.Note { name: default_name.clone(), args: no_args, s: mem.s, e: mem.e, line: mem.l }
+                    emit_conventional_note(only.view_of(), plan, mem.file, mem.node, mnotes.view_of(), class_notes.view_of(), names.view_of(),
+                        class_name.clone(), controller.clone(), mem.name.clone(), mark, mut f, mut seen, mut counts)?
+                }
+            }
+        }
+    }
+}
+
+pub fn write_world_extra(dir: str, r: R, rules: [grafel.rules.Rule], gate: Map<str, bool>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let rule_at: Option<grafel.rules.Rule> = .None
+    for i in 0..rules.len() {
+        if rules[i].id == CONVENTIONAL_RULE { rule_at = .Some(rules[i].clone()) }
+    }
+    let paths: Vec<str> = []
+    if rule_at is .Some(rule) {
+        for ti in 0..r.tys.len() {
+            if !conventional_class(r, ti.to_u32(), rule) { continue }
+            for cur in hierarchy_types(r, ti.to_u32()) {
+                let ty = r.tys[cur.to_u64()]
+                if ty.kind != "class" { continue }
+                for pi in 0..ty.parts.len() {
+                    let p = r.files[ty.parts[pi].file.to_u64()].path.clone()
+                    if !paths.contains(p.clone()) { paths.push(p) }
+                }
+            }
+        }
+    }
+    for k in gate.keys_view() {
+        if !k.starts_with("@file:") { continue }
+        let p = k[6..k.len()].clone()
+        if !paths.contains(p.clone()) { paths.push(p) }
+    }
+    paths.sort_by { a, b => a.cmp(b) }
+    let b = std.bytes.Bytes.new()
+    for p in paths { b.push_str("$p\n") }
+    std.sys.Fs.write("$dir/world.extra", b.into_vec())?
+}
+
+priv fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn csproj_list(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for nm in run_files(dir) {
+        if nm.ends_with(".csproj") { out.push(nm.clone()) }
+    }
+    out.sort_by { a, b => a.cmp(b) }
+    out
+}
+
+priv fn main_csharp_dir(dir: str) -> str needs { std.sys.Fs } {
+    let p1 = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => "" }
+    if p1 != "" {
+        let p2 = try { std.path.parent(p1.clone())? } catch { std.NotFound { .. } => "" }
+        if p2 != "" {
+            let cand = "$p2/csharp"
+            if file_exists("$cand/project.record") || file_exists("$cand/syntax.facts") { return cand }
+        }
+    }
+    dir.clone()
+}
+
+pub fn check_projects(dir: str) needs { std.sys.Fs } fails { std.sys.IoError, grafel.emit.BadEmit } {
+    let main = main_csharp_dir(dir.clone())
+    if main == dir { return }
+    let want = csproj_list(dir)
+    if !file_exists("$main/project.record") { fail grafel.emit.BadEmit { why: "the .csproj files changed" } }
+    let raw = std.sys.Fs.read("$main/project.record")?
+    let text = std.text.from_utf8_lossy(raw.view_of())
+    let got: Vec<str> = []
+    for l in text.split("\n") { if l != "" { got.push(l.clone()) } }
+    if std.text.join(got, "\n") != std.text.join(want, "\n") {
+        fail grafel.emit.BadEmit { why: "the .csproj files changed" }
+    }
+}
+
+pub fn save_projects(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if main_csharp_dir(dir.clone()) != dir { return }
+    let names = csproj_list(dir)
+    let b = std.bytes.Bytes.new()
+    for n in names { b.push_str("$n\n") }
+    std.sys.Fs.write("$dir/project.record", b.into_vec())?
+}
+
+priv fn has_controller_base(names: [str]) -> bool {
+    for raw in names {
+        let n = base_name(raw.clone())
+        if n == "Controller" || n == "ControllerBase" || n.ends_with(".Controller") || n.ends_with(".ControllerBase") { return true }
+    }
+    false
+}
+
+fn apply_inherited_attribute(r: R, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let found = false
+    let ri: u64 = 0
+    for i in 0..rules.len() {
+        if rules[i].id == ATTRIBUTE_RULE { ri = i; found = true }
+    }
+    if !found { return }
+    let rule = rules[ri]
+    let only: Vec<grafel.rules.Rule> = [rule.clone()]
+    for ti in 0..r.tys.len() {
+        let ty = r.tys[ti]
+        if !concrete_public_class(r, ti.to_u32()) { continue }
+        if !ty.name.ends_with("Controller") { continue }
+        let names = class_super_names(r, ti.to_u32())
+        if !has_controller_base(names.view_of()) { continue }
+        let class_notes = class_notes_with_bases(r, ti.to_u32())
+        if !grafel.linkrules.class_ok(rule, class_notes.view_of(), names.view_of(), ty.name.clone()) { continue }
+        let controller = controller_token(ty.name.clone())
+        let hier = hierarchy_types(r, ti.to_u32())
+        let keys: Vec<str> = []
+        let actions: Vec<str> = []
+        let nodes: Vec<u32> = []
+        let files: Vec<u32> = []
+        let owners: Vec<u32> = []
+        let lines: Vec<u32> = []
+        let ok_method: Vec<bool> = []
+        for mi in 0..ty.members.len() {
+            let mem = ty.members[mi]
+            let key = member_key(mem)
+            if keys.contains(key.clone()) { continue }
+            keys.push(key)
+            actions.push(mem.name.clone())
+            nodes.push(mem.node)
+            files.push(mem.file)
+            owners.push(ti.to_u32())
+            lines.push(mem.l)
+            ok_method.push(mem.form == "method" && mem.vis == "public" && !mem.is_static)
+        }
+        for ci in 1..hier.len() {
+            let cur = hier[ci]
+            let members = r.tys[cur.to_u64()].members.len()
+            for mi in 0..members {
+                let mem = r.tys[cur.to_u64()].members[mi]
+                if mem.form != "method" || mem.vis != "public" || mem.is_static { continue }
+                let key = member_key(mem)
+                if keys.contains(key.clone()) { continue }
+                keys.push(key)
+                actions.push(mem.name.clone())
+                nodes.push(mem.node)
+                files.push(mem.file)
+                owners.push(cur)
+                lines.push(mem.l)
+                ok_method.push(true)
+            }
+        }
+        for ku in 0..keys.len() {
+            if !ok_method[ku] { continue }
+            let skip = if owners[ku] == ti.to_u32() { ti.to_u32() } else { NONE }
+            let mnotes: Vec<grafel.emit.Note> = []
+            hierarchy_member_notes(r, hier.view_of(), keys[ku].clone(), skip, mut mnotes)
+            if mnotes.len() == 0 { continue }
+            let check: Vec<grafel.emit.Note> = []
+            hierarchy_member_notes(r, hier.view_of(), keys[ku].clone(), NONE, mut check)
+            if method_skips(rule, check.view_of()) { continue }
+            let node = nodes[ku]
+            let action = actions[ku].clone()
+            let file = files[ku]
+            for ni in 0..mnotes.len() {
+                let mn = mnotes[ni]
+                let used_note = grafel.emit.Note { name: mn.name.clone(), args: mn.args.clone(), s: mn.s, e: mn.e, line: lines[ku] }
+                let bad: Option<u64> = .None
+                let applied = grafel.linkrules.apply_annotation(only.view_of(), used_note, mnotes.view_of(), class_notes.view_of(), "method",
+                    node, names.view_of(), ty.name.clone(),
+                    { e, en, take =>
+                        let _ = en
+                        let _ = take
+                        try { route_consts(e, controller.clone(), action.clone())? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } }
+                    },
+                    { j => { let _ = j; "" } }, grafel.linkrules.no_asks(), mut counts)?;
+                if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+                write_applied(mut f, mut seen, plan, file, applied)?
+            }
+        }
+    }
+}

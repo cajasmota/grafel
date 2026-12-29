@@ -51,38 +51,35 @@ fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f
     for ni in 0..notes.len() {
         let note = notes[ni].clone()
         let kind = ""
-        let t_id: u32 = NONE
+        let t_id: u32 = owner_local(r.files[fi.to_u64()].locals.view_of(), note.s, note.e)
         let m_id: u32 = NONE
         let handler: u32 = NONE
-        for i in r.files[fi.to_u64()].tys_from..r.files[fi.to_u64()].tys_to {
-            if r.tys[i].s == note.s && r.tys[i].e == note.e {
-                kind = "class"
-                t_id = i.to_u32()
-                m_id = NONE
-                handler = r.tys[i].node
-                break
+        if t_id != NONE {
+            let parts = r.tys[t_id.to_u64()].parts
+            for pi in 0..parts.len() {
+                if parts[pi].file == fi && parts[pi].s == note.s && parts[pi].e == note.e {
+                    kind = "class"
+                    m_id = NONE
+                    handler = r.tys[t_id.to_u64()].node
+                    break
+                }
             }
-        }
-        if kind == "" {
-            for i in r.files[fi.to_u64()].tys_from..r.files[fi.to_u64()].tys_to {
-                if !(r.tys[i].s <= note.s && note.e <= r.tys[i].e) { continue }
-                for mi in 0..r.tys[i].members.len() {
-                    let mem = r.tys[i].members[mi]
+            if kind == "" {
+                for mi in 0..r.tys[t_id.to_u64()].members.len() {
+                    let mem = r.tys[t_id.to_u64()].members[mi]
                     if mem.file == fi && mem.s == note.s && mem.e == note.e {
                         kind = "method"
-                        t_id = i.to_u32()
                         m_id = mi.to_u32()
                         handler = mem.node
                         break
                     }
                 }
-                if kind != "" { break }
             }
         }
         if kind == "" || t_id == NONE { continue }
         let my = notes_of(notes, note.s, note.e)
         let tn = r.tys[t_id.to_u64()]
-        let class_notes = if kind == "class" { my.clone() } else { notes_of(notes, tn.s, tn.e) }
+        let class_notes = if kind == "class" { type_notes(r, t_id) } else { class_notes_with_bases(r, t_id) }
         let controller = controller_token(tn.name.clone())
         let action = if m_id != NONE { tn.members[m_id.to_u64()].name.clone() } else { "" }
         let abs = false
@@ -108,8 +105,20 @@ fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f
         }
         let names = class_super_names(r, t_id)
         let class_name = tn.name.clone()
+        let use_rules: [grafel.rules.Rule] = rules
+        let kept: Vec<grafel.rules.Rule> = []
+        if kind == "method" {
+            let concrete = concrete_public_class(r, t_id)
+            for i in 0..rules.len() {
+                let rl = rules[i]
+                if method_skips(rl, my.view_of()) { continue }
+                if !concrete && rl.id == ATTRIBUTE_RULE { continue }
+                kept.push(rl.clone())
+            }
+            use_rules = kept.view_of()
+        }
         let bad: Option<u64> = .None
-        let applied = grafel.linkrules.apply_annotation(rules, note, my, class_notes, kind, handler, names, class_name,
+        let applied = grafel.linkrules.apply_annotation(use_rules, note, my, class_notes, kind, handler, names, class_name,
             { e, en, take =>
                 if abs {
                     for se in skip_exprs {
@@ -308,10 +317,27 @@ fn emit_integration_event(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Ro
     }
 }
 
-fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
+fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut gate: Map<str, bool>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let name = text(x.a)
+    let is_map = name == "MapDefaultControllerRoute"
+    let is_add = name.starts_with("AddControllers") || name.starts_with("AddMvc")
+    if is_map || is_add {
+        if p.len() > 0 {
+            let recv = p.at(0)
+            let ok = if is_map {
+                receiver_is_webapp(r, mut w, fi, e[recv.from..recv.to], x.s, 0, false)?
+            } else {
+                receiver_is_services(r, mut w, fi, e[recv.from..recv.to], x.s, 0)?
+            }
+            if ok {
+                gate.insert(r.files[fi.to_u64()].project.clone(), true)
+                gate.insert("@file:${r.files[fi.to_u64()].path}", true)
+            }
+        }
+        return
+    }
     let verb = match name {
         "MapGet" => "GET",
         "MapPost" => "POST",
@@ -394,6 +420,17 @@ priv fn notes_of(notes: [grafel.emit.Note], s: u32, e: u32) -> Vec<grafel.emit.N
     let out: Vec<grafel.emit.Note> = []
     for i in 0..notes.len() {
         if notes[i].s == s && notes[i].e == e { out.push(notes[i].clone()) }
+    }
+    out
+}
+
+priv fn type_notes(r: R, t: u32) -> Vec<grafel.emit.Note> {
+    let out: Vec<grafel.emit.Note> = []
+    let parts = r.tys[t.to_u64()].parts
+    for pi in 0..parts.len() {
+        let part = parts[pi]
+        let notes = notes_of(r.files[part.file.to_u64()].notes.view_of(), part.s, part.e)
+        for i in 0..notes.len() { out.push(notes[i].clone()) }
     }
     out
 }
@@ -666,57 +703,94 @@ priv fn expr_is_builder(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) 
     false
 }
 
-priv fn route_receiver(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) -> Option<str> fails { grafel.wire.Corrupt } {
-    if depth > 12 || e.len() == 0 { return .None }
+priv fn simple_typ_name(r: R, t: grafel.types.Typ) -> str {
+    if t.dim > 0 { return "" }
+    if t.p != NONE { return grafel.linkrules.simple_type_name(r.tys[t.p.to_u64()].name.clone()) }
+    grafel.linkrules.simple_type_name(t.l.clone())
+}
+
+priv fn app_receiver_type(name: str) -> bool {
+    name == "WebApplication" || name == "IEndpointRouteBuilder"
+}
+
+priv fn app_or_builder_type(name: str, allow_builder: bool) -> bool {
+    app_receiver_type(name) || (allow_builder && name == "IApplicationBuilder")
+}
+
+priv fn use_endpoints_receiver(r: R, mut w: W, fi: u32, row: grafel.wire.Row, depth: u32) -> bool fails { grafel.wire.Corrupt } {
+    if expr_call_name(row.b.view_of())? != "UseEndpoints" { return false }
+    let p = grafel.wire.split(row.b.view_of())?
+    if p.len() < 1 { return false }
+    let recv = p.at(0)
+    receiver_is_webapp(r, mut w, fi, row.b[recv.from..recv.to], row.s, depth + 1, true)?
+}
+
+priv fn receiver_is_webapp(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32, allow_builder: bool) -> bool fails { grafel.wire.Corrupt } {
+    if depth > 12 || e.len() == 0 { return false }
+    if app_or_builder_type(simple_typ_name(r, infer_expr(r, mut w, e, pos)?), allow_builder) { return true }
     let tag = e[0]
     if tag == 'v' {
         let p = grafel.wire.split(e)?
-        if p.len() < 1 { return .None }
+        if p.len() < 1 { return false }
         let a = p.at(0)
         let name = text(e[a.from..a.to])
         if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
-            if grafel.linkrules.simple_type_name(text(row.b)) == "WebApplication" { return .Some("".clone()) }
+            if app_or_builder_type(grafel.linkrules.simple_type_name(text(row.b)), allow_builder) { return true }
+            if row.k == 'H' && use_endpoints_receiver(r, mut w, fi, row, depth)? { return true }
             if row.c.len() > 0 {
-                if expr_is_webapp(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? { return .Some("".clone()) }
-                match map_group_path(r, mut w, fi, row.c.clone(), row.s, depth + 1)? {
-                    .Some(prefix) => return .Some(prefix),
-                    .None => {}
-                }
+                if expr_is_webapp(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? { return true }
+                if receiver_is_webapp(r, mut w, fi, row.c.view_of(), row.s, depth + 1, allow_builder)? { return true }
             }
-            return .None
+            return false
         }
         let at = type_at(r, w.fi, pos)
         if at != NONE {
-            if grafel.linkrules.simple_type_name(field_type_text(r, at, name.clone())) == "WebApplication" { return .Some("".clone()) }
+            if app_or_builder_type(grafel.linkrules.simple_type_name(field_type_text(r, at, name.clone())), allow_builder) { return true }
             if field_init(r, at, name) is .Some(q) {
-                if expr_is_webapp(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? { return .Some("".clone()) }
-                match map_group_path(r, mut w, fi, q.0.clone(), q.1, depth + 1)? {
-                    .Some(prefix) => return .Some(prefix),
-                    .None => {}
+                if q.0.len() > 0 {
+                    if expr_is_webapp(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? { return true }
+                    if receiver_is_webapp(r, mut w, fi, q.0.view_of(), q.1, depth + 1, allow_builder)? { return true }
                 }
             }
         }
-        return .None
+        return false
     }
-    if tag == 'c' {
-        if expr_is_webapp(r, mut w, fi, e.clone(), pos, depth + 1)? { return .Some("".clone()) }
-        return map_group_path(r, mut w, fi, e.clone(), pos, depth + 1)?
-    }
-    .None
+    if tag == 'c' { return expr_is_webapp(r, mut w, fi, e.clone(), pos, depth + 1)? }
+    false
 }
 
-priv fn map_group_path(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) -> Option<str> fails { grafel.wire.Corrupt } {
-    if depth > 12 || e.len() == 0 || e[0] != 'c' { return .None }
-    let p = grafel.wire.split(e)?
-    if p.len() < 3 { return .None }
-    let m = p.at(1)
-    if text(e[m.from..m.to]) != "MapGroup" { return .None }
-    let recv = p.at(0)
-    let .Some(prefix) = route_receiver(r, mut w, fi, e[recv.from..recv.to], pos, depth + 1)? else { return .None }
-    let a = p.at(2)
-    let .Some(vals) = consts_expr(e[a.from..a.to], 0)? else { return .None }
-    if vals.len() == 0 { return .None }
-    let seg = route_path_norm(vals[0].clone())
-    if seg == "" { return .None }
-    .Some(add_group_prefix(prefix, seg))
+priv fn receiver_is_services(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) -> bool fails { grafel.wire.Corrupt } {
+    if depth > 12 || e.len() == 0 { return false }
+    if simple_typ_name(r, infer_expr(r, mut w, e, pos)?) == "IServiceCollection" { return true }
+    let tag = e[0]
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return false }
+        let a = p.at(0)
+        let name = text(e[a.from..a.to])
+        if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
+            if grafel.linkrules.simple_type_name(text(row.b)) == "IServiceCollection" { return true }
+            if row.c.len() > 0 { return receiver_is_services(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? }
+            return false
+        }
+        let at = type_at(r, w.fi, pos)
+        if at != NONE {
+            if grafel.linkrules.simple_type_name(field_type_text(r, at, name.clone())) == "IServiceCollection" { return true }
+            if field_init(r, at, name) is .Some(q) {
+                if q.0.len() > 0 { return receiver_is_services(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? }
+            }
+        }
+        return false
+    }
+    if tag == 'f' {
+        let p = grafel.wire.split(e)?
+        if p.len() >= 2 {
+            let n = p.at(1)
+            if text(e[n.from..n.to]) == "Services" {
+                let o = p.at(0)
+                return expr_is_builder(r, mut w, fi, e[o.from..o.to], pos, depth + 1)?
+            }
+        }
+    }
+    false
 }

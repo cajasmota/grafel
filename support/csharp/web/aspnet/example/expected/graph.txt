@@ -1,10 +1,71 @@
+AbstractController -EXTENDS-> outside ext:Controller  :5
+AccountController -EXTENDS-> outside ext:Controller  :5
+AccountController.Login -IMPLEMENTS-> http:GET:/Account/Login  :6
+AccountController.Login -IMPLEMENTS-> http:POST:/Account/Login  :9
+AccountController.Logout -IMPLEMENTS-> http:ANY:/Account/Logout  :12
+AccountController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+ActionBaseController -EXTENDS-> outside ext:Controller  :25
+ActionBaseController.Inherited -IMPLEMENTS-> http:GET:/Inherited/Inherited  :26
+AppMvc.Map -CALLS-> outside ext:Microsoft.AspNetCore.Builder.WebApplication.MapDefaultControllerRoute  :7
+AppMvc.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Builder  :1
+AttrBaseController -EXTENDS-> outside ext:ControllerBase  :36
+AttrBaseController.BaseGet -IMPLEMENTS-> http:GET:/api/attrchild  :37
+AttrChildController -EXTENDS-> AttrBaseController  :41
+AttrController -EXTENDS-> outside ext:Controller  :5
+AttrController.Get -IMPLEMENTS-> http:GET:/Attr/Get  :6
+AttrPartialController -EXTENDS-> outside ext:ControllerBase  :6
+AttrPartialController.P -IMPLEMENTS-> http:GET:/api/attrpartial  :7
+AttrPartialController.Part.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+AttrPartialController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+AttrRouteController -EXTENDS-> outside ext:ControllerBase  :18
+AttrRouteController.Get -IMPLEMENTS-> http:GET:/api/attrroute  :19
+BaseAttrOvController -EXTENDS-> outside ext:ControllerBase  :6
+BaseAttrOvController.A -IMPLEMENTS-> http:GET:/api/baseattrov  :7
+BaseConvController -EXTENDS-> outside ext:Controller  :20
+BaseConvController.A -IMPLEMENTS-> http:GET:/BaseConv/A  :21
+BaseConvController.B -IMPLEMENTS-> http:ANY:/BaseConv/B  :24
+ChildAttrOvController -EXTENDS-> BaseAttrOvController  :11
+ChildAttrOvController.A -IMPLEMENTS-> http:GET:/api/childattrov  :12
+ChildConvController -EXTENDS-> BaseConvController  :30
+ChildConvController.A -IMPLEMENTS-> http:GET:/ChildConv/A  :31
+ChildConvController.B -IMPLEMENTS-> http:ANY:/ChildConv/B  :33
+ChildNAAttrController -EXTENDS-> BaseAttrOvController  :15
+DeepBaseController -EXTENDS-> outside ext:Controller  :14
+DefaultController -EXTENDS-> outside ext:Controller  :15
+DerivedRouteController -EXTENDS-> RouteBaseController  :9
+DerivedRouteController.Get -IMPLEMENTS-> http:GET:/api/derivedroute  :10
+GateLookalike.Check -CALLS-> Cache.AddControllers  :26
+GateLookalike.Check -CALLS-> Cache.AddControllersWithViews  :27
+GateLookalike.Check -CALLS-> Cache.AddMvc  :28
+GateLookalike.Check -CALLS-> FakeEndpointRouteBuilder.MapDefaultControllerRoute  :30
+GateLookalike.Check -CALLS-> OtherRouter.MapDefaultControllerRoute  :29
+GenericController -EXTENDS-> outside ext:Controller  :20
 GroupHolder -CALLS-> outside ?Build  :32
 GroupHolder -CALLS-> outside ext:Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder  :32
 GroupHolder -CALLS-> outside ext:Microsoft.AspNetCore.Builder.WebApplication.MapGroup  :33
 GroupHolder.Register -CALLS-> outside ext:Microsoft.AspNetCore.Builder.RouteGroupBuilder.MapPost  :35
 Handlers.Ping -IMPLEMENTS-> http:GET:/api/grouped  :10
 Handlers.Ping -IMPLEMENTS-> http:GET:/ping  :7
+HelperController -EXTENDS-> outside ext:Controller  :5
+HelperController.Good -IMPLEMENTS-> http:ANY:/Helper/Good  :6
+HelperController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+HomeController -EXTENDS-> outside ext:Controller  :5
+HomeController.About -IMPLEMENTS-> http:GET:/Home/About  :8
+HomeController.Index -IMPLEMENTS-> http:ANY:/Home/Index  :6
+HomeController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+IndirectController -EXTENDS-> MiddleController  :20
+IndirectController.Show -IMPLEMENTS-> http:GET:/Indirect/Show  :21
+InheritedController -EXTENDS-> ActionBaseController  :30
+InheritedController.Own -IMPLEMENTS-> http:GET:/Inherited/Own  :31
+InternalController -EXTENDS-> outside ext:Controller  :10
+Lookalikes.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+MiddleController -EXTENDS-> DeepBaseController  :17
+NoGateController -EXTENDS-> outside ext:Controller  :5
+NoGateController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 NoRouteController -EXTENDS-> outside ext:ControllerBase  :25
+NoSuffix -EXTENDS-> outside ext:Controller  :15
+NonActionBaseController -EXTENDS-> outside ext:ControllerBase  :45
+NonActionResultController -EXTENDS-> NonActionBaseController  :51
 OrdersController -EXTENDS-> outside ext:ControllerBase  :7
 OrdersController.Create -IMPLEMENTS-> http:POST:/api/orders  :14
 OrdersController.Get -IMPLEMENTS-> http:GET:/api/orders/{id}  :11
@@ -12,6 +73,12 @@ OrdersController.Health -IMPLEMENTS-> http:GET:/health  :20
 OrdersController.List -IMPLEMENTS-> http:GET:/api/orders  :8
 OrdersController.Ping -IMPLEMENTS-> http:GET:/api/orders/Ping  :17
 OrdersController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+Overrides.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+PartialController -EXTENDS-> outside ext:Controller  :5
+PartialController.P -IMPLEMENTS-> http:GET:/Partial/P  :6
+PartialController.Part.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+PartialController.Q -IMPLEMENTS-> http:ANY:/Partial/Q  :6
+PartialController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 Program.cs -CALLS-> Handlers.Ping  :7
 Program.cs -CALLS-> Routes.MapPost  :15
 Program.cs -CALLS-> SomeFactory.Build  :24
@@ -22,7 +89,44 @@ Program.cs -CALLS-> outside ext:c.Response.WriteAsync  :11
 Program.cs -CREATES-> Routes  :14
 Program.cs -CREATES-> SomeFactory  :24
 Program.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Builder  :1
+RouteBaseController -EXTENDS-> outside ext:ControllerBase  :6
+Routes.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+ServiceMap.Map -CALLS-> outside ext:Microsoft.Extensions.DependencyInjection.IServiceCollection.AddControllers  :7
+ServiceMap.cs -IMPORTS-> outside ext:Microsoft.Extensions.DependencyInjection  :1
+SkippedCases.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 SomeFactory.Build -CREATES-> Routes  :28
+StaticActionsController -EXTENDS-> outside ext:Controller  :25
+StaticActionsController.Instance -IMPLEMENTS-> http:GET:/StaticActions/Instance  :29
+Suffixes.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+Verbs.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+VerbsController -EXTENDS-> outside ext:Controller  :5
+VerbsController.Accept -IMPLEMENTS-> http:GET:/Verbs/Accept  :12
+VerbsController.Accept -IMPLEMENTS-> http:POST:/Verbs/Accept  :12
+VerbsController.Head -IMPLEMENTS-> http:HEAD:/Verbs/Head  :6
+VerbsController.Options -IMPLEMENTS-> http:OPTIONS:/Verbs/Options  :9
+endpoint http:ANY:/Account/Logout  Controllers/AccountController.cs:12  [aspnet-conventional-endpoint]
+endpoint http:ANY:/BaseConv/B  Controllers/Overrides.cs:24  [aspnet-conventional-endpoint]
+endpoint http:ANY:/ChildConv/B  Controllers/Overrides.cs:33  [aspnet-conventional-endpoint]
+endpoint http:ANY:/Helper/Good  Controllers/HelperController.cs:6  [aspnet-conventional-endpoint]
+endpoint http:ANY:/Home/Index  Controllers/HomeController.cs:6  [aspnet-conventional-endpoint]
+endpoint http:ANY:/Partial/Q  Controllers/PartialController.cs:6  [aspnet-conventional-endpoint]
+endpoint http:GET:/Account/Login  Controllers/AccountController.cs:6  [aspnet-conventional-endpoint]
+endpoint http:GET:/Attr/Get  Controllers/Suffixes.cs:6  [aspnet-conventional-endpoint]
+endpoint http:GET:/BaseConv/A  Controllers/Overrides.cs:21  [aspnet-conventional-endpoint]
+endpoint http:GET:/ChildConv/A  Controllers/Overrides.cs:31  [aspnet-conventional-endpoint]
+endpoint http:GET:/Home/About  Controllers/HomeController.cs:8  [aspnet-conventional-endpoint]
+endpoint http:GET:/Indirect/Show  Controllers/Routes.cs:21  [aspnet-conventional-endpoint]
+endpoint http:GET:/Inherited/Inherited  Controllers/Routes.cs:26  [aspnet-conventional-endpoint]
+endpoint http:GET:/Inherited/Own  Controllers/Routes.cs:31  [aspnet-conventional-endpoint]
+endpoint http:GET:/Partial/P  Controllers/PartialController.Part.cs:6  [aspnet-conventional-endpoint]
+endpoint http:GET:/StaticActions/Instance  Controllers/SkippedCases.cs:29  [aspnet-conventional-endpoint]
+endpoint http:GET:/Verbs/Accept  Controllers/Verbs.cs:12  [aspnet-conventional-endpoint]
+endpoint http:GET:/api/attrchild  Controllers/Routes.cs:37  [aspnet-endpoint]
+endpoint http:GET:/api/attrpartial  Controllers/AttrPartialController.cs:7  [aspnet-endpoint]
+endpoint http:GET:/api/attrroute  Controllers/Suffixes.cs:19  [aspnet-endpoint]
+endpoint http:GET:/api/baseattrov  Controllers/Overrides.cs:7  [aspnet-endpoint]
+endpoint http:GET:/api/childattrov  Controllers/Overrides.cs:12  [aspnet-endpoint]
+endpoint http:GET:/api/derivedroute  Controllers/Routes.cs:10  [aspnet-endpoint]
 endpoint http:GET:/api/grouped  Program.cs:10  [aspnet-minimal-api]
 endpoint http:GET:/api/orders  Controllers/OrdersController.cs:8  [aspnet-endpoint]
 endpoint http:GET:/api/orders/Ping  Controllers/OrdersController.cs:17  [aspnet-endpoint]
@@ -31,6 +135,10 @@ endpoint http:GET:/health  Controllers/OrdersController.cs:20  [aspnet-endpoint]
 endpoint http:GET:/logout  Program.cs:12  [aspnet-minimal-api]
 endpoint http:GET:/ping  Program.cs:7  [aspnet-minimal-api]
 endpoint http:GET:/stored  Program.cs:19  [aspnet-minimal-api]
+endpoint http:HEAD:/Verbs/Head  Controllers/Verbs.cs:6  [aspnet-conventional-endpoint]
+endpoint http:OPTIONS:/Verbs/Options  Controllers/Verbs.cs:9  [aspnet-conventional-endpoint]
+endpoint http:POST:/Account/Login  Controllers/AccountController.cs:9  [aspnet-conventional-endpoint]
+endpoint http:POST:/Verbs/Accept  Controllers/Verbs.cs:12  [aspnet-conventional-endpoint]
 endpoint http:POST:/api/logout  Program.cs:13  [aspnet-minimal-api]
 endpoint http:POST:/api/orders  Controllers/OrdersController.cs:14  [aspnet-endpoint]
 endpoint http:POST:/f/x  Program.cs:35  [aspnet-minimal-api]
@@ -43,19 +151,92 @@ endpoint http:POST:/ternary  Program.cs:17  [aspnet-minimal-api]
 fact Program.cs calls left out = 5
 field GroupHolder.app2: WebApplication  :32
 field GroupHolder.grp: RouteGroupBuilder  :33
+file AccountController.cs  -:0  [Web.Controllers]
+file AppMvc.cs  -:0  [Web]
+file AttrPartialController.Part.cs  -:0  [Web.Controllers]
+file AttrPartialController.cs  -:0  [Web.Controllers]
 file Handlers.cs  -:0  [Web]
+file HelperController.cs  -:0  [Web.Controllers]
+file HomeController.cs  -:0  [Web.Controllers]
+file LookalikeGate.cs  -:0  [Other]
+file Lookalikes.cs  -:0  [Web.Controllers]
+file NoGateController.cs  -:0  [Other.Controllers]
 file OrdersController.cs  -:0  [Web.Controllers]
+file Overrides.cs  -:0  [Web.Controllers]
+file PartialController.Part.cs  -:0  [Web.Controllers]
+file PartialController.cs  -:0  [Web.Controllers]
 file Program.cs  -:0
+file Routes.cs  -:0  [Web.Controllers]
+file ServiceMap.cs  -:0  [Web]
+file SkippedCases.cs  -:0  [Web.Controllers]
+file Suffixes.cs  -:0  [Web.Controllers]
+file Verbs.cs  -:0  [Web.Controllers]
+function AbstractController.Hidden  Controllers/SkippedCases.cs:6
+function AccountController.Login  Controllers/AccountController.cs:6
+function AccountController.Login  Controllers/AccountController.cs:9  [string]
+function AccountController.Logout  Controllers/AccountController.cs:12
+function AccountService.Login  Controllers/Lookalikes.cs:6
+function ActionBaseController.Inherited  Controllers/Routes.cs:26
+function AppMvc.Map  Controllers/AppMvc.cs:6  [WebApplication]
+function AttrBaseController.BaseGet  Controllers/Routes.cs:37
+function AttrController.Get  Controllers/Suffixes.cs:6
+function AttrController.Na  Controllers/Suffixes.cs:9
+function AttrController.Routed  Controllers/Suffixes.cs:12
+function AttrPartialController.P  Controllers/AttrPartialController.cs:7
+function AttrRouteController.Get  Controllers/Suffixes.cs:19
+function BaseAttrOvController.A  Controllers/Overrides.cs:7
+function BaseConvController.A  Controllers/Overrides.cs:21
+function BaseConvController.B  Controllers/Overrides.cs:24
+function BaseConvController.C  Controllers/Overrides.cs:26
+function Cache.AddControllers  NoGate/LookalikeGate.cs:4
+function Cache.AddControllersWithViews  NoGate/LookalikeGate.cs:7
+function Cache.AddMvc  NoGate/LookalikeGate.cs:10
+function ChildAttrOvController.A  Controllers/Overrides.cs:12
+function ChildConvController.A  Controllers/Overrides.cs:31
+function ChildConvController.B  Controllers/Overrides.cs:33
+function ChildConvController.C  Controllers/Overrides.cs:35
+function ChildNAAttrController.A  Controllers/Overrides.cs:16
+function DefaultController.Hidden  Controllers/SkippedCases.cs:16
+function DerivedRouteController.Get  Controllers/Routes.cs:10
+function FakeEndpointRouteBuilder.MapDefaultControllerRoute  NoGate/LookalikeGate.cs:20
+function GateLookalike.Check  NoGate/LookalikeGate.cs:25  [Cache;OtherRouter;FakeEndpointRouteBuilder]
+function GenericController.Hidden  Controllers/SkippedCases.cs:21
 function GroupHolder.Register  Program.cs:34
 function Handlers.Ping  Handlers.cs:4
+function HelperController.Good  Controllers/HelperController.cs:6
+function HelperController.Hidden  Controllers/HelperController.cs:10
+function HelperController.NotAction  Controllers/HelperController.cs:12
+function HelperController.Secret  Controllers/HelperController.cs:8
+function HelperController.TemplateAction  Controllers/HelperController.cs:15  [int]
+function HomeController.About  Controllers/HomeController.cs:8
+function HomeController.Index  Controllers/HomeController.cs:6
+function IndirectController.Show  Controllers/Routes.cs:21
+function InheritedController.Own  Controllers/Routes.cs:31
+function InternalController.Hidden  Controllers/SkippedCases.cs:11
+function NoGateController.Index  NoGate/NoGateController.cs:6
 function NoRouteController.Orphan  Controllers/OrdersController.cs:26
+function NoSuffix.Get  Controllers/Lookalikes.cs:16
+function NonActionBaseController.Skipped  Controllers/Routes.cs:46
 function OrdersController.Create  Controllers/OrdersController.cs:14  [string]
 function OrdersController.Get  Controllers/OrdersController.cs:11  [int]
 function OrdersController.Health  Controllers/OrdersController.cs:20
 function OrdersController.List  Controllers/OrdersController.cs:8
 function OrdersController.Ping  Controllers/OrdersController.cs:17
+function OtherRouter.MapDefaultControllerRoute  NoGate/LookalikeGate.cs:15
+function PartialController.P  Controllers/PartialController.Part.cs:6
+function PartialController.Q  Controllers/PartialController.cs:6
 function Routes.MapPost  Handlers.cs:8  [string;System.Func<string>]
+function ServiceMap.Map  Controllers/ServiceMap.cs:6  [IServiceCollection]
 function SomeFactory.Build  Program.cs:28
+function StandaloneController.Run  Controllers/Lookalikes.cs:11
+function StaticActionsController.Instance  Controllers/SkippedCases.cs:29
+function StaticActionsController.StaticAction  Controllers/SkippedCases.cs:26
+function VerbsController.Accept  Controllers/Verbs.cs:12
+function VerbsController.Empty  Controllers/Verbs.cs:19
+function VerbsController.Head  Controllers/Verbs.cs:6
+function VerbsController.Mix  Controllers/Verbs.cs:15
+function VerbsController.Options  Controllers/Verbs.cs:9
+function VerbsController.WithRoute  Controllers/Verbs.cs:22
 function handler of GET /logout  Program.cs:12
 function handler of GET /stored  Program.cs:19
 function handler of POST /api/logout  Program.cs:13
@@ -70,9 +251,48 @@ handler of POST /f/x -IMPLEMENTS-> http:POST:/f/x  :35
 handler of POST /logout -IMPLEMENTS-> http:POST:/logout  :11
 handler of POST /ping -IMPLEMENTS-> http:POST:/ping  :8
 handler of POST /stored-block -IMPLEMENTS-> http:POST:/stored-block  :21
+type AbstractController  Controllers/SkippedCases.cs:5
+type AccountController  Controllers/AccountController.cs:5
+type AccountService  Controllers/Lookalikes.cs:5
+type ActionBaseController  Controllers/Routes.cs:25
+type AppMvc  Controllers/AppMvc.cs:5
+type AttrBaseController  Controllers/Routes.cs:35
+type AttrChildController  Controllers/Routes.cs:41
+type AttrController  Controllers/Suffixes.cs:5
+type AttrPartialController  Controllers/AttrPartialController.Part.cs:5
+type AttrRouteController  Controllers/Suffixes.cs:17
+type BaseAttrOvController  Controllers/Overrides.cs:5
+type BaseConvController  Controllers/Overrides.cs:20
+type Cache  NoGate/LookalikeGate.cs:3
+type ChildAttrOvController  Controllers/Overrides.cs:11
+type ChildConvController  Controllers/Overrides.cs:30
+type ChildNAAttrController  Controllers/Overrides.cs:15
+type DeepBaseController  Controllers/Routes.cs:14
+type DefaultController  Controllers/SkippedCases.cs:15
+type DerivedRouteController  Controllers/Routes.cs:9
+type FakeEndpointRouteBuilder  NoGate/LookalikeGate.cs:19
+type GateLookalike  NoGate/LookalikeGate.cs:24
+type GenericController  Controllers/SkippedCases.cs:20
 type GroupHolder  Program.cs:31
 type Handlers  Handlers.cs:3
+type HelperController  Controllers/HelperController.cs:5
+type HomeController  Controllers/HomeController.cs:5
+type IndirectController  Controllers/Routes.cs:20
+type InheritedController  Controllers/Routes.cs:30
+type InternalController  Controllers/SkippedCases.cs:10
+type MiddleController  Controllers/Routes.cs:17
+type NoGateController  NoGate/NoGateController.cs:5
 type NoRouteController  Controllers/OrdersController.cs:24
+type NoSuffix  Controllers/Lookalikes.cs:15
+type NonActionBaseController  Controllers/Routes.cs:44
+type NonActionResultController  Controllers/Routes.cs:51
 type OrdersController  Controllers/OrdersController.cs:5
+type OtherRouter  NoGate/LookalikeGate.cs:14
+type PartialController  Controllers/PartialController.Part.cs:5
+type RouteBaseController  Controllers/Routes.cs:5
 type Routes  Handlers.cs:7
+type ServiceMap  Controllers/ServiceMap.cs:5
 type SomeFactory  Program.cs:27
+type StandaloneController  Controllers/Lookalikes.cs:10
+type StaticActionsController  Controllers/SkippedCases.cs:25
+type VerbsController  Controllers/Verbs.cs:5
