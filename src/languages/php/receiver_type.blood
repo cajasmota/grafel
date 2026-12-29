@@ -172,7 +172,7 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
         if tag == 'j' {
             return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)?
         }
-        if tag == 'z' {
+        if tag == 'Q' || tag == 'z' {
             return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)?
         }
         if tag == 'C' {
@@ -207,7 +207,7 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
             .None => return .Unknown,
         }
     }
-    if recv[0] == 'z' {
+    if recv[0] == 'Q' || recv[0] == 'z' {
         return match coalesce_result(recv, pos, types, vars, imports, fn_imports, ns, decl, 0, match_depth)? {
             .Known(t) => .Project(t),
             .Unknown => .Unknown,
@@ -389,7 +389,6 @@ priv fn coalesce_result(recv: [u8], pos: u32, types: [Ty], vars: [Local], import
     if p.len() < 2 { return .Invalid }
     let left = recv[p.at(0).from..p.at(0).to]
     let right = recv[p.at(1).from..p.at(1).to]
-    if (left.len() > 0 && left[0] == 'N') || (right.len() > 0 && right[0] == 'N') { return .Invalid }
     let l = coalesce_side(left, pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
     let r = coalesce_side(right, pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
     match l {
@@ -409,10 +408,10 @@ priv fn coalesce_result(recv: [u8], pos: u32, types: [Ty], vars: [Local], import
 
 priv fn coalesce_side(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64, match_depth: u64)
     -> CoalesceSide fails { grafel.wire.Corrupt } {
-    if depth > 8 { return .Invalid }
+    if depth > 12 { return .Unknown }
     if e.len() == 0 || e[0] == '?' { return .Unknown }
     let tag = e[0]
-    if tag == 'z' {
+    if tag == 'Q' || tag == 'z' {
         return coalesce_result(e, pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
     }
     if tag == 'v' {
@@ -434,14 +433,11 @@ priv fn coalesce_side(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: Ma
         let epos = if v.s > 0 { v.s - 1 } else { 0 }
         return coalesce_side(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
     }
-    if tag == 'F' || tag == 'P' {
-        match receiver_type_at(e, pos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)? {
-            .Project(t) => return .Known(t),
-            .Unknown => return .Unknown,
-            .NoProject => return .Invalid,
-        }
+    match receiver_type_at(e, pos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)? {
+        .Project(t) => .Known(t),
+        .Unknown => .Unknown,
+        .NoProject => .Invalid,
     }
-    .Invalid
 }
 
 priv enum PropPick { None, One(str), Many }

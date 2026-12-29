@@ -35,7 +35,7 @@ CoalescePropHolder.aliasParam -CALLS-> outside ?save  :74
 CoalescePropHolder.aliasProperty -CALLS-> outside ?save  :68
 CoalescePropHolder.conflicting -CALLS-> outside ?save  :35
 CoalescePropHolder.directFunction -CALLS-> outside ?save  :58
-CoalescePropHolder.directNew -CALLS-> outside ?save  :54
+CoalescePropHolder.directNew -CALLS-> Repo.save  :54
 CoalescePropHolder.directNew -CREATES-> Repo  :54
 CoalescePropHolder.missingLookalike -CALLS-> outside ?save  :45
 CoalescePropHolder.typedProperty -CALLS-> Repo.save  :62
@@ -51,7 +51,7 @@ CoalesceReturnCalls.fromConflict -CALLS-> outside ?save  :31
 CoalesceReturnCalls.fromConflict -CALLS-> repoProvider  :30
 CoalesceReturnCalls.fromExternal -CALLS-> externalProvider  :45
 CoalesceReturnCalls.fromExternal -CALLS-> outside ?save  :46
-CoalesceReturnCalls.fromNew -CALLS-> outside ?save  :51
+CoalesceReturnCalls.fromNew -CALLS-> Repo.save  :51
 CoalesceReturnCalls.fromNew -CREATES-> Repo  :50
 CoalesceReturnCalls.fromProvider -CALLS-> Repo.save  :21
 CoalesceReturnCalls.fromProvider -CALLS-> repoProvider  :20

@@ -4,9 +4,25 @@ ChainCalls.run -CALLS-> ChainNode.next  :57
 ChainCalls.run -CALLS-> ChainNode.save  :57
 ChildHolder -EXTENDS-> Holder  :28
 ChildProvider -EXTENDS-> BaseProvider  :76
+CoalesceCalls.fromAgree -CALLS-> Repo.save  :31
+CoalesceCalls.fromAgree -CREATES-> Repo  :30
+CoalesceCalls.fromAlt -CALLS-> AltRepo.save  :21
+CoalesceCalls.fromAlt -CREATES-> AltRepo  :20
+CoalesceCalls.fromChainConflict -CALLS-> outside ?save  :55
+CoalesceCalls.fromChainConflict -CREATES-> Repo  :54
+CoalesceCalls.fromConflict -CALLS-> outside ?save  :36
+CoalesceCalls.fromConflict -CREATES-> AltRepo  :35
+CoalesceCalls.fromDirectCoalesce -CALLS-> Repo.save  :45
+CoalesceCalls.fromDirectCoalesce -CREATES-> Repo  :45
+CoalesceCalls.fromFallback -CALLS-> Repo.save  :26
+CoalesceCalls.fromNestedConflict -CALLS-> outside ?save  :50
+CoalesceCalls.fromNestedConflict -CREATES-> Repo  :49
+CoalesceCalls.fromNew -CALLS-> Repo.save  :16
+CoalesceCalls.fromNew -CREATES-> Repo  :15
+CoalesceCalls.fromUnknown -CALLS-> outside ?save  :41
 ElvisCalls.directUnion -CALLS-> outside ?save  :59
+ElvisCalls.fromCoalesce -CALLS-> Repo.save  :50
 ElvisCalls.fromCoalesce -CALLS-> makeRepo  :49
-ElvisCalls.fromCoalesce -CALLS-> outside ?save  :50
 ElvisCalls.fromCoalesce -CREATES-> Repo  :49
 ElvisCalls.fromConflict -CALLS-> outside ?save  :30
 ElvisCalls.fromConflict -CREATES-> Repo  :29
@@ -286,6 +302,7 @@ fact Aliased uses = HelperTrait
 fact Aliased.go return-type = void
 fact AltRepo.save return-type = void
 fact AltRepo.save return-type = void
+fact AltRepo.save return-type = void
 fact AmbiguousHolder uses = RepoHolder;OtherHolder
 fact AmbiguousHolder.run return-type = void
 fact BaseProvider.inheritedHolder return-type = Holder
@@ -293,6 +310,15 @@ fact ChainCalls.run return-type = void
 fact ChainNode.next return-type = ChainNode
 fact ChainNode.save return-type = void
 fact ChildRepo.save return-type = void
+fact CoalesceCalls.fromAgree return-type = void
+fact CoalesceCalls.fromAlt return-type = void
+fact CoalesceCalls.fromChainConflict return-type = void
+fact CoalesceCalls.fromConflict return-type = void
+fact CoalesceCalls.fromDirectCoalesce return-type = void
+fact CoalesceCalls.fromFallback return-type = void
+fact CoalesceCalls.fromNestedConflict return-type = void
+fact CoalesceCalls.fromNew return-type = void
+fact CoalesceCalls.fromUnknown return-type = void
 fact Conflict uses = HelperTrait;OtherTrait
 fact Conflict.run return-type = void
 fact ConflictStaticTrait uses = StaticTrait;OtherStaticTrait
@@ -395,6 +421,7 @@ fact Rctrl.new return-type = void
 fact Rctrl.show return-type = void
 fact Rctrl.update return-type = void
 fact Repo.persist return-type = void
+fact Repo.save return-type = void
 fact Repo.save return-type = void
 fact Repo.save return-type = void
 fact Repo.save return-type = void
@@ -526,6 +553,7 @@ field UserRepository.intersection: ChildRepo&Other  :13
 field UserRepository.noType: -  :15
 field UserRepository.nullable: ?ChildRepo  :11
 field UserRepository.union: ChildRepo|\stdClass  :12
+file CoalesceCalls.php  -:0  [App\Controllers\Coalesce]
 file ElvisCalls.php  -:0  [App\Elvis]
 file EmptyModel.php  -:0  [App\Models]
 file Fake.php  -:0  [App\Models]
@@ -554,6 +582,7 @@ file UserModel.php  -:0  [App\Models]
 file Users.php  -:0  [App\Controllers]
 file Zebra.php  -:0  [App\Controllers\Api]
 function Aliased.go  app/Controllers/TraitCalls.php:59
+function AltRepo.save  app/Controllers/CoalesceCalls.php:10
 function AltRepo.save  app/Controllers/ElvisCalls.php:10
 function AltRepo.save  app/Controllers/ReturnPropCalls.php:10
 function AmbiguousHolder.run  app/Controllers/TraitPropCalls.php:71
@@ -562,6 +591,15 @@ function ChainCalls.run  app/Controllers/NestedCalls.php:56
 function ChainNode.next  app/Controllers/NestedCalls.php:46
 function ChainNode.save  app/Controllers/NestedCalls.php:50
 function ChildRepo.save  app/Controllers/NestedCalls.php:6
+function CoalesceCalls.fromAgree  app/Controllers/CoalesceCalls.php:29  [?Repo]
+function CoalesceCalls.fromAlt  app/Controllers/CoalesceCalls.php:19
+function CoalesceCalls.fromChainConflict  app/Controllers/CoalesceCalls.php:53  [?AltRepo;?Repo]
+function CoalesceCalls.fromConflict  app/Controllers/CoalesceCalls.php:34  [?Repo]
+function CoalesceCalls.fromDirectCoalesce  app/Controllers/CoalesceCalls.php:44
+function CoalesceCalls.fromFallback  app/Controllers/CoalesceCalls.php:24  [;?Repo]
+function CoalesceCalls.fromNestedConflict  app/Controllers/CoalesceCalls.php:48  [?AltRepo;?Repo]
+function CoalesceCalls.fromNew  app/Controllers/CoalesceCalls.php:14
+function CoalesceCalls.fromUnknown  app/Controllers/CoalesceCalls.php:39  [;]
 function Conflict.run  app/Controllers/TraitCalls.php:39
 function ConflictStaticTrait.run  app/Controllers/StaticTraitCalls.php:38
 function ElvisCalls.directUnion  app/Controllers/ElvisCalls.php:58  [Repo|AltRepo]
@@ -647,6 +685,7 @@ function Rctrl.new  app/Controllers/Rctrl.php:7
 function Rctrl.show  app/Controllers/Rctrl.php:8
 function Rctrl.update  app/Controllers/Rctrl.php:11
 function Repo.persist  app/Controllers/StaticPropChain.php:6
+function Repo.save  app/Controllers/CoalesceCalls.php:6
 function Repo.save  app/Controllers/ElvisCalls.php:6
 function Repo.save  app/Controllers/ReturnPropCalls.php:6
 function Repo.save  app/Controllers/StaticPropChain.php:6
@@ -739,6 +778,7 @@ table photos  -:3  [codeigniter-model]
 table typed_orders  -:27  [codeigniter-query-builder-reads]
 table users  -:7  [codeigniter-model]
 type Aliased  app/Controllers/TraitCalls.php:54
+type AltRepo  app/Controllers/CoalesceCalls.php:9
 type AltRepo  app/Controllers/ElvisCalls.php:9
 type AltRepo  app/Controllers/ReturnPropCalls.php:9
 type AmbiguousHolder  app/Controllers/TraitPropCalls.php:67
@@ -749,6 +789,7 @@ type ChainNode  app/Controllers/NestedCalls.php:45
 type ChildHolder  app/Controllers/ReturnPropCalls.php:28
 type ChildProvider  app/Controllers/ReturnPropCalls.php:76
 type ChildRepo  app/Controllers/NestedCalls.php:5
+type CoalesceCalls  app/Controllers/CoalesceCalls.php:13
 type Conflict  app/Controllers/TraitCalls.php:36
 type ConflictStaticTrait  app/Controllers/StaticTraitCalls.php:35
 type ElvisCalls  app/Controllers/ElvisCalls.php:17
@@ -785,6 +826,7 @@ type PlainPropHolder  app/Controllers/TraitPropCalls.php:51
 type Posts  app/Controllers/Posts.php:5
 type Provider  app/Controllers/ReturnPropCalls.php:64
 type Rctrl  app/Controllers/Rctrl.php:5
+type Repo  app/Controllers/CoalesceCalls.php:5
 type Repo  app/Controllers/ElvisCalls.php:5
 type Repo  app/Controllers/ReturnPropCalls.php:5
 type Repo  app/Controllers/StaticPropChain.php:5
