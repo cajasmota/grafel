@@ -566,8 +566,8 @@ fn orm_wrapper_known(orm: OrmData, t: grafel.types.Typ) -> bool {
     false
 }
 
-priv fn mixin_queries_model(mut r: R, orm: OrmData, model: u32, hit: grafel.types.Hit) -> bool fails { grafel.wire.Corrupt } {
-    let .Some(mi) = orm.models.get_view(model) else { return false }
+priv fn mixin_model_use(mut r: R, orm: OrmData, model: u32, hit: grafel.types.Hit) -> (bool, bool) fails { grafel.wire.Corrupt } {
+    let .Some(mi) = orm.models.get_view(model) else { return (false, false) }
     let cfg = orm.cfgs[mi.cfg.to_u64()].clone()
     let ti = hit.t.to_u64()
     let ms = r.p.types[ti].methods[hit.m.to_u64()].s
@@ -594,6 +594,7 @@ priv fn mixin_queries_model(mut r: R, orm: OrmData, model: u32, hit: grafel.type
         }
     };
     let reads = false
+    let writes = false
     for i in 0..calls.len() {
         let x = calls[i]
         let e = x.b.view_of()
@@ -603,21 +604,26 @@ priv fn mixin_queries_model(mut r: R, orm: OrmData, model: u32, hit: grafel.type
         let r0 = p.at(0)
         if r0.to <= r0.from { continue }
         let rt = infer(mut r, e[r0.from..r0.to], x.s)?
+        let name = std.text.from_utf8_lossy(x.a)
+        let write = orm_is_write(cfg.clone(), name.clone()) || orm_type_is_write(cfg.clone(), rt.clone())
         let mgr = cfg.queryset_base != "" && is_manager_type(mut r, rt.clone(), cfg.queryset_base.clone())?
         let man = cfg.manager_base != "" && is_manager_type(mut r, rt.clone(), cfg.manager_base.clone())?
-        if !mgr && !man { continue }
-        let name = std.text.from_utf8_lossy(x.a)
-        if orm_is_write(cfg.clone(), name.clone()) || orm_type_is_write(cfg.clone(), rt.clone()) { continue }
         let mods: Vec<u32> = []
         orm_models_of_type(orm, rt, mut mods)
-        if mods.contains(model) { reads = true; break }
+        let is_model = mods.contains(model)
+        if write && is_model {
+            writes = true
+        } else if (mgr || man) && !write && is_model {
+            reads = true
+        }
+        if reads && writes { break }
     }
     leave(mut r, old)
     match old_self {
         .Some(v) => { let _ = r.related.modify((grafel.types.NONE, "@self"), { x => x = v.clone() }) },
         .None => { let _ = r.related.remove((grafel.types.NONE, "@self")) },
     }
-    reads
+    (reads, writes)
 }
 
 priv fn orm_call_links(mut r: R, plan: Plan, orm: OrmData, x: grafel.wire.Row, e: [u8], from: u32, mut o: grafel.linkout.LOut, mut st: Stats) fails { grafel.wire.Corrupt } {
@@ -661,15 +667,19 @@ priv fn orm_call_links(mut r: R, plan: Plan, orm: OrmData, x: grafel.wire.Row, e
         if rt.p != grafel.types.NONE && orm.models.contains(rt.p) {
             if orm.models.get_view(rt.p) is .Some(mi) {
                 let cfg = orm.cfgs[mi.cfg.to_u64()].clone()
-                if orm_is_write(cfg, name.clone()) {
-                    add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 15, x.l)
-                } else if class_expr(r, recv_e.clone(), x.s)? {
+                if class_expr(r, recv_e.clone(), x.s)? {
                     let (hit, _) = find(mut r, grafel.types.project(rt.p, []), name.clone())?
                     if hit is .Some(h) {
-                        if h.t != rt.p && mixin_queries_model(mut r, orm, rt.p, h)? {
-                            add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 14, x.l)
+                        if h.t != rt.p {
+                            let (reads, writes) = mixin_model_use(mut r, orm, rt.p, h)?
+                            if writes { add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 15, x.l) }
+                            if reads { add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 14, x.l) }
+                            return
                         }
                     }
+                }
+                if orm_is_write(cfg, name.clone()) {
+                    add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 15, x.l)
                 }
             }
             return

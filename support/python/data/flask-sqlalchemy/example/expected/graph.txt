@@ -1,13 +1,49 @@
-Order -EXTENDS-> outside ext:db.Model  :6
-Order -MAPS_TO-> order  :6
-field Order.id: -  :6
+CRUDMixin.create -CALLS-> CRUDMixin.save  :10
+Draft -EXTENDS-> NoSaveMixin  :31
+Draft -EXTENDS-> outside ext:db.Model  :31
+Draft -MAPS_TO-> drafts  :31
+Order -EXTENDS-> CRUDMixin  :26
+Order -EXTENDS-> outside ext:db.Model  :26
+Order -MAPS_TO-> orders  :26
+build_order -CALLS-> CRUDMixin.build  :51
+fact CRUDMixin.build calls left out = 1
+fact CRUDMixin.create calls left out = 1
+fact Helper.create calls left out = 1
+fact NoSaveMixin.create calls left out = 1
+field Draft.__tablename__: -  :31
+field Draft.id: -  :31
+field Order.__tablename__: -  :26
+field Order.id: -  :26
 field models.py.db: -  :0
 file models.py  -:0
-first_order -CALLS-> outside ext:sqlalchemy.orm.Query.filter_by  :11
-first_order -CALLS-> outside ext:sqlalchemy.orm.Query.first  :11
-first_order -READS-> order  :11
-function first_order  app/models.py:10
+first_order -CALLS-> outside ext:sqlalchemy.orm.Query.filter_by  :43
+first_order -CALLS-> outside ext:sqlalchemy.orm.Query.first  :43
+first_order -READS-> orders  :43
+function CRUDMixin.build  app/models.py:13
+function CRUDMixin.create  app/models.py:8
+function CRUDMixin.save  app/models.py:16
+function Helper.create  app/models.py:38
+function NoSaveMixin.create  app/models.py:22
+function build_order  app/models.py:50
+function first_order  app/models.py:42
+function helper_create  app/models.py:62
+function instance_create  app/models.py:66
+function new_draft  app/models.py:54
+function new_order  app/models.py:46
+function unknown_create  app/models.py:58
+helper_create -CALLS-> Helper.create  :63
+instance_create -CALLS-> CRUDMixin.create  :67
+instance_create -CREATES-> Order  :67
 models.py -CALLS-> outside ext:flask_sqlalchemy.SQLAlchemy.SQLAlchemy  :3
 models.py -IMPORTS-> outside ext:flask_sqlalchemy  :1
-table order  -:6  [flask-sqlalchemy-model]
-type Order  app/models.py:6
+new_draft -CALLS-> NoSaveMixin.create  :55
+new_order -CALLS-> CRUDMixin.create  :47
+new_order -WRITES-> orders  :47
+table drafts  -:31  [flask-sqlalchemy-model]
+table orders  -:26  [flask-sqlalchemy-model]
+type CRUDMixin  app/models.py:6
+type Draft  app/models.py:31
+type Helper  app/models.py:36
+type NoSaveMixin  app/models.py:20
+type Order  app/models.py:26
+unknown_create -CALLS-> outside ext:Missing.create  :59
