@@ -2,10 +2,10 @@
 namespace grafel.syntax
 
 @derive(Copy, Eq)
-pub enum Lang { Java, TypeScript, Python, Blood, Go, CSharp }
+pub enum Lang { Java, TypeScript, Python, Blood, Go, CSharp, PHP }
 
 /// Every language, in the order of their places. Shared code takes its lists of languages from here.
-pub const ALL: [Lang; 6] = [.Java, .TypeScript, .Python, .Blood, .Go, .CSharp]
+pub const ALL: [Lang; 7] = [.Java, .TypeScript, .Python, .Blood, .Go, .CSharp, .PHP]
 
 /// What is true of a language. `place` numbers its part and `form` its lean form: the files keep both numbers.
 /// `user` is false for blood, which is not indexed as a language of a user's repository; `linked` is true for all.
@@ -24,6 +24,7 @@ priv fn info(l: Lang) -> (str, u8, u8, bool, bool) {
         .Blood => ("blood", 4, 5, false, true),
         .Go => ("go", 5, 4, true, true),
         .CSharp => ("csharp", 6, 6, true, true),
+        .PHP => ("php", 7, 7, true, true),
     }
 }
 
@@ -36,6 +37,7 @@ pub fn endings(l: Lang) -> Vec<str> {
         .Blood => [".blood"],
         .Go => [".go"],
         .CSharp => [".cs"],
+        .PHP => [".php", ".inc", ".module", ".install", ".theme"],
     }
 }
 

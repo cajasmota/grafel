@@ -1,0 +1,263 @@
+/// PHP syntax -> facts: namespace, imports, types, functions, methods and properties.
+namespace grafel.extract.php
+
+priv const NONE: u32 = 4294967295
+
+priv struct Ids {
+    program: u32
+    namespace_definition: u32
+    namespace_use_declaration: u32
+    namespace_use_clause: u32
+    namespace_use_group: u32
+    namespace_name: u32
+    qualified_name: u32
+    name: u32
+    variable_name: u32
+    class_declaration: u32
+    interface_declaration: u32
+    trait_declaration: u32
+    enum_declaration: u32
+    method_declaration: u32
+    function_definition: u32
+    property_declaration: u32
+    property_element: u32
+    property_promotion_parameter: u32
+    simple_parameter: u32
+    variadic_parameter: u32
+    const_declaration: u32
+    const_element: u32
+    enum_case: u32
+    f_name: u32
+    f_body: u32
+    f_type: u32
+    f_return: u32
+    f_parameters: u32
+    f_alias: u32
+}
+
+pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { bloody.treesitter.NoSuchName } {
+    let ids = ids_of(p)?
+    let out: Vec<grafel.wire.Row> = []
+    for c in t.captures() {
+        if t.kind(c.node) == ids.program { walk(ids, t, src, c.node, false, mut out) }
+    }
+    out
+}
+
+priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoSuchName } {
+    Ids {
+        program: p.kind_id("program")?,
+        namespace_definition: p.kind_id("namespace_definition")?,
+        namespace_use_declaration: p.kind_id("namespace_use_declaration")?,
+        namespace_use_clause: p.kind_id("namespace_use_clause")?,
+        namespace_use_group: p.kind_id("namespace_use_group")?,
+        namespace_name: p.kind_id("namespace_name")?,
+        qualified_name: p.kind_id("qualified_name")?,
+        name: p.kind_id("name")?,
+        variable_name: p.kind_id("variable_name")?,
+        class_declaration: p.kind_id("class_declaration")?,
+        interface_declaration: p.kind_id("interface_declaration")?,
+        trait_declaration: p.kind_id("trait_declaration")?,
+        enum_declaration: p.kind_id("enum_declaration")?,
+        method_declaration: p.kind_id("method_declaration")?,
+        function_definition: p.kind_id("function_definition")?,
+        property_declaration: p.kind_id("property_declaration")?,
+        property_element: p.kind_id("property_element")?,
+        property_promotion_parameter: p.kind_id("property_promotion_parameter")?,
+        simple_parameter: p.kind_id("simple_parameter")?,
+        variadic_parameter: p.kind_id("variadic_parameter")?,
+        const_declaration: p.kind_id("const_declaration")?,
+        const_element: p.kind_id("const_element")?,
+        enum_case: p.kind_id("enum_case")?,
+        f_name: p.field_id("name")?,
+        f_body: p.field_id("body")?,
+        f_type: p.field_id("type")?,
+        f_return: p.field_id("return_type")?,
+        f_parameters: p.field_id("parameters")?,
+        f_alias: p.field_id("alias")?,
+    }
+}
+
+priv fn txt(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    if n == NONE { return [] }
+    t.text(n, src)
+}
+
+/// A name or qualified name without the white space around its separators.
+priv fn names_text(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for c in txt(t, src, n) {
+        if c != 32 && c != 9 && c != 10 && c != 13 { out.push_byte(c) }
+    }
+    out.into_vec()
+}
+
+priv fn tail(module: [u8]) -> Vec<u8> {
+    let cut: u64 = 0
+    for i in 0..module.len() { if module[i] == '\\' { cut = i + 1 } }
+    module[cut..module.len()].to_vec()
+}
+
+priv fn join_prefix(prefix: [u8], name: [u8]) -> Vec<u8> {
+    if prefix.len() == 0 { return name.to_vec() }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(prefix)
+    out.push_byte('\\')
+    out.push_bytes(name)
+    out.into_vec()
+}
+
+/// The variable's name without its `$`.
+priv fn variable_name(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let s = txt(t, src, n)
+    let start: u64 = 0
+    while start < s.len() && s[start] == '$' { start += 1 }
+    s[start..s.len()].to_vec()
+}
+
+priv fn child_of_field(t: bloody.treesitter.Tree, n: u32, f: u32) -> u32 {
+    grafel.extract.common.field_child(t, n, f)
+}
+
+/// Walks declarations at any depth.
+priv fn walk(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, in_type: bool, mut out: Vec<grafel.wire.Row>) {
+    for c in t.named(n) {
+        let k = t.kind(c)
+        if k == ids.namespace_definition {
+            let nm_node = child_of_field(t, c, ids.f_name)
+            let body = child_of_field(t, c, ids.f_body)
+            if body != NONE {
+                out.push(grafel.extract.common.mk('P', t, c, names_text(t, src, nm_node), [], []))
+                walk(ids, t, src, body, false, mut out)
+            } else {
+                out.push(grafel.wire.Row { k: 'P', s: t.start(c), e: src.len().to_u32(), l: t.line(c), el: t.end_line(c),
+                    a: names_text(t, src, nm_node), b: [], c: [] })
+            }
+        } else if k == ids.namespace_use_declaration {
+            emit_use(ids, t, src, c, mut out)
+        } else if k == ids.class_declaration {
+            emit_type(ids, t, src, c, b"class", mut out)
+        } else if k == ids.interface_declaration {
+            emit_type(ids, t, src, c, b"interface", mut out)
+        } else if k == ids.trait_declaration {
+            emit_type(ids, t, src, c, b"trait", mut out)
+        } else if k == ids.enum_declaration {
+            emit_type(ids, t, src, c, b"enum", mut out)
+        } else if k == ids.method_declaration {
+            emit_method(ids, t, src, c, mut out)
+        } else if k == ids.function_definition {
+            emit_method(ids, t, src, c, mut out)
+        } else if k == ids.property_declaration {
+            if in_type { emit_property(ids, t, src, c, mut out) }
+        } else if k == ids.const_declaration {
+            if in_type { emit_const(ids, t, src, c, mut out) }
+        } else if k == ids.enum_case {
+            if in_type { emit_enum_case(ids, t, src, c, mut out) }
+        } else {
+            walk(ids, t, src, c, in_type, mut out)
+        }
+    }
+}
+
+priv fn emit_use(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let prefix: Vec<u8> = []
+    for c in t.named(n) {
+        if t.kind(c) == ids.namespace_name { prefix = names_text(t, src, c) }
+    }
+    for c in t.named(n) {
+        if t.kind(c) == ids.namespace_use_clause {
+            emit_clause(ids, t, src, c, prefix.view_of(), mut out)
+        } else if t.kind(c) == ids.namespace_use_group {
+            for g in t.named(c) {
+                if t.kind(g) == ids.namespace_use_clause { emit_clause(ids, t, src, g, prefix.view_of(), mut out) }
+            }
+        }
+    }
+}
+
+priv fn emit_clause(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, prefix: [u8], mut out: Vec<grafel.wire.Row>) {
+    let alias = child_of_field(t, n, ids.f_alias)
+    let target = NONE
+    for c in t.named(n) {
+        if c == alias { continue }
+        let k = t.kind(c)
+        if (k == ids.name || k == ids.qualified_name) && target == NONE { target = c }
+    }
+    if target == NONE { return }
+    let raw = names_text(t, src, target)
+    let base = if raw.len() > 0 && raw[0] == '\\' { raw[1..raw.len()].to_vec() } else { raw }
+    let module = join_prefix(prefix, base.view_of())
+    let imported = tail(module.view_of())
+    let local = if alias != NONE { names_text(t, src, alias) } else { imported.clone() }
+    out.push(grafel.extract.common.mk('I', t, n, local, module, imported))
+}
+
+priv fn emit_type(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, kind: [u8], mut out: Vec<grafel.wire.Row>) {
+    let nm = names_text(t, src, child_of_field(t, n, ids.f_name))
+    if nm.len() == 0 { return }
+    out.push(grafel.extract.common.mk('T', t, n, nm, kind, []))
+    let body = child_of_field(t, n, ids.f_body)
+    if body != NONE { walk(ids, t, src, body, true, mut out) }
+}
+
+priv fn params_text(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let plist = child_of_field(t, n, ids.f_parameters)
+    if plist == NONE { return [] }
+    let parts: Vec<Vec<u8>> = []
+    for p in t.named(plist) {
+        let k = t.kind(p)
+        if k == ids.simple_parameter || k == ids.variadic_parameter || k == ids.property_promotion_parameter {
+            parts.push(grafel.extract.common.type_of(t, src, child_of_field(t, p, ids.f_type)))
+        }
+    }
+    grafel.extract.common.join_semi(parts.view_of())
+}
+
+priv fn emit_method(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let nm = names_text(t, src, child_of_field(t, n, ids.f_name))
+    if nm.len() == 0 { return }
+    let ret = grafel.extract.common.type_of(t, src, child_of_field(t, n, ids.f_return))
+    let ps = params_text(ids, t, src, n)
+    out.push(grafel.extract.common.mk('M', t, n, nm, ret, ps))
+    let plist = child_of_field(t, n, ids.f_parameters)
+    if plist != NONE {
+        for p in t.named(plist) {
+            if t.kind(p) == ids.property_promotion_parameter {
+                let pn = variable_name(t, src, child_of_field(t, p, ids.f_name))
+                if pn.len() > 0 {
+                    let pt = grafel.extract.common.type_of(t, src, child_of_field(t, p, ids.f_type))
+                    out.push(grafel.extract.common.mk('F', t, p, pn, pt, []))
+                }
+            }
+        }
+    }
+}
+
+priv fn emit_property(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let typ = grafel.extract.common.type_of(t, src, child_of_field(t, n, ids.f_type))
+    for c in t.named(n) {
+        if t.kind(c) != ids.property_element { continue }
+        let nm = variable_name(t, src, child_of_field(t, c, ids.f_name))
+        if nm.len() == 0 { continue }
+        out.push(grafel.extract.common.mk('F', t, c, nm, typ.clone(), []))
+    }
+}
+
+priv fn emit_const(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let typ = grafel.extract.common.type_of(t, src, child_of_field(t, n, ids.f_type))
+    for c in t.named(n) {
+        if t.kind(c) != ids.const_element { continue }
+        for x in t.named(c) {
+            if t.kind(x) != ids.name { continue }
+            let nm = names_text(t, src, x)
+            if nm.len() > 0 { out.push(grafel.extract.common.mk('F', t, c, nm, typ.clone(), [])) }
+            break
+        }
+    }
+}
+
+priv fn emit_enum_case(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let nm = names_text(t, src, child_of_field(t, n, ids.f_name))
+    if nm.len() == 0 { return }
+    out.push(grafel.extract.common.mk('F', t, n, nm, [], []))
+}

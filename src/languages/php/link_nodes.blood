@@ -1,0 +1,190 @@
+/// PHP linking straight to the lean form: files, namespace, types, members, fields and imports.
+namespace grafel.resolve.php
+
+priv const NONE: u32 = 4294967295
+
+pub struct Stats { calls: u64, project: u64, library: u64, unresolved: u64, rules: Map<str, u64> }
+
+priv struct Ty { s: u32, e: u32, node: u32, full: str }
+
+/// Repository, folders and files. Returns their nodes in syntax.facts order.
+priv fn declare_files(dir: str, mut f: grafel.lean.Facts) -> (Vec<str>, Vec<u32>) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let at: u64 = 0
+    let buf = std.bytes.Bytes.new()
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let empty = grafel.lean.Facts.str(mut f, "")
+    let repo = grafel.lean.Facts.node(mut f, 0, 0, NONE, NONE, empty, NONE, 0, 0)
+    let folders: Map<str, u32> = []
+    let paths: Vec<str> = []
+    let nodes: Vec<u32> = []
+    while grafel.extract.common.read_frame(fd, mut at, mut buf)? {
+        let path = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
+        let ns = ""
+        for r in rows { if r.k == 'P' { ns = text(r.a); break } }
+        let owner = repo
+        let from: u64 = 0
+        for i in 0..path.len() {
+            if path.byte(i) != '/' { continue }
+            let dirp = path[0..i].clone()
+            let n = match folders.get_cloned(dirp.clone()) {
+                .Some(n) => n,
+                .None => {
+                    let own = grafel.lean.Facts.str(mut f, path[from..i])
+                    let n = grafel.lean.Facts.node(mut f, 1, 0, owner, NONE, own, NONE, 0, 0)
+                    folders.insert(dirp, n)
+                    n
+                },
+            }
+            owner = n
+            from = i + 1
+        }
+        let name = grafel.lean.Facts.str(mut f, path[from..path.len()].clone())
+        let pkg = grafel.lean.Facts.str(mut f, ns)
+        let node = grafel.lean.Facts.node(mut f, 2, 7, owner, NONE, name, pkg, 0, 0)
+        paths.push(path)
+        nodes.push(node)
+    }
+    (paths, nodes)
+}
+
+priv fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
+
+priv fn namespace_at(spans: [(u32, u32, str)], pos: u32) -> str {
+    let i = spans.len()
+    while i > 0 {
+        i -= 1
+        let s = spans[i]
+        if s.0 <= pos && pos < s.1 { return s.2.clone() }
+    }
+    ""
+}
+
+priv fn owner_type(types: [Ty], pos: u32) -> u32 {
+    let i = types.len()
+    while i > 0 {
+        i -= 1
+        if types[i].s <= pos && pos < types[i].e { return types[i].node }
+    }
+    NONE
+}
+
+priv fn form_of(kind: str) -> u8 {
+    match kind {
+        "class" => 1,
+        "interface" => 2,
+        "enum" => 3,
+        "trait" => 15,
+        _ => 1,
+    }
+}
+
+priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: grafel.lean.Unknowns) -> Map<str, u32>
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let by_full: Map<str, u32> = []
+    let fields: Map<u64, bool> = []
+    let pending: Vec<(u32, str, u32)> = []
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let at: u64 = 0
+    let buf = std.bytes.Bytes.new()
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let fi: u64 = 0
+    while grafel.extract.common.read_frame(fd, mut at, mut buf)? {
+        let _ = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
+        rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
+        let fid = files[fi]
+        let spans: Vec<(u32, u32, str)> = []
+        for x in rows {
+            if x.k == 'P' { spans.push((x.s, x.e, text(x.a))) }
+        }
+        let types: Vec<Ty> = []
+        for i in 0..rows.len() {
+            if rows[i].k != 'T' { continue }
+            let x = rows[i]
+            let simple = text(x.a.clone())
+            if simple == "" { continue }
+            let ns = namespace_at(spans.view_of(), x.s)
+            let parent = owner_type(types.view_of(), x.s)
+            let full = ""
+            let owner = fid
+            if parent != NONE {
+                owner = parent
+                for j in 0..types.len() { if types[j].node == parent { full = "${types[j].full}\\$simple"; break } }
+            } else if ns != "" {
+                full = "$ns\\$simple"
+            } else {
+                full = simple.clone()
+            }
+            let name = grafel.lean.Facts.str(mut f, simple.clone())
+            let length = if x.el >= x.l { x.el - x.l + 1 } else { 0 }
+            let node = grafel.lean.Facts.node(mut f, 3, form_of(text(x.b.clone())), owner, fid, name, NONE, x.l, length)
+            if !by_full.contains(full.clone()) { by_full.insert(full.clone(), node) }
+            types.push(Ty { s: x.s, e: x.e, node, full })
+        }
+        for i in 0..rows.len() {
+            let x = rows[i]
+            if x.k == 'M' {
+                let simple = text(x.a.clone())
+                if simple == "" { continue }
+                let owner = owner_type(types.view_of(), x.s)
+                let in_type = owner != NONE
+                let owner_node = if in_type { owner } else { fid }
+                let form: u8 = if !in_type { 12 } else if simple == "__construct" { 7 } else { 6 }
+                let name = grafel.lean.Facts.str(mut f, simple.clone())
+                let params = text(x.c.clone())
+                let extra = if params == "" { NONE } else { grafel.lean.Facts.str(mut f, params) }
+                let length = if x.el >= x.l { x.el - x.l + 1 } else { 0 }
+                let _ = grafel.lean.Facts.node(mut f, 4, form, owner_node, fid, name, extra, x.l, length)
+                grafel.lean.Unknowns.add(mut unk, simple)
+            } else if x.k == 'F' {
+                let owner = owner_type(types.view_of(), x.s)
+                if owner == NONE { continue }
+                let nm = text(x.a.clone())
+                if nm == "" { continue }
+                let name = grafel.lean.Facts.str(mut f, nm)
+                let typ = grafel.lean.Facts.str(mut f, text(x.b.clone()))
+                let key = owner.to_u64() * 4294967296 + name.to_u64()
+                if !fields.contains(key) {
+                    fields.insert(key, true)
+                    grafel.lean.Facts.field(mut f, owner, name, typ, x.l)
+                }
+            } else if x.k == 'I' {
+                let module = text(x.b.clone())
+                if module != "" { pending.push((fid, module, x.l)) }
+            }
+        }
+        fi += 1
+    }
+    for imp in move pending {
+        let module = imp.1.clone()
+        match by_full.get_cloned(module.clone()) {
+            .Some(t) => grafel.lean.Facts.link(mut f, imp.0, 2, 2, t.to_u64() * 2, imp.2),
+            .None => {
+                let s = grafel.lean.Facts.str(mut f, "ext:$module")
+                grafel.lean.Facts.link(mut f, imp.0, 2, 4, s.to_u64() * 2 + 1, imp.2)
+            },
+        }
+    }
+    by_full
+}
+
+pub fn lean_run(dir: str) -> Stats
+    needs { std.sys.Clock, std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt } {
+    grafel.wire.check_facts(dir)?
+    let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
+    defer std.sys.Fs.close_quiet(move out)
+    let f = grafel.lean.facts_new()
+    let unk = grafel.lean.unknowns_new()
+    let (paths, files) = declare_files(dir.clone(), mut f)?
+    let _ = paths
+    let _ = declare_body(dir.clone(), mut f, files.view_of(), mut unk)?
+    grafel.lean.Facts.left_out(mut f, unk)
+    grafel.lean.Facts.flush(mut f, out, 1)?
+    let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
+    Stats { calls: 0, project: 0, library: 0, unresolved: 0, rules: [] }
+}

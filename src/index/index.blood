@@ -66,8 +66,12 @@ fn resolve_run(lang: str, dir: str) -> Vec<str> needs { std.sys.Clock, std.sys.F
         let s = grafel.resolve.typescript.lean_run(dir, rules, move lib)?
         out.push("ocalls ${s.calls}: project ${s.project}, library ${s.library}, unresolved ${s.unresolved}")
         for l in grafel.linkrules.rule_lines(s.rules) { out.push("o$l") }
+    } else if lang == "php" {
+        let s = grafel.resolve.php.lean_run(dir)?
+        out.push("ocalls ${s.calls}: project ${s.project}, library ${s.library}, unresolved ${s.unresolved}")
+        for l in grafel.linkrules.rule_lines(s.rules) { out.push("o$l") }
     } else {
-        fail Usage { why: "$lang is not linked by grafel.resolve.jlean, grafel.resolve.python, grafel.resolve.go or grafel.resolve.typescript" }
+        fail Usage { why: "$lang is not linked by grafel.resolve.jlean, grafel.resolve.python, grafel.resolve.go, grafel.resolve.typescript or grafel.resolve.php" }
     }
     out
 }

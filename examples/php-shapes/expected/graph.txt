@@ -1,0 +1,25 @@
+Cart.php -IMPORTS-> outside ext:App\Util\Money  :3
+fact broken.php syntax = errors
+field Cart.count: int  :9
+field Kind.A: -  :6
+field LegacyHelper.name: string  :3
+file Cart.php  -:0  [App\Shop]
+file broken.php  -:0
+file legacy.inc  -:0
+file legacy.install  -:0
+file legacy.module  -:0  [App\Legacy]
+file legacy.theme  -:0
+function Broken.oops  src/broken.php:3
+function Cart.total  src/Cart.php:10  [int]
+function LegacyHelper.run  src/legacy.inc:4
+function helper  src/Cart.php:14
+function legacy_hook  src/legacy.module:4
+function legacy_install  src/legacy.install:2
+function legacy_theme  src/legacy.theme:2
+legacy.module -IMPORTS-> outside ext:App\Util\Other  :3
+type Broken  src/broken.php:2
+type Cart  src/Cart.php:7
+type I  src/Cart.php:5
+type Kind  src/Cart.php:6
+type LegacyHelper  src/legacy.inc:2
+type T  src/Cart.php:4

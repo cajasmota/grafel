@@ -279,6 +279,7 @@ priv fn try_parser(folder: str, l: grafel.syntax.Lang) needs { std.sys.Fs, blood
         .Blood => grafel.extract.blood.rows(p, t, empty, empty)?,
         .Go => grafel.extract.go.rows(p, t, empty)?,
         .CSharp => grafel.extract.csharp.rows(p, t, empty)?,
+        .PHP => grafel.extract.php.rows(p, t, empty)?,
     }
 }
 

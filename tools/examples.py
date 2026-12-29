@@ -47,7 +47,7 @@ def searched(db):
     return "".join(f"searched {p} {h} {sig} {n} {t}\n" for p, h, sig, n, t in rows)
 
 
-EDIT_EXT = (".java", ".ts", ".tsx", ".js", ".py", ".go", ".cs")
+EDIT_EXT = (".java", ".ts", ".tsx", ".js", ".py", ".go", ".cs", ".php", ".inc", ".module", ".install", ".theme")
 
 
 def sources(root):
@@ -70,6 +70,7 @@ def add_function(text, rel):
     if rel.endswith(".py"): return text + "\n\ndef grafel_edit():\n    return 1\n"
     if rel.endswith(".cs"): return text + "\nclass GrafelEdit { int One() { return 1; } }\n"
     if rel.endswith(".go"): return text + "\nfunc grafelEdit() int {\n\treturn 1\n}\n"
+    if rel.endswith((".php", ".inc", ".module", ".install", ".theme")): return text + "\nfunction grafel_edit(): void {}\n"
     return text + "\nexport function grafelEdit() {\n  return 1;\n}\n"
 
 

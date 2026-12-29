@@ -120,13 +120,13 @@ One frame per source file, in `git ls-files` order: the path as a string, then r
 
 | k | Fact | a | b | c |
 |---|---|---|---|---|
-| `P` | package (Java, Go) | name | | |
+| `P` | package or namespace (Java, Go, C#, PHP) | name | | |
 | `I` | import | Java: path; others: local name | Java: `static` or empty; others: module | others: imported name, `*` for the whole module |
 | `E` | export or star import | name or `*` | module | source name |
 | `T` | type | name | kind | TypeScript: alias text; Go: type text of an alias or a type |
 | `X` `Y` | extends, implements | type text | | |
 | `G` | type parameter; `s`/`e` are those of its owner | name | bound | |
-| `M` | function | name | return type text | Java: parameter types joined by `;`; TypeScript, Python: flags, a space, start of the function, and for TypeScript a space and parameter types joined by byte 0x1f; Go: flags, a space, start, a space, parameter types joined by `;` |
+| `M` | function | name | return type text | Java, PHP: parameter types joined by `;`; TypeScript, Python: flags, a space, start of the function, and for TypeScript a space and parameter types joined by byte 0x1f; Go: flags, a space, start, a space, parameter types joined by `;` |
 | `F` | field | name | type text | expression of its value |
 | `V` `W` | local variable, for-each variable (Java); `s`..`e` is where it is visible | name | type text | expression; Java: `@` for a constructor parameter |
 | `H` | lambda parameter without a type (Java) | name | expression of the call receiving the lambda | parameter number |
@@ -434,6 +434,11 @@ One language, `typescript`, with several grammars. A file's ending picks its pac
 - **Imports across endings:** `module_file` tries `a.ts`, `a.tsx`, `a.vue`, `a.js`, `a.jsx`, then `a/index` with those endings, then the path as it is. A specifier with a JavaScript ending (`./a.js`) is first stripped of it, so it finds `a.ts` as well as `a.js`.
 - **Not understood:** prototypes, `module.exports = <identifier or function>`, computed exports, `import()`, nested `require` patterns, `require(<non-literal>)`, and `require(…).prop`.
 
+
+## PHP
+PHP is read from its own grammar (`grammars/php`). Its files are `.php`, `.inc`, `.module`, `.install` and `.theme`. The extractor writes `P` rows for namespaces (a `namespace Foo;` covers the rest of the file, a bracketed namespace its body), `I` rows for `use` clauses (`a` the alias or last name, `b` the module, `c` the imported name), `T` rows for classes, interfaces, traits and enums, `M` rows for methods and functions (`b` the return type, `c` the parameter types joined by `;`), and `F` rows for properties, constants, promoted properties and enum cases. A malformed PHP file is parsed with its error tree; it keeps the facts that parse and gets `syntax = errors`, as other languages do.
+The PHP linker writes the repository, folders and files (form 7, extra the namespace), types (class 1, interface 2, enum 3, trait 15), functions (method 6, constructor 7, top-level 12), fields, and `IMPORTS` links to a project type of the module name or, without one, to `ext:<module>`.
+
 ## Go resolver
 - The name of a function is its package's import path (nearest `go.mod` above the file, plus the folder) `.` its name, `Type.method` for a method; an outside test package ends in `_test`. Without a `go.mod` the path is the folder.
 - An import is followed into the repository only within the same module; anything else is `ext:`.
@@ -711,11 +716,11 @@ Within a file, imports are written sorted by their full text.
 Extends "Graph facts" above; what is not said here is as there. `<dir>/<lang>/lean.facts` for each language and `<dir>/cross/lean.facts`.
 
 **Node kinds** (u8): 0 repository, 1 folder, 2 file, 3 type, 4 function, 6 route, 7 endpoint, 8 message, 9 data, 10 cloud function, 11 workflow, 12 trigger, 13 other cloud resource.
-**Forms** (u8), after 0 to 7 of the Java list: 8 struct, 9 alias, 10 object, 11 type, 12 function (a function that is not a method; for kind 3 a TypeScript function component, sub `function`), 13 service (kind 3, Blood), 14 test (kind 4, Blood), 16 queue, 17 topic, 18 stream, 19 event-bus, 20 delivery-stream, 24 table, 25 bucket, 32 function, 33 task, 40 state-machine, 48 rule, 49 schedule, 50 pipe, 56 api, 57 user-pool. For kind 2 the form is the language: 1 java, 2 typescript, 3 python, 4 go, 5 blood. A sub that is not listed stops the run with its name.
+**Forms** (u8), after 0 to 7 of the Java list: 8 struct, 9 alias, 10 object, 11 type, 12 function (a function that is not a method; for kind 3 a TypeScript function component, sub `function`), 13 service (kind 3, Blood), 14 test (kind 4, Blood), 15 trait (PHP), 16 queue, 17 topic, 18 stream, 19 event-bus, 20 delivery-stream, 24 table, 25 bucket, 32 function, 33 task, 40 state-machine, 48 rule, 49 schedule, 50 pipe, 56 api, 57 user-pool. For kind 2 the form is the language: 1 java, 2 typescript, 3 python, 4 go, 5 blood, 6 csharp, 7 php. A sub that is not listed stops the run with its name.
 **Link kinds** (u8), after 1 to 9: 10 MAY_CALL, 11 RUNS, 12 SENDS_TO, 13 RECEIVES_FROM, 14 READS, 15 WRITES, 16 MAY_READ, 17 MAY_WRITE, 18 TRIGGERS, 19 PASSES_NAME, 20 EXPORTS, 21 CONTAINS (only when neither owner nor field list says it: none expected; counted and reported), 22 REQUESTS (a function to the endpoint that offers the address it asks for).
 **Bound** (u8), after 2 to 5: 1 needs, 6 package, 7 module, 8 interface, 9 method set, 10 a function value, 11 receiver type unknown, 12 no such name in the package, 13 no such method on the receiver, 14 cdk, 15 sdk; 16+r a rule, **up to 239**. 240 to 249 are the reasons of Blood's unresolved calls: 240 `call of a value held in a local`, 241 `no function of this name in the namespace`, 242 `trait method: the type decides which one runs`, 243 `the type has no function of this name`, 244 `the namespace has no function of this name`, 245 `the path is not a namespace, type or constant of the package`, 246 `receiver is a type parameter`, 247 `call of a value held in a field`, 248 `the receiver's type has no method of this name`, 249 `receiver type unknown`. One that is not listed stops the run with its text.
 
-**Nodes** as in Java, 26 bytes. `extra`: a function's parameters joined by `;` (Java only), a file's package (Java) or import path (Go), a rule node's rule id, else NONE. A Go method's owner is its type, and its file can be another one than its owner's. Own names have no owner in them: `Type.method` of Go, TypeScript and Python is the owner's name, `.`, the own name; when no such type is a node, the whole name is the own name and the owner is the file.
+**Nodes** as in Java, 26 bytes. `extra`: a function's parameters joined by `;` (Java, C#, PHP), a file's package (Java), namespace (C#, PHP) or import path (Go), a rule node's rule id, else NONE. A Go method's owner is its type, and its file can be another one than its owner's. Own names have no owner in them: `Type.method` of Go, TypeScript and Python is the owner's name, `.`, the own name; when no such type is a node, the whole name is the own name and the owner is the file.
 
 **Facts beside** (instead of a wide node or link): a section after the links of 12 bytes for each fact: subject u32 (a node, or with the top bit a link by its place), key u32 (string), value u32 (string). Sorted by subject, then key text. Subjects are only nodes of kinds 8 to 13, endpoints and routes of CDK, links with bound cdk or sdk, and Blood functions that have `needs` (that is the one key they have). Keys and values are those of the old properties, without `rule`, `bound`, `line` and a field's `type`, which have a place of their own. A fact equal to the assumption is left out, and the same fact twice at one node is written once.
 
@@ -757,7 +762,7 @@ Other keys (`columns`, `created`, `changed`, `schema`, `operation`, `runs`, `gua
 
 **Links.** 12 bytes as in Java. One link for each source, kind, target **and equal facts beside**; where these differ, links stay apart, sorted by their facts as text. `count` as in Java.
 
-**Numbering.** Node 0 is the repository. Then the parts in the order java, typescript, python, blood, go, each with its nodes in its own order; a folder that an earlier part had is that one (same owner and name) and gets no new number. Then the nodes of `cross`, CDK's before those of the value follower, each in the order written.
+**Numbering.** Node 0 is the repository. Then the parts in the order java, typescript, python, blood, go, csharp, php, each with its nodes in its own order; a folder that an earlier part had is that one (same owner and name) and gets no new number. Then the nodes of `cross`, CDK's before those of the value follower, each in the order written.
 
 **`cross/lean.facts`** has records as `lean.facts`, and names nodes of other parts by a reference: uvarint part (0 = its own, else 1 + place in the order above), uvarint local number in that part's `lean.facts` (counted there with its own folders and repository node 0). New record tag `P`: subject (0 node, 1 link: the last one written), key string, value string. New record tag `X`: part (uvarint, not 0), local node number in that part's `lean.facts` (uvarint), key string, value string: a fact beside that node of a language, written to `graph.db` with `seq` -2.
 - An entity of a cross unit whose old identity is that of a node of a language (kind and name, no file) is not written as a node of `cross`: its facts are `X` records beside that node, and links to it name that node.
@@ -771,7 +776,7 @@ Each language's linking writes its `lean.facts` directly; only `cross` keeps the
 ### Details of the parts
 What the text above left open, or what would have lost something.
 
-**Parts.** A part's place is fixed: java 1, typescript 2, python 3, blood 4, go 5; 0 is "my own". Every `lean.facts`, also the cross one, starts with its repository node (local 0), which is node 0 of the graph. Strings and rules are each part's own numbers.
+**Parts.** A part's place is fixed: java 1, typescript 2, python 3, blood 4, go 5, csharp 6, php 7; 0 is "my own". Every `lean.facts`, also the cross one, starts with its repository node (local 0), which is node 0 of the graph. Strings and rules are each part's own numbers.
 
 **Records.** `P` comes right after its node or link; its key and value are string numbers (`S` before first use), as all strings. In `cross/lean.facts`:
 - `N`: `owner?` and `file?` are two uvarints each, part and number plus one; none is `0 0`.

@@ -1,0 +1,4 @@
+<?php
+namespace App\Legacy;
+use App\Util\Other;
+function legacy_hook(): void {}

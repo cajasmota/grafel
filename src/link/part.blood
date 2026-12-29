@@ -201,7 +201,7 @@ pub fn link_kinds() -> Vec<str> {
 pub fn form_word(kind: u8, form: u8) -> str {
     match form {
         1 => "class", 2 => "interface", 3 => "enum", 4 => "record", 5 => "annotation", 6 => "method", 7 => "constructor",
-        8 => "struct", 9 => "alias", 10 => "object", 11 => "type", 12 => "function", 13 => "service", 14 => "test",
+        8 => "struct", 9 => "alias", 10 => "object", 11 => "type", 12 => "function", 13 => "service", 14 => "test", 15 => "trait",
         16 => "queue", 17 => "topic", 18 => "stream", 19 => "event-bus", 20 => "delivery-stream", 24 => "table",
         25 => "bucket", 32 => "function", 33 => "task", 40 => "state-machine", 48 => "rule", 49 => "schedule",
         50 => "pipe", 56 => "api", 57 => "user-pool",

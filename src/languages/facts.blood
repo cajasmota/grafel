@@ -11,6 +11,7 @@ pub fn extract_rows(l: grafel.syntax.Lang, p: bloody.treesitter.Parser, t: blood
         .Blood => grafel.extract.blood.rows(p, t, src, pkg)?,
         .Go => grafel.extract.go.rows(p, t, src)?,
         .CSharp => grafel.extract.csharp.rows(p, t, src)?,
+        .PHP => grafel.extract.php.rows(p, t, src)?,
     }
 }
 
