@@ -18,6 +18,16 @@ priv fn prop_type(raw: str, imports: Map<str, str>, ns: str, types: [Ty], owner:
     resolve_name(t, imports, ns)
 }
 
+pub fn function_node(raw_name: str, imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> {
+    if raw_name == "" { return .None }
+    let full = resolve_name(raw_name.clone(), imports, ns)
+    let target: Option<u32> = decl.fns.get_cloned(full)
+    if target is .None && raw_name.byte(0) != '\\' && !raw_name.contains("\\") && !imports.contains(import_key(ns.clone(), raw_name.clone())) {
+        return decl.fns.get_cloned(raw_name.clone())
+    }
+    target
+}
+
 priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, ns: str, decl: Decl)
     -> Option<u32> fails { grafel.wire.Corrupt } {
     if recv.len() == 0 { return .None }
@@ -39,6 +49,18 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
         if ty != "" {
             let full_ty = resolve_name(ty, imports, ns)
             return decl.by_full.get_cloned(full_ty)
+        }
+    }
+    if recv[0] == 'F' {
+        let fp = grafel.wire.split(recv)?
+        if fp.len() < 1 { return .None }
+        let raw = text(recv[fp.at(0).from..fp.at(0).to].to_vec())
+        match function_node(raw, imports, ns, decl) {
+            .Some(t) => match decl.returns.get_cloned(t) {
+                .Some(full) => return decl.by_full.get_cloned(full),
+                .None => return .None,
+            },
+            .None => return .None,
         }
     }
     if recv[0] == 'p' {

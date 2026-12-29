@@ -25,6 +25,7 @@ priv struct Decl {
     props: Map<(u32, str), str>
     prop_types: Map<(u32, str), str>
     static_props: Map<(u32, str), str>
+    returns: Map<u32, str>
     order: Vec<u32>
 }
 
@@ -163,6 +164,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let prop_values: Map<(u32, str), str> = []
     let prop_types: Map<(u32, str), str> = []
     let static_props: Map<(u32, str), str> = []
+    let returns: Map<u32, str> = []
     let type_order: Vec<u32> = []
     let entities: Map<str, EntityTable> = []
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
@@ -243,7 +245,14 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 let length = if x.el >= x.l { x.el - x.l + 1 } else { 0 }
                 let node = grafel.lean.Facts.node(mut f, 4, form, owner_node, fid, name, extra, x.l, length)
                 let ret = text(x.b.clone())
-                if ret != "" { add_fact(mut facts, node, "return-type", ret) }
+                if ret != "" {
+                    add_fact(mut facts, node, "return-type", ret.clone())
+                    let ty = clean_type(ret)
+                    if ty != "" && ty != "self" && ty != "static" {
+                        let ns = namespace_at(spans.view_of(), x.s)
+                        returns.insert(node, resolve_name(ty, imports, ns))
+                    }
+                }
                 method_spans.push((x.s, x.e, node))
                 if !fn_at.contains((fid, x.s, x.e)) { fn_at.insert((fid, x.s, x.e), node) }
                 if in_type {
@@ -458,7 +467,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     }
     (Decl { by_full, methods, fns, type_at, fn_at, names: type_names, lines: type_lines, kinds: type_kinds,
         bases: type_bases, trait_users, traits: type_traits, trait_rules, trait_aliases,
-        props: prop_values, prop_types, static_props, order: type_order }, entities)
+        props: prop_values, prop_types, static_props, returns, order: type_order }, entities)
 }
 
 priv fn tail_of(s: str) -> str {

@@ -61,6 +61,15 @@ PropertyCalls.callLookalikes -CALLS-> outside ?save  :29
 PropertyCalls.callNullable -CALLS-> UserRepository.save  :26
 PropertyCalls.callPromoted -CALLS-> UserRepository.save  :24
 PropertyCalls.callTyped -CALLS-> UserRepository.save  :22
+ReturnCalls.php -IMPORTS-> User  :4
+ReturnCalls.run -CALLS-> RepoService.save  :28
+ReturnCalls.run -CALLS-> externalProvider  :32
+ReturnCalls.run -CALLS-> intersectionProvider  :31
+ReturnCalls.run -CALLS-> nullableProvider  :29
+ReturnCalls.run -CALLS-> outside ?save  :30
+ReturnCalls.run -CALLS-> repoProvider  :28
+ReturnCalls.run -CALLS-> unionProvider  :30
+ReturnCalls.run -CALLS-> unknownProvider  :33
 TagController.index -IMPLEMENTS-> http:GET:/tags  :22
 TagController.show -IMPLEMENTS-> http:GET:/tags/{tag}  :22
 TraitChild -EXTENDS-> BaseService  :19
@@ -175,6 +184,7 @@ endpoint http:PUT:/comments/{comment}  routes/web.php:23  [laravel-route-api-res
 endpoint http:PUT:/missing/{missing}  routes/web.php:26  [laravel-route-resource]
 endpoint http:PUT:/posts/{post}  routes/web.php:21  [laravel-route-resource]
 endpoint http:PUT:/users/{id}  routes/web.php:12  [laravel-route-put]
+fact AltService.save return-type = void
 fact AmbiguousNested uses = OuterTrait;OtherOuterTrait
 fact AmbiguousNested.run return-type = void
 fact AmbiguousTraits uses = FirstTrait;SecondTrait
@@ -245,6 +255,8 @@ fact PropertyCalls.callNullable return-type = void
 fact PropertyCalls.callPromoted return-type = void
 fact PropertyCalls.callTyped return-type = void
 fact Repo.save return-type = void
+fact RepoService.save return-type = void
+fact ReturnCalls.run return-type = void
 fact SaveTrait.save return-type = void
 fact SecondTrait.save return-type = void
 fact TagController.create return-type = void
@@ -308,6 +320,11 @@ fact UserWriter.updateNew return-type = void
 fact UserWriter.updateTyped return-type = void
 fact UsesMissingTrait uses = OuterTrait;\Vendor\UnknownTrait
 fact UsesMissingTrait.run return-type = void
+fact externalProvider return-type = \Vendor\RepoProvider
+fact intersectionProvider return-type = RepoService&AltService
+fact nullableProvider return-type = ?RepoService
+fact repoProvider return-type = RepoService
+fact unionProvider return-type = RepoService|AltService
 fact web.php calls left out = 40
 field BaseHolder.plain: -  :14
 field BaseHolder.repo: Repo  :13
@@ -337,6 +354,7 @@ file NestedTraitCalls.php  -:0  [App\Services]
 file Plain.php  -:0  [App\Models]
 file PostController.php  -:0  [App\Http\Controllers]
 file PropertyCalls.php  -:0  [App\Services]
+file ReturnCalls.php  -:0  [App\Services]
 file TagController.php  -:0  [App\Http\Controllers]
 file User.php  -:0  [App\Models]
 file UserController.php  -:0  [App\Http\Controllers]
@@ -344,6 +362,7 @@ file UserReader.php  -:0  [App\Services]
 file UserService.php  -:0  [App\Services]
 file UserWriter.php  -:0  [App\Services]
 file web.php  -:0
+function AltService.save  app/Services/ReturnCalls.php:11
 function AmbiguousNested.run  app/Services/NestedTraitCalls.php:42
 function AmbiguousTraits.run  app/Services/InheritedCalls.php:61
 function ArticleController.destroy  app/Http/Controllers/ArticleController.php:9
@@ -399,6 +418,8 @@ function PropertyCalls.callNullable  app/Services/PropertyCalls.php:26
 function PropertyCalls.callPromoted  app/Services/PropertyCalls.php:24
 function PropertyCalls.callTyped  app/Services/PropertyCalls.php:22
 function Repo.save  app/Services/InheritedProp.php:5
+function RepoService.save  app/Services/ReturnCalls.php:7
+function ReturnCalls.run  app/Services/ReturnCalls.php:27
 function SaveTrait.save  app/Services/InheritedCalls.php:16
 function SecondTrait.save  app/Services/InheritedCalls.php:54
 function TagController.create  app/Http/Controllers/TagController.php:6
@@ -444,10 +465,17 @@ function UserWriter.unknown  app/Services/UserWriter.php:51
 function UserWriter.updateNew  app/Services/UserWriter.php:33
 function UserWriter.updateTyped  app/Services/UserWriter.php:21  [User]
 function UsesMissingTrait.run  app/Services/NestedTraitCalls.php:67
+function externalProvider  app/Services/ReturnCalls.php:22
+function intersectionProvider  app/Services/ReturnCalls.php:20
+function nullableProvider  app/Services/ReturnCalls.php:16
+function repoProvider  app/Services/ReturnCalls.php:14
+function unionProvider  app/Services/ReturnCalls.php:18
+function unknownProvider  app/Services/ReturnCalls.php:24
 table app_users  -:6  [laravel-model-table]
 table base_table  -:6  [laravel-model-table]
 table blog_posts  -:6  [laravel-model-table]
 table giraffes  -:6  [laravel-model-table]
+type AltService  app/Services/ReturnCalls.php:10
 type AmbiguousNested  app/Services/NestedTraitCalls.php:38
 type AmbiguousTraits  app/Services/InheritedCalls.php:57
 type ArticleController  app/Http/Controllers/ArticleController.php:4
@@ -495,6 +523,8 @@ type PoisonedClass  app/Services/NestedTraitCalls.php:72
 type PostController  app/Http/Controllers/PostController.php:4
 type PropertyCalls  app/Services/PropertyCalls.php:12
 type Repo  app/Services/InheritedProp.php:4
+type RepoService  app/Services/ReturnCalls.php:6
+type ReturnCalls  app/Services/ReturnCalls.php:26
 type SaveTrait  app/Services/InheritedCalls.php:15
 type SecondTrait  app/Services/InheritedCalls.php:53
 type TagController  app/Http/Controllers/TagController.php:4
