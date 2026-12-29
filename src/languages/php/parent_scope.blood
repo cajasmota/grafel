@@ -88,7 +88,12 @@ priv fn method_in_chain(decl: Decl, start: u32, name: str) -> Option<u32> {
         seen.insert(cur, true)
         match decl.methods.get_cloned((cur, name.clone())) {
             .Some(m) => return .Some(m),
-            .None => {},
+            .None => match trait_method(decl, cur, name.clone()) {
+                .One(m) => return .Some(m),
+                .Missing => return .None,
+                .Many => return .None,
+                .None => {},
+            },
         }
         for b in decl.bases.get_cloned(cur) ?? [] {
             match decl.by_full.get_cloned(b) {

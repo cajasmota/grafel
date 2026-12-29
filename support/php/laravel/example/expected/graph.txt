@@ -89,6 +89,14 @@ ReturnCalls.run -CALLS-> outside ?save  :30
 ReturnCalls.run -CALLS-> repoProvider  :28
 ReturnCalls.run -CALLS-> unionProvider  :30
 ReturnCalls.run -CALLS-> unknownProvider  :33
+StaticChild -EXTENDS-> StaticBase  :8
+StaticChild.run -CALLS-> StaticBase.save  :10
+StaticLeaf -EXTENDS-> StaticBase  :23
+StaticOverride -EXTENDS-> StaticBase  :15
+StaticOverride.run -CALLS-> StaticOverride.save  :19
+StaticSelfCall -EXTENDS-> StaticBase  :29
+StaticSelfCall.runSelf -CALLS-> StaticBase.save  :30
+StaticTraitChild.run -CALLS-> StaticTrait.save  :39
 TagController.index -IMPLEMENTS-> http:GET:/tags  :22
 TagController.show -IMPLEMENTS-> http:GET:/tags/{tag}  :22
 TraitChild -EXTENDS-> BaseService  :19
@@ -293,6 +301,16 @@ fact RepoService.save return-type = void
 fact ReturnCalls.run return-type = void
 fact SaveTrait.save return-type = void
 fact SecondTrait.save return-type = void
+fact StaticBase.save return-type = void
+fact StaticChild.run return-type = void
+fact StaticLeaf.run calls left out = 1
+fact StaticLeaf.run return-type = void
+fact StaticOverride.run return-type = void
+fact StaticOverride.save return-type = void
+fact StaticSelfCall.runSelf return-type = void
+fact StaticTrait.save return-type = void
+fact StaticTraitChild uses = StaticTrait
+fact StaticTraitChild.run return-type = void
 fact TagController.create return-type = void
 fact TagController.destroy return-type = void
 fact TagController.edit return-type = void
@@ -390,6 +408,7 @@ file Plain.php  -:0  [App\Models]
 file PostController.php  -:0  [App\Http\Controllers]
 file PropertyCalls.php  -:0  [App\Services]
 file ReturnCalls.php  -:0  [App\Services]
+file StaticInherited.php  -:0  [App\Services]
 file TagController.php  -:0  [App\Http\Controllers]
 file User.php  -:0  [App\Models]
 file UserController.php  -:0  [App\Http\Controllers]
@@ -473,6 +492,14 @@ function RepoService.save  app/Services/ReturnCalls.php:7
 function ReturnCalls.run  app/Services/ReturnCalls.php:27
 function SaveTrait.save  app/Services/InheritedCalls.php:16
 function SecondTrait.save  app/Services/InheritedCalls.php:54
+function StaticBase.save  app/Services/StaticInherited.php:5
+function StaticChild.run  app/Services/StaticInherited.php:9
+function StaticLeaf.run  app/Services/StaticInherited.php:24
+function StaticOverride.run  app/Services/StaticInherited.php:18
+function StaticOverride.save  app/Services/StaticInherited.php:16
+function StaticSelfCall.runSelf  app/Services/StaticInherited.php:30
+function StaticTrait.save  app/Services/StaticInherited.php:34
+function StaticTraitChild.run  app/Services/StaticInherited.php:39
 function TagController.create  app/Http/Controllers/TagController.php:6
 function TagController.destroy  app/Http/Controllers/TagController.php:11
 function TagController.edit  app/Http/Controllers/TagController.php:9
@@ -584,6 +611,13 @@ type RepoService  app/Services/ReturnCalls.php:6
 type ReturnCalls  app/Services/ReturnCalls.php:26
 type SaveTrait  app/Services/InheritedCalls.php:15
 type SecondTrait  app/Services/InheritedCalls.php:53
+type StaticBase  app/Services/StaticInherited.php:4
+type StaticChild  app/Services/StaticInherited.php:8
+type StaticLeaf  app/Services/StaticInherited.php:23
+type StaticOverride  app/Services/StaticInherited.php:15
+type StaticSelfCall  app/Services/StaticInherited.php:29
+type StaticTrait  app/Services/StaticInherited.php:33
+type StaticTraitChild  app/Services/StaticInherited.php:37
 type TagController  app/Http/Controllers/TagController.php:4
 type TraitChild  app/Services/InheritedCalls.php:19
 type TraitOwn  app/Services/InheritedCalls.php:27
