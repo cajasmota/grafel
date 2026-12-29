@@ -5,32 +5,48 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Board</title>
 <style>
-:root { color-scheme:light dark; --ground:#DFE7EA; --column:#EBF0F2; --card:#FFFFFF; --ink:#14262F; --quiet:#4B616C; --running:#0B6E7A; --stuck:#B3261E; --done:#3F6B36; --on-running:#FFFFFF; }
-@media (prefers-color-scheme: dark) { :root { --ground:#0E1D24; --column:#152A33; --card:#1F3843; --ink:#E4EEF1; --quiet:#9DB4BE; --running:#12808E; --stuck:#FF8A80; --done:#8CC07F; --on-running:#FFFFFF; } }
-* { box-sizing:border-box; } html, body { height:100%; margin:0; } body { background:var(--ground); color:var(--ink); font-family:"Avenir Next", "Segoe UI", system-ui, sans-serif; font-size:13px; font-weight:500; line-height:1.35; font-variant-numeric:tabular-nums; overflow:hidden; } [hidden] { display:none !important; } button, input { font:inherit; color:inherit; } button { cursor:pointer; } button:focus-visible, input:focus-visible { outline:2px solid var(--running); outline-offset:2px; } #app { display:flex; flex-direction:column; height:100vh; min-height:0; }
-.top { flex:0 0 auto; padding:10px 16px 8px; display:flex; flex-direction:column; gap:8px; } .top-row { display:flex; align-items:center; gap:16px; min-width:0; } .summary { font-size:20px; font-weight:600; white-space:nowrap; } .tabs { display:flex; gap:4px; } .tab { background:transparent; border:0; border-radius:6px; padding:5px 10px; color:var(--quiet); font-weight:500; } .tab[aria-selected="true"] { background:var(--card); color:var(--ink); font-weight:600; }
-.search { margin-left:auto; width:200px; min-width:0; background:var(--card); color:var(--ink); border:1px solid var(--quiet); border-radius:6px; padding:6px 8px; } .search::placeholder { color:var(--quiet); } .rail { display:flex; gap:2px; width:100%; height:28px; overflow:hidden; } .seg { position:relative; min-width:28px; flex:0 1 auto; border:0; border-radius:6px; padding:0 5px; background:var(--card); color:var(--ink); overflow:hidden; } .seg[aria-pressed="true"] { outline:2px solid var(--running); font-weight:600; } .seg-fill { position:absolute; left:0; bottom:0; height:4px; background:var(--done); }
-.seg-key { position:relative; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:28px; font-size:13px; } .filter-note { display:flex; gap:10px; align-items:baseline; color:var(--quiet); } .filter-note strong { color:var(--ink); font-size:15px; font-weight:600; } .stale { font-weight:600; color:var(--stuck); } #main { flex:1 1 auto; min-height:0; overflow:hidden; } .panel { height:100%; min-height:0; } #board-panel { overflow:hidden; }
-.columns { height:100%; display:flex; gap:16px; padding:0 16px 12px; overflow:hidden; position:relative; } .column { flex:1 1 0; min-width:0; min-height:0; display:flex; flex-direction:column; background:var(--column); border-radius:10px; padding:8px; } .col-head { display:flex; align-items:baseline; gap:8px; padding:2px 4px 8px; flex:0 0 auto; } .col-head h2 { margin:0; font-size:15px; font-weight:600; } .col-head .count { color:var(--quiet); font-size:13px; }
-.col-body { flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; display:flex; flex-direction:column; gap:8px; padding-right:2px; } .empty { color:var(--quiet); margin:0; padding:4px; } .card { display:flex; flex-direction:column; gap:4px; width:100%; text-align:left; background:var(--card); color:var(--ink); border:0; border-radius:6px; padding:12px; overflow-wrap:anywhere; } .card .card-head { display:flex; justify-content:space-between; gap:8px; font-size:13px; color:var(--quiet); } .card .k { font-size:13px; color:var(--quiet); font-weight:500; }
-.card .t { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; font-size:15px; font-weight:600; line-height:1.3; overflow-wrap:anywhere; } .card .reason { color:var(--stuck); font-size:13px; } .card .foot { display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:13px; color:var(--quiet); } .card .fleft { display:flex; gap:6px; min-width:0; overflow:hidden; } .card .epic { color:var(--quiet); font-size:13px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .card .parked { color:var(--quiet); white-space:nowrap; } .card .meta { flex:0 0 auto; white-space:nowrap; color:var(--quiet); }
-.card.running { background:var(--running); color:var(--on-running); } .card.running .k, .card.running .card-head, .card.running .foot, .card.running .meta, .card.running .epic, .card.running .parked, .card.running .reason { color:var(--on-running); } .card.stuck { border-left:4px solid var(--stuck); } .card.small { flex-direction:row; align-items:flex-start; gap:8px; } .small-main { min-width:0; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; font-size:13px; line-height:1.35; overflow-wrap:anywhere; } .small .k { font-size:13px; }
-.spent { display:flex; flex-direction:column; font-size:13px; color:var(--quiet); line-height:1.35; min-width:0; } .card .cost { font-size:13px; color:var(--quiet); } .card.running .cost { color:var(--on-running); } .small .t { display:inline; font-size:13px; font-weight:600; } .small .time { margin-left:auto; flex:0 0 auto; font-size:13px; color:var(--quiet); white-space:nowrap; } .machine { display:flex; flex-direction:column; gap:8px; } .machine-head { display:flex; align-items:baseline; gap:8px; padding:2px 4px 0; } .machine-name { font-size:13px; font-weight:600; color:var(--quiet); } .place { border:1px dashed var(--quiet); border-radius:10px; padding:12px; text-align:center; color:var(--quiet); } .fold { display:flex; flex-direction:column; gap:8px; }
-.fold-btn { display:flex; align-items:baseline; gap:6px; width:100%; text-align:left; background:transparent; border:0; padding:6px 4px; color:var(--ink); } .fold-mark { color:var(--quiet); width:12px; flex:0 0 auto; } .fold-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; } .fold-count { margin-left:auto; color:var(--quiet); } .fold-list { display:flex; flex-direction:column; gap:8px; } .card.arrived { animation:arrive 2s linear; } @keyframes arrive { 0%, 99% { outline:3px solid var(--running); outline-offset:2px; } 100% { outline:3px solid transparent; outline-offset:2px; } }
-#epics-panel, #speed-panel { overflow-y:auto; overflow-x:hidden; padding:0 16px 16px; } #epics-body, #speed-body { padding:0; } .ms-title { font-size:20px; font-weight:600; margin:12px 0 10px; } .epic-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:16px; align-items:start; } .epic-card { background:var(--card); color:var(--ink); border-radius:6px; padding:12px; display:flex; flex-direction:column; gap:8px; min-width:0; }
-.epic-card.quiet { background:var(--column); color:var(--quiet); } .epic-title { font-size:15px; font-weight:600; overflow-wrap:anywhere; } .bar { height:8px; width:100%; background:var(--column); border-radius:6px; overflow:hidden; } .epic-card.quiet .bar { background:var(--card); } .bar-done { display:block; height:100%; background:var(--done); } .epic-card.quiet .bar-done { background:var(--quiet); } .epic-count, .epic-card.quiet .epic-count { color:var(--quiet); }
-.epic-tasks { display:flex; flex-wrap:wrap; gap:6px; } .keybtn { background:var(--column); color:var(--ink); border:0; border-radius:6px; padding:6px 8px; font-size:13px; font-weight:500; text-align:left; overflow-wrap:anywhere; max-width:100%; } .epic-card.quiet .keybtn { background:var(--card); color:var(--quiet); } .quiet { color:var(--quiet); } #speed-meta { color:var(--quiet); margin:12px 0 8px; } .speed-table { --name-w:220px; width:100%; max-width:100%; }
-.speed-head, .speed-row { display:grid; grid-template-columns:var(--name-w) minmax(0, 1fr) 56px; gap:12px; align-items:center; } .speed-head { color:var(--quiet); font-weight:600; padding:4px 0 6px; } .speed-body { position:relative; } .speed-row { padding:8px 0; } .speed-line-wrap { position:absolute; left:calc(var(--name-w) + 12px); right:68px; top:0; bottom:0; pointer-events:none; z-index:1; } .speed-line5 { position:absolute; top:0; bottom:0; width:2px; background:var(--stuck); } .speed-name { min-width:0; overflow-wrap:anywhere; }
-.speed-track { position:relative; height:22px; background:var(--column); border-radius:6px; } .speed-bar { position:absolute; left:0; top:0; bottom:0; background:var(--done); border-radius:6px; min-width:2px; } .speed-bar.slow { background:var(--stuck); } .speed-num { font-size:15px; font-weight:600; white-space:nowrap; } .speed-num.slow { color:var(--stuck); } .speed-note { color:var(--quiet); max-width:75ch; margin:4px 0 10px; } .speed-num.none { position:static; margin:0; display:block; padding:2px 6px; color:var(--quiet); } .speed-first { position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--ink); } #speed-body { padding-bottom:24px; }
-#details { position:fixed; top:0; right:0; bottom:0; width:min(420px, 94vw); background:var(--card); color:var(--ink); padding:16px; overflow:auto; z-index:20; box-shadow:0 0 24px rgba(0,0,0,.28); } #backdrop { position:fixed; inset:0; z-index:19; } .details-head { display:flex; justify-content:space-between; gap:8px; align-items:baseline; } .details-head h2 { margin:0; font-size:20px; font-weight:600; } .close { background:transparent; border:1px solid var(--quiet); border-radius:6px; padding:3px 8px; color:var(--ink); } .details-sub { margin:6px 0 10px; color:var(--quiet); } .detail-field { margin:12px 0; }
-.detail-field h3 { margin:0 0 3px; color:var(--quiet); font-size:13px; font-weight:600; } .detail-text { margin:0; white-space:pre-wrap; } .detail-list { margin:0; padding-left:18px; } .verdict { margin:0; padding:8px; background:var(--column); border-radius:6px; white-space:pre-wrap; font-family:inherit; font-size:13px; } table.table { border-collapse:collapse; width:100%; font-size:13px; } .table th, .table td { text-align:left; padding:4px 8px 4px 0; border-bottom:1px solid var(--column); vertical-align:top; } .table th { color:var(--quiet); font-weight:600; }
-.column.idle { flex-grow:.45; }
-@media (max-width: 899px) {
-.column.idle { flex-grow:0; }
-.top { padding:8px 12px 6px; } .top-row { flex-wrap:wrap; gap:8px; } .search { width:100%; margin-left:0; } .columns { overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; -webkit-overflow-scrolling:touch; padding:0 12px 12px; gap:16px; } .column { flex:0 0 84%; scroll-snap-align:start; } .epic-grid { grid-template-columns:1fr; } .speed-table { --name-w:120px; } .speed-head, .speed-row { gap:8px; }
+:root { color-scheme:light dark; --ground:#DFE7EA; --column:#EBF0F2; --card:#FFFFFF; --card-hover:#F4F8F9; --col-hover:#DDE7EA; --ink:#14262F; --quiet:#4B616C; --running:#0B6E7A; --running-hover:#095C66; --stuck:#B3261E; --done:#3F6B36; --on-running:#FFFFFF; --focus:#0B6E7A; --sel:#0B6E7A; --sel-ink:#FFFFFF; --scroll:rgba(75,97,108,.45); --fade:rgba(0,0,0,.16); }
+@media (prefers-color-scheme: dark) { :root { --ground:#0E1D24; --column:#152A33; --card:#1F3843; --card-hover:#274652; --col-hover:#1D3945; --ink:#E4EEF1; --quiet:#9DB4BE; --running:#12808E; --running-hover:#0F6D79; --stuck:#FF8A80; --done:#8CC07F; --on-running:#FFFFFF; --focus:#6FD3DE; --sel:#6FD3DE; --sel-ink:#0E1D24; --scroll:rgba(157,180,190,.45); --fade:rgba(0,0,0,.35); } }
+* { box-sizing:border-box; } html, body { height:100%; margin:0; } html { font-size:100%; } body { background:var(--ground); color:var(--ink); font-family:"Avenir Next", "Segoe UI", system-ui, sans-serif; font-size:.8125rem; font-weight:500; line-height:1.35; font-variant-numeric:tabular-nums; overflow:hidden; }
+[hidden] { display:none !important; } button, input { font:inherit; color:inherit; } button { cursor:pointer; } button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+::selection { background:var(--sel); color:var(--sel-ink); }
+* { scrollbar-width:thin; scrollbar-color:var(--scroll) transparent; } ::-webkit-scrollbar { width:8px; height:8px; } ::-webkit-scrollbar-track { background:transparent; } ::-webkit-scrollbar-thumb { background:var(--scroll); border-radius:4px; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+#app { display:flex; flex-direction:column; height:100vh; height:100dvh; min-height:0; }
+.top { flex:0 0 auto; padding:10px 16px 8px; display:flex; flex-direction:column; gap:8px; } .top-row { display:flex; align-items:center; gap:12px; min-width:0; flex-wrap:wrap; } .summary { font-size:1.25rem; font-weight:600; white-space:nowrap; }
+.counts { display:flex; align-items:baseline; gap:10px; color:var(--quiet); font-size:.8125rem; flex-wrap:wrap; } .counts span { white-space:nowrap; }
+.tabs { display:flex; gap:4px; } .tab { background:transparent; border:0; border-radius:6px; padding:5px 10px; color:var(--quiet); font-weight:600; white-space:nowrap; } .tab:hover { background:var(--col-hover); } .tab:active { background:var(--column); } .tab[aria-selected="true"] { background:var(--card); color:var(--ink); box-shadow:inset 0 -2px 0 var(--focus); }
+.search { margin-left:auto; width:210px; min-width:0; background:var(--card); color:var(--ink); border:1px solid var(--quiet); border-radius:6px; padding:6px 8px; } .search::placeholder { color:var(--quiet); } .search:hover { border-color:var(--ink); }
+.spent { display:flex; flex-direction:column; gap:2px; font-size:.8125rem; color:var(--quiet); line-height:1.35; min-width:0; border-radius:4px; } .spent-row { display:flex; flex-wrap:wrap; gap:8px; align-items:baseline; } .spent-k { color:var(--ink); font-weight:600; } .spent-part { white-space:nowrap; }
+.rail { display:flex; gap:6px; width:100%; min-height:32px; padding-bottom:4px; overflow-x:auto; overflow-y:hidden; } .seg { position:relative; flex:0 0 auto; min-width:132px; max-width:300px; height:28px; border:0; border-radius:6px; padding:0 10px 4px; background:var(--card); color:var(--ink); display:flex; align-items:center; gap:8px; overflow:hidden; text-align:left; font-weight:600; } .seg:hover { background:var(--card-hover); } .seg:active { background:var(--col-hover); } .seg[aria-pressed="true"] { outline:2px solid var(--focus); outline-offset:-2px; }
+.seg-fill { position:absolute; left:0; bottom:0; height:3px; background:var(--done); } .seg-key { position:relative; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:24px; font-size:.8125rem; min-width:0; flex:1 1 auto; } .seg-count { position:relative; color:var(--quiet); font-size:.75rem; font-weight:500; white-space:nowrap; flex:0 0 auto; }
+.filter-note { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; color:var(--quiet); } .filter-note strong { color:var(--ink); font-size:.9375rem; font-weight:600; } .fn-counts { display:flex; gap:10px; flex-wrap:wrap; } .stale { font-weight:600; color:var(--stuck); }
+#main { flex:1 1 auto; min-height:0; overflow:hidden; } .panel { height:100%; min-height:0; } #board-panel { overflow:hidden; display:flex; flex-direction:column; }
+.col-nav { display:none; gap:6px; padding:0 12px 8px; overflow-x:auto; flex:0 0 auto; } .col-nav-btn { flex:0 0 auto; background:var(--card); color:var(--ink); border:0; border-radius:6px; padding:5px 9px; font-size:.8125rem; font-weight:500; white-space:nowrap; } .col-nav-btn:hover { background:var(--card-hover); } .col-nav-btn:active { background:var(--col-hover); }
+.columns { flex:1 1 auto; min-height:0; display:flex; gap:12px; padding:0 16px 12px; overflow-x:auto; overflow-y:hidden; position:relative; overscroll-behavior:contain; } .column { flex:1 1 252px; min-width:252px; max-width:400px; min-height:0; display:flex; flex-direction:column; background:var(--column); border-radius:10px; padding:8px; } .col-head { display:flex; align-items:baseline; gap:8px; padding:2px 4px 8px; flex:0 0 auto; } .col-head h2 { margin:0; font-size:.9375rem; font-weight:600; } .col-head .count { color:var(--quiet); font-size:.8125rem; white-space:nowrap; }
+.col-body { flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; display:flex; flex-direction:column; gap:8px; padding-right:2px; scrollbar-gutter:stable; } .col-body.can-scroll { box-shadow:inset 0 -8px 8px -8px var(--fade); } .empty { color:var(--quiet); margin:0; padding:4px; }
+.card { display:flex; flex-direction:column; gap:4px; width:100%; text-align:left; background:var(--card); color:var(--ink); border:0; border-radius:6px; padding:10px 12px; overflow-wrap:anywhere; } .card:hover { background:var(--card-hover); } .card:active { background:var(--col-hover); } .card .card-head { display:flex; justify-content:space-between; gap:8px; font-size:.8125rem; color:var(--quiet); } .card .k { font-size:.8125rem; color:var(--quiet); font-weight:600; }
+.card .t { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; font-size:.9375rem; font-weight:600; line-height:1.3; overflow-wrap:anywhere; } .card .reason { color:var(--stuck); font-size:.8125rem; font-weight:600; } .card .held { color:var(--quiet); font-size:.8125rem; } .card .epic { color:var(--quiet); font-size:.8125rem; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .card .parked { color:var(--quiet); white-space:nowrap; } .card .meta { flex:0 0 auto; white-space:nowrap; color:var(--quiet); } .card .cost { font-size:.8125rem; color:var(--quiet); }
+.card.running { background:var(--running); color:var(--on-running); } .card.running:hover { background:var(--running-hover); } .card.running:active { background:var(--running-hover); } .card.running .k, .card.running .card-head, .card.running .meta, .card.running .epic, .card.running .parked, .card.running .reason, .card.running .held, .card.running .cost { color:var(--on-running); }
+.card.small { flex-direction:row; align-items:flex-start; gap:8px; } .small-body { min-width:0; flex:1 1 auto; display:flex; flex-direction:column; gap:2px; } .small-main { min-width:0; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; font-size:.8125rem; line-height:1.35; overflow-wrap:anywhere; } .small .k { font-size:.8125rem; } .small .t { display:inline; font-size:.8125rem; font-weight:600; } .small .time { margin-left:auto; flex:0 0 auto; font-size:.8125rem; color:var(--quiet); white-space:nowrap; } .small-held { color:var(--quiet); font-size:.8125rem; overflow-wrap:anywhere; }
+.machine { display:flex; flex-direction:column; gap:8px; } .machine-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; padding:2px 4px 0; } .machine-name { font-size:.8125rem; font-weight:600; color:var(--ink); } .machine-slots { font-size:.8125rem; color:var(--quiet); white-space:nowrap; } .place { border:1px dashed var(--quiet); border-radius:6px; padding:10px 12px; text-align:center; color:var(--quiet); font-size:.8125rem; }
+.fold { display:flex; flex-direction:column; gap:6px; } .fold-btn { display:flex; align-items:baseline; gap:6px; width:100%; text-align:left; background:transparent; border:0; border-radius:6px; padding:6px 4px; color:var(--ink); } .fold-btn:hover { background:var(--card-hover); } .fold-btn:active { background:var(--col-hover); } .fold-mark { color:var(--quiet); width:12px; flex:0 0 auto; } .fold-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; } .fold-count { margin-left:auto; color:var(--quiet); } .fold-list { display:flex; flex-direction:column; gap:8px; }
+.card.arrived { animation:arrive 2s linear; } @keyframes arrive { 0%, 99% { outline:3px solid var(--running); outline-offset:2px; } 100% { outline:3px solid transparent; outline-offset:2px; } }
+.sk-line { display:block; height:14px; width:50%; background:var(--card); border-radius:2px; } .sk-card { height:56px; background:var(--card); border-radius:6px; opacity:.7; animation:skpulse 1.4s ease-in-out infinite; } .sk-tall { height:120px; } .sk-row { height:34px; margin-bottom:8px; } @keyframes skpulse { 0%, 100% { opacity:.5; } 50% { opacity:.9; } }
+.state-msg { display:flex; flex-direction:column; gap:10px; align-self:flex-start; background:var(--card); border-radius:6px; padding:16px; max-width:420px; } .state-msg p { margin:0; } .retry { align-self:flex-start; background:var(--running); color:var(--on-running); border:0; border-radius:6px; padding:7px 12px; font-weight:600; } .retry:hover { background:var(--running-hover); } .retry:active { background:var(--running-hover); }
+#epics-panel, #speed-panel { overflow-y:auto; overflow-x:hidden; padding:0 16px 16px; } #epics-body, #speed-body { padding:0; } .ms-title { font-size:1.25rem; font-weight:600; margin:12px 0 10px; } .epic-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:16px; align-items:start; } .epic-card { background:var(--card); color:var(--ink); border-radius:6px; padding:12px; display:flex; flex-direction:column; gap:8px; min-width:0; } .epic-card.quiet { background:var(--column); color:var(--quiet); } .epic-title { font-size:.9375rem; font-weight:600; overflow-wrap:anywhere; }
+.bar { height:8px; width:100%; background:var(--column); border-radius:2px; overflow:hidden; } .epic-card.quiet .bar { background:var(--card); } .bar-done { display:block; height:100%; background:var(--done); border-radius:0 2px 2px 0; } .epic-card.quiet .bar-done { background:var(--quiet); } .epic-count, .epic-card.quiet .epic-count { color:var(--quiet); }
+.epic-tasks { display:flex; flex-wrap:wrap; gap:6px; } .keybtn { background:var(--column); color:var(--ink); border:0; border-radius:6px; padding:6px 8px; font-size:.8125rem; font-weight:500; text-align:left; overflow-wrap:anywhere; max-width:100%; } .keybtn:hover { background:var(--col-hover); } .keybtn:active { background:var(--card-hover); } .epic-card.quiet .keybtn { background:var(--card); color:var(--quiet); } .epic-card.quiet .keybtn:hover { background:var(--card-hover); } .quiet { color:var(--quiet); }
+#speed-meta { color:var(--quiet); margin:12px 0 8px; } .speed-table { --name-w:220px; --gap:12px; --num-w:64px; width:100%; max-width:100%; } .speed-head, .speed-axis, .speed-row { display:grid; grid-template-columns:var(--name-w) minmax(0, 1fr) var(--num-w); gap:var(--gap); align-items:center; } .speed-head { color:var(--quiet); font-weight:600; padding:4px 0 6px; } .speed-axis { color:var(--quiet); font-size:.75rem; padding:0 0 4px; } .speed-axis-track { position:relative; height:14px; } .speed-axis-tick { position:absolute; top:0; white-space:nowrap; } .speed-axis-tick.zero { left:0; } .speed-axis-tick.limit { transform:translateX(-50%); color:var(--stuck); font-weight:600; } .speed-axis-tick.max { right:0; }
+.speed-body { position:relative; } .speed-row { padding:8px 0; } .speed-line-wrap { position:absolute; left:calc(var(--name-w) + var(--gap)); right:calc(var(--num-w) + var(--gap)); top:0; bottom:0; pointer-events:none; z-index:1; } .speed-line5 { position:absolute; top:0; bottom:0; width:2px; background:var(--stuck); } .speed-name { min-width:0; overflow-wrap:anywhere; display:flex; align-items:center; gap:6px; flex-wrap:wrap; } .speed-flag { color:var(--stuck); font-size:.75rem; font-weight:600; }
+.speed-track { position:relative; height:22px; background:var(--column); border-radius:2px; } .speed-bar { position:absolute; left:0; top:0; bottom:0; background:var(--done); border-radius:0 2px 2px 0; min-width:2px; } .speed-bar.slow { background:var(--stuck); } .speed-num { font-size:.9375rem; font-weight:600; white-space:nowrap; } .speed-num.slow { color:var(--stuck); } .speed-note { color:var(--quiet); max-width:75ch; margin:4px 0 10px; } .speed-first { position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--ink); } #speed-body { padding-bottom:24px; }
+#backdrop { position:fixed; inset:0; z-index:19; background:rgba(0,0,0,.42); } #details { position:fixed; top:0; right:0; bottom:0; width:min(460px, 94vw); background:var(--card); color:var(--ink); padding:16px; overflow:auto; z-index:20; box-shadow:-8px 0 24px rgba(0,0,0,.28); } .details-head { display:flex; justify-content:space-between; gap:8px; align-items:baseline; } .details-head h2 { margin:0; font-size:1.25rem; font-weight:600; } .close { background:transparent; border:1px solid var(--quiet); border-radius:6px; padding:3px 8px; color:var(--ink); } .close:hover { background:var(--col-hover); } .close:active { background:var(--column); } .details-sub { margin:6px 0 10px; color:var(--quiet); display:flex; flex-wrap:wrap; gap:4px 12px; } .detail-field { margin:12px 0; }
+.detail-field h3 { margin:0 0 3px; color:var(--quiet); font-size:.8125rem; font-weight:600; } .detail-text { margin:0; white-space:pre-wrap; } .detail-list { margin:0; padding-left:18px; } .verdict { margin:0; padding:8px; background:var(--column); border-radius:6px; white-space:pre-wrap; font-family:inherit; font-size:.8125rem; } .table-wrap { overflow-x:auto; max-width:100%; } table.table { border-collapse:collapse; width:100%; font-size:.8125rem; } .table th, .table td { text-align:left; padding:4px 8px 4px 0; border-bottom:1px solid var(--column); vertical-align:top; white-space:nowrap; } .table th { color:var(--quiet); font-weight:600; }
+@media (max-width: 1100px) {
+.top { padding:8px 12px 6px; gap:6px; } .top-row { gap:6px 10px; } .summary { font-size:1.125rem; } .spent { order:3; width:100%; } .tabs { order:2; margin-left:auto; } .search { order:4; width:100%; margin-left:0; } .col-nav { display:flex; } .columns { overflow-x:auto; overflow-y:hidden; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; padding:0 12px 12px; gap:12px; } .column { flex:0 0 84%; min-width:0; max-width:none; scroll-snap-align:start; } #epics-panel, #speed-panel { padding:0 12px 16px; } .epic-grid { grid-template-columns:1fr; } .speed-table { --name-w:120px; --gap:8px; --num-w:56px; }
 }
 @media (prefers-reduced-motion: reduce) {
-*, *::before, *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; } .card.arrived { outline:none; }
+*, *::before, *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; } .card.arrived { outline:2px solid var(--focus); outline-offset:2px; } .sk-card { opacity:.7; }
 }
 </style>
 </head>
@@ -39,33 +55,37 @@
   <header class="top">
     <div class="top-row">
       <div id="summary" class="summary"></div>
-      <div id="spent" class="spent"></div>
+      <div id="counts" class="counts"></div>
+      <div id="spent" class="spent" role="note" tabindex="0" aria-describedby="spent-help"></div>
       <div class="tabs" role="tablist" aria-label="Views">
-        <button id="tab-board" class="tab" type="button" role="tab" aria-selected="true" data-tab="board">Board</button>
-        <button id="tab-epics" class="tab" type="button" role="tab" aria-selected="false" data-tab="epics">Epics</button>
-        <button id="tab-speed" class="tab" type="button" role="tab" aria-selected="false" data-tab="speed">Speed</button>
+        <button id="tab-board" class="tab" type="button" role="tab" aria-selected="true" aria-controls="board-panel" data-tab="board">Board</button>
+        <button id="tab-epics" class="tab" type="button" role="tab" aria-selected="false" aria-controls="epics-panel" tabindex="-1" data-tab="epics">Epics</button>
+        <button id="tab-speed" class="tab" type="button" role="tab" aria-selected="false" aria-controls="speed-panel" tabindex="-1" data-tab="speed">Speed</button>
       </div>
       <input id="search" class="search" type="search" placeholder="Find a task" aria-label="Find a task" autocomplete="off">
     </div>
+    <p id="spent-help" class="sr-only">Tokens include those read from the cache, which cost 2% of new ones. Dollars are for DeepSeek. Haiku runs on the subscription. Reviews are counted since 2026-12-28.</p>
     <div id="rail" class="rail" aria-label="Milestones"></div>
     <div id="filter-note" class="filter-note" hidden></div>
     <div id="stale" class="stale" role="status" hidden></div>
   </header>
   <main id="main">
-    <div id="board-panel" class="panel">
+    <div id="board-panel" class="panel" role="tabpanel" aria-labelledby="tab-board">
+      <div id="col-nav" class="col-nav" aria-label="Jump to column"></div>
       <div id="columns" class="columns"></div>
     </div>
-    <div id="epics-panel" class="panel" hidden>
+    <div id="epics-panel" class="panel" role="tabpanel" aria-labelledby="tab-epics" hidden>
       <div id="epics-body"></div>
     </div>
-    <div id="speed-panel" class="panel" hidden>
+    <div id="speed-panel" class="panel" role="tabpanel" aria-labelledby="tab-speed" hidden>
       <div id="speed-meta"></div>
       <div id="speed-body"></div>
     </div>
   </main>
 </div>
+<div id="live" class="sr-only" role="status" aria-live="polite"></div>
 <div id="backdrop" hidden></div>
-<aside id="details" aria-label="Task details" hidden>
+<aside id="details" role="dialog" aria-modal="true" aria-labelledby="details-title" tabindex="-1" hidden>
   <div class="details-head">
     <h2 id="details-title">Details</h2>
     <button id="details-close" class="close" type="button">Close</button>
@@ -74,18 +94,27 @@
 </aside>
 <script>
 (function () {
-  'use strict'; const $ = (id) => document.getElementById(id);
-  let current = null, lastGoodAt = null, firstFailAt = null; let selectedKey = null, detailsSeq = 0, detailsCache = null;
-  let tab = 'board', milestoneFilter = null, narrowStarted = false; const openKeys = new Set(), cache = {}; const prevLoc = new Set(); let prevReady = false;
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  let current = null, lastGoodAt = null, firstFailAt = null, initialDone = false;
+  let selectedKey = null, detailsSeq = 0, detailsCache = null, detailsReturnFocus = null, detailsReturnKey = '';
+  let tab = 'board', milestoneFilter = null, lastError = '';
+  let prevFilterKey = null, searchTimer = 0;
+  const openKeys = new Set(), cache = {}; const prevLoc = new Set(); let prevReady = false;
+  const SPEND_HELP = 'Tokens include those read from the cache, which cost 2% of new ones. Dollars are for DeepSeek. Haiku runs on the subscription. Reviews are counted since 2026-12-28.';
+
   function el(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
-    if (text !== undefined && text !== null) n.textContent = String(text); return n;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
   }
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
   function changed(name, value) {
     const s = JSON.stringify(value);
-    if (cache[name] === s) return false; cache[name] = s; return true;
+    if (cache[name] === s) return false;
+    cache[name] = s;
+    return true;
   }
   function parseDate(s) {
     if (!s) return null; const d = new Date(s); return isNaN(d.getTime()) ? null : d;
@@ -96,17 +125,21 @@
   }
   function fmtDateTime(s) {
     const d = parseDate(s);
-    if (!d) return s || 'not known'; return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + fmtClock(d);
+    if (!d) return s || 'not known';
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + fmtClock(d);
   }
   function fmtMinutes(started, now) {
     const d = parseDate(started);
-    if (!d) return 'not known'; return Math.max(0, Math.floor((now - d.getTime()) / 60000)) + ' min';
+    if (!d) return 'not known';
+    return Math.max(0, Math.floor((now - d.getTime()) / 60000)) + ' min';
   }
   function fmtSeconds(v) {
-    if (v === null || v === undefined || isNaN(Number(v))) return 'not known'; return (Math.round(Number(v) * 1000) / 1000) + ' s';
+    if (v === null || v === undefined || isNaN(Number(v))) return 'not known';
+    return (Math.round(Number(v) * 1000) / 1000) + ' s';
   }
   function isToday(s) {
-    const d = parseDate(s), n = new Date(); return !!d && d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+    const d = parseDate(s), n = new Date();
+    return !!d && d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
   }
   function keepFocus(render) {
     const a = document.activeElement; const id = a && a.id, key = a && a.dataset ? a.dataset.key : null;
@@ -125,118 +158,179 @@
     }
   }
   function keyButton(key, text) {
-    const b = el('button', 'keybtn', text !== undefined ? text : (key || 'not known')); b.type = 'button';
-    b.dataset.key = key || ''; b.dataset.focus = 'task-' + (key || '');
+    const b = el('button', 'keybtn', text !== undefined ? text : (key || 'not known'));
+    b.type = 'button'; b.dataset.key = key || ''; b.dataset.focus = 'task-' + (key || '');
+    b.title = b.textContent;
     if (!key) b.disabled = true; return b;
   }
   function epicText(item) {
     if (!item) return ''; return item.epic_title || item.epic || '';
   }
-  function fitRail() {
-    const segs = document.querySelectorAll('.seg');
-    for (let i = 0; i < segs.length; i++) {
-      const k = segs[i].querySelector('.seg-key');
-      if (!k) continue; k.hidden = false; k.textContent = k.dataset.long;
-      if (segs[i].clientWidth < k.scrollWidth + 8) k.textContent = k.dataset.short;
-      if (segs[i].clientWidth < k.scrollWidth + 4) k.hidden = true;
-    }
-  }
   function nonDropped(c) {
     c = c || {}; return (c.done || 0) + (c.open || 0) + (c.ideas || 0);
   }
-  function scrollToBuilding() {
-    const cols = $('columns'), bcol = cols.querySelector('[data-col="building"]');
-    if (!bcol) return;
-    const cr = cols.getBoundingClientRect(), br = bcol.getBoundingClientRect();
-    cols.scrollLeft += br.left - cr.left - 12;
+  function short(n) {
+    n = Number(n) || 0;
+    return n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
   }
-  function short(n) { n = Number(n) || 0; return n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
-  function tokens(x) { return x.new + x.cached + x.out; }
-  function money(x) { return x.unpriced && x.unpriced === x.runs ? 'subscription' : (x.usd >= 1 ? '$' + x.usd.toFixed(2) : (x.usd * 100).toFixed(1) + 'c'); }
+  function tokens(x) { return (x.new || 0) + (x.cached || 0) + (x.out || 0); }
+  function money(x) {
+    if (!x) return '';
+    if (x.unpriced && x.unpriced === x.runs) return 'subscription';
+    return '$' + (Number(x.usd) || 0).toFixed(2);
+  }
+  function spentKind(kind, x) {
+    if (!x || !x.runs) return '';
+    const n = tokens(x), m = money(x);
+    if (m === 'subscription') return kind + (n ? ' ' + short(n) + ' tokens' : '') + ' on subscription';
+    return kind + (n ? ' ' + short(n) + ' tokens ' : ' ') + m;
+  }
   function spentLine(sp) {
-    if (!sp) return ''; const parts = [];
-    if (sp.build.runs) parts.push('build ' + short(tokens(sp.build)) + ', ' + money(sp.build));
-    if (sp.review.runs) parts.push('review ' + short(tokens(sp.review)) + ', ' + money(sp.review));
-    return parts.join('; ');
+    if (!sp) return '';
+    const parts = [];
+    ['build', 'review'].forEach((k) => { const p = spentKind(k, sp[k]); if (p) parts.push(p); });
+    return parts.join(' and ');
   }
   function renderSpent(st) {
-    if (!changed('spent', st.spent)) return; const box = $('spent'); clear(box); if (!st.spent) return;
+    if (!changed('spent', st.spent)) return;
+    const box = $('spent'); clear(box);
+    if (!st.spent) return;
+    box.title = SPEND_HELP;
+    box.setAttribute('aria-label', 'Spending. ' + SPEND_HELP);
     ['today', 'all'].forEach((k) => {
-      const x = st.spent[k]; box.appendChild(el('span', '', (k === 'today' ? 'Today' : 'All') + ': build ' + short(tokens(x.build)) + ' tokens, ' + money(x.build) + '; review ' + short(tokens(x.review)) + ', ' + money(x.review))); });
-    box.title = 'Tokens include those read from the cache, which cost 2% of new ones. Dollars are for DeepSeek; Haiku runs on the subscription. Reviews are counted since 2026-12-28.';
+      const row = el('div', 'spent-row');
+      row.appendChild(el('span', 'spent-k', k === 'today' ? 'Today' : 'All time'));
+      const x = st.spent[k] || {};
+      const parts = [spentKind('build', x.build), spentKind('review', x.review)].filter(Boolean);
+      if (!parts.length) row.appendChild(el('span', 'spent-part', 'no runs yet'));
+      else parts.forEach((text) => row.appendChild(el('span', 'spent-part', text)));
+      box.appendChild(row);
+    });
   }
   function renderSummary(st) {
-    renderSpent(st); if (!changed('summary', st.counts)) return;
+    renderSpent(st);
+    if (!changed('summary', st.counts)) return;
     keepFocus(() => {
-      const box = $('summary'), c = st.counts || {}; const done = c.done === null || c.done === undefined ? 'not known' : c.done;
-      const total = c.total === null || c.total === undefined ? 'not known' : c.total; box.textContent = done + ' of ' + total + ' done';
+      const box = $('summary'), counts = $('counts'), c = st.counts || {};
+      clear(counts);
+      const known = (v) => v !== null && v !== undefined;
+      if (!known(c.done)) { box.textContent = 'Counts not known'; return; }
+      box.textContent = c.done + ' of ' + (known(c.total) ? c.total : 'not known') + ' done';
+      const items = [];
+      if (known(c.in_progress)) items.push(c.in_progress + ' in progress');
+      if (known(c.remaining)) items.push(c.remaining + ' remaining');
+      if (known(c.ideas) && c.ideas) items.push(c.ideas + (c.ideas === 1 ? ' idea' : ' ideas'));
+      if (known(c.dropped) && c.dropped) items.push(c.dropped + ' dropped');
+      items.forEach((text) => counts.appendChild(el('span', '', text)));
     });
   }
   function renderRail(st) {
     const ms = st.milestones || [];
-    if (!changed('rail', { ms: ms.map((m) => ({ k: m.key, t: m.title, c: m.counts })), f: milestoneFilter })) return;
+    const sig = { ms: ms.map((m) => ({ k: m.key, t: m.title, c: m.counts, s: m.started })), f: milestoneFilter };
+    if (!changed('rail', sig)) return;
     keepFocus(() => {
       const box = $('rail'); clear(box);
       if (!ms.length) { box.appendChild(el('span', 'quiet', 'No milestones.')); return; }
       ms.forEach((m) => {
-        const total = nonDropped(m.counts), c = m.counts || {}; const b = el('button', 'seg');
+        const total = nonDropped(m.counts), c = m.counts || {}, done = c.done || 0;
+        const b = el('button', 'seg');
         b.type = 'button'; b.dataset.focus = 'seg-' + (m.key || '');
-        b.style.flexGrow = String(Math.max(1, total)); b.style.flexBasis = '0';
-        b.setAttribute('aria-pressed', milestoneFilter === m.key ? 'true' : 'false'); const title = m.title || m.key || '';
-        b.title = title;
-        b.setAttribute('aria-label', ((m.key || '') + ' ' + title).trim() + ', ' + (c.done || 0) + ' done, ' + (c.open || 0) + ' open, ' + (c.ideas || 0) + ' ideas');
-        const fill = el('span', 'seg-fill'); fill.style.width = (total ? 100 * (c.done || 0) / total : 0) + '%';
-        b.appendChild(fill); const name = el('span', 'seg-key', ((m.key || '') + ' ' + title).trim()); name.dataset.short = m.key || ''; name.dataset.long = name.textContent; b.appendChild(name);
+        b.setAttribute('aria-pressed', milestoneFilter === m.key ? 'true' : 'false');
+        const title = m.title || m.key || ''; const full = ((m.key || '') + ' ' + title).trim();
+        const countText = (!m.started || !total) ? 'not started' : (done + ' of ' + total + ' done');
+        b.title = full;
+        b.setAttribute('aria-label', full + ', ' + done + ' done, ' + (c.open || 0) + ' open, ' + (c.ideas || 0) + ' ideas, ' + (c.dropped || 0) + ' dropped');
+        const fill = el('span', 'seg-fill'); fill.style.width = (total ? 100 * done / total : 0) + '%';
+        b.appendChild(fill);
+        b.appendChild(el('span', 'seg-key', full));
+        b.appendChild(el('span', 'seg-count', countText));
         b.addEventListener('click', () => {
           milestoneFilter = milestoneFilter === m.key ? null : m.key;
-          if (current) renderState(current); });
-        box.appendChild(b); });
-    }); requestAnimationFrame(fitRail);
+          syncUrl();
+          if (current) renderState(current);
+        });
+        box.appendChild(b);
+      });
+    });
   }
   function renderFilterNote(st) {
     const box = $('filter-note'); const m = milestoneFilter ? (st.milestones || []).find((x) => x.key === milestoneFilter) : null;
     if (!m) { box.hidden = true; clear(box); return; }
     const c = m.counts || {}; clear(box);
     box.hidden = false; box.appendChild(el('strong', '', m.title || m.key || ''));
-    box.appendChild(el('span', '', (c.done || 0) + ' done, ' + (c.open || 0) + ' open, ' + (c.ideas || 0) + ' ideas'));
+    const counts = el('span', 'fn-counts');
+    counts.appendChild(el('span', '', (c.done || 0) + ' done'));
+    counts.appendChild(el('span', '', (c.open || 0) + ' open'));
+    counts.appendChild(el('span', '', (c.ideas || 0) + ' ideas'));
+    if (c.dropped) counts.appendChild(el('span', '', c.dropped + ' dropped'));
+    box.appendChild(counts);
   }
   function msMaps(st) {
     const keyMs = {}, epicMs = {};
     (st.milestones || []).forEach((m) => {
       (m.epics || []).forEach((e) => {
-        if (e.key) epicMs[e.key] = m.key; (e.tasks || []).forEach((t) => { if (t.key) keyMs[t.key] = m.key; });
-      }); });
+        if (e.key) epicMs[e.key] = m.key;
+        (e.tasks || []).forEach((t) => { if (t.key) keyMs[t.key] = m.key; });
+      });
+    });
     return { keyMs: keyMs, epicMs: epicMs, filter: milestoneFilter };
   }
   function inFilter(maps, key, epic) {
-    if (!maps.filter) return true; return (!!key && maps.keyMs[key] === maps.filter) || (!!epic && maps.epicMs[epic] === maps.filter);
+    if (!maps.filter) return true;
+    return (!!key && maps.keyMs[key] === maps.filter) || (!!epic && maps.epicMs[epic] === maps.filter);
   }
   function matchQ(q, vals) {
-    if (!q) return true; return vals.join(' ').toLowerCase().indexOf(q) !== -1;
+    if (!q) return true;
+    return vals.join(' ').toLowerCase().indexOf(q) !== -1;
+  }
+  function updateScrollCues() {
+    document.querySelectorAll('[data-scroll]').forEach((n) => {
+      const more = n.scrollHeight > n.clientHeight + 1 && n.scrollTop + n.clientHeight < n.scrollHeight - 1;
+      n.classList.toggle('can-scroll', more);
+    });
+  }
+  function scrollToColumn(id) {
+    const cols = $('columns'), col = cols.querySelector('[data-col="' + id + '"]');
+    if (!col) return;
+    const cr = cols.getBoundingClientRect(), br = col.getBoundingClientRect();
+    cols.scrollLeft += br.left - cr.left - 12;
   }
   function renderBoard() {
-    if (!current) return; const st = current, now = Date.now();
-    const q = $('search').value.trim().toLowerCase(); const jobs = (st.in_flight && st.in_flight.jobs) || [];
-    const machines = (st.in_flight && st.in_flight.machines) || []; const backlog = st.backlog || [];
-    const runningKeys = new Set(); jobs.forEach((j) => { if (j.key) runningKeys.add(j.key); });
-    const look = st.needs_look || { review: [], blocked: [], waiting: [] }; const lookByKey = {};
-    (look.review || []).forEach((x) => { lookByKey[x.key] = x; }); const byKey = {};
-    backlog.forEach((t) => { byKey[t.key] = t; }); const maps = msMaps(st);
+    if (!current) return;
+    const st = current, now = Date.now();
+    const q = $('search').value.trim().toLowerCase();
+    const jobs = (st.in_flight && st.in_flight.jobs) || [];
+    const machines = (st.in_flight && st.in_flight.machines) || [];
+    const backlog = st.backlog || [];
+    const runningKeys = new Set();
+    jobs.forEach((j) => { if (j.key) runningKeys.add(j.key); });
+    const look = st.needs_look || { review: [], blocked: [], waiting: [] };
+    const lookByKey = {};
+    (look.review || []).forEach((x) => { lookByKey[x.key] = x; });
+    const byKey = {};
+    backlog.forEach((t) => { byKey[t.key] = t; });
+    const maps = msMaps(st);
     const overKeys = [];
     jobs.forEach((j) => {
       const d = parseDate(j.started);
-      if (d && now - d.getTime() > 30 * 60 * 1000) overKeys.push(j.key || ''); });
+      if (d && now - d.getTime() > 30 * 60 * 1000) overKeys.push(j.key || '');
+    });
     const sig = {
       spent: st.spent && st.spent.tasks,
       b: backlog, j: jobs, m: machines, lr: look.review, fin: st.finished || [],
       maps: maps, q: q, mf: milestoneFilter, open: Array.from(openKeys).sort(), over: overKeys
     };
-    if (!changed('board', sig)) return; const oldScroll = {}, cols = $('columns'), oldLeft = cols.scrollLeft;
+    if (!changed('board', sig)) return;
+    const oldScroll = {}, cols = $('columns'), oldLeft = cols.scrollLeft;
     document.querySelectorAll('[data-scroll]').forEach((n) => { oldScroll[n.dataset.scroll] = n.scrollTop; });
+    const fkey = q + '|' + (milestoneFilter || '');
+    const allowArrival = prevReady && prevFilterKey === fkey;
+    prevFilterKey = fkey;
     keepFocus(() => {
       clear(cols); const curLoc = new Set();
       function pass(key, title, epic, epicTitle) {
-        if (!inFilter(maps, key, epic)) return false; return matchQ(q, [key || '', title || '', epic || '', epicTitle || '']);
+        if (!inFilter(maps, key, epic)) return false;
+        return matchQ(q, [key || '', title || '', epic || '', epicTitle || '']);
       }
       function infoFor(key, fallback) {
         const t = byKey[key] || {}; const f = fallback || {};
@@ -252,28 +346,43 @@
         const lr = lookByKey[key];
         if (lr) {
           const raw = lr.verdict;
-          if (raw === null || raw === undefined || String(raw).trim() === '') return null; const v = String(raw).trim();
+          if (raw === null || raw === undefined || String(raw).trim() === '') return null;
+          const v = String(raw).trim();
           return /^back/i.test(v) ? 'back' : v;
         }
         return state === 'review' ? 'keep' : null;
       }
-      // Only a card that stood in another column before has arrived; opening a fold or a search moves nothing.
       const prevKeys = new Set(Array.from(prevLoc).map((x) => x.slice(x.indexOf(':') + 1)));
       function markCard(node, col, key) {
         const loc = col + ':' + (key || '');
-        if (prevReady && !prevLoc.has(loc) && prevKeys.has(key || '')) node.classList.add('arrived'); curLoc.add(loc);
+        if (allowArrival && !prevLoc.has(loc) && prevKeys.has(key || '')) node.classList.add('arrived');
+        curLoc.add(loc);
       }
       function cardNode(info, opts) {
-        const cls = 'card' + (opts.running ? ' running' : '') + (opts.stuck ? ' stuck' : '') + (opts.small ? ' small' : ''); const b = el('button', cls);
+        const cls = 'card' + (opts.running ? ' running' : '') + (opts.stuck ? ' stuck' : '') + (opts.small ? ' small' : '');
+        const b = el('button', cls);
         b.type = 'button'; b.dataset.key = info.key || '';
-        b.dataset.focus = 'card-' + opts.col + '-' + (info.key || ''); markCard(b, opts.col, info.key);
+        b.dataset.focus = 'card-' + opts.col + '-' + (info.key || '');
+        markCard(b, opts.col, info.key);
+        const spInfo = ((st.spent || {}).tasks || {})[info.key];
+        const spLine = spentLine(spInfo);
+        const fullTitle = ((info.key || '') + ' ' + (info.title || '')).trim();
+        const tipParts = [fullTitle];
+        if (opts.reason) tipParts.push(opts.reason);
+        if (opts.held) tipParts.push('Held: ' + opts.held);
+        if (spLine) tipParts.push(spLine);
+        b.title = tipParts.join('\n');
         if (opts.small) {
-          const main = el('span', 'small-main'); main.appendChild(el('span', 'k', info.key || 'not known'));
-          main.appendChild(document.createTextNode(' ')); main.appendChild(el('span', 't', info.title || ''));
-          b.appendChild(main);
-          const sp = ((st.spent || {}).tasks || {})[info.key];
-          if (sp) b.title = spentLine(sp);
-          if (opts.time) b.appendChild(el('span', 'time', (sp && opts.col === 'done' ? short(tokens(sp.build) + tokens(sp.review)) + '  ' : '') + opts.time)); return b;
+          const body = el('span', 'small-body');
+          const main = el('span', 'small-main');
+          main.appendChild(el('span', 'k', info.key || 'not known'));
+          main.appendChild(document.createTextNode(' '));
+          main.appendChild(el('span', 't', info.title || ''));
+          body.appendChild(main);
+          if (opts.held) body.appendChild(el('span', 'small-held', 'Held: ' + opts.held));
+          b.appendChild(body);
+          if (opts.time) b.appendChild(el('span', 'time', (spInfo && opts.col === 'done' ? short(tokens(spInfo.build) + tokens(spInfo.review)) + ' ' : '') + opts.time));
+          return b;
         }
         const top = el('span', 'card-head'); top.appendChild(el('span', 'k', info.key || 'not known'));
         const meta = el('span', 'meta', opts.parked ? 'parked' : (opts.meta || ''));
@@ -281,8 +390,10 @@
         top.appendChild(meta); b.appendChild(top);
         b.appendChild(el('span', 't', info.title || ''));
         if (opts.reason) b.appendChild(el('span', 'reason', opts.reason));
+        if (opts.held) b.appendChild(el('span', 'held', 'Held: ' + opts.held));
         b.appendChild(el('span', 'epic', opts.epicText !== undefined ? opts.epicText : epicText(info)));
-        const cost = spentLine(((st.spent || {}).tasks || {})[info.key]); if (cost) b.appendChild(el('span', 'cost', cost)); return b;
+        if (spLine) b.appendChild(el('span', 'cost', spLine));
+        return b;
       }
       function column(id, title, count, nodes) {
         const col = el('section', nodes.length ? 'column' : 'column idle'); col.dataset.col = id;
@@ -294,260 +405,394 @@
       }
       const stuckMap = new Map();
       function addStuck(key, reason, fallback) {
-        if (!key || stuckMap.has(key)) return; const info = infoFor(key, fallback);
-        if (!pass(info.key, info.title, info.epic, info.epic_title)) return; stuckMap.set(key, { info: info, reason: reason });
+        if (!key || stuckMap.has(key)) return;
+        const info = infoFor(key, fallback);
+        if (!pass(info.key, info.title, info.epic, info.epic_title)) return;
+        stuckMap.set(key, { info: info, reason: reason });
       }
       backlog.forEach((t) => {
-        if (t.state === 'blocked') addStuck(t.key, 'blocked', t); });
+        if (t.state === 'blocked') addStuck(t.key, 'blocked', t);
+      });
       (look.review || []).forEach((x) => {
-        if (x.verdict && /^back/i.test(String(x.verdict).trim())) addStuck(x.key, 'back from review', x); });
+        if (runningKeys.has(x.key)) return;
+        if (x.verdict && /^back/i.test(String(x.verdict).trim())) addStuck(x.key, 'back from review', x);
+      });
       jobs.forEach((j) => {
         const d = parseDate(j.started);
-        if (d && now - d.getTime() > 30 * 60 * 1000) addStuck(j.key, 'over 30 min', j); });
-      const parked = []; const stuckEntries = Array.from(stuckMap.values()).sort((a, b) => String(a.info.key).localeCompare(String(b.info.key))); const nextCards = [];
+        if (d && now - d.getTime() > 30 * 60 * 1000) addStuck(j.key, 'over 30 min', j);
+      });
+      const parked = [];
+      const stuckEntries = Array.from(stuckMap.values()).sort((a, b) => String(a.info.key).localeCompare(String(b.info.key)));
+      const nextCards = [];
       backlog.forEach((t) => {
         if (t.state !== 'ready' || runningKeys.has(t.key)) return;
-        if (!pass(t.key, t.title, t.epic, t.epic_title)) return; nextCards.push(cardNode(t, { col: 'next', epicText: epicText(t), parked: !!t.held }));
+        if (!pass(t.key, t.title, t.epic, t.epic_title)) return;
+        nextCards.push(cardNode(t, { col: 'next', epicText: epicText(t), parked: !!t.held, held: t.held }));
       });
       backlog.forEach((t) => {
         if (t.state !== 'idea' || !t.held || runningKeys.has(t.key)) return;
-        if (!pass(t.key, t.title, t.epic, t.epic_title)) return; parked.push(t);
-      }); const ideaGroups = {};
+        if (!pass(t.key, t.title, t.epic, t.epic_title)) return;
+        parked.push(t);
+      });
+      const ideaGroups = {};
       backlog.forEach((t) => {
         if (t.state !== 'idea' || t.held || runningKeys.has(t.key)) return;
-        if (!pass(t.key, t.title, t.epic, t.epic_title)) return; const ek = t.epic || '';
+        if (!pass(t.key, t.title, t.epic, t.epic_title)) return;
+        const ek = t.epic || '';
         if (!ideaGroups[ek]) ideaGroups[ek] = { key: ek, title: t.epic_title || '', items: [] };
-        if (!ideaGroups[ek].title && t.epic_title) ideaGroups[ek].title = t.epic_title; ideaGroups[ek].items.push(t);
-      }); const groups = Object.keys(ideaGroups).sort().map((k) => ideaGroups[k]);
-      const ideas = groups.reduce((n, g) => n + g.items.length, 0); if (parked.length) groups.push({ key: 'Parked', title: '', items: parked });
+        if (!ideaGroups[ek].title && t.epic_title) ideaGroups[ek].title = t.epic_title;
+        ideaGroups[ek].items.push(t);
+      });
+      const groups = Object.keys(ideaGroups).sort().map((k) => ideaGroups[k]);
+      const ideas = groups.reduce((n, g) => n + g.items.length, 0);
+      if (parked.length) groups.push({ key: 'Parked', title: '', items: parked });
       const nextNodes = nextCards.slice();
       if (!nextCards.length) nextNodes.push(el('p', 'empty', 'Nothing is ready.'));
       groups.forEach((g) => {
         const wrap = el('div', 'fold'); const fk = 'ideas-' + g.key;
         const open = openKeys.has(fk); const btn = el('button', 'fold-btn');
         btn.type = 'button'; btn.dataset.focus = fk;
-        btn.setAttribute('aria-expanded', open ? 'true' : 'false'); btn.appendChild(el('span', 'fold-mark', open ? '-' : '+'));
-        btn.appendChild(el('span', 'fold-title', ((g.key || '') + ' ' + (g.title || '')).trim())); btn.appendChild(el('span', 'fold-count', g.items.length));
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        btn.appendChild(el('span', 'fold-mark', open ? '-' : '+'));
+        const label = ((g.key || '') + ' ' + (g.title || '')).trim();
+        btn.appendChild(el('span', 'fold-title', label));
+        btn.appendChild(el('span', 'fold-count', g.items.length));
+        btn.title = label;
         btn.addEventListener('click', () => {
-          if (openKeys.has(fk)) openKeys.delete(fk); else openKeys.add(fk); renderBoard();
-        }); wrap.appendChild(btn);
+          if (openKeys.has(fk)) openKeys.delete(fk); else openKeys.add(fk);
+          renderBoard();
+        });
+        wrap.appendChild(btn);
         if (open) {
           const list = el('div', 'fold-list'); const frag = document.createDocumentFragment();
-          g.items.forEach((t) => frag.appendChild(cardNode(t, { col: 'next', small: true, epicText: epicText(t) }))); list.appendChild(frag);
-          wrap.appendChild(list);
+          g.items.forEach((t) => frag.appendChild(cardNode(t, { col: 'next', small: true, epicText: epicText(t), held: t.held })));
+          list.appendChild(frag); wrap.appendChild(list);
         }
-        nextNodes.push(wrap); });
-      const buildNodes = []; let buildBusy = 0, buildSlots = 0;
+        nextNodes.push(wrap);
+      });
+      const buildNodes = []; let buildBusy = 0, buildSlots = 0, shownBuildGroups = 0;
+      const activeFilter = !!(q || milestoneFilter);
+      const buildingJobs = jobs.filter((j) => j.what === 'building');
       if (!jobs.length) buildNodes.push(el('p', 'empty', 'Nothing is running.'));
       machines.forEach((m) => {
-        const allJobs = jobs.filter((j) => j.machine === m.id && j.what === 'building'); const slots = Number(m.slots) || 0;
-        buildBusy += allJobs.length; buildSlots += slots;
-        const grp = el('div', 'machine'); grp.appendChild(el('div', 'machine-head')).appendChild(el('span', 'machine-name', m.name || m.id || ''));
-        allJobs.forEach((j) => {
+        const mJobs = buildingJobs.filter((j) => j.machine === m.id);
+        const slots = Math.max(0, Number(m.slots) || 0);
+        const cards = [];
+        mJobs.forEach((j) => {
           const info = infoFor(j.key, j);
           if (!pass(info.key, info.title, info.epic, info.epic_title)) return;
-          grp.appendChild(cardNode(info, {
-            col: 'building', running: true,
-            epicText: epicText(info), meta: fmtMinutes(j.started, now), started: j.started
-          })); });
-        const free = Math.max(0, slots - allJobs.length);
-        for (let i = 0; i < free; i++) grp.appendChild(el('div', 'place', 'free')); buildNodes.push(grp);
-      }); const reviewNodes = [];
+          cards.push(cardNode(info, {
+            col: 'building', running: true, epicText: epicText(info),
+            meta: 'building ' + fmtMinutes(j.started, now), started: j.started, what: 'building'
+          }));
+        });
+        if (activeFilter && !cards.length) return;
+        if (!cards.length && slots <= 0) return;
+        shownBuildGroups++;
+        buildBusy += cards.length; buildSlots += slots;
+        const grp = el('div', 'machine');
+        const mh = el('div', 'machine-head');
+        mh.appendChild(el('span', 'machine-name', m.name || m.id || ''));
+        mh.appendChild(el('span', 'machine-slots', cards.length + ' of ' + slots + ' busy'));
+        grp.appendChild(mh);
+        cards.forEach((c) => grp.appendChild(c));
+        const free = Math.max(0, slots - cards.length);
+        for (let i = 0; i < free; i++) grp.appendChild(el('div', 'place', 'free slot, no task started'));
+        buildNodes.push(grp);
+      });
+      if (jobs.length && activeFilter && !shownBuildGroups) buildNodes.push(el('p', 'empty', 'Nothing matches.'));
+      const reviewNodes = [];
       jobs.filter((j) => j.kind === 'review').forEach((j) => {
         const info = infoFor(j.key, j);
-        if (!pass(info.key, info.title, info.epic, info.epic_title)) return; 
+        if (!pass(info.key, info.title, info.epic, info.epic_title)) return;
         reviewNodes.push(cardNode(info, {
-          col: 'review', running: true,
-          epicText: epicText(info), meta: fmtMinutes(j.started, now), started: j.started
-        })); });
+          col: 'review', running: true, epicText: epicText(info),
+          meta: 'reviewing ' + fmtMinutes(j.started, now), started: j.started, what: 'reviewing'
+        }));
+      });
       backlog.forEach((t) => {
         if (t.state !== 'review' || runningKeys.has(t.key)) return;
-        if (!pass(t.key, t.title, t.epic, t.epic_title)) return; const v = verdictFor(t.key, t.state);
+        if (!pass(t.key, t.title, t.epic, t.epic_title)) return;
+        const v = verdictFor(t.key, t.state);
         reviewNodes.push(cardNode(t, {
           col: 'review', epicText: epicText(t), meta: v ? v.replace(/^keep with /i, '') : 'waits for a reviewer'
-        })); });
+        }));
+      });
       const correctNodes = [];
       jobs.filter((j) => j.kind === 'correct' || j.kind === 'subagent').forEach((j) => {
         const info = infoFor(j.key, j);
         if (!pass(info.key, info.title, info.epic, info.epic_title)) return;
+        const label = 'subagent ' + (j.what || 'correcting');
         correctNodes.push(cardNode(info, {
-          col: 'correcting', running: true, what: j.what || 'correcting',
-          epicText: epicText(info), meta: 'subagent ' + (j.what || 'correcting') + ' ' + fmtMinutes(j.started, now), started: j.started
-        })); });
+          col: 'correcting', running: true, what: label,
+          epicText: epicText(info), meta: label + ' ' + fmtMinutes(j.started, now), started: j.started
+        }));
+      });
       const finishNodes = [];
       jobs.filter((j) => j.kind === 'merge' || j.kind === 'measure').forEach((j) => {
         const info = infoFor(j.key, j);
         if (!pass(info.key, info.title, info.epic, info.epic_title)) return;
+        const label = j.what || j.kind;
         finishNodes.push(cardNode(info, {
-          col: 'finishing', running: true, what: j.what || j.kind,
-          epicText: epicText(info), meta: (j.what || j.kind) + ' ' + fmtMinutes(j.started, now), started: j.started
-        })); });
+          col: 'finishing', running: true, what: label,
+          epicText: epicText(info), meta: label + ' ' + fmtMinutes(j.started, now), started: j.started
+        }));
+      });
       const fin = (st.finished || []).filter((x) => !runningKeys.has(x.key) &&
         inFilter(maps, x.key, x.epic) && matchQ(q, [x.key || '', x.title || '', x.epic || '', x.epic_title || '']));
-      const today = fin.filter((x) => isToday(x.changed)); const doneList = today.length ? today : fin.slice(0, 10);
+      const today = fin.filter((x) => isToday(x.changed));
+      const doneAll = today.length ? today : fin.slice(0, 10);
       const doneTitle = today.length ? 'Done today' : 'Done lately';
+      const doneTop = 8, dk = 'done-all', doneOpen = openKeys.has(dk);
+      const doneList = today.length > doneTop && !doneOpen ? doneAll.slice(0, doneTop) : doneAll;
       const doneNodes = doneList.map((x) => cardNode(x, {
         col: 'done', small: true, epicText: epicText(x), time: fmtTime(x.changed).slice(0, 5)
-      })); const colsToAdd = [];
+      }));
+      if (today.length > doneTop) {
+        const fb = el('button', 'fold-btn');
+        fb.type = 'button'; fb.dataset.focus = dk;
+        fb.setAttribute('aria-expanded', doneOpen ? 'true' : 'false');
+        fb.appendChild(el('span', 'fold-mark', doneOpen ? '-' : '+'));
+        fb.appendChild(el('span', 'fold-title', doneOpen ? 'Show fewer' : ('Show all ' + doneAll.length)));
+        fb.addEventListener('click', () => {
+          if (openKeys.has(dk)) openKeys.delete(dk); else openKeys.add(dk);
+          renderBoard();
+        });
+        doneNodes.push(fb);
+      }
+      const colsToAdd = [];
       if (stuckEntries.length) {
         colsToAdd.push(column('stuck', 'Stuck', stuckEntries.length, stuckEntries.map((s) => cardNode(s.info, {
           col: 'stuck', stuck: true, reason: s.reason, epicText: epicText(s.info)
         }))));
       }
-      colsToAdd.push(column('next', 'Next', nextCards.length + ' ready, ' + ideas + ' ideas', nextNodes));
-      colsToAdd.push(column('building', 'Building', buildBusy + ' of ' + buildSlots, buildNodes));
+      colsToAdd.push(column('next', 'Next', nextCards.length + ' ready and ' + ideas + ' ideas', nextNodes));
+      colsToAdd.push(column('building', 'Building', buildBusy + ' of ' + buildSlots + ' busy', buildNodes));
       colsToAdd.push(column('review', 'Review', reviewNodes.length, reviewNodes));
-      if (correctNodes.length) colsToAdd.push(column('correcting', 'Correcting · subagents', correctNodes.length, correctNodes));
-      colsToAdd.push(column('finishing', 'Finishing', finishNodes.length, finishNodes)); colsToAdd.push(column('done', doneTitle, doneList.length, doneNodes));
-      colsToAdd.forEach((c) => cols.appendChild(c)); prevLoc.clear();
-      curLoc.forEach((x) => prevLoc.add(x)); prevReady = true;
+      if (correctNodes.length) colsToAdd.push(column('correcting', 'Correcting (subagents)', correctNodes.length, correctNodes));
+      colsToAdd.push(column('finishing', 'Finishing', finishNodes.length, finishNodes));
+      colsToAdd.push(column('done', doneTitle, doneAll.length, doneNodes));
+      colsToAdd.forEach((c) => cols.appendChild(c));
+      const nav = $('col-nav'); clear(nav);
+      colsToAdd.forEach((c) => {
+        const id = c.dataset.col;
+        const title = c.querySelector('h2').textContent;
+        const count = c.querySelector('.count').textContent;
+        const nb = el('button', 'col-nav-btn', title + ' ' + count);
+        nb.type = 'button'; nb.dataset.colTarget = id; nb.dataset.focus = 'colnav-' + id; nb.title = 'Show ' + title;
+        nav.appendChild(nb);
+      });
+      prevLoc.clear();
+      curLoc.forEach((x) => prevLoc.add(x));
+      prevReady = true;
       document.querySelectorAll('[data-scroll]').forEach((n) => {
         const top = oldScroll[n.dataset.scroll];
-        if (top !== undefined) n.scrollTop = top; });
-      const narrow = window.matchMedia('(max-width: 899px)').matches;
-      if (narrow) {
-        if (!narrowStarted) {
-          narrowStarted = true; requestAnimationFrame(scrollToBuilding);
-        } else cols.scrollLeft = oldLeft;
-      } else {
-        narrowStarted = false; cols.scrollLeft = oldLeft;
-      }
+        if (top !== undefined) n.scrollTop = top;
+      });
+      cols.scrollLeft = oldLeft;
+      updateScrollCues();
     });
   }
   function isFinishedEpic(e) {
-    const c = e.counts || {}; return (e.tasks || []).length > 0 && !(c.open || 0) && !(c.ideas || 0);
+    const c = e.counts || {};
+    return (e.tasks || []).length > 0 && !(c.open || 0) && !(c.ideas || 0);
   }
   function epicCard(e, quiet, q) {
-    const card = el('div', 'epic-card' + (quiet ? ' quiet' : '')); card.appendChild(el('div', 'epic-title', ((e.key || '') + ' ' + (e.title || '')).trim()));
+    const card = el('div', 'epic-card' + (quiet ? ' quiet' : ''));
+    const full = ((e.key || '') + ' ' + (e.title || '')).trim();
+    const title = el('div', 'epic-title', full); title.title = full; card.appendChild(title);
     const c = e.counts || {}; const total = nonDropped(c), done = c.done || 0;
     const bar = el('div', 'bar'); bar.setAttribute('role', 'img');
-    bar.setAttribute('aria-label', done + ' of ' + total + ' done'); const fill = el('span', 'bar-done');
+    bar.setAttribute('aria-label', done + ' of ' + total + ' done');
+    const fill = el('span', 'bar-done');
     fill.style.width = (total ? 100 * done / total : 0) + '%'; bar.appendChild(fill);
     card.appendChild(bar); card.appendChild(el('div', 'epic-count', done + ' of ' + total + ' done'));
     let tasks = (e.tasks || []).filter((t) => t.state !== 'done' && t.state !== 'dropped');
     if (q) tasks = tasks.filter((t) => matchQ(q, [t.key || '', t.title || '', e.key || '', e.title || '']));
     if (tasks.length) {
       const list = el('div', 'epic-tasks'); const frag = document.createDocumentFragment();
-      tasks.forEach((t) => frag.appendChild(keyButton(t.key, ((t.key || '') + ' ' + (t.title || '')).trim()))); list.appendChild(frag);
-      card.appendChild(list);
+      tasks.forEach((t) => frag.appendChild(keyButton(t.key, ((t.key || '') + ' ' + (t.title || '')).trim())));
+      list.appendChild(frag); card.appendChild(list);
     }
     return card;
   }
   function renderEpics(st) {
-    if (!current) return; const q = $('search').value.trim().toLowerCase();
-    const ms = (st.milestones || []).filter((m) => !milestoneFilter || m.key === milestoneFilter);
-    const sig = { ms: st.milestones || [], q: q, mf: milestoneFilter, open: Array.from(openKeys).sort() };
-    if (!changed('epics', sig)) return; const box = $('epics-body'), top = box.scrollTop;
+    if (!current) return;
+    const q = $('search').value.trim().toLowerCase();
+    const allMs = st.milestones || [];
+    const ms = allMs.filter((m) => !milestoneFilter || m.key === milestoneFilter);
+    const sig = { ms: allMs, q: q, mf: milestoneFilter, open: Array.from(openKeys).sort() };
+    if (!changed('epics', sig)) return;
+    const box = $('epics-body'), panel = $('epics-panel'), top = panel.scrollTop;
     keepFocus(() => {
       clear(box);
-      if (!ms.length) { box.appendChild(el('p', 'empty', 'No milestones.')); return; }
+      if (!allMs.length) { box.appendChild(el('p', 'empty', 'No milestones.')); return; }
+      if (!ms.length) { box.appendChild(el('p', 'empty', 'No milestones match this filter.')); return; }
+      let shown = 0;
       ms.forEach((m) => {
         const eps = (m.epics || []).filter((e) => {
           if (!q) return true;
           if (matchQ(q, [e.key || '', e.title || ''])) return true;
-          return (e.tasks || []).some((t) => matchQ(q, [t.key || '', t.title || '', e.key || '', e.title || ''])); });
-        if (!eps.length && q) return; box.appendChild(el('h2', 'ms-title', ((m.key || '') + ' ' + (m.title || '')).trim()));
-        const active = eps.filter((e) => !isFinishedEpic(e)); const finished = eps.filter((e) => isFinishedEpic(e));
+          return (e.tasks || []).some((t) => matchQ(q, [t.key || '', t.title || '', e.key || '', e.title || '']));
+        });
+        if (!eps.length && q) return;
+        shown++;
+        box.appendChild(el('h2', 'ms-title', ((m.key || '') + ' ' + (m.title || '')).trim()));
+        const active = eps.filter((e) => !isFinishedEpic(e));
+        const finished = eps.filter((e) => isFinishedEpic(e));
         if (active.length) {
-          const grid = el('div', 'epic-grid'); active.forEach((e) => grid.appendChild(epicCard(e, false, q)));
+          const grid = el('div', 'epic-grid');
+          active.forEach((e) => grid.appendChild(epicCard(e, false, q)));
           box.appendChild(grid);
         }
         if (finished.length) {
           const fk = 'finished-' + (m.key || ''); const open = openKeys.has(fk);
           const wrap = el('div', 'fold'); const btn = el('button', 'fold-btn');
           btn.type = 'button'; btn.dataset.focus = fk;
-          btn.setAttribute('aria-expanded', open ? 'true' : 'false'); btn.appendChild(el('span', 'fold-mark', open ? '-' : '+'));
+          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+          btn.appendChild(el('span', 'fold-mark', open ? '-' : '+'));
           btn.appendChild(el('span', 'fold-title', finished.length + ' finished epics'));
           btn.addEventListener('click', () => {
             if (openKeys.has(fk)) openKeys.delete(fk); else openKeys.add(fk);
-            if (current) renderEpics(current); });
+            if (current) renderEpics(current);
+          });
           wrap.appendChild(btn);
           if (open) {
-            const grid = el('div', 'epic-grid'); finished.forEach((e) => grid.appendChild(epicCard(e, true, q)));
+            const grid = el('div', 'epic-grid');
+            finished.forEach((e) => grid.appendChild(epicCard(e, true, q)));
             wrap.appendChild(grid);
           }
           box.appendChild(wrap);
         }
-      }); });
-    box.scrollTop = top;
+      });
+      if (!shown && q) box.appendChild(el('p', 'empty', 'No epics match this search.'));
+    });
+    panel.scrollTop = top;
   }
   const SPEED_NAMES = { 'cs comment': 'Comment in C#', 'java comment': 'Comment in Java', 'ts comment': 'Comment in TypeScript', 'html comment': 'Comment in HTML',
     'go function': 'New Go function', 'py function': 'New Python function', 'ts function': 'New TypeScript function', 'java class': 'New Java class',
     'nothing changed': 'Nothing changed', 'nothing changed, first time': 'Nothing changed, first time', 'java + html': 'Java and HTML', 'java + ts': 'Java and TypeScript', 'java + ts + html + go + py': 'Five languages at once' };
   function renderSpeed(st) {
-    if (!current) return; const sp = st.speed || { commit: null, at: null, rows: [] };
+    if (!current) return;
+    const sp = st.speed || { commit: null, at: null, rows: [] };
     if (!changed('speed', sp)) return;
+    const panel = $('speed-panel'), top = panel.scrollTop;
     keepFocus(() => {
       const meta = $('speed-meta');
       meta.textContent = sp.at || sp.commit
         ? 'Last measurement: ' + (sp.at || 'not known') + (sp.commit ? ' (' + sp.commit + ')' : '')
-        : 'No measurements.'; const box = $('speed-body');
-      clear(box); const all = sp.rows || [];
-      // A fresh index is no edit: it would press all bars together, and the 5 seconds do not hold for it.
+        : 'No measurements.';
+      const box = $('speed-body'); clear(box); const all = sp.rows || [];
       const rows = all.filter((r) => r.name !== 'fresh').sort((a, b) => (a.last || 0) - (b.last || 0));
       const fresh = all.filter((r) => r.name === 'fresh')[0];
       if (!rows.length) { box.appendChild(el('p', 'empty', 'No measurements.')); return; }
-      box.appendChild(el('p', 'speed-note', 'How long an edit takes in the big repository. The red line is the limit of 5 s, the dark mark is the first measurement.' + (fresh ? ' A fresh index takes ' + fmtSeconds(fresh.last) + '.' : '')));
+      box.appendChild(el('p', 'speed-note', 'How long an edit takes in the big repository. The vertical line marks the limit of 5 s and the dark mark is the first measurement. Rows over 5 s are marked slow.' + (fresh ? ' A fresh index takes ' + fmtSeconds(fresh.last) + '.' : '')));
       let maxVal = 5;
       rows.forEach((r) => {
         [r.first, r.last].forEach((v) => {
           const n = Number(v);
-          if (v !== null && v !== undefined && !isNaN(n) && n > maxVal) maxVal = n; });
-      }); maxVal *= 1.02; const table = el('div', 'speed-table');
-      const body = el('div', 'speed-body'); const overlay = el('div', 'speed-line-wrap');
+          if (v !== null && v !== undefined && !isNaN(n) && n > maxVal) maxVal = n;
+        });
+      });
+      maxVal = Math.max(5, maxVal) * 1.06;
+      const table = el('div', 'speed-table');
+      const head = el('div', 'speed-head');
+      head.appendChild(el('span', '', 'Edit'));
+      head.appendChild(el('span', '', 'Time in seconds'));
+      head.appendChild(el('span', '', 'Last'));
+      table.appendChild(head);
+      const axis = el('div', 'speed-axis');
+      axis.appendChild(el('span', ''));
+      const at = el('div', 'speed-axis-track');
+      at.appendChild(el('span', 'speed-axis-tick zero', '0 s'));
+      const lim = el('span', 'speed-axis-tick limit', '5 s limit');
+      const limPct = 5 / maxVal * 100;
+      lim.style.left = limPct + '%';
+      if (limPct > 80) lim.style.transform = 'translateX(-100%)';
+      at.appendChild(lim);
+      if (limPct <= 80) {
+        const mx = el('span', 'speed-axis-tick max', maxVal.toFixed(1) + ' s');
+        at.appendChild(mx);
+      }
+      axis.appendChild(at); axis.appendChild(el('span', ''));
+      table.appendChild(axis);
+      const body = el('div', 'speed-body');
+      const overlay = el('div', 'speed-line-wrap');
       const line = el('span', 'speed-line5'); line.style.left = (5 / maxVal * 100) + '%';
-      overlay.appendChild(line); body.appendChild(overlay);
+      line.setAttribute('aria-hidden', 'true'); overlay.appendChild(line); body.appendChild(overlay);
       rows.forEach((r) => {
-        const row = el('div', 'speed-row'); row.appendChild(el('span', 'speed-name', SPEED_NAMES[r.name] || r.name || 'not known'));
-        const track = el('div', 'speed-track'); const last = r.last === null || r.last === undefined || isNaN(Number(r.last)) ? null : Number(r.last);
+        const row = el('div', 'speed-row');
+        const nameWrap = el('span', 'speed-name');
+        nameWrap.appendChild(el('span', '', SPEED_NAMES[r.name] || r.name || 'not known'));
+        if (r.slow) nameWrap.appendChild(el('span', 'speed-flag', 'slow'));
+        row.appendChild(nameWrap);
+        const track = el('div', 'speed-track');
+        const last = r.last === null || r.last === undefined || isNaN(Number(r.last)) ? null : Number(r.last);
         const first = r.first === null || r.first === undefined || isNaN(Number(r.first)) ? null : Number(r.first);
         if (last !== null) {
-          const bar = el('span', 'speed-bar' + (r.slow ? ' slow' : '')); bar.style.width = Math.max(0, Math.min(100, last / maxVal * 100)) + '%';
+          const bar = el('span', 'speed-bar' + (r.slow ? ' slow' : ''));
+          bar.style.width = Math.max(0, Math.min(100, last / maxVal * 100)) + '%';
           track.appendChild(bar);
         }
         if (first !== null) {
-          const mark = el('span', 'speed-first'); mark.style.left = Math.max(0, Math.min(100, first / maxVal * 100)) + '%';
+          const mark = el('span', 'speed-first');
+          mark.style.left = Math.max(0, Math.min(100, first / maxVal * 100)) + '%';
           track.appendChild(mark);
         }
-        track.title = 'first ' + fmtSeconds(r.first) + ', previous ' + fmtSeconds(r.previous) + ', last ' + fmtSeconds(r.last); row.appendChild(track);
+        const label = (SPEED_NAMES[r.name] || r.name || 'not known') + ': first ' + fmtSeconds(r.first) + ', previous ' + fmtSeconds(r.previous) + ', last ' + fmtSeconds(r.last) + (r.slow ? ', slow, over 5 seconds' : '');
+        track.title = label;
+        track.setAttribute('role', 'img');
+        track.setAttribute('aria-label', label);
+        row.appendChild(track);
         row.appendChild(el('span', 'speed-num' + (r.slow ? ' slow' : ''), last === null ? 'not known' : fmtSeconds(last)));
-        body.appendChild(row); });
+        body.appendChild(row);
+      });
       table.appendChild(body); box.appendChild(table);
     });
+    panel.scrollTop = top;
   }
   function detailField(body, label, value) {
     const sec = el('section', 'detail-field'); sec.appendChild(el('h3', '', label));
-    sec.appendChild(el('p', 'detail-text', value === undefined || value === null || value === '' ? 'not known' : String(value))); body.appendChild(sec);
+    sec.appendChild(el('p', 'detail-text', value === undefined || value === null || value === '' ? 'not known' : String(value)));
+    body.appendChild(sec);
   }
   function detailList(body, label, values) {
     const sec = el('section', 'detail-field'); sec.appendChild(el('h3', '', label));
     const arr = Array.isArray(values) ? values : (values ? [values] : []);
     if (!arr.length) sec.appendChild(el('p', 'detail-text quiet', 'not known'));
     else {
-      const ul = el('ul', 'detail-list'); arr.forEach((v) => ul.appendChild(el('li', '', String(v))));
+      const ul = el('ul', 'detail-list');
+      arr.forEach((v) => ul.appendChild(el('li', '', String(v))));
       sec.appendChild(ul);
     }
     body.appendChild(sec);
   }
   function detailTable(headers, rows) {
+    const wrap = el('div', 'table-wrap');
     const table = el('table', 'table'); const thead = el('thead'), hr = el('tr');
     headers.forEach((h) => hr.appendChild(el('th', '', h))); thead.appendChild(hr);
     table.appendChild(thead); const tb = el('tbody');
     rows.forEach((cells) => {
-      const tr = el('tr'); cells.forEach((cell) => tr.appendChild(el('td', '', cell === null || cell === undefined ? 'not known' : cell)));
-      tb.appendChild(tr); });
-    table.appendChild(tb); return table;
+      const tr = el('tr');
+      cells.forEach((cell) => tr.appendChild(el('td', '', cell === null || cell === undefined ? 'not known' : cell)));
+      tb.appendChild(tr);
+    });
+    table.appendChild(tb); wrap.appendChild(table); return wrap;
   }
   function renderDetails(d) {
     const body = $('details-body');
     keepFocus(() => {
       clear(body); $('details-title').textContent = ((d.key || '') + ' ' + (d.title || '')).trim();
-      const sub = el('p', 'details-sub'); sub.appendChild(el('span', '', d.state || 'not known'));
-      if (d.epic) sub.appendChild(document.createTextNode(' / epic ' + ((d.epic || '') + ' ' + (d.epic_title || '')).trim()));
-      if (d.parent) sub.appendChild(document.createTextNode(' / under ' + d.parent)); body.appendChild(sub);
-      if (d.held) body.appendChild(el('p', 'detail-text', 'Waits: ' + d.held)); detailField(body, 'Goal', d.goal);
+      const sub = el('p', 'details-sub');
+      sub.appendChild(el('span', '', d.state || 'not known'));
+      if (d.epic) sub.appendChild(el('span', '', 'epic ' + ((d.epic || '') + ' ' + (d.epic_title || '')).trim()));
+      if (d.parent) sub.appendChild(el('span', '', 'under ' + d.parent + (d.parent_title ? ' ' + d.parent_title : '')));
+      body.appendChild(sub);
+      if (d.held) body.appendChild(el('p', 'detail-text', 'Held: ' + d.held));
+      detailField(body, 'Goal', d.goal);
       detailField(body, 'Why', d.why); detailList(body, 'Edges', d.edges);
-      detailList(body, 'Folders', d.folders); const rs = el('section', 'detail-field');
+      detailList(body, 'Folders', d.folders);
+      const rs = el('section', 'detail-field');
       rs.appendChild(el('h3', '', 'Runs')); const runs = Array.isArray(d.runs) ? d.runs : [];
       if (!runs.length) rs.appendChild(el('p', 'detail-text quiet', 'No runs.'));
       else {
@@ -555,44 +800,72 @@
         const rows = runs.map((r) => [r.lane === 'reviewer' ? 'review: ' + r.result : r.result, r.minutes, r.lane || 'not known', short(r.new), short(r.cached), short(r.out), fmtDateTime(r.started)]);
         rs.appendChild(detailTable(['Result', 'Minutes', 'Lane', 'New', 'Cached', 'Out', 'Started'], rows));
       }
-      body.appendChild(rs); const vs = el('section', 'detail-field');
+      body.appendChild(rs);
+      const vs = el('section', 'detail-field');
       vs.appendChild(el('h3', '', 'Verdict'));
       if (d.verdict) vs.appendChild(el('pre', 'verdict', d.verdict));
-      else vs.appendChild(el('p', 'detail-text quiet', d.verdict_line || 'No verdict.')); body.appendChild(vs);
-      detailField(body, 'Commit', d.commit); });
+      else vs.appendChild(el('p', 'detail-text quiet', d.verdict_line || 'No verdict.'));
+      body.appendChild(vs);
+      detailField(body, 'Commit', d.commit);
+    });
+  }
+  function focusableIn(node) {
+    const all = node.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    return Array.prototype.filter.call(all, (n) => !n.disabled && !n.hidden && n.getClientRects().length > 0);
   }
   function loadDetails(key, quiet) {
-    const aside = $('details'); aside.hidden = false;
-    $('backdrop').hidden = false; if (!quiet) $('details-title').textContent = key;
-    const body = $('details-body'), seq = ++detailsSeq;
+    const aside = $('details'), body = $('details-body');
+    if (aside.hidden) {
+      detailsReturnFocus = document.activeElement;
+      detailsReturnKey = detailsReturnFocus && detailsReturnFocus.dataset ? (detailsReturnFocus.dataset.focus || '') : '';
+      aside.hidden = false; $('backdrop').hidden = false;
+      try { $('details-close').focus(); } catch (e) { aside.focus(); }
+    }
+    if (!quiet) $('details-title').textContent = key;
+    const seq = ++detailsSeq;
     if (!quiet) {
-      clear(body); body.appendChild(el('p', 'quiet', 'Loading...'));
-      detailsCache = null;
+      clear(body);
+      const status = el('p', 'quiet', 'Loading...');
+      status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+      body.appendChild(status); detailsCache = null;
     }
     fetch('/task/' + encodeURIComponent(key), { cache: 'no-store' })
       .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then((d) => {
-        if (seq !== detailsSeq || selectedKey !== key) return; const s = JSON.stringify(d);
-        if (quiet && s === detailsCache) return; detailsCache = s;
-        const oldScroll = $('details').scrollTop; renderDetails(d);
+        if (seq !== detailsSeq || selectedKey !== key) return;
+        const s = JSON.stringify(d);
+        if (quiet && s === detailsCache) return;
+        detailsCache = s;
+        const oldScroll = $('details').scrollTop;
+        renderDetails(d);
         $('details').scrollTop = oldScroll;
       })
       .catch((err) => {
         if (seq !== detailsSeq || selectedKey !== key) return;
         if (!quiet) {
-          clear(body); body.appendChild(el('p', 'reason', 'Details could not be read: ' + err.message));
+          clear(body);
+          const p = el('p', 'reason', 'Details could not be read: ' + err.message);
+          p.setAttribute('role', 'alert'); body.appendChild(p);
         }
       });
   }
   function openTask(key) {
-    if (!key) return; selectedKey = key;
-    loadDetails(key, false);
+    if (!key) return;
+    selectedKey = key; loadDetails(key, false);
   }
   function closeDetails() {
-    selectedKey = null; detailsSeq++;
-    detailsCache = null; $('details').hidden = true;
-    $('backdrop').hidden = true; $('details-title').textContent = 'Details';
-    clear($('details-body'));
+    selectedKey = null; detailsSeq++; detailsCache = null;
+    $('details').hidden = true; $('backdrop').hidden = true;
+    $('details-title').textContent = 'Details'; clear($('details-body'));
+    let back = detailsReturnFocus; detailsReturnFocus = null;
+    if ((!back || !document.contains(back)) && detailsReturnKey) {
+      const fs = document.querySelectorAll('[data-focus]');
+      for (let i = 0; i < fs.length; i++) if (fs[i].dataset.focus === detailsReturnKey) { back = fs[i]; break; }
+    }
+    detailsReturnKey = '';
+    if (back && document.contains(back) && typeof back.focus === 'function') {
+      try { back.focus({ preventScroll: true }); } catch (e) { try { back.focus(); } catch (e2) { /* focus was not restored */ } }
+    }
   }
   function tick() {
     const now = Date.now(); const els = document.querySelectorAll('[data-started]');
@@ -605,58 +878,185 @@
     const node = $('stale');
     if (!firstFailAt) { node.hidden = true; return; }
     node.hidden = false; const sinceFail = fmtClock(firstFailAt);
-    node.textContent = lastGoodAt
+    const text = lastGoodAt
       ? 'Data is old since ' + fmtClock(lastGoodAt) + ': the server has not answered since ' + sinceFail + '.'
-      : 'No answer from the server since ' + sinceFail + '; no data has been read yet.';
+      : 'No answer from the server since ' + sinceFail + '. No data has been read yet.';
+    if (node.textContent !== text) node.textContent = text;
   }
   function updateTabs() {
     document.querySelectorAll('[data-tab]').forEach((b) => {
-      b.setAttribute('aria-selected', b.dataset.tab === tab ? 'true' : 'false'); });
-    $('board-panel').hidden = tab !== 'board'; $('epics-panel').hidden = tab !== 'epics';
+      const sel = b.dataset.tab === tab;
+      b.setAttribute('aria-selected', sel ? 'true' : 'false');
+      b.tabIndex = sel ? 0 : -1;
+    });
+    $('board-panel').hidden = tab !== 'board';
+    $('epics-panel').hidden = tab !== 'epics';
     $('speed-panel').hidden = tab !== 'speed';
+    const s = $('search'), hideSearch = tab === 'speed';
+    s.hidden = hideSearch; s.disabled = hideSearch;
+    s.setAttribute('aria-hidden', hideSearch ? 'true' : 'false');
   }
   function renderState(st) {
-    renderSummary(st); renderRail(st);
-    renderFilterNote(st); updateTabs();
+    renderSummary(st); renderRail(st); renderFilterNote(st); updateTabs();
     if (tab === 'board') renderBoard();
     else if (tab === 'epics') renderEpics(st);
     else renderSpeed(st);
+    updateScrollCues();
+  }
+  function renderLoading() {
+    const cols = $('columns'); clear(cols); cols.setAttribute('aria-busy', 'true');
+    clear($('col-nav'));
+    for (let i = 0; i < 4; i++) {
+      const col = el('div', 'column');
+      const head = el('div', 'col-head'); head.appendChild(el('span', 'sk-line')); col.appendChild(head);
+      const body = el('div', 'col-body');
+      for (let j = 0; j < (i === 0 ? 1 : 3); j++) body.appendChild(el('div', 'sk-card'));
+      col.appendChild(body); cols.appendChild(col);
+    }
+    const eb = $('epics-body'); clear(eb);
+    const eg = el('div', 'epic-grid');
+    for (let i = 0; i < 4; i++) eg.appendChild(el('div', 'sk-card sk-tall'));
+    eb.appendChild(eg);
+    const sb = $('speed-body'); clear(sb); clear($('speed-meta'));
+    for (let i = 0; i < 4; i++) sb.appendChild(el('div', 'sk-card sk-row'));
+    $('live').textContent = 'Loading the board.';
+  }
+  function errorBox(msg) {
+    const box = el('div', 'state-msg');
+    const p = el('p', 'reason', 'Could not load the board.' + (msg ? ' ' + msg : ''));
+    p.setAttribute('role', 'alert'); box.appendChild(p);
+    const btn = el('button', 'retry', 'Try again'); btn.type = 'button';
+    btn.addEventListener('click', () => {
+      firstFailAt = null; updateStale(); renderLoading(); loadState();
+    });
+    box.appendChild(btn);
+    return box;
+  }
+  function renderError(msg) {
+    const cols = $('columns'); clear(cols); cols.setAttribute('aria-busy', 'false');
+    clear($('col-nav'));
+    cols.appendChild(errorBox(msg));
+    clear($('epics-body')); clear($('speed-body')); clear($('speed-meta'));
+    if (tab === 'epics') $('epics-body').appendChild(errorBox(msg));
+    if (tab === 'speed') $('speed-body').appendChild(errorBox(msg));
+    $('live').textContent = 'Could not load the board.';
+  }
+  function readUrl() {
+    try {
+      const p = new URLSearchParams(location.search);
+      const t = p.get('tab');
+      return { tab: (t === 'epics' || t === 'speed' || t === 'board') ? t : 'board', m: p.get('m') || null, q: p.get('q') || '' };
+    } catch (e) { return { tab: 'board', m: null, q: '' }; }
+  }
+  function applyUrl() {
+    const u = readUrl();
+    tab = u.tab; milestoneFilter = u.m;
+    const s = $('search');
+    if (s.value !== u.q) s.value = u.q;
+  }
+  function syncUrl() {
+    try {
+      const p = new URLSearchParams();
+      if (tab !== 'board') p.set('tab', tab);
+      if (milestoneFilter) p.set('m', milestoneFilter);
+      const q = $('search').value.trim();
+      if (q) p.set('q', q);
+      const qs = p.toString();
+      history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+    } catch (e) { /* the address stays as it is */ }
+  }
+  function onUrlChange() {
+    clearTimeout(searchTimer);
+    applyUrl(); updateTabs();
+    if (current) renderState(current);
+    else if (firstFailAt) renderError(lastError);
+  }
+  function setTab(next) {
+    tab = (next === 'epics' || next === 'speed' || next === 'board') ? next : 'board';
+    syncUrl(); updateTabs();
+    if (current) renderState(current);
   }
   function loadState() {
     fetch('/state', { cache: 'no-store' })
       .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then((st) => {
-        lastGoodAt = new Date(); firstFailAt = null;
-        updateStale(); current = st;
+        lastGoodAt = new Date(); firstFailAt = null; updateStale();
+        current = st;
+        $('columns').setAttribute('aria-busy', 'false');
+        if (!initialDone) { initialDone = true; $('live').textContent = 'Board loaded.'; }
         renderState(st);
         if (selectedKey) loadDetails(selectedKey, true);
       })
-      .catch(() => {
-        if (firstFailAt === null) firstFailAt = new Date(); updateStale();
+      .catch((err) => {
+        if (firstFailAt === null) firstFailAt = new Date();
+        lastError = err && err.message ? err.message : '';
+        updateStale();
+        if (!current) renderError(lastError);
       });
   }
   document.addEventListener('click', (e) => {
     const btn = e.target && e.target.closest ? e.target.closest('button[data-key]') : null;
-    if (btn && btn.dataset.key) openTask(btn.dataset.key); });
-  $('details-close').addEventListener('click', closeDetails); $('backdrop').addEventListener('click', closeDetails);
-  document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
-    tab = b.dataset.tab || 'board';
-    if (current) renderState(current); else updateTabs(); }));
+    if (btn && btn.dataset.key) openTask(btn.dataset.key);
+  });
+  $('col-nav').addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('button[data-col-target]') : null;
+    if (btn) scrollToColumn(btn.dataset.colTarget);
+  });
+  $('details-close').addEventListener('click', closeDetails);
+  $('backdrop').addEventListener('click', closeDetails);
+  document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab || 'board')));
+  const tablist = document.querySelector('[role="tablist"]');
+  tablist.addEventListener('keydown', (e) => {
+    const tabsArr = Array.from(tablist.querySelectorAll('[data-tab]'));
+    const idx = tabsArr.indexOf(document.activeElement);
+    if (idx < 0) return;
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (idx + 1) % tabsArr.length;
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + tabsArr.length) % tabsArr.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tabsArr.length - 1;
+    else return;
+    e.preventDefault();
+    const nb = tabsArr[next]; nb.focus(); setTab(nb.dataset.tab || 'board');
+  });
   document.addEventListener('keydown', (e) => {
+    if (selectedKey && e.key === 'Tab') {
+      const aside = $('details');
+      const f = focusableIn(aside);
+      if (!f.length) { e.preventDefault(); aside.focus(); return; }
+      const first = f[0], last = f[f.length - 1], a = document.activeElement;
+      if (e.shiftKey) {
+        if (a === first || !aside.contains(a)) { e.preventDefault(); last.focus(); }
+      } else if (a === last || !aside.contains(a)) { e.preventDefault(); first.focus(); }
+      return;
+    }
     if (e.key === 'Escape' && selectedKey) { closeDetails(); return; }
     if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const a = document.activeElement, tag = a && a.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (a && a.isContentEditable)) return; e.preventDefault();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (a && a.isContentEditable)) return;
+      if ($('search').disabled) return;
+      e.preventDefault();
       $('search').focus(); $('search').select();
     }
-  }); $('search').addEventListener('input', () => { if (current) renderState(current); });
-  window.addEventListener('resize', () => {
-    fitRail();
-    const narrow = window.matchMedia('(max-width: 899px)').matches;
-    if (!narrow) narrowStarted = false;
-    if (current && tab === 'board') renderBoard();
-    if (narrow && !narrowStarted) { narrowStarted = true; requestAnimationFrame(scrollToBuilding); } });
-  loadState(); setInterval(loadState, 5000);
-  setInterval(tick, 1000); })();</script>
+  });
+  $('search').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      syncUrl();
+      if (current) renderState(current);
+    }, 160);
+  });
+  window.addEventListener('popstate', onUrlChange);
+  window.addEventListener('hashchange', onUrlChange);
+  window.addEventListener('resize', updateScrollCues);
+  document.addEventListener('scroll', updateScrollCues, true);
+  applyUrl();
+  updateTabs();
+  renderLoading();
+  loadState();
+  setInterval(loadState, 5000);
+  setInterval(tick, 1000);
+})();
+</script>
 </body>
 </html>
