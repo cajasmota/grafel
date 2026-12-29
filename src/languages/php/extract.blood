@@ -28,6 +28,14 @@ priv struct Ids {
     const_element: u32
     enum_case: u32
     binary_expression: u32
+    member_call_expression: u32
+    nullsafe_member_call_expression: u32
+    scoped_call_expression: u32
+    function_call_expression: u32
+    object_creation_expression: u32
+    assignment_expression: u32
+    relative_name: u32
+    relative_scope: u32
     f_name: u32
     f_body: u32
     f_type: u32
@@ -35,6 +43,11 @@ priv struct Ids {
     f_parameters: u32
     f_alias: u32
     f_operator: u32
+    f_object: u32
+    f_scope: u32
+    f_function: u32
+    f_left: u32
+    f_right: u32
 }
 
 pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { bloody.treesitter.NoSuchName } {
@@ -46,6 +59,8 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
             collect_loose(ids, t, src, c.node, mut out)
         }
     }
+    emit_calls(ids, t, src, mut out)
+    emit_assign_vars(ids, t, src, mut out)
     out
 }
 
@@ -75,6 +90,14 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         const_element: p.kind_id("const_element")?,
         enum_case: p.kind_id("enum_case")?,
         binary_expression: p.kind_id("binary_expression")?,
+        member_call_expression: p.kind_id("member_call_expression")?,
+        nullsafe_member_call_expression: p.kind_id("nullsafe_member_call_expression")?,
+        scoped_call_expression: p.kind_id("scoped_call_expression")?,
+        function_call_expression: p.kind_id("function_call_expression")?,
+        object_creation_expression: p.kind_id("object_creation_expression")?,
+        assignment_expression: p.kind_id("assignment_expression")?,
+        relative_name: p.kind_id("relative_name")?,
+        relative_scope: p.kind_id("relative_scope")?,
         f_name: p.field_id("name")?,
         f_body: p.field_id("body")?,
         f_type: p.field_id("type")?,
@@ -82,6 +105,11 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         f_parameters: p.field_id("parameters")?,
         f_alias: p.field_id("alias")?,
         f_operator: p.field_id("operator")?,
+        f_object: p.field_id("object")?,
+        f_scope: p.field_id("scope")?,
+        f_function: p.field_id("function")?,
+        f_left: p.field_id("left")?,
+        f_right: p.field_id("right")?,
     }
 }
 
@@ -246,11 +274,15 @@ priv fn emit_method(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
     let plist = child_of_field(t, n, ids.f_parameters)
     if plist != NONE {
         for p in t.named(plist) {
-            if t.kind(p) == ids.property_promotion_parameter {
-                let pn = variable_name(t, src, child_of_field(t, p, ids.f_name))
+            let k = t.kind(p)
+            if k == ids.simple_parameter || k == ids.variadic_parameter || k == ids.property_promotion_parameter {
+                let vn = first_var(ids, t, child_of_field(t, p, ids.f_name))
+                let pn = variable_name(t, src, vn)
+                let pt = grafel.extract.common.type_of(t, src, child_of_field(t, p, ids.f_type))
                 if pn.len() > 0 {
-                    let pt = grafel.extract.common.type_of(t, src, child_of_field(t, p, ids.f_type))
-                    out.push(grafel.extract.common.mk('F', t, p, pn, pt, []))
+                    out.push(grafel.wire.Row { k: 'V', s: t.start(p), e: t.end(n), l: t.line(p), el: t.end_line(p),
+                        a: pn.clone(), b: pt.clone(), c: [] })
+                    if k == ids.property_promotion_parameter { out.push(grafel.extract.common.mk('F', t, p, pn, pt, [])) }
                 }
             }
         }
@@ -284,4 +316,126 @@ priv fn emit_enum_case(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, m
     let nm = names_text(t, src, child_of_field(t, n, ids.f_name))
     if nm.len() == 0 { return }
     out.push(grafel.extract.common.mk('F', t, n, nm, [], []))
+}
+
+
+/// The first variable name below `n`.
+priv fn first_var(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    if n == NONE { return NONE }
+    if t.kind(n) == ids.variable_name { return n }
+    for c in t.named(n) {
+        let v = first_var(ids, t, c)
+        if v != NONE { return v }
+    }
+    NONE
+}
+
+/// The function or method that holds `n`.
+priv fn enclosing_fn(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let p = t.parent(n)
+    while p != NONE {
+        let k = t.kind(p)
+        if k == ids.method_declaration || k == ids.function_definition { return p }
+        p = t.parent(p)
+    }
+    NONE
+}
+
+priv fn new_class_node(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    for c in t.named(n) {
+        let k = t.kind(c)
+        if k == ids.name || k == ids.qualified_name || k == ids.relative_name || k == ids.relative_scope { return c }
+    }
+    NONE
+}
+
+priv fn emit_member_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let name_node = child_of_field(t, n, ids.f_name)
+    if name_node == NONE || t.kind(name_node) != ids.name { return }
+    let nm = names_text(t, src, name_node)
+    if nm.len() == 0 { return }
+    let obj = child_of_field(t, n, ids.f_object)
+    let recv: Vec<u8> = if obj != NONE && t.kind(obj) == ids.variable_name {
+        let v = variable_name(t, src, obj)
+        if grafel.extract.common.bytes_eq(v, b"this") { grafel.wire.op('t', []) } else { grafel.wire.op('v', [v]) }
+    } else {
+        grafel.wire.op('?', [])
+    }
+    let b = grafel.wire.op('c', [recv, nm.clone()])
+    out.push(grafel.wire.Row { k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: 0, a: nm, b, c: [] })
+}
+
+priv fn emit_scoped_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let name_node = child_of_field(t, n, ids.f_name)
+    if name_node == NONE || t.kind(name_node) != ids.name { return }
+    let nm = names_text(t, src, name_node)
+    if nm.len() == 0 { return }
+    let scope = child_of_field(t, n, ids.f_scope)
+    if scope == NONE { return }
+    let sk = t.kind(scope)
+    if !(sk == ids.name || sk == ids.qualified_name || sk == ids.relative_name || sk == ids.relative_scope) { return }
+    let raw = names_text(t, src, scope)
+    if raw.len() == 0 { return }
+    let b = grafel.wire.op('c', [grafel.wire.op('k', [raw]), nm.clone()])
+    out.push(grafel.wire.Row { k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: 0, a: nm, b, c: [] })
+}
+
+priv fn emit_function_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let fn_node = child_of_field(t, n, ids.f_function)
+    if fn_node == NONE { return }
+    let fk = t.kind(fn_node)
+    if !(fk == ids.name || fk == ids.qualified_name || fk == ids.relative_name) { return }
+    let raw = names_text(t, src, fn_node)
+    if raw.len() == 0 { return }
+    let simple = tail(raw.view_of())
+    let none: Vec<u8> = []
+    let b = grafel.wire.op('c', [none, simple])
+    out.push(grafel.wire.Row { k: 'C', s: t.start(fn_node), e: t.end(n), l: t.line(fn_node), el: 0, a: raw, b, c: [] })
+}
+
+priv fn emit_new(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let cls = new_class_node(ids, t, n)
+    if cls == NONE { return }
+    let raw = names_text(t, src, cls)
+    if raw.len() == 0 { return }
+    out.push(grafel.extract.common.mk('N', t, n, raw, [], []))
+}
+
+priv fn emit_calls(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
+    for n in 0..t.count() {
+        let k = t.kind(n)
+        if k == ids.member_call_expression || k == ids.nullsafe_member_call_expression {
+            emit_member_call(ids, t, src, n, mut out)
+        } else if k == ids.scoped_call_expression {
+            emit_scoped_call(ids, t, src, n, mut out)
+        } else if k == ids.function_call_expression {
+            emit_function_call(ids, t, src, n, mut out)
+        } else if k == ids.object_creation_expression {
+            emit_new(ids, t, src, n, mut out)
+        }
+    }
+}
+
+/// A variable assigned a new object has that class as its type.
+priv fn emit_assign_vars(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
+    for n in 0..t.count() {
+        if t.kind(n) != ids.assignment_expression { continue }
+        let left = child_of_field(t, n, ids.f_left)
+        let right = child_of_field(t, n, ids.f_right)
+        if left == NONE || right == NONE { continue }
+        if t.kind(left) != ids.variable_name { continue }
+        let nm = variable_name(t, src, left)
+        if nm.len() == 0 { continue }
+        let owner = enclosing_fn(ids, t, n)
+        let end = if owner == NONE { src.len().to_u32() } else { t.end(owner) }
+        if t.kind(right) == ids.object_creation_expression {
+            let cls = new_class_node(ids, t, right)
+            if cls == NONE { continue }
+            let raw = names_text(t, src, cls)
+            if raw.len() == 0 { continue }
+            out.push(grafel.wire.Row { k: 'V', s: t.end(n), e: end, l: t.line(n), el: 0, a: nm, b: raw, c: [] })
+        } else {
+            out.push(grafel.wire.Row { k: 'V', s: t.end(n), e: end, l: t.line(n), el: 0, a: nm, b: [], c: [] })
+        }
+    }
 }

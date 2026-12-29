@@ -1,4 +1,4 @@
-/// PHP linking straight to the lean form: files, namespace, types, members, fields and imports.
+/// PHP linking straight to the lean form: files, namespace, types, members, fields, imports and calls.
 namespace grafel.resolve.php
 
 priv const NONE: u32 = 4294967295
@@ -6,6 +6,15 @@ priv const NONE: u32 = 4294967295
 pub struct Stats { calls: u64, project: u64, library: u64, unresolved: u64, rules: Map<str, u64> }
 
 priv struct Ty { s: u32, e: u32, node: u32, full: str }
+priv struct FnSpan { s: u32, e: u32, node: u32 }
+priv struct Local { name: str, typ: str, s: u32, e: u32 }
+priv struct Decl {
+    by_full: Map<str, u32>
+    methods: Map<(u32, str), u32>
+    fns: Map<str, u32>
+    type_at: Map<(u32, u32, u32), u32>
+    fn_at: Map<(u32, u32, u32), u32>
+}
 
 /// Repository, folders and files. Returns their nodes in syntax.facts order.
 priv fn declare_files(dir: str, mut f: grafel.lean.Facts) -> (Vec<str>, Vec<u32>) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
@@ -81,9 +90,13 @@ priv fn form_of(kind: str) -> u8 {
     }
 }
 
-priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: grafel.lean.Unknowns) -> Map<str, u32>
+priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: grafel.lean.Unknowns) -> Decl
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let by_full: Map<str, u32> = []
+    let methods: Map<(u32, str), u32> = []
+    let fns: Map<str, u32> = []
+    let type_at: Map<(u32, u32, u32), u32> = []
+    let fn_at: Map<(u32, u32, u32), u32> = []
     let fields: Map<u64, bool> = []
     let pending: Vec<(u32, str, u32)> = []
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
@@ -102,7 +115,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             if x.k == 'P' { spans.push((x.s, x.e, text(x.a))) }
         }
         let types: Vec<Ty> = []
-        let methods: Vec<(u32, u32, u32)> = []
+        let method_spans: Vec<(u32, u32, u32)> = []
         let sites: Map<u32, Vec<str>> = []
         for i in 0..rows.len() {
             if rows[i].k != 'T' { continue }
@@ -125,6 +138,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             let length = if x.el >= x.l { x.el - x.l + 1 } else { 0 }
             let node = grafel.lean.Facts.node(mut f, 3, form_of(text(x.b.clone())), owner, fid, name, NONE, x.l, length)
             if !by_full.contains(full.clone()) { by_full.insert(full.clone(), node) }
+            if !type_at.contains((fid, x.s, x.e)) { type_at.insert((fid, x.s, x.e), node) }
             types.push(Ty { s: x.s, e: x.e, node, full })
         }
         for i in 0..rows.len() {
@@ -141,16 +155,25 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 let extra = if params == "" { NONE } else { grafel.lean.Facts.str(mut f, params) }
                 let length = if x.el >= x.l { x.el - x.l + 1 } else { 0 }
                 let node = grafel.lean.Facts.node(mut f, 4, form, owner_node, fid, name, extra, x.l, length)
-                methods.push((x.s, x.e, node))
+                method_spans.push((x.s, x.e, node))
+                if !fn_at.contains((fid, x.s, x.e)) { fn_at.insert((fid, x.s, x.e), node) }
+                if in_type {
+                    let key = (owner, simple.clone())
+                    if !methods.contains(key.clone()) { methods.insert(key, node) }
+                } else {
+                    let ns = namespace_at(spans.view_of(), x.s)
+                    let full = if ns == "" { simple.clone() } else { "$ns\\$simple" }
+                    if !fns.contains(full.clone()) { fns.insert(full, node) }
+                }
                 grafel.lean.Unknowns.add(mut unk, simple)
             } else if x.k == 'S' {
                 let op = text(x.a.clone())
                 if op != "" {
                     let owner = fid
-                    let i = methods.len()
+                    let i = method_spans.len()
                     while i > 0 {
                         i -= 1
-                        if methods[i].0 <= x.s && x.e <= methods[i].1 { owner = methods[i].2; break }
+                        if method_spans[i].0 <= x.s && x.e <= method_spans[i].1 { owner = method_spans[i].2; break }
                     }
                     let site = "$op:${x.l}"
                     if !sites.modify(owner, { v => if !v.contains(site.clone()) { v.push(site.clone()) } }) {
@@ -185,12 +208,271 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
         match by_full.get_cloned(module.clone()) {
             .Some(t) => grafel.lean.Facts.link(mut f, imp.0, 2, 2, t.to_u64() * 2, imp.2),
             .None => {
-                let s = grafel.lean.Facts.str(mut f, "ext:$module")
-                grafel.lean.Facts.link(mut f, imp.0, 2, 4, s.to_u64() * 2 + 1, imp.2)
+                match fns.get_cloned(module.clone()) {
+                    .Some(t) => grafel.lean.Facts.link(mut f, imp.0, 2, 2, t.to_u64() * 2, imp.2),
+                    .None => {
+                        let s = grafel.lean.Facts.str(mut f, "ext:$module")
+                        grafel.lean.Facts.link(mut f, imp.0, 2, 4, s.to_u64() * 2 + 1, imp.2)
+                    },
+                }
             },
         }
     }
-    by_full
+    Decl { by_full, methods, fns, type_at, fn_at }
+}
+
+priv fn tail_of(s: str) -> str {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s.byte(i) == '\\' { return s[i + 1..s.len()].clone() }
+    }
+    s.clone()
+}
+
+priv fn first_bs(s: str) -> u64 {
+    for i in 0..s.len() { if s.byte(i) == '\\' { return i } }
+    s.len()
+}
+
+priv fn qualify(ns: str, raw: str) -> str {
+    if ns == "" { return raw.clone() }
+    "$ns\\$raw"
+}
+
+/// A class or function name written in `raw`, as the full name with the namespace or import alias expanded.
+priv fn resolve_name(raw: str, imports: Map<str, str>, ns: str) -> str {
+    if raw == "" { return "" }
+    if raw.byte(0) == '\\' { return raw[1..raw.len()].clone() }
+    if raw.starts_with("namespace\\") { return qualify(ns, raw[10..raw.len()].clone()) }
+    let cut = first_bs(raw)
+    let head = raw[0..cut].clone()
+    if imports.get_cloned(head.clone()) is .Some(module) {
+        if cut < raw.len() { return "$module${raw[cut..raw.len()]}" }
+        return module
+    }
+    qualify(ns, raw)
+}
+
+priv fn class_node(raw: str, pos: u32, imports: Map<str, str>, ns: str, types: [Ty], decl: Decl) -> Option<u32> {
+    let r = raw.trim().clone()
+    if r == "" { return .None }
+    if r == "self" || r == "static" {
+        let t = owner_type(types, pos)
+        if t == NONE { return .None }
+        return .Some(t)
+    }
+    if r == "parent" { return .None }
+    let full = resolve_name(r, imports, ns)
+    decl.by_full.get_cloned(full)
+}
+
+priv fn fn_at_pos(fns: [FnSpan], pos: u32, fid: u32) -> u32 {
+    let found = false
+    let best = fid
+    let best_len: u32 = 0
+    for i in 0..fns.len() {
+        let f = fns[i]
+        if f.s <= pos && pos < f.e {
+            let len = f.e - f.s
+            if !found || len < best_len { found = true; best = f.node; best_len = len }
+        }
+    }
+    best
+}
+
+priv fn local_type(vars: [Local], name: str, pos: u32) -> str {
+    let found = false
+    let best_s: u32 = 0
+    let typ = ""
+    for i in 0..vars.len() {
+        let v = vars[i]
+        if v.name == name && v.s <= pos && pos < v.e {
+            if !found || v.s >= best_s { found = true; best_s = v.s; typ = v.typ.clone() }
+        }
+    }
+    typ
+}
+
+priv fn clean_type(raw: str) -> str {
+    let s = raw.trim().clone()
+    if s.len() > 0 && s.byte(0) == '?' { s = s[1..s.len()].clone() }
+    if s.contains("|") || s.contains("&") || s.contains(" ") || s.contains("(") || s.contains(")") ||
+        s.contains("[") || s.contains("]") || s.contains(",") { return "" }
+    s
+}
+
+priv fn unresolved_call(mut f: grafel.lean.Facts, from: u32, line: u32, name: str, mut unk: grafel.lean.Unknowns, mut st: Stats) {
+    if grafel.lean.Unknowns.take(mut unk, from, name.clone()) {
+        grafel.extract.common.link_outside(mut f, from, 1, 5, line, "?$name")
+        st.unresolved += 1
+    }
+}
+
+priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
+    imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], mut unk: grafel.lean.Unknowns, mut st: Stats)
+    fails { grafel.wire.Corrupt } {
+    st.calls += 1
+    let raw_name = text(x.a.clone())
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 2 {
+        unresolved_call(mut f, from, x.l, tail_of(raw_name), mut unk, mut st)
+        return
+    }
+    let r0 = p.at(0)
+    let r1 = p.at(1)
+    let recv = x.b[r0.from..r0.to].clone()
+    let called = text(x.b[r1.from..r1.to].to_vec())
+    if recv.len() == 0 {
+        let full = resolve_name(raw_name.clone(), imports, ns)
+        let target: Option<u32> = decl.fns.get_cloned(full)
+        if target is .None && raw_name.byte(0) != '\\' && !raw_name.contains("\\") && !imports.contains(raw_name.clone()) {
+            target = decl.fns.get_cloned(raw_name.clone())
+        }
+        match target {
+            .Some(t) => {
+                st.project += 1
+                grafel.extract.common.link_node(mut f, from, t, 1, 2, x.l)
+            },
+            .None => unresolved_call(mut f, from, x.l, called, mut unk, mut st),
+        }
+        return
+    }
+    if recv[0] == 'k' {
+        let rp = grafel.wire.split(recv)?
+        let raw_scope = if rp.len() > 0 { text(recv[rp.at(0).from..rp.at(0).to].to_vec()) } else { "" }
+        match class_node(raw_scope, x.s, imports, ns, types, decl) {
+            .Some(c) => {
+                match decl.methods.get_cloned((c, called.clone())) {
+                    .Some(t) => {
+                        st.project += 1
+                        grafel.extract.common.link_node(mut f, from, t, 1, 2, x.l)
+                    },
+                    .None => unresolved_call(mut f, from, x.l, called, mut unk, mut st),
+                }
+            },
+            .None => unresolved_call(mut f, from, x.l, called, mut unk, mut st),
+        }
+        return
+    }
+    let ctype: u32 = NONE
+    if recv.len() > 0 && recv[0] == 't' {
+        ctype = owner_type(types, x.s)
+    } else if recv.len() > 0 && recv[0] == 'v' {
+        let vp = grafel.wire.split(recv)?
+        if vp.len() > 0 {
+            let vname = text(recv[vp.at(0).from..vp.at(0).to].to_vec())
+            let ty = clean_type(local_type(vars, vname, x.s))
+            if ty == "self" || ty == "static" {
+                ctype = owner_type(types, x.s)
+            } else if ty != "" {
+                let full_ty = resolve_name(ty, imports, ns)
+                ctype = decl.by_full.get_cloned(full_ty) ?? NONE
+            }
+        }
+    }
+    if ctype != NONE {
+        match decl.methods.get_cloned((ctype, called.clone())) {
+            .Some(t) => {
+                st.project += 1
+                grafel.extract.common.link_node(mut f, from, t, 1, 2, x.l)
+            },
+            .None => unresolved_call(mut f, from, x.l, called, mut unk, mut st),
+        }
+    } else {
+        unresolved_call(mut f, from, x.l, called, mut unk, mut st)
+    }
+}
+
+priv fn link_new(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
+    imports: Map<str, str>, ns: str, types: [Ty], mut st: Stats) {
+    st.calls += 1
+    let raw = text(x.a.clone())
+    match class_node(raw.clone(), x.s, imports, ns, types, decl) {
+        .Some(t) => {
+            st.project += 1
+            grafel.extract.common.link_node(mut f, from, t, 5, 2, x.l)
+            if decl.methods.get_cloned((t, "__construct")) is .Some(c) {
+                grafel.extract.common.link_node(mut f, from, c, 1, 2, x.l)
+            }
+        },
+        .None => {
+            grafel.extract.common.link_outside(mut f, from, 5, 5, x.l, "?${tail_of(raw)}")
+            st.unresolved += 1
+        },
+    }
+}
+
+priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], decl: Decl, mut unk: grafel.lean.Unknowns) -> Stats
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, rules: [] }
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let at: u64 = 0
+    let buf = std.bytes.Bytes.new()
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let fi: u64 = 0
+    while grafel.extract.common.read_frame(fd, mut at, mut buf)? {
+        let _ = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
+        rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
+        let fid = files[fi]
+        let spans: Vec<(u32, u32, str)> = []
+        for i in 0..rows.len() {
+            if rows[i].k == 'P' { spans.push((rows[i].s, rows[i].e, text(rows[i].a.clone()))) }
+        }
+        let imports: Map<str, str> = []
+        for i in 0..rows.len() {
+            if rows[i].k == 'I' { imports.insert(text(rows[i].a.clone()), text(rows[i].b.clone())) }
+        }
+        let types: Vec<Ty> = []
+        for i in 0..rows.len() {
+            if rows[i].k != 'T' { continue }
+            let x = rows[i]
+            let simple = text(x.a.clone())
+            if simple == "" { continue }
+            let ns = namespace_at(spans.view_of(), x.s)
+            let parent = owner_type(types.view_of(), x.s)
+            let full = ""
+            if parent != NONE {
+                for j in 0..types.len() { if types[j].node == parent { full = "${types[j].full}\\$simple"; break } }
+            } else if ns != "" {
+                full = "$ns\\$simple"
+            } else {
+                full = simple.clone()
+            }
+            let node = decl.type_at.get_cloned((fid, x.s, x.e)) ?? NONE
+            if node == NONE { continue }
+            types.push(Ty { s: x.s, e: x.e, node, full })
+        }
+        let fns: Vec<FnSpan> = []
+        for i in 0..rows.len() {
+            if rows[i].k != 'M' { continue }
+            match decl.fn_at.get_cloned((fid, rows[i].s, rows[i].e)) {
+                .Some(node) => fns.push(FnSpan { s: rows[i].s, e: rows[i].e, node }),
+                .None => {}
+            }
+        }
+        let vars: Vec<Local> = []
+        for i in 0..rows.len() {
+            if rows[i].k == 'V' {
+                vars.push(Local { name: text(rows[i].a.clone()), typ: text(rows[i].b.clone()), s: rows[i].s, e: rows[i].e })
+            }
+        }
+        for i in 0..rows.len() {
+            let x = rows[i]
+            if x.k != 'C' && x.k != 'N' { continue }
+            let from = fn_at_pos(fns.view_of(), x.s, fid)
+            let ns = namespace_at(spans.view_of(), x.s)
+            if x.k == 'N' {
+                link_new(mut f, from, x, decl, imports, ns, types.view_of(), mut st)
+            } else {
+                link_call(mut f, from, x, decl, imports, ns, types.view_of(), vars.view_of(), mut unk, mut st)?
+            }
+        }
+        fi += 1
+    }
+    st
 }
 
 pub fn lean_run(dir: str) -> Stats
@@ -203,9 +485,10 @@ pub fn lean_run(dir: str) -> Stats
     let unk = grafel.lean.unknowns_new()
     let (paths, files) = declare_files(dir.clone(), mut f)?
     let _ = paths
-    let _ = declare_body(dir.clone(), mut f, files.view_of(), mut unk)?
+    let decl = declare_body(dir.clone(), mut f, files.view_of(), mut unk)?
+    let st = link_calls(dir.clone(), mut f, files.view_of(), decl, mut unk)?
     grafel.lean.Facts.left_out(mut f, unk)
     grafel.lean.Facts.flush(mut f, out, 1)?
     let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
-    Stats { calls: 0, project: 0, library: 0, unresolved: 0, rules: [] }
+    st
 }

@@ -1,9 +1,25 @@
 Cart.php -IMPORTS-> outside ext:App\Util\Money  :3
+Greeter.make -CALLS-> Greeter.__construct  :10
+Greeter.make -CREATES-> Greeter  :10
+Runner.php -IMPORTS-> Greeter  :4
+Runner.php -IMPORTS-> Other  :5
+Runner.php -IMPORTS-> greeting  :6
+Runner.run -CALLS-> Greeter.__construct  :14
+Runner.run -CALLS-> Greeter.hello  :12
+Runner.run -CALLS-> Greeter.make  :13
+Runner.run -CALLS-> Runner.helper  :16
+Runner.run -CALLS-> greeting  :18
+Runner.run -CALLS-> helper  :19
+Runner.run -CALLS-> outside ?helper  :17
+Runner.run -CREATES-> Greeter  :14
+Runner.run -CREATES-> outside ?Missing  :20
 fact broken.php syntax = errors
 field Cart.count: int  :9
 field Kind.A: -  :6
 field LegacyHelper.name: string  :3
 file Cart.php  -:0  [App\Shop]
+file Greeter.php  -:0  [App\Services]
+file Runner.php  -:0  [App\Shop]
 file broken.php  -:0
 file legacy.inc  -:0
 file legacy.install  -:0
@@ -11,7 +27,14 @@ file legacy.module  -:0  [App\Legacy]
 file legacy.theme  -:0
 function Broken.oops  src/broken.php:3
 function Cart.total  src/Cart.php:10  [int]
+function Greeter.__construct  src/Greeter.php:5
+function Greeter.hello  src/Greeter.php:7
+function Greeter.make  src/Greeter.php:9
 function LegacyHelper.run  src/legacy.inc:4
+function Other.hello  src/Greeter.php:15
+function Runner.helper  src/Runner.php:9
+function Runner.run  src/Runner.php:11  [G]
+function greeting  src/Greeter.php:18
 function helper  src/Cart.php:14
 function legacy_hook  src/legacy.module:4
 function legacy_install  src/legacy.install:2
@@ -19,7 +42,10 @@ function legacy_theme  src/legacy.theme:2
 legacy.module -IMPORTS-> outside ext:App\Util\Other  :3
 type Broken  src/broken.php:2
 type Cart  src/Cart.php:7
+type Greeter  src/Greeter.php:4
 type I  src/Cart.php:5
 type Kind  src/Cart.php:6
 type LegacyHelper  src/legacy.inc:2
+type Other  src/Greeter.php:14
+type Runner  src/Runner.php:8
 type T  src/Cart.php:4
