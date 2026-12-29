@@ -31,6 +31,7 @@ Orders.typed -READS-> typed_orders  :27
 Orders.updateOrder -CALLS-> outside ?update  :18
 Orders.updateOrder -WRITES-> orders  :18
 OwnPropHolder.run -CALLS-> OtherRepo.save  :47
+OwnStaticTrait.run -CALLS-> OwnStaticTrait.helper  :31
 OwnWins.run -CALLS-> OwnWins.helper  :32
 PhotoModel -EXTENDS-> outside ext:CodeIgniter\Model  :5
 PhotoModel -MAPS_TO-> photos  :5
@@ -55,6 +56,8 @@ Routes.php -CALLS-> outside ?delete  :12
 Routes.php -CALLS-> outside ?patch  :13
 Routes.php -IMPORTS-> Users  :5
 Routes.php -IMPORTS-> Zebra  :6
+StaticTraitHolder.one -CALLS-> StaticTrait.helper  :17
+StaticTraitHolder.two -CALLS-> StaticTrait.helper  :21
 Tags.index -IMPLEMENTS-> http:GET:/tags  :29
 Tags.show -IMPLEMENTS-> http:GET:/tags/{id}  :29
 TraitCalls.run -CALLS-> HelperTrait.helper  :21
@@ -166,6 +169,8 @@ fact AmbiguousHolder.run return-type = void
 fact ChildRepo.save return-type = void
 fact Conflict uses = HelperTrait;OtherTrait
 fact Conflict.run return-type = void
+fact ConflictStaticTrait uses = StaticTrait;OtherStaticTrait
+fact ConflictStaticTrait.run return-type = void
 fact ExternalPropHolder uses = ExternalHolder
 fact ExternalPropHolder.run return-type = void
 fact Files.view return-type = void
@@ -201,9 +206,13 @@ fact Orders.updateOrder calls left out = 3
 fact Orders.updateOrder return-type = void
 fact Other.php calls left out = 2
 fact OtherRepo.save return-type = void
+fact OtherStaticTrait.helper return-type = void
 fact OtherTrait.shared return-type = void
 fact OwnPropHolder uses = RepoHolder
 fact OwnPropHolder.run return-type = void
+fact OwnStaticTrait uses = StaticTrait
+fact OwnStaticTrait.helper return-type = void
+fact OwnStaticTrait.run return-type = void
 fact OwnWins uses = HelperTrait
 fact OwnWins.helper return-type = void
 fact OwnWins.run return-type = void
@@ -235,6 +244,10 @@ fact Repo.save return-type = void
 fact Resolved uses = HelperTrait;OtherTrait
 fact Resolved.go return-type = void
 fact Routes.php calls left out = 28
+fact StaticTrait.helper return-type = void
+fact StaticTraitHolder uses = StaticTrait
+fact StaticTraitHolder.one return-type = void
+fact StaticTraitHolder.two return-type = void
 fact Tags.create return-type = void
 fact Tags.index return-type = void
 fact Tags.show return-type = void
@@ -295,6 +308,7 @@ file Photos.php  -:0  [App\Controllers]
 file Posts.php  -:0  [App\Controllers]
 file Rctrl.php  -:0  [App\Controllers]
 file Routes.php  -:0  [Config]
+file StaticTraitCalls.php  -:0  [App\Controllers]
 file Tags.php  -:0  [App\Controllers]
 file TraitCalls.php  -:0  [App\Controllers]
 file TraitPropCalls.php  -:0  [App\Controllers]
@@ -306,6 +320,7 @@ function Aliased.go  app/Controllers/TraitCalls.php:59
 function AmbiguousHolder.run  app/Controllers/TraitPropCalls.php:71
 function ChildRepo.save  app/Controllers/NestedCalls.php:6
 function Conflict.run  app/Controllers/TraitCalls.php:39
+function ConflictStaticTrait.run  app/Controllers/StaticTraitCalls.php:38
 function ExternalPropHolder.run  app/Controllers/TraitPropCalls.php:79
 function Files.view  app/Controllers/Files.php:6
 function Health.check  app/Controllers/Health.php:6
@@ -329,8 +344,11 @@ function Orders.typed  app/Controllers/Orders.php:26  [\CodeIgniter\Database\Bas
 function Orders.unknown  app/Controllers/Orders.php:40
 function Orders.updateOrder  app/Controllers/Orders.php:16
 function OtherRepo.save  app/Controllers/TraitPropCalls.php:10
+function OtherStaticTrait.helper  app/Controllers/StaticTraitCalls.php:10
 function OtherTrait.shared  app/Controllers/TraitCalls.php:14
 function OwnPropHolder.run  app/Controllers/TraitPropCalls.php:46
+function OwnStaticTrait.helper  app/Controllers/StaticTraitCalls.php:28
+function OwnStaticTrait.run  app/Controllers/StaticTraitCalls.php:30
 function OwnWins.helper  app/Controllers/TraitCalls.php:29
 function OwnWins.run  app/Controllers/TraitCalls.php:31
 function Photos.create  app/Controllers/Photos.php:10
@@ -358,6 +376,9 @@ function Rctrl.show  app/Controllers/Rctrl.php:8
 function Rctrl.update  app/Controllers/Rctrl.php:11
 function Repo.save  app/Controllers/TraitPropCalls.php:6
 function Resolved.go  app/Controllers/TraitCalls.php:49
+function StaticTrait.helper  app/Controllers/StaticTraitCalls.php:6
+function StaticTraitHolder.one  app/Controllers/StaticTraitCalls.php:16
+function StaticTraitHolder.two  app/Controllers/StaticTraitCalls.php:20
 function Tags.create  app/Controllers/Tags.php:8
 function Tags.index  app/Controllers/Tags.php:6
 function Tags.show  app/Controllers/Tags.php:7
@@ -390,6 +411,7 @@ type Aliased  app/Controllers/TraitCalls.php:54
 type AmbiguousHolder  app/Controllers/TraitPropCalls.php:67
 type ChildRepo  app/Controllers/NestedCalls.php:5
 type Conflict  app/Controllers/TraitCalls.php:36
+type ConflictStaticTrait  app/Controllers/StaticTraitCalls.php:35
 type EmptyModel  app/Models/EmptyModel.php:7
 type ExternalHolder  app/Controllers/TraitPropCalls.php:29
 type ExternalPropHolder  app/Controllers/TraitPropCalls.php:76
@@ -406,8 +428,10 @@ type NestedPropHolder  app/Controllers/TraitPropCalls.php:59
 type Orders  app/Controllers/Orders.php:5
 type OtherHolder  app/Controllers/TraitPropCalls.php:25
 type OtherRepo  app/Controllers/TraitPropCalls.php:9
+type OtherStaticTrait  app/Controllers/StaticTraitCalls.php:9
 type OtherTrait  app/Controllers/TraitCalls.php:13
 type OwnPropHolder  app/Controllers/TraitPropCalls.php:41
+type OwnStaticTrait  app/Controllers/StaticTraitCalls.php:25
 type OwnWins  app/Controllers/TraitCalls.php:26
 type PhotoModel  app/Models/PhotoModel.php:5
 type Photos  app/Controllers/Photos.php:5
@@ -419,6 +443,8 @@ type Repo  app/Controllers/TraitPropCalls.php:5
 type RepoHolder  app/Controllers/TraitPropCalls.php:13
 type Resolved  app/Controllers/TraitCalls.php:44
 type ServiceHolder  app/Controllers/NestedCalls.php:20
+type StaticTrait  app/Controllers/StaticTraitCalls.php:5
+type StaticTraitHolder  app/Controllers/StaticTraitCalls.php:13
 type Tags  app/Controllers/Tags.php:5
 type TraitCalls  app/Controllers/TraitCalls.php:17
 type TraitPropHolder  app/Controllers/TraitPropCalls.php:33
