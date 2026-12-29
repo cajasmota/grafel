@@ -43,6 +43,21 @@ Routes.php -IMPORTS-> Users  :5
 Routes.php -IMPORTS-> Zebra  :6
 Tags.index -IMPLEMENTS-> http:GET:/tags  :29
 Tags.show -IMPLEMENTS-> http:GET:/tags/{id}  :29
+UserActions.createOnly -CREATES-> MissingModel  :46
+UserActions.createOnly -CREATES-> UserModel  :45
+UserActions.createOnly -CREATES-> outside ?GhostModel  :48
+UserActions.dynamic -CREATES-> UserModel  :40
+UserActions.lookalike -CREATES-> Fake  :31
+UserActions.php -IMPORTS-> Fake  :5
+UserActions.php -IMPORTS-> MissingModel  :6
+UserActions.php -IMPORTS-> UserModel  :7
+UserActions.readOne -CREATES-> UserModel  :11
+UserActions.readOne -READS-> users  :12
+UserActions.staticRead -READS-> users  :27
+UserActions.writeMany -CALLS-> outside ?delete  :23
+UserActions.writeMany -CALLS-> outside ?update  :22
+UserActions.writeMany -CREATES-> UserModel  :19
+UserActions.writeMany -WRITES-> users  :20
 UserModel -EXTENDS-> outside ext:CodeIgniter\Model  :7
 UserModel -MAPS_TO-> users  :7
 UserModel.php -IMPORTS-> outside ext:CodeIgniter\Model  :5
@@ -175,6 +190,12 @@ fact Routes.php calls left out = 28
 fact Tags.create return-type = void
 fact Tags.index return-type = void
 fact Tags.show return-type = void
+fact UserActions.createOnly calls left out = 2
+fact UserActions.dynamic calls left out = 1
+fact UserActions.lookalike calls left out = 4
+fact UserActions.readOne calls left out = 4
+fact UserActions.staticRead calls left out = 1
+fact UserActions.writeMany calls left out = 2
 fact Users.create return-type = void
 fact Users.delete return-type = void
 fact Users.hash return-type = void
@@ -207,6 +228,7 @@ file Posts.php  -:0  [App\Controllers]
 file Rctrl.php  -:0  [App\Controllers]
 file Routes.php  -:0  [Config]
 file Tags.php  -:0  [App\Controllers]
+file UserActions.php  -:0  [App\Controllers]
 file UserModel.php  -:0  [App\Models]
 file Users.php  -:0  [App\Controllers]
 file Zebra.php  -:0  [App\Controllers\Api]
@@ -250,6 +272,12 @@ function Rctrl.update  app/Controllers/Rctrl.php:11
 function Tags.create  app/Controllers/Tags.php:8
 function Tags.index  app/Controllers/Tags.php:6
 function Tags.show  app/Controllers/Tags.php:7
+function UserActions.createOnly  app/Controllers/UserActions.php:44
+function UserActions.dynamic  app/Controllers/UserActions.php:38  [;]
+function UserActions.lookalike  app/Controllers/UserActions.php:30
+function UserActions.readOne  app/Controllers/UserActions.php:10
+function UserActions.staticRead  app/Controllers/UserActions.php:26
+function UserActions.writeMany  app/Controllers/UserActions.php:18
 function Users.create  app/Controllers/Users.php:7
 function Users.delete  app/Controllers/Users.php:10
 function Users.hash  app/Controllers/Users.php:12
@@ -279,6 +307,7 @@ type Photos  app/Controllers/Photos.php:5
 type Posts  app/Controllers/Posts.php:5
 type Rctrl  app/Controllers/Rctrl.php:5
 type Tags  app/Controllers/Tags.php:5
+type UserActions  app/Controllers/UserActions.php:9
 type UserModel  app/Models/UserModel.php:7
 type Users  app/Controllers/Users.php:5
 type Zebra  app/Controllers/Api/Zebra.php:5

@@ -201,6 +201,24 @@ pub fn format_table(simple: str, snake: str, fmt: str, plural: str) -> str {
     fmt.replace("{model}", model).replace("{snake}", snake).replace("{plural}", plural)
 }
 
+/// The default of a named rule var, or the empty string.
+pub fn rule_var_default(rule: grafel.rules.Rule, name: str) -> str {
+    for i in 0..rule.vars.len() {
+        if rule.vars[i].name == name { return rule.vars[i].fallback.clone() }
+    }
+    ""
+}
+
+/// A comma-separated rule var split into trimmed non-empty parts.
+pub fn split_list(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in s.split(",") {
+        let p: str = part.trim().clone()
+        if p != "" { out.push(p) }
+    }
+    out
+}
+
 /// The byte length of a white space character at `i`, or 0. The set is Go's unicode.IsSpace.
 pub fn space_at(s: [u8], i: u64) -> u64 {
     let c = s[i]

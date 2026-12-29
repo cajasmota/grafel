@@ -19,6 +19,9 @@ pub fn model_rules() -> Vec<grafel.rules.Rule>
     out
 }
 
+/// The table of one model and the methods that read and write it.
+pub struct ModelRef { node: u32, rule: str, reads: Vec<str>, writes: Vec<str> }
+
 /// A property initializer expression: its text when it is a literal string.
 pub fn init_string(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || e[0] != 'S' { return .None }
@@ -160,8 +163,9 @@ priv fn table_prop(decl: Decl, t: u32, key: str) -> str {
 }
 
 pub fn apply_model_tables(mut f: grafel.lean.Facts, decl: Decl, rules: [grafel.rules.Rule], mut counts: Map<str, u64>)
-    fails { grafel.emit.BadEmit } {
-    if rules.len() == 0 { return }
+    -> Map<u32, ModelRef> fails { grafel.emit.BadEmit } {
+    let refs: Map<u32, ModelRef> = []
+    if rules.len() == 0 { return refs }
     let nodes: Map<str, u32> = []
     for i in 0..decl.order.len() {
         let t = decl.order[i]
@@ -202,5 +206,25 @@ pub fn apply_model_tables(mut f: grafel.lean.Facts, decl: Decl, rules: [grafel.r
         let bound = grafel.lean.Facts.rule(mut f, rule.id.clone())?
         grafel.extract.common.link_node(mut f, t, table_node, 9, bound, line)
         grafel.linkrules.hit_rule(mut counts, rule.id.clone())
+        let reads = grafel.extract.common.split_list(grafel.extract.common.rule_var_default(rule.clone(), "reads"))
+        let writes: Vec<str> = []
+        for j in 0..rule.writes.len() { writes.push(rule.writes[j].clone()) }
+        refs.insert(t, ModelRef { node: table_node, rule: rule.id.clone(), reads, writes })
     }
+    refs
+}
+
+/// One call on a model: a read or write method links the caller to the model table once.
+pub fn model_call(mut f: grafel.lean.Facts, tables: Map<u32, ModelRef>, model: u32, method: str, from: u32, line: u32,
+    mut seen: Map<(u32, u32, u8), bool>, mut counts: Map<str, u64>) fails { grafel.emit.BadEmit } {
+    let ref = match tables.get_view(model) { .Some(r) => r, .None => return }
+    let kind: u8 = if grafel.text.in_list(ref.reads, method.clone()) { 14 }
+        else if grafel.text.in_list(ref.writes, method.clone()) { 15 }
+        else { return }
+    let key = (from, ref.node, kind)
+    if seen.contains(key.clone()) { return }
+    seen.insert(key, true)
+    let bound = grafel.lean.Facts.rule(mut f, ref.rule.clone())?
+    grafel.lean.Facts.link(mut f, from, kind, bound, ref.node.to_u64() * 2, line)
+    grafel.linkrules.hit_rule(mut counts, ref.rule.clone())
 }

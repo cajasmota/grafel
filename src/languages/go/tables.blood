@@ -12,22 +12,6 @@ struct TableData {
     cfg: TableCfg, models: Map<u32, TableInfo> = [], nodes: Map<str, u32> = [], rule_bound: u8 = 0,
 }
 
-fn rule_var_default(rule: grafel.rules.Rule, name: str) -> str {
-    for i in 0..rule.vars.len() {
-        if rule.vars[i].name == name { return rule.vars[i].fallback.clone() }
-    }
-    ""
-}
-
-fn split_list(s: str) -> Vec<str> {
-    let out: Vec<str> = []
-    for part in s.split(",") {
-        let p: str = part.trim().clone()
-        if p != "" { out.push(p) }
-    }
-    out
-}
-
 fn table_cfg(rules: [grafel.rules.Rule]) -> TableCfg {
     let c = TableCfg {}
     for i in 0..rules.len() {
@@ -35,13 +19,13 @@ fn table_cfg(rules: [grafel.rules.Rule]) -> TableCfg {
         if ru.on != "class" || ru.model_base == "" || c.rule != "" { continue }
         c.rule = ru.id.clone()
         c.model_base = ru.model_base.clone()
-        c.tag = rule_var_default(ru.clone(), "tag")
+        c.tag = grafel.extract.common.rule_var_default(ru.clone(), "tag")
         c.table_format = ru.table_format.clone()
-        c.table_method = rule_var_default(ru.clone(), "table_method")
-        c.model_method = rule_var_default(ru.clone(), "model_method")
-        c.reads = split_list(rule_var_default(ru.clone(), "reads"))
-        c.chains = split_list(rule_var_default(ru.clone(), "chains"))
-        c.db_types = split_list(rule_var_default(ru.clone(), "db_types"))
+        c.table_method = grafel.extract.common.rule_var_default(ru.clone(), "table_method")
+        c.model_method = grafel.extract.common.rule_var_default(ru.clone(), "model_method")
+        c.reads = grafel.extract.common.split_list(grafel.extract.common.rule_var_default(ru.clone(), "reads"))
+        c.chains = grafel.extract.common.split_list(grafel.extract.common.rule_var_default(ru.clone(), "chains"))
+        c.db_types = grafel.extract.common.split_list(grafel.extract.common.rule_var_default(ru.clone(), "db_types"))
         for j in 0..ru.writes.len() { c.writes.push(ru.writes[j].clone()) }
     }
     c

@@ -40,12 +40,16 @@
     - {fact: http, value: "PATCH {path}"}
 
 # A model: a subclass of CodeIgniter\Model, with its table named by $table.
+# find/first/all read the table; save/insert/update/delete write it.
 - id: codeigniter-model
   on: class
   implements: [Model]
   model_base: CodeIgniter\Model
   table_format: "{table}"
   table_key: table
+  writes: [save, insert, update, delete]
+  vars:
+    reads: {default: "find,first,all"}
   emit:
     - {kind: SCOPE.Datastore, name: "model", shared: true, in: MAPS_TO}
 # Resource and presenter routes in Routes.php: $routes->resource/presenter.
