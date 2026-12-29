@@ -1,6 +1,8 @@
 Aliased.go -CALLS-> HelperTrait.helper  :60
+AmbiguousHolder.run -CALLS-> outside ?save  :72
 EmptyModel -EXTENDS-> outside ext:CodeIgniter\Model  :7
 EmptyModel.php -IMPORTS-> outside ext:CodeIgniter\Model  :5
+ExternalPropHolder.run -CALLS-> outside ?save  :80
 Files.view -IMPLEMENTS-> http:GET:/files/{path}  :14
 Health.check -IMPLEMENTS-> http:GET:/health  :17
 HelperTrait.helper -CALLS-> HelperTrait.shared  :7
@@ -19,6 +21,7 @@ NestedCalls.run -CALLS-> ChildRepo.save  :28
 NestedCalls.run -CALLS-> UserRepository.save  :29
 NestedCalls.run -CALLS-> outside ?save  :30
 NestedCalls.typedVariants -CALLS-> outside ?save  :39
+NestedPropHolder.run -CALLS-> Repo.save  :63
 Orders.deleteOrder -CALLS-> outside ?delete  :23
 Orders.deleteOrder -WRITES-> orders  :23
 Orders.index -READS-> orders  :8
@@ -27,6 +30,7 @@ Orders.store -WRITES-> orders  :13
 Orders.typed -READS-> typed_orders  :27
 Orders.updateOrder -CALLS-> outside ?update  :18
 Orders.updateOrder -WRITES-> orders  :18
+OwnPropHolder.run -CALLS-> OtherRepo.save  :47
 OwnWins.run -CALLS-> OwnWins.helper  :32
 PhotoModel -EXTENDS-> outside ext:CodeIgniter\Model  :5
 PhotoModel -MAPS_TO-> photos  :5
@@ -38,6 +42,7 @@ Photos.new -IMPLEMENTS-> http:GET:/photos/new  :28
 Photos.show -IMPLEMENTS-> http:GET:/photos/{id}  :28
 Photos.update -IMPLEMENTS-> http:PATCH:/photos/{id}  :28
 Photos.update -IMPLEMENTS-> http:PUT:/photos/{id}  :28
+PlainPropHolder.run -CALLS-> outside ?save  :55
 Posts.create -IMPLEMENTS-> http:POST:/posts  :33
 Posts.delete -IMPLEMENTS-> http:DELETE:/posts/{id}  :33
 Posts.index -IMPLEMENTS-> http:GET:/posts  :33
@@ -53,6 +58,7 @@ Routes.php -IMPORTS-> Zebra  :6
 Tags.index -IMPLEMENTS-> http:GET:/tags  :29
 Tags.show -IMPLEMENTS-> http:GET:/tags/{id}  :29
 TraitCalls.run -CALLS-> HelperTrait.helper  :21
+TraitPropHolder.run -CALLS-> Repo.save  :37
 UserActions.createOnly -CALLS-> outside ?save  :49
 UserActions.createOnly -CREATES-> MissingModel  :46
 UserActions.createOnly -CREATES-> UserModel  :45
@@ -155,9 +161,13 @@ endpoint http:PUT:/users/{id}  app/Config/Routes.php:11  [codeigniter-route]
 endpoint http:PUT:/zebras/{id}  app/Config/Routes.php:40  [codeigniter-resource]
 fact Aliased uses = HelperTrait
 fact Aliased.go return-type = void
+fact AmbiguousHolder uses = RepoHolder;OtherHolder
+fact AmbiguousHolder.run return-type = void
 fact ChildRepo.save return-type = void
 fact Conflict uses = HelperTrait;OtherTrait
 fact Conflict.run return-type = void
+fact ExternalPropHolder uses = ExternalHolder
+fact ExternalPropHolder.run return-type = void
 fact Files.view return-type = void
 fact Health.check return-type = void
 fact HelperTrait.helper return-type = void
@@ -170,6 +180,9 @@ fact ItemController.update return-type = void
 fact NestedCalls.nullable return-type = void
 fact NestedCalls.run return-type = void
 fact NestedCalls.typedVariants return-type = void
+fact NestedHolder uses = RepoHolder
+fact NestedPropHolder uses = NestedHolder
+fact NestedPropHolder.run return-type = void
 fact Orders.deleteOrder calls left out = 2
 fact Orders.deleteOrder return-type = void
 fact Orders.index calls left out = 3
@@ -187,7 +200,10 @@ fact Orders.unknown return-type = void
 fact Orders.updateOrder calls left out = 3
 fact Orders.updateOrder return-type = void
 fact Other.php calls left out = 2
+fact OtherRepo.save return-type = void
 fact OtherTrait.shared return-type = void
+fact OwnPropHolder uses = RepoHolder
+fact OwnPropHolder.run return-type = void
 fact OwnWins uses = HelperTrait
 fact OwnWins.helper return-type = void
 fact OwnWins.run return-type = void
@@ -198,6 +214,8 @@ fact Photos.index return-type = void
 fact Photos.new return-type = void
 fact Photos.show return-type = void
 fact Photos.update return-type = void
+fact PlainPropHolder uses = PlainHolder
+fact PlainPropHolder.run return-type = void
 fact Posts.create return-type = void
 fact Posts.delete return-type = void
 fact Posts.edit return-type = void
@@ -213,6 +231,7 @@ fact Rctrl.index return-type = void
 fact Rctrl.new return-type = void
 fact Rctrl.show return-type = void
 fact Rctrl.update return-type = void
+fact Repo.save return-type = void
 fact Resolved uses = HelperTrait;OtherTrait
 fact Resolved.go return-type = void
 fact Routes.php calls left out = 28
@@ -222,6 +241,8 @@ fact Tags.show return-type = void
 fact TraitCalls uses = HelperTrait
 fact TraitCalls.run calls left out = 1
 fact TraitCalls.run return-type = void
+fact TraitPropHolder uses = RepoHolder
+fact TraitPropHolder.run return-type = void
 fact UserActions.createOnly calls left out = 1
 fact UserActions.dynamic calls left out = 1
 fact UserActions.lookalike calls left out = 2
@@ -242,10 +263,15 @@ fact Zebra.index return-type = void
 fact Zebra.show return-type = void
 fact Zebra.update return-type = void
 field EmptyModel.table: -  :8
+field ExternalHolder.external: \DateTimeInterface  :30
 field Fake.table: -  :6
 field LegacyPhotoModel.table: -  :4
 field NestedCalls.repo: UserRepository  :25
+field OtherHolder.repo: OtherRepo  :26
+field OwnPropHolder.repo: OtherRepo  :44
 field PhotoModel.table: -  :6
+field PlainHolder.plain: -  :18
+field RepoHolder.repo: Repo  :14
 field ServiceHolder.repo: UserRepository  :21
 field UserModel.table: -  :8
 field UserRepository.child: ChildRepo  :10
@@ -271,13 +297,16 @@ file Rctrl.php  -:0  [App\Controllers]
 file Routes.php  -:0  [Config]
 file Tags.php  -:0  [App\Controllers]
 file TraitCalls.php  -:0  [App\Controllers]
+file TraitPropCalls.php  -:0  [App\Controllers]
 file UserActions.php  -:0  [App\Controllers]
 file UserModel.php  -:0  [App\Models]
 file Users.php  -:0  [App\Controllers]
 file Zebra.php  -:0  [App\Controllers\Api]
 function Aliased.go  app/Controllers/TraitCalls.php:59
+function AmbiguousHolder.run  app/Controllers/TraitPropCalls.php:71
 function ChildRepo.save  app/Controllers/NestedCalls.php:6
 function Conflict.run  app/Controllers/TraitCalls.php:39
+function ExternalPropHolder.run  app/Controllers/TraitPropCalls.php:79
 function Files.view  app/Controllers/Files.php:6
 function Health.check  app/Controllers/Health.php:6
 function HelperTrait.helper  app/Controllers/TraitCalls.php:6
@@ -290,6 +319,7 @@ function ItemController.update  app/Controllers/ItemController.php:9
 function NestedCalls.nullable  app/Controllers/NestedCalls.php:34
 function NestedCalls.run  app/Controllers/NestedCalls.php:27  [ServiceHolder]
 function NestedCalls.typedVariants  app/Controllers/NestedCalls.php:38
+function NestedPropHolder.run  app/Controllers/TraitPropCalls.php:62
 function Orders.deleteOrder  app/Controllers/Orders.php:21
 function Orders.index  app/Controllers/Orders.php:6
 function Orders.lookup  app/Controllers/Orders.php:30
@@ -298,7 +328,9 @@ function Orders.store  app/Controllers/Orders.php:11
 function Orders.typed  app/Controllers/Orders.php:26  [\CodeIgniter\Database\BaseConnection]
 function Orders.unknown  app/Controllers/Orders.php:40
 function Orders.updateOrder  app/Controllers/Orders.php:16
+function OtherRepo.save  app/Controllers/TraitPropCalls.php:10
 function OtherTrait.shared  app/Controllers/TraitCalls.php:14
+function OwnPropHolder.run  app/Controllers/TraitPropCalls.php:46
 function OwnWins.helper  app/Controllers/TraitCalls.php:29
 function OwnWins.run  app/Controllers/TraitCalls.php:31
 function Photos.create  app/Controllers/Photos.php:10
@@ -308,6 +340,7 @@ function Photos.index  app/Controllers/Photos.php:6
 function Photos.new  app/Controllers/Photos.php:7
 function Photos.show  app/Controllers/Photos.php:8
 function Photos.update  app/Controllers/Photos.php:11
+function PlainPropHolder.run  app/Controllers/TraitPropCalls.php:54
 function Posts.create  app/Controllers/Posts.php:10
 function Posts.delete  app/Controllers/Posts.php:12
 function Posts.edit  app/Controllers/Posts.php:9
@@ -323,11 +356,13 @@ function Rctrl.index  app/Controllers/Rctrl.php:6
 function Rctrl.new  app/Controllers/Rctrl.php:7
 function Rctrl.show  app/Controllers/Rctrl.php:8
 function Rctrl.update  app/Controllers/Rctrl.php:11
+function Repo.save  app/Controllers/TraitPropCalls.php:6
 function Resolved.go  app/Controllers/TraitCalls.php:49
 function Tags.create  app/Controllers/Tags.php:8
 function Tags.index  app/Controllers/Tags.php:6
 function Tags.show  app/Controllers/Tags.php:7
 function TraitCalls.run  app/Controllers/TraitCalls.php:20
+function TraitPropHolder.run  app/Controllers/TraitPropCalls.php:36
 function UserActions.createOnly  app/Controllers/UserActions.php:44
 function UserActions.dynamic  app/Controllers/UserActions.php:38  [;]
 function UserActions.lookalike  app/Controllers/UserActions.php:30
@@ -352,9 +387,12 @@ table photos  -:3  [codeigniter-model]
 table typed_orders  -:27  [codeigniter-query-builder-reads]
 table users  -:7  [codeigniter-model]
 type Aliased  app/Controllers/TraitCalls.php:54
+type AmbiguousHolder  app/Controllers/TraitPropCalls.php:67
 type ChildRepo  app/Controllers/NestedCalls.php:5
 type Conflict  app/Controllers/TraitCalls.php:36
 type EmptyModel  app/Models/EmptyModel.php:7
+type ExternalHolder  app/Controllers/TraitPropCalls.php:29
+type ExternalPropHolder  app/Controllers/TraitPropCalls.php:76
 type Fake  app/Models/Fake.php:5
 type Files  app/Controllers/Files.php:5
 type Health  app/Controllers/Health.php:5
@@ -363,17 +401,27 @@ type ItemController  app/Controllers/ItemController.php:5
 type LegacyPhotoModel  app/Models/LegacyPhotoModel.php:3
 type MissingModel  app/Models/MissingModel.php:7
 type NestedCalls  app/Controllers/NestedCalls.php:24
+type NestedHolder  app/Controllers/TraitPropCalls.php:21
+type NestedPropHolder  app/Controllers/TraitPropCalls.php:59
 type Orders  app/Controllers/Orders.php:5
+type OtherHolder  app/Controllers/TraitPropCalls.php:25
+type OtherRepo  app/Controllers/TraitPropCalls.php:9
 type OtherTrait  app/Controllers/TraitCalls.php:13
+type OwnPropHolder  app/Controllers/TraitPropCalls.php:41
 type OwnWins  app/Controllers/TraitCalls.php:26
 type PhotoModel  app/Models/PhotoModel.php:5
 type Photos  app/Controllers/Photos.php:5
+type PlainHolder  app/Controllers/TraitPropCalls.php:17
+type PlainPropHolder  app/Controllers/TraitPropCalls.php:51
 type Posts  app/Controllers/Posts.php:5
 type Rctrl  app/Controllers/Rctrl.php:5
+type Repo  app/Controllers/TraitPropCalls.php:5
+type RepoHolder  app/Controllers/TraitPropCalls.php:13
 type Resolved  app/Controllers/TraitCalls.php:44
 type ServiceHolder  app/Controllers/NestedCalls.php:20
 type Tags  app/Controllers/Tags.php:5
 type TraitCalls  app/Controllers/TraitCalls.php:17
+type TraitPropHolder  app/Controllers/TraitPropCalls.php:33
 type UserActions  app/Controllers/UserActions.php:9
 type UserModel  app/Models/UserModel.php:7
 type UserRepository  app/Controllers/NestedCalls.php:9

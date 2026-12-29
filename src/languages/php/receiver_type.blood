@@ -61,12 +61,74 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
     .None
 }
 
+priv enum PropPick { None, One(str), Many }
+
 priv fn prop_type_of(decl: Decl, owner: u32, prop: str) -> Option<str> {
-    if decl.prop_types.get_cloned((owner, prop.clone())) is .Some(v) { return .Some(v) }
-    for b in base_chain(decl, owner) {
-        if b.1 == NONE { continue }
-        if decl.prop_types.get_cloned((b.1, prop.clone())) is .Some(v) { return .Some(v) }
+    let chain = base_chain(decl, owner)
+    match prop_level(decl, owner, prop.clone()) {
+        .One(t) => return .Some(t),
+        .Many => return .None,
+        .None => {},
     }
+    for b in chain {
+        if b.1 == NONE { continue }
+        match prop_level(decl, b.1, prop.clone()) {
+            .One(t) => return .Some(t),
+            .Many => return .None,
+            .None => {},
+        }
+    }
+    .None
+}
+
+priv fn prop_level(decl: Decl, owner: u32, prop: str) -> PropPick {
+    if decl.prop_types.get_cloned((owner, prop.clone())) is .Some(v) { return .One(v) }
+    trait_prop(decl, owner, prop)
+}
+
+priv fn trait_prop(decl: Decl, owner: u32, prop: str) -> PropPick {
+    let direct = match decl.traits.get_view(owner) { .Some(ts) => ts, .None => return .None }
+    let seen: Map<u32, bool> = []
+    let todo: Vec<u32> = []
+    for i in 0..direct.len() {
+        match decl.by_full.get_view(direct[i]) {
+            .Some(n) => {
+                let t = n + 0
+                match decl.kinds.get_view(t) {
+                    .Some(k) => if k == "trait" { if !seen.contains(t) { seen.insert(t, true); todo.push(t) } } else { return .Many },
+                    .None => return .Many,
+                }
+            },
+            .None => return .Many,
+        }
+    }
+    let found: Vec<str> = []
+    let head: u64 = 0
+    while head < todo.len() {
+        let t = todo[head]
+        head += 1
+        match decl.prop_types.get_cloned((t, prop.clone())) {
+            .Some(v) => if !found.contains(v.clone()) { found.push(v) },
+            .None => {},
+        }
+        match decl.traits.get_view(t) {
+            .Some(ts) => for i in 0..ts.len() {
+                match decl.by_full.get_view(ts[i]) {
+                    .Some(n) => {
+                        let nt = n + 0
+                        match decl.kinds.get_view(nt) {
+                            .Some(k) => if k == "trait" { if !seen.contains(nt) { seen.insert(nt, true); todo.push(nt) } } else { return .Many },
+                            .None => return .Many,
+                        }
+                    },
+                    .None => return .Many,
+                }
+            },
+            .None => {},
+        }
+    }
+    if found.len() == 1 { return .One(found[0].clone()) }
+    if found.len() > 1 { return .Many }
     .None
 }
 
