@@ -16,6 +16,7 @@ CaseChild.ownStatic -CALLS-> CaseChild.save  :66
 ChildTraitUser -EXTENDS-> BaseWithTrait  :12
 ChildTraitUser.run -CALLS-> BaseTrait.helper  :14
 ChildWithParentCtor -EXTENDS-> ParentCtor  :8
+ConflictingStaticPropHolder.run -CALLS-> outside ?save  :54
 ConstId -MAPS_TO-> const_table  :5
 DataCalls.connectionArg -READS-> pages  :10
 DataCalls.lookalike -CALLS-> DatabaseLookalike.database  :34
@@ -45,7 +46,10 @@ LeafChild -EXTENDS-> MidBase  :42
 LeafChild.go -CALLS-> GrandBase.__construct  :45
 LeafChild.go -CALLS-> GrandBase.work  :44
 MidBase -EXTENDS-> GrandBase  :38
+MissingStaticPropHolder.run -CALLS-> outside ?save  :87
 MissingTable -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :11
+MixedConflictStaticPropHolder.run -CALLS-> outside ?save  :107
+NestedStaticPropHolder.run -CALLS-> Repo.save  :69
 NewChainCalls.run -CALLS-> Plain.save  :16
 NewChainCalls.run -CALLS-> Repo.save  :14
 NewChainCalls.run -CALLS-> outside ?save  :17
@@ -57,9 +61,12 @@ Outer2.make -CALLS-> outside ?save  :103
 OutsideChildTraitUser -EXTENDS-> BaseOutsideTrait  :55
 OutsideChildTraitUser.run -CALLS-> outside ?helper  :57
 OutsideCtor -EXTENDS-> outside ext:Drupal\shop\UnknownBase  :15
+OutsideStaticPropHolder.run -CALLS-> outside ?save  :80
 OverridingCtor -EXTENDS-> ParentCtor  :11
 OwnChildTraitUser -EXTENDS-> BaseWithTrait  :19
 OwnChildTraitUser.run -CALLS-> OwnChildTraitUser.helper  :22
+OwnStaticPropHolder.run -CALLS-> OtherRepo.save  :27
+OwnUntypedStaticPropHolder.run -CALLS-> outside ?save  :95
 OwnWinsChild -EXTENDS-> BaseOwnAndTrait  :31
 OwnWinsChild.run -CALLS-> BaseOwnAndTrait.helper  :33
 Page -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :12
@@ -77,6 +84,7 @@ ParentChild.save -CALLS-> ParentChild.save  :19
 ParentChild.staticSave -CALLS-> ParentChild.save  :23
 ParentExternal -EXTENDS-> outside ext:Vendor\OutsideBase  :27
 ParentExternal.run -CALLS-> outside ?save  :29
+PlainStaticPropHolder.run -CALLS-> outside ?save  :38
 ServiceCalls.run -CALLS-> DrupalDemo.service  :10
 ServiceCalls.run -CALLS-> ShopCart.add  :6
 ServiceCalls.run -CALLS-> outside ?add  :9
@@ -93,6 +101,7 @@ StaticPropChild -EXTENDS-> StaticPropHolder  :21
 StaticPropChild.run -CALLS-> Repo.save  :23
 StaticPropHolder.plain -CALLS-> outside ?save  :17
 StaticPropHolder.run -CALLS-> Repo.save  :13
+TraitStaticPropHolder.run -CALLS-> Repo.save  :19
 TraitUser -EXTENDS-> ParentBase  :76
 TypedStaticHolder -EXTENDS-> ExtraBase  :31
 TypedStaticHolder.instanceLookalike -CALLS-> outside ?save  :40
@@ -121,17 +130,37 @@ fact BaseOutsideTrait uses = \Vendor\UnknownTrait
 fact BaseOwnAndTrait uses = BaseTrait
 fact BaseWithTrait uses = BaseTrait
 fact ChildTraitUser.run calls left out = 1
+fact ConflictingStaticPropHolder uses = ConflictingRepoA;ConflictingRepoB
+fact ConflictingStaticPropHolder.run return-type = void
 fact EmptyTable attribute = ContentEntityType(id="empty", base_table="")
 fact ExtraBase.shared return-type = void
 fact ImportCalls.constLookalike calls left out = 1
 fact LeafChild.go calls left out = 1
+fact MissingStaticPropHolder uses = StaticRepoHolder
+fact MissingStaticPropHolder.run return-type = void
 fact MissingTable attribute = ContentEntityType(id="missing")
+fact MixedConflictStaticPropHolder uses = StaticRepoHolder;MixedStaticHolder
+fact MixedConflictStaticPropHolder.run return-type = void
+fact NestedStaticPropHolder uses = NestedStaticUser
+fact NestedStaticPropHolder.run return-type = void
+fact NestedStaticUser uses = NestedStaticBase
 fact NewChainCalls.run calls left out = 1
+fact OtherRepo.save return-type = void
+fact OutsideStaticHolder uses = \Vendor\UnknownTrait
+fact OutsideStaticPropHolder uses = OutsideStaticHolder
+fact OutsideStaticPropHolder.run return-type = void
+fact OwnStaticPropHolder uses = StaticRepoHolder
+fact OwnStaticPropHolder.run return-type = void
+fact OwnUntypedStaticPropHolder uses = StaticRepoHolder
+fact OwnUntypedStaticPropHolder.run return-type = void
 fact Page field = summary: text
 fact PageVariant attribute = ContentEntityType(id="page_variant", base_table="pages")
 fact ParentChild.__construct calls left out = 1
 fact Plain return-type = string
 fact PlainLookalike attribute = FieldType("string")
+fact PlainStaticPropHolder uses = PlainStaticHolder
+fact PlainStaticPropHolder.run return-type = void
+fact Repo.save return-type = void
 fact Repo.save return-type = void
 fact SharedUserA uses = SharedParent
 fact SharedUserB uses = SharedParent
@@ -139,6 +168,8 @@ fact ShopCart service = shop.cart
 fact StaticPropChild.run return-type = void
 fact StaticPropHolder.plain return-type = void
 fact StaticPropHolder.run return-type = void
+fact TraitStaticPropHolder uses = StaticRepoHolder
+fact TraitStaticPropHolder.run return-type = void
 fact TraitUser uses = CallsParent
 fact TypedStaticHolder.instanceLookalike return-type = void
 fact TypedStaticHolder.selfType return-type = void
@@ -156,12 +187,20 @@ field Article.body: -  :18
 field Article.title: -  :11
 field AttrEntity.count: -  :10
 field AttrEntity.name: string  :13
+field ConflictingRepoA.repo: Repo  :43
+field ConflictingRepoB.repo: OtherRepo  :47
+field MixedStaticHolder.repo: -  :100
+field NestedStaticBase.repo: Repo  :59
+field OwnStaticPropHolder.repo: OtherRepo  :25
+field OwnUntypedStaticPropHolder.repo: -  :93
 field Page.plain: -  :17
 field Page.summary: -  :14
 field PlainLookalike.base_table: string  :9
 field PlainLookalike.wrong_field: -  :12
+field PlainStaticHolder.plain: -  :32
 field StaticPropHolder.plain: -  :10
 field StaticPropHolder.repo: Repo  :9
+field StaticRepoHolder.repo: Repo  :13
 field TypedStaticHolder.instance: Repo  :36
 field TypedStaticHolder.plain: -  :33
 field TypedStaticHolder.repo: Repo  :32
@@ -187,6 +226,7 @@ file ShopCart.php  -:0  [Drupal\shop]
 file ShopController.php  -:0  [Drupal\shop]
 file ShopForm.php  -:0  [Drupal\shop]
 file StaticPropCalls.php  -:0  [Drupal\shop]
+file TraitStaticProp.php  -:0  [Drupal\shop\TraitStatic]
 file empty.module  -:0
 file helpers.inc  -:0
 file shop.module  -:0
@@ -203,6 +243,7 @@ function CaseChild.own  sites/all/modules/custom/shop/ParentCalls.php:61
 function CaseChild.ownStatic  sites/all/modules/custom/shop/ParentCalls.php:65
 function CaseChild.save  sites/all/modules/custom/shop/ParentCalls.php:51
 function ChildTraitUser.run  sites/all/modules/custom/shop/InheritedTrait.php:13
+function ConflictingStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:53
 function DataCalls.connectionArg  sites/all/modules/custom/shop/DataCalls.php:9
 function DataCalls.lookalike  sites/all/modules/custom/shop/DataCalls.php:28
 function DataCalls.read  sites/all/modules/custom/shop/DataCalls.php:5
@@ -225,16 +266,23 @@ function ImportCalls.sameAliasClass  sites/all/modules/custom/shop/src/Entity/Im
 function ImportCalls.sameAliasFunction  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:16
 function LeafChild.go  sites/all/modules/custom/shop/ParentCalls.php:43
 function MidBase.own  sites/all/modules/custom/shop/ParentCalls.php:39
+function MissingStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:86
+function MixedConflictStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:106
+function NestedStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:68
 function NewChainCalls.run  sites/all/modules/custom/shop/NewChainCalls.php:13
+function OtherRepo.save  sites/all/modules/custom/shop/TraitStaticProp.php:9
 function OtherTraitA.helper  sites/all/modules/custom/shop/InheritedTrait.php:37
 function OtherTraitB.helper  sites/all/modules/custom/shop/InheritedTrait.php:38
 function Outer2.make  sites/all/modules/custom/shop/ParentCalls.php:100
 function OuterBase2.__construct  sites/all/modules/custom/shop/ParentCalls.php:95
 function OuterBase2.save  sites/all/modules/custom/shop/ParentCalls.php:96
 function OutsideChildTraitUser.run  sites/all/modules/custom/shop/InheritedTrait.php:56
+function OutsideStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:79
 function OverridingCtor.__construct  sites/all/modules/custom/shop/InheritedCtor.php:12
 function OwnChildTraitUser.helper  sites/all/modules/custom/shop/InheritedTrait.php:20
 function OwnChildTraitUser.run  sites/all/modules/custom/shop/InheritedTrait.php:21
+function OwnStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:26
+function OwnUntypedStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:94
 function OwnWinsChild.run  sites/all/modules/custom/shop/InheritedTrait.php:32
 function ParentBase.__construct  sites/all/modules/custom/shop/ParentCalls.php:5
 function ParentBase.save  sites/all/modules/custom/shop/ParentCalls.php:6
@@ -246,8 +294,10 @@ function ParentCtor.__construct  sites/all/modules/custom/shop/InheritedCtor.php
 function ParentExternal.run  sites/all/modules/custom/shop/ParentCalls.php:28
 function Plain  sites/all/modules/custom/shop/src/Helper/Functions.php:10
 function Plain.save  sites/all/modules/custom/shop/NewChainCalls.php:9
+function PlainStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:37
 function Repo.save  sites/all/modules/custom/shop/NewChainCalls.php:5
 function Repo.save  sites/all/modules/custom/shop/StaticPropCalls.php:5
+function Repo.save  sites/all/modules/custom/shop/TraitStaticProp.php:5
 function ServiceCalls.run  sites/all/modules/custom/shop/ServiceCalls.php:5
 function SharedParent.viaShared  sites/all/modules/custom/shop/ParentCalls.php:81
 function ShopCart.add  sites/all/modules/custom/shop/ShopCart.php:5
@@ -260,6 +310,7 @@ function StaticPropHolder.run  sites/all/modules/custom/shop/StaticPropCalls.php
 function StorageLookalike.entityTypeManager  sites/all/modules/custom/shop/DataCalls.php:39
 function StorageLookalike.getStorage  sites/all/modules/custom/shop/DataCalls.php:40
 function StorageLookalike.load  sites/all/modules/custom/shop/DataCalls.php:41
+function TraitStaticPropHolder.run  sites/all/modules/custom/shop/TraitStaticProp.php:18
 function TypedStaticHolder.instanceLookalike  sites/all/modules/custom/shop/StaticPropCalls.php:40
 function TypedStaticHolder.selfType  sites/all/modules/custom/shop/StaticPropCalls.php:38
 function TypedStaticHolder.staticType  sites/all/modules/custom/shop/StaticPropCalls.php:39
@@ -294,6 +345,9 @@ type CallsParent  sites/all/modules/custom/shop/ParentCalls.php:70
 type CaseChild  sites/all/modules/custom/shop/ParentCalls.php:50
 type ChildTraitUser  sites/all/modules/custom/shop/InheritedTrait.php:12
 type ChildWithParentCtor  sites/all/modules/custom/shop/InheritedCtor.php:8
+type ConflictingRepoA  sites/all/modules/custom/shop/TraitStaticProp.php:42
+type ConflictingRepoB  sites/all/modules/custom/shop/TraitStaticProp.php:46
+type ConflictingStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:50
 type ConstId  sites/all/modules/custom/shop/src/Entity/ConstId.php:7
 type DataCalls  sites/all/modules/custom/shop/DataCalls.php:4
 type DatabaseLookalike  sites/all/modules/custom/shop/DataCalls.php:44
@@ -306,17 +360,28 @@ type ImportCalls  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:11
 type LeafChild  sites/all/modules/custom/shop/ParentCalls.php:42
 type MidBase  sites/all/modules/custom/shop/ParentCalls.php:38
 type MisplacedDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:31
+type MissingStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:84
 type MissingTable  sites/all/modules/custom/shop/src/Entity/EmptyTable.php:10
+type MixedConflictStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:103
+type MixedStaticHolder  sites/all/modules/custom/shop/TraitStaticProp.php:99
+type NestedStaticBase  sites/all/modules/custom/shop/TraitStaticProp.php:58
+type NestedStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:66
+type NestedStaticUser  sites/all/modules/custom/shop/TraitStaticProp.php:62
 type NewChainCalls  sites/all/modules/custom/shop/NewChainCalls.php:12
 type NonLiteralTable  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:20
+type OtherRepo  sites/all/modules/custom/shop/TraitStaticProp.php:8
 type OtherTraitA  sites/all/modules/custom/shop/InheritedTrait.php:37
 type OtherTraitB  sites/all/modules/custom/shop/InheritedTrait.php:38
 type Outer2  sites/all/modules/custom/shop/ParentCalls.php:99
 type OuterBase2  sites/all/modules/custom/shop/ParentCalls.php:94
 type OutsideChildTraitUser  sites/all/modules/custom/shop/InheritedTrait.php:55
 type OutsideCtor  sites/all/modules/custom/shop/InheritedCtor.php:15
+type OutsideStaticHolder  sites/all/modules/custom/shop/TraitStaticProp.php:73
+type OutsideStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:77
 type OverridingCtor  sites/all/modules/custom/shop/InheritedCtor.php:11
 type OwnChildTraitUser  sites/all/modules/custom/shop/InheritedTrait.php:19
+type OwnStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:23
+type OwnUntypedStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:91
 type OwnWinsChild  sites/all/modules/custom/shop/InheritedTrait.php:31
 type Page  sites/all/modules/custom/shop/src/Entity/Page.php:12
 type PageVariant  sites/all/modules/custom/shop/src/Entity/PageVariant.php:7
@@ -327,8 +392,11 @@ type ParentExternal  sites/all/modules/custom/shop/ParentCalls.php:27
 type Plain  sites/all/modules/custom/shop/NewChainCalls.php:8
 type Plain  sites/all/modules/custom/shop/src/Helper/Functions.php:8
 type PlainLookalike  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:8
+type PlainStaticHolder  sites/all/modules/custom/shop/TraitStaticProp.php:31
+type PlainStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:35
 type Repo  sites/all/modules/custom/shop/NewChainCalls.php:4
 type Repo  sites/all/modules/custom/shop/StaticPropCalls.php:4
+type Repo  sites/all/modules/custom/shop/TraitStaticProp.php:4
 type ServiceCalls  sites/all/modules/custom/shop/ServiceCalls.php:4
 type SharedParent  sites/all/modules/custom/shop/ParentCalls.php:80
 type SharedUserA  sites/all/modules/custom/shop/ParentCalls.php:86
@@ -338,6 +406,8 @@ type ShopController  sites/all/modules/custom/shop/ShopController.php:4
 type ShopForm  sites/all/modules/custom/shop/ShopForm.php:4
 type StaticPropChild  sites/all/modules/custom/shop/StaticPropCalls.php:21
 type StaticPropHolder  sites/all/modules/custom/shop/StaticPropCalls.php:8
+type StaticRepoHolder  sites/all/modules/custom/shop/TraitStaticProp.php:12
 type StorageLookalike  sites/all/modules/custom/shop/DataCalls.php:38
+type TraitStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:16
 type TraitUser  sites/all/modules/custom/shop/ParentCalls.php:76
 type TypedStaticHolder  sites/all/modules/custom/shop/StaticPropCalls.php:31

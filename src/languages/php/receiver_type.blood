@@ -144,10 +144,18 @@ priv fn prop_type_of(decl: Decl, owner: u32, prop: str) -> Option<str> {
 
 priv fn prop_level(decl: Decl, owner: u32, prop: str) -> PropPick {
     if decl.prop_types.get_cloned((owner, prop.clone())) is .Some(v) { return .One(v) }
-    trait_prop(decl, owner, prop)
+    trait_prop(decl, owner, prop, false)
 }
 
-priv fn trait_prop(decl: Decl, owner: u32, prop: str) -> PropPick {
+priv fn declared_prop(decl: Decl, owner: u32, prop: str, statics: bool) -> Option<str> {
+    if statics {
+        decl.static_props.get_cloned((owner, prop.clone()))
+    } else {
+        decl.prop_types.get_cloned((owner, prop.clone()))
+    }
+}
+
+priv fn trait_prop(decl: Decl, owner: u32, prop: str, statics: bool) -> PropPick {
     let direct = match decl.traits.get_view(owner) { .Some(ts) => ts, .None => return .None }
     let seen: Map<u32, bool> = []
     let todo: Vec<u32> = []
@@ -168,7 +176,7 @@ priv fn trait_prop(decl: Decl, owner: u32, prop: str) -> PropPick {
     while head < todo.len() {
         let t = todo[head]
         head += 1
-        match decl.prop_types.get_cloned((t, prop.clone())) {
+        match declared_prop(decl, t, prop.clone(), statics) {
             .Some(v) => if !found.contains(v.clone()) { found.push(v) },
             .None => {},
         }
@@ -193,15 +201,23 @@ priv fn trait_prop(decl: Decl, owner: u32, prop: str) -> PropPick {
     .None
 }
 
+priv fn static_prop_level(decl: Decl, owner: u32, prop: str) -> PropPick {
+    if decl.static_props.get_cloned((owner, prop.clone())) is .Some(v) { return .One(v) }
+    trait_prop(decl, owner, prop, true)
+}
+
 priv fn static_property_type(decl: Decl, cls: u32, member: str) -> Option<u32> {
-    match decl.static_props.get_cloned((cls, member.clone())) {
-        .Some(f) => return decl.by_full.get_cloned(f),
+    let chain = base_chain(decl, cls)
+    match static_prop_level(decl, cls, member.clone()) {
+        .One(f) => return decl.by_full.get_cloned(f),
+        .Many => return .None,
         .None => {},
     }
-    for b in base_chain(decl, cls) {
+    for b in chain {
         if b.1 == NONE { continue }
-        match decl.static_props.get_cloned((b.1, member.clone())) {
-            .Some(f) => return decl.by_full.get_cloned(f),
+        match static_prop_level(decl, b.1, member.clone()) {
+            .One(f) => return decl.by_full.get_cloned(f),
+            .Many => return .None,
             .None => {},
         }
     }

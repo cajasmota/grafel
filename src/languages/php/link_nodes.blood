@@ -307,12 +307,10 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 if x.k == 'F' || x.k == 'G' {
                     let ns = namespace_at(spans.view_of(), x.s)
                     let pfull = prop_type(raw_typ, imports, ns, types.view_of(), owner)
-                    if pfull != "" {
-                        if x.k == 'F' && !prop_types.contains((owner, nm.clone())) {
-                            prop_types.insert((owner, nm.clone()), pfull)
-                        } else if x.k == 'G' && !static_props.contains((owner, nm.clone())) {
-                            static_props.insert((owner, nm.clone()), pfull)
-                        }
+                    if x.k == 'F' && pfull != "" && !prop_types.contains((owner, nm.clone())) {
+                        prop_types.insert((owner, nm.clone()), pfull)
+                    } else if x.k == 'G' && !static_props.contains((owner, nm.clone())) {
+                        static_props.insert((owner, nm.clone()), pfull)
                     }
                 }
                 if type_kind(types.view_of(), owner) == "enum" {
