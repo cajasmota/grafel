@@ -3,14 +3,15 @@ namespace grafel.resolve.csharp
 
 priv const EF_NONE: u32 = 4294967295
 
-pub struct EfTable { name: str, line: u32 }
+pub struct EfTable { name: str, line: u32, rule: str }
+pub struct EfDefault { name: str, line: u32, rule: str, from: u32, entity: u32 = EF_NONE }
 struct EfStateWrite { prop: str, target: str }
 struct EfNames {
     entry_type: str, state_prop: str, state_type: str, write_states: Vec<str>,
     entry_methods: Vec<str>, collection_methods: Vec<str>, load_methods: Vec<str>, find_methods: Vec<str>,
 }
 pub struct EfModel {
-    rule: str, tables: Map<u32, EfTable>, names: EfNames,
+    rule: str, tables: Map<u32, EfTable>, names: EfNames, defaults: Vec<EfDefault>,
     state_writes: Map<u64, EfStateWrite>, var_entities: Map<u64, u32>,
     lambda_params: Map<u64, Vec<str>>,
 }
@@ -115,12 +116,109 @@ fn ef_last_name(s: str) -> str {
     t[cut..t.len()].trim().clone()
 }
 
+/// The generic arguments of the outermost `<...>` of a base type text.
+fn ef_generic_args(raw: str) -> Vec<str> {
+    let open: Option<u64> = .None
+    let close: Option<u64> = .None
+    let depth: u64 = 0
+    for j in 0..raw.len() {
+        let c = raw.byte(j)
+        if c == '<' {
+            if open.is_none() { open = .Some(j) }
+            depth += 1
+        } else if c == '>' && depth > 0 {
+            depth -= 1
+            if depth == 0 && close.is_none() { close = .Some(j) }
+        }
+    }
+    if open is .Some(o) && close is .Some(cl) {
+        let inner = raw[o + 1..cl].trim().clone()
+        return grafel.types.split_top(inner, ',')
+    }
+    let empty: Vec<str> = []
+    empty
+}
+
+fn ef_base_is(raw: str, want: str) -> bool {
+    let head = base_name(raw.trim().clone())
+    head != "" && (ef_type_is(head.clone(), want.clone()) || ef_type_is(want, head))
+}
+
+/// The bases of the class rules that give a context default tables.
+fn ef_context_bases_of(rules: [grafel.rules.Rule]) -> Vec<str> {
+    let out: Vec<str> = []
+    for ri in 0..rules.len() {
+        let rule = rules[ri]
+        if rule.on != "class" { continue }
+        let has = false
+        for ei in 0..rule.emit.len() {
+            if rule.emit[ei].kind == "SCOPE.Datastore" { has = true }
+        }
+        if !has { continue }
+        for ii in 0..rule.implements.len() {
+            let b = rule.implements[ii].clone()
+            if b != "" && !out.contains(b.clone()) { out.push(b.clone()) }
+        }
+    }
+    out
+}
+
+fn ef_set_context_bases(mut r: R, rules: [grafel.rules.Rule]) {
+    r.context_bases = ef_context_bases_of(rules)
+}
+
 fn ef_is_context(r: R, cfg: grafel.linkrules.ModelTable, t: u32) -> bool {
     let c = chain(r, self_typ(r, t))
     for i in 0..c.libs.len() {
         if ef_type_is(c.libs[i].l.clone(), cfg.owner_base.clone()) { return true }
     }
+    for li in 0..c.levels.len() {
+        let owner = c.levels[li].t
+        for bi in 0..r.tys[owner.to_u64()].bases.len() {
+            if r.tys[owner.to_u64()].supers[bi].p != EF_NONE { continue }
+            let raw = r.tys[owner.to_u64()].bases[bi].text.clone()
+            for cb in 0..r.context_bases.len() {
+                if ef_base_is(raw.clone(), r.context_bases[cb].clone()) { return true }
+            }
+        }
+    }
     false
+}
+
+/// The generic arguments of a base of `t` that matches one of `implements`, when there is one.
+fn ef_context_args(r: R, t: u32, implements: [str]) -> Option<Vec<grafel.types.Typ>> {
+    let c = chain(r, self_typ(r, t))
+    for li in 0..c.levels.len() {
+        let owner = c.levels[li].t
+        let b = c.levels[li].bind.clone()
+        for bi in 0..r.tys[owner.to_u64()].bases.len() {
+            if r.tys[owner.to_u64()].supers[bi].p != EF_NONE { continue }
+            let raw = r.tys[owner.to_u64()].bases[bi].text.trim().clone()
+            let file = r.tys[owner.to_u64()].bases[bi].file
+            for ii in 0..implements.len() {
+                if !ef_base_is(raw.clone(), implements[ii].clone()) { continue }
+                let args = ef_generic_args(raw.clone())
+                let out: Vec<grafel.types.Typ> = []
+                for ai in 0..args.len() {
+                    let arg = parse_type(r, args[ai].clone(), file, owner)
+                    out.push(grafel.types.subst(arg, b.clone()))
+                }
+                return .Some(out)
+            }
+        }
+    }
+    .None
+}
+
+fn ef_type_arg(rule: grafel.rules.Rule) -> Option<u64> {
+    for i in 0..rule.vars.len() {
+        if rule.vars[i].name == "type_arg" {
+            let s = rule.vars[i].fallback.clone()
+            let n = try { std.num.parse_u64(s)? } catch { _ => 999999 }
+            return .Some(n)
+        }
+    }
+    .None
 }
 
 fn ef_is_set_type(ty: grafel.types.Typ, cfg: grafel.linkrules.ModelTable) -> bool {
@@ -326,32 +424,67 @@ fn scan_ef_overrides(r: R, cfg: grafel.linkrules.ModelTable, dir: str) -> EfScan
 }
 
 /// The tables of the entities of every context, with attribute and `ToTable` names.
-pub fn build_ef_model(r: R, cfg: grafel.linkrules.ModelTable, dir: str) -> EfModel needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let model = EfModel { rule: cfg.id.clone(), tables: [], names: ef_empty_names(), state_writes: [], var_entities: [], lambda_params: [] }
+pub fn build_ef_model(r: R, cfg: grafel.linkrules.ModelTable, dir: str, rules: [grafel.rules.Rule]) -> EfModel needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let model = EfModel { rule: cfg.id.clone(), tables: [], names: ef_empty_names(), defaults: [], state_writes: [], var_entities: [], lambda_params: [] }
     if cfg.id == "" { return model }
     model.names = ef_lib_names(r, cfg)
     for t in 0..r.tys.len() {
-        if !ef_is_context(r, cfg, t.to_u32()) { continue }
+        let tid = t.to_u32()
+        if !ef_is_context(r, cfg, tid) { continue }
         for mi in 0..r.tys[t].members.len() {
             let mem = r.tys[t].members[mi]
             if mem.form != "property" { continue }
-            let ty = parse_type(r, mem.ret.clone(), mem.file, t.to_u32())
+            let ty = parse_type(r, mem.ret.clone(), mem.file, tid)
             if !ef_is_set_type(ty.clone(), cfg) { continue }
             if ty.a.len() > 0 && ty.a[0].p != EF_NONE {
                 let eid = ty.a[0].p
                 if !model.tables.contains(eid) {
-                    model.tables.insert(eid, EfTable { name: mem.name.clone(), line: r.tys[eid.to_u64()].l })
+                    model.tables.insert(eid, EfTable { name: mem.name.clone(), line: r.tys[eid.to_u64()].l, rule: cfg.id.clone() })
+                }
+            }
+        }
+        for ri in 0..rules.len() {
+            let rule = rules[ri]
+            if rule.on != "class" { continue }
+            let has_store = false
+            for ei in 0..rule.emit.len() {
+                if rule.emit[ei].kind == "SCOPE.Datastore" { has_store = true }
+            }
+            if !has_store { continue }
+            let .Some(args) = ef_context_args(r, tid, rule.implements.clone()) else { continue }
+            let targ = ef_type_arg(rule.clone())
+            for ei in 0..rule.emit.len() {
+                let em = rule.emit[ei]
+                if em.kind != "SCOPE.Datastore" || !em.shared { continue }
+                let table = grafel.linkrules.table_plain(em.name.clone())
+                if table == "" { continue }
+                let eid = EF_NONE
+                if targ is .Some(ai) && ai < args.len() {
+                    if args[ai].p != EF_NONE { eid = args[ai].p }
+                }
+                if eid != EF_NONE {
+                    if !model.tables.contains(eid) {
+                        model.tables.insert(eid, EfTable { name: table.clone(), line: r.tys[eid.to_u64()].l, rule: rule.id.clone() })
+                    }
+                }
+                let dup = false
+                for di in 0..model.defaults.len() {
+                    if model.defaults[di].from == tid && model.defaults[di].name == table && model.defaults[di].entity == eid { dup = true }
+                }
+                if !dup {
+                    model.defaults.push(EfDefault { name: table, line: r.tys[tid.to_u64()].l, rule: rule.id.clone(), from: tid, entity: eid })
                 }
             }
         }
     }
+    model.defaults.sort_by { a, b => a.from.cmp(b.from).then(a.name.cmp(b.name)).then(a.rule.cmp(b.rule)) }
     let scan = scan_ef_overrides(r, cfg, dir)?
     let overrides = scan.overrides.clone()
     for k in overrides.keys_view() {
         let eid = k.clone()
         if !model.tables.contains(eid) {
             let name = overrides.get_cloned(eid) ?? ""
-            model.tables.insert(eid, EfTable { name: name, line: r.tys[eid.to_u64()].l })
+            model.tables.insert(eid, EfTable { name: name, line: r.tys[eid.to_u64()].l, rule: cfg.id.clone() })
         }
     }
     for t in 0..r.tys.len() {

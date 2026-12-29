@@ -42,6 +42,7 @@ struct R {
     global_statics: Vec<str>
     short_types: Map<str, str>
     lib_shorts: Map<str, bool>
+    context_bases: Vec<str>
 }
 
 fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
@@ -91,7 +92,7 @@ priv fn count_arity(rows: [grafel.wire.Row], s: u32, e: u32) -> u32 {
 }
 
 pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let r = R { lib, files: [], tys: [], namespaces: [], by_key: [], by_full: [], children: [], global_usings: [], global_statics: [], short_types: [], lib_shorts: [] }
+    let r = R { lib, files: [], tys: [], namespaces: [], by_key: [], by_full: [], children: [], global_usings: [], global_statics: [], short_types: [], lib_shorts: [], context_bases: [] }
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let buf = std.bytes.Bytes.new()

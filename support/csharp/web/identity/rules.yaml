@@ -1,0 +1,58 @@
+# The tables ASP.NET Identity's base context maps itself, whatever DbSet properties
+# the context declares. `type_arg` is the index of the generic argument of the base
+# whose entity owns the table, so a ToTable on that entity replaces the default name.
+- id: aspnet-identity-tables
+  on: class
+  implements: [IdentityDbContext]
+  vars:
+    type_arg: {default: "0"}
+  emit:
+    - {kind: SCOPE.Datastore, name: AspNetUsers, shared: true, in: MAPS_TO}
+
+- id: aspnet-identity-tables
+  on: class
+  implements: [IdentityDbContext]
+  vars:
+    type_arg: {default: "1"}
+  emit:
+    - {kind: SCOPE.Datastore, name: AspNetRoles, shared: true, in: MAPS_TO}
+
+- id: aspnet-identity-tables
+  on: class
+  implements: [IdentityDbContext]
+  vars:
+    type_arg: {default: "7"}
+  emit:
+    - {kind: SCOPE.Datastore, name: AspNetRoleClaims, shared: true, in: MAPS_TO}
+
+- id: aspnet-identity-tables
+  on: class
+  implements: [IdentityDbContext]
+  vars:
+    type_arg: {default: "3"}
+  emit:
+    - {kind: SCOPE.Datastore, name: AspNetUserClaims, shared: true, in: MAPS_TO}
+
+- id: aspnet-identity-tables
+  on: class
+  implements: [IdentityDbContext]
+  vars:
+    type_arg: {default: "5"}
+  emit:
+    - {kind: SCOPE.Datastore, name: AspNetUserLogins, shared: true, in: MAPS_TO}
+
+- id: aspnet-identity-tables
+  on: class
+  implements: [IdentityDbContext]
+  vars:
+    type_arg: {default: "4"}
+  emit:
+    - {kind: SCOPE.Datastore, name: AspNetUserRoles, shared: true, in: MAPS_TO}
+
+- id: aspnet-identity-tables
+  on: class
+  implements: [IdentityDbContext]
+  vars:
+    type_arg: {default: "6"}
+  emit:
+    - {kind: SCOPE.Datastore, name: AspNetUserTokens, shared: true, in: MAPS_TO}

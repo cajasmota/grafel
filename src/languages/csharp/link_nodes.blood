@@ -687,11 +687,11 @@ priv fn emit_ef_ops(plan: Plan, fi: u32, cfg: grafel.linkrules.ModelTable, model
         }
         let eid = ops[oi].entity
         if model.tables.get_view(eid) is .Some(t) {
-            let tn = rule_node(mut f, mut seen, 9, true, t.name.clone(), cfg.id.clone(), plan.file_node[fi.to_u64()], t.line)
+            let tn = rule_node(mut f, mut seen, 9, true, t.name.clone(), t.rule.clone(), plan.file_node[fi.to_u64()], t.line)
             let key = (ops[oi].from.to_u64() * 4294967296 + kind.to_u64(), tn.to_u64())
             if ef_seen.contains(key) { continue }
             ef_seen.insert(key, true)
-            let bound = grafel.lean.Facts.rule(mut f, cfg.id.clone())?
+            let bound = grafel.lean.Facts.rule(mut f, t.rule.clone())?
             grafel.lean.Facts.link(mut f, ops[oi].from, kind, bound, tn.to_u64() * 2, ops[oi].line)
         }
     }
@@ -768,7 +768,8 @@ priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, g
     let rules = gate_rules(all_tables, r)
     build_short_types(mut r, rules)
     fill_supers(mut r)
-    let model = build_ef_model(r, cfg.clone(), dir)?
+    ef_set_context_bases(mut r, rules)
+    let model = build_ef_model(r, cfg.clone(), dir, rules)?
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
     let f = grafel.lean.facts_new()

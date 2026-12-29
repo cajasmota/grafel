@@ -1,0 +1,71 @@
+AdminDbContext -EXTENDS-> outside ext:IdentityDbContext  :17
+AdminDbContext -MAPS_TO-> AspNetRoleClaims  :17
+AdminDbContext -MAPS_TO-> AspNetRoles  :17
+AdminDbContext -MAPS_TO-> AspNetUserClaims  :17
+AdminDbContext -MAPS_TO-> AspNetUserLogins  :17
+AdminDbContext -MAPS_TO-> AspNetUserRoles  :17
+AdminDbContext -MAPS_TO-> AspNetUserTokens  :17
+AdminDbContext -MAPS_TO-> AspNetUsers  :17
+ApplicationDbContext -EXTENDS-> outside ext:DbContext  :9
+ApplicationDbContext -EXTENDS-> outside ext:IdentityDbContext  :10
+ApplicationDbContext -MAPS_TO-> AspNetRoleClaims  :10
+ApplicationDbContext -MAPS_TO-> AspNetRoles  :10
+ApplicationDbContext -MAPS_TO-> AspNetUserClaims  :10
+ApplicationDbContext -MAPS_TO-> AspNetUserLogins  :10
+ApplicationDbContext -MAPS_TO-> AspNetUserRoles  :10
+ApplicationDbContext -MAPS_TO-> AspNetUserTokens  :10
+ApplicationDbContext -MAPS_TO-> Users  :10
+ApplicationDbContext.OnModelCreating -CALLS-> outside ?OnModelCreating  :12
+ApplicationDbContext.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :1
+ApplicationUser -MAPS_TO-> Users  :6
+Customer -MAPS_TO-> AspNetUsers  :28
+CustomerDbContext -EXTENDS-> outside ext:IdentityDbContext  :31
+CustomerDbContext -MAPS_TO-> AspNetRoleClaims  :31
+CustomerDbContext -MAPS_TO-> AspNetRoles  :31
+CustomerDbContext -MAPS_TO-> AspNetUserClaims  :31
+CustomerDbContext -MAPS_TO-> AspNetUserLogins  :31
+CustomerDbContext -MAPS_TO-> AspNetUserRoles  :31
+CustomerDbContext -MAPS_TO-> AspNetUserTokens  :31
+CustomerDbContext -MAPS_TO-> AspNetUsers  :31
+DerivedDbContext -EXTENDS-> ApplicationDbContext  :34
+DerivedDbContext -MAPS_TO-> AspNetRoleClaims  :34
+DerivedDbContext -MAPS_TO-> AspNetRoles  :34
+DerivedDbContext -MAPS_TO-> AspNetUserClaims  :34
+DerivedDbContext -MAPS_TO-> AspNetUserLogins  :34
+DerivedDbContext -MAPS_TO-> AspNetUserRoles  :34
+DerivedDbContext -MAPS_TO-> AspNetUserTokens  :34
+DerivedDbContext -MAPS_TO-> Users  :34
+Identity.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Identity.EntityFrameworkCore  :1
+Identity.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :2
+Order -MAPS_TO-> Orders  :5
+Product -MAPS_TO-> Products  :20
+ShopDbContext -EXTENDS-> outside ext:DbContext  :24
+fact ApplicationDbContext.OnModelCreating calls left out = 2
+file ApplicationDbContext.cs  -:0  [Other]
+file Identity.cs  -:0  [Shop.Data]
+function ApplicationDbContext.OnModelCreating  Data/Identity.cs:11  [ModelBuilder]
+function ApplicationDbContext.Orders  Other/ApplicationDbContext.cs:10
+function ApplicationUser.Id  Data/Identity.cs:7
+function Order.Id  Other/ApplicationDbContext.cs:6
+function Product.Id  Data/Identity.cs:21
+function ShopDbContext.Products  Data/Identity.cs:25
+table AspNetRoleClaims  -:10  [aspnet-identity-tables]
+table AspNetRoles  -:10  [aspnet-identity-tables]
+table AspNetUserClaims  -:10  [aspnet-identity-tables]
+table AspNetUserLogins  -:10  [aspnet-identity-tables]
+table AspNetUserRoles  -:10  [aspnet-identity-tables]
+table AspNetUserTokens  -:10  [aspnet-identity-tables]
+table AspNetUsers  -:28  [aspnet-identity-tables]
+table Orders  -:5  [ef-core]
+table Products  -:20  [ef-core]
+table Users  -:6  [aspnet-identity-tables]
+type AdminDbContext  Data/Identity.cs:17
+type ApplicationDbContext  Data/Identity.cs:10
+type ApplicationDbContext  Other/ApplicationDbContext.cs:9
+type ApplicationUser  Data/Identity.cs:6
+type Customer  Data/Identity.cs:28
+type CustomerDbContext  Data/Identity.cs:31
+type DerivedDbContext  Data/Identity.cs:34
+type Order  Other/ApplicationDbContext.cs:5
+type Product  Data/Identity.cs:20
+type ShopDbContext  Data/Identity.cs:24

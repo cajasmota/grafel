@@ -1,0 +1,5 @@
+name: ASP.NET Identity
+language: csharp
+type: web
+packages: [Microsoft.AspNetCore.Identity, Microsoft.AspNetCore.Identity.EntityFrameworkCore]
+uses: []

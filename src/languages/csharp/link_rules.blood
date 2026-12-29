@@ -187,12 +187,28 @@ fn emit_ef_tables(r: R, plan: Plan, cfg: grafel.linkrules.ModelTable, model: EfM
     ids.sort_by { a, b => a.cmp(b) }
     for id in ids {
         if model.tables.get_view(id) is .Some(t) {
-            let tn = rule_node(mut f, mut seen, 9, true, t.name.clone(), cfg.id.clone(), grafel.lean.NONE_NODE, t.line)
-            let bound = grafel.lean.Facts.rule(mut f, cfg.id.clone())?
+            let tn = rule_node(mut f, mut seen, 9, true, t.name.clone(), t.rule.clone(), grafel.lean.NONE_NODE, t.line)
+            let bound = grafel.lean.Facts.rule(mut f, t.rule.clone())?
             let en = r.tys[id.to_u64()].node
             grafel.lean.Facts.link(mut f, en, 9, bound, tn.to_u64() * 2, t.line)
-            grafel.linkrules.hit_rule(mut counts, cfg.id.clone())
+            grafel.linkrules.hit_rule(mut counts, t.rule.clone())
         }
+    }
+    for di in 0..model.defaults.len() {
+        let d = model.defaults[di]
+        let name = d.name.clone()
+        let rule = d.rule.clone()
+        if d.entity != EF_NONE {
+            if model.tables.get_view(d.entity) is .Some(t) {
+                name = t.name.clone()
+                rule = t.rule.clone()
+            }
+        }
+        let tn = rule_node(mut f, mut seen, 9, true, name, rule.clone(), grafel.lean.NONE_NODE, d.line)
+        let bound = grafel.lean.Facts.rule(mut f, rule.clone())?
+        let en = r.tys[d.from.to_u64()].node
+        grafel.lean.Facts.link(mut f, en, 9, bound, tn.to_u64() * 2, d.line)
+        grafel.linkrules.hit_rule(mut counts, rule.clone())
     }
 }
 
