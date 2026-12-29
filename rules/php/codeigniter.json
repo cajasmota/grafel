@@ -3,5 +3,6 @@
  {"id": "codeigniter-route", "on": "call", "method": "post", "vars": {"path": {"arg": 0, "take": "string"}}, "emit": [{"fact": "http", "value": "POST {path}"}]},
  {"id": "codeigniter-route", "on": "call", "method": "put", "vars": {"path": {"arg": 0, "take": "string"}}, "emit": [{"fact": "http", "value": "PUT {path}"}]},
  {"id": "codeigniter-route", "on": "call", "method": "delete", "vars": {"path": {"arg": 0, "take": "string"}}, "emit": [{"fact": "http", "value": "DELETE {path}"}]},
- {"id": "codeigniter-route", "on": "call", "method": "patch", "vars": {"path": {"arg": 0, "take": "string"}}, "emit": [{"fact": "http", "value": "PATCH {path}"}]}
+ {"id": "codeigniter-route", "on": "call", "method": "patch", "vars": {"path": {"arg": 0, "take": "string"}}, "emit": [{"fact": "http", "value": "PATCH {path}"}]},
+ {"id": "codeigniter-model", "on": "class", "implements": ["Model"], "model_base": "CodeIgniter\\Model", "table_format": "{table}", "table_key": "table", "emit": [{"kind": "SCOPE.Datastore", "name": "model", "shared": true, "in": "MAPS_TO"}]}
 ]

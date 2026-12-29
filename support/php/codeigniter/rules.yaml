@@ -38,3 +38,13 @@
     path: {arg: 0, take: string}
   emit:
     - {fact: http, value: "PATCH {path}"}
+
+# A model: a subclass of CodeIgniter\Model, with its table named by $table.
+- id: codeigniter-model
+  on: class
+  implements: [Model]
+  model_base: CodeIgniter\Model
+  table_format: "{table}"
+  table_key: table
+  emit:
+    - {kind: SCOPE.Datastore, name: "model", shared: true, in: MAPS_TO}

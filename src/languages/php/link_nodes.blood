@@ -126,6 +126,11 @@ priv fn owner_type(types: [Ty], pos: u32) -> u32 {
     NONE
 }
 
+priv fn type_kind(types: [Ty], node: u32) -> str {
+    for t in types { if t.node == node { return t.kind.clone() } }
+    ""
+}
+
 priv fn form_of(kind: str) -> u8 {
     match kind {
         "class" => 1,
@@ -137,13 +142,14 @@ priv fn form_of(kind: str) -> u8 {
 }
 
 priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: grafel.lean.Unknowns, mods: Map<str, str>, hooks: Map<str, (str, str)>, mut counts: Map<str, u64>) -> Decl
-    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let by_full: Map<str, u32> = []
     let methods: Map<(u32, str), u32> = []
     let fns: Map<str, u32> = []
     let type_at: Map<(u32, u32, u32), u32> = []
     let fn_at: Map<(u32, u32, u32), u32> = []
     let fields: Map<u64, bool> = []
+    let models = grafel.resolve.php.models_load()?
     let pending: Vec<(u32, str, u32)> = []
     let rels: Vec<Rel> = []
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
@@ -189,6 +195,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             if !type_at.contains((fid, x.s, x.e)) { type_at.insert((fid, x.s, x.e), node) }
             let backing = text(x.c.clone())
             if backing != "" { add_fact(mut facts, node, "enum-backing", backing) }
+            grafel.resolve.php.model_type(mut models, node, full.clone(), text(x.b.clone()), x.l)
             types.push(Ty { s: x.s, e: x.e, node, full, kind: text(x.b.clone()) })
         }
         let imports: Map<str, str> = []
@@ -248,16 +255,23 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 if owner == NONE { continue }
                 let nm = text(x.a.clone())
                 if nm == "" { continue }
-                let name = grafel.lean.Facts.str(mut f, nm)
+                let name = grafel.lean.Facts.str(mut f, nm.clone())
                 let typ = grafel.lean.Facts.str(mut f, text(x.b.clone()))
                 let key = owner.to_u64() * 4294967296 + name.to_u64()
                 if !fields.contains(key) {
                     fields.insert(key, true)
                     grafel.lean.Facts.field(mut f, owner, name, typ, x.l)
                 }
-                let val = text(x.c.clone())
-                if val != "" {
-                    add_fact(mut facts, owner, "enum-case", "${text(x.a.clone())}=$val")
+                if type_kind(types.view_of(), owner) == "enum" {
+                    let val = text(x.c.clone())
+                    if val != "" {
+                        add_fact(mut facts, owner, "enum-case", "${text(x.a.clone())}=$val")
+                    }
+                } else if x.c.len() > 0 {
+                    match grafel.resolve.php.init_string(x.c.clone())? {
+                        .Some(v) => grafel.resolve.php.model_prop(mut models, owner, nm, v),
+                        .None => {},
+                    }
                 }
             } else if x.k == 'X' || x.k == 'Y' {
                 let owner = owner_type(types.view_of(), x.s)
@@ -267,6 +281,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                     let full_name = resolve_name(raw, imports, ns)
                     if full_name != "" {
                         let kind: u8 = if x.k == 'X' { 3 } else { 4 }
+                        if x.k == 'X' { grafel.resolve.php.model_extends(mut models, owner, full_name.clone()) }
                         rels.push(Rel { owner, full: full_name, line: x.l, kind })
                     }
                 }
@@ -326,6 +341,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             .None => grafel.extract.common.link_outside(mut f, rel.owner, rel.kind, 4, rel.line, "ext:${rel.full}"),
         }
     }
+    grafel.resolve.php.model_emit(mut f, models, mut counts)?
     Decl { by_full, methods, fns, type_at, fn_at }
 }
 
