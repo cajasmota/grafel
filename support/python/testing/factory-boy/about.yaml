@@ -1,0 +1,5 @@
+name: factory-boy
+language: python
+type: test
+packages: [factory]
+uses: [data/sqlalchemy]

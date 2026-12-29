@@ -1,0 +1,70 @@
+Article -EXTENDS-> Model  :13
+Article -MAPS_TO-> articles  :13
+ArticleFactory -EXTENDS-> BaseFactory  :18
+BaseFactory -EXTENDS-> outside ext:SQLAlchemyModelFactory  :7
+Model -EXTENDS-> outside ext:DeclarativeBase  :4
+NoModelFactory -EXTENDS-> BaseFactory  :25
+PlainFactory -EXTENDS-> BaseFactory  :30
+UnknownFactory -EXTENDS-> BaseFactory  :35
+User -EXTENDS-> Model  :8
+User -MAPS_TO-> users  :8
+UserFactory -EXTENDS-> BaseFactory  :13
+factories.py -CALLS-> outside ext:factory.SubFactory.SubFactory  :19
+factories.py -IMPORTS-> models.py  :1
+factories.py -IMPORTS-> outside ext:factory  :1
+factories.py -IMPORTS-> outside ext:factory.alchemy  :1
+field Article.__tablename__: -  :13
+field Article.id: -  :13
+field ArticleFactory.Meta.model: -  :21
+field ArticleFactory.author: -  :18
+field BaseFactory.Meta.abstract: -  :8
+field BaseFactory.Meta.model: -  :8
+field NoModelFactory.Meta.abstract: -  :26
+field PlainFactory.Meta.model: -  :31
+field UnknownFactory.Meta.model: -  :36
+field User.__tablename__: -  :8
+field User.id: -  :8
+field UserFactory.Meta.model: -  :14
+file __init__.py  -:0
+file factories.py  -:0
+file models.py  -:0
+file tests.py  -:0
+function test_abstract  app/tests.py:27
+function test_build  app/tests.py:15
+function test_create  app/tests.py:19
+function test_factory  app/tests.py:11
+function test_no_model  app/tests.py:23
+function test_plain  app/tests.py:31
+function test_subfactory_only_its_model  app/tests.py:35
+function test_unknown_model  app/tests.py:39
+models.py -IMPORTS-> outside ext:sqlalchemy.orm  :1
+table articles  -:13  [sqlalchemy-model]
+table users  -:8  [sqlalchemy-model]
+test_abstract -CREATES-> BaseFactory  :28
+test_build -CALLS-> outside ext:factory.alchemy.SQLAlchemyModelFactory.build  :16
+test_create -CALLS-> outside ext:factory.alchemy.SQLAlchemyModelFactory.create  :20
+test_create -WRITES-> users  :20
+test_factory -CREATES-> UserFactory  :12
+test_factory -WRITES-> users  :12
+test_no_model -CREATES-> NoModelFactory  :24
+test_plain -CREATES-> PlainFactory  :32
+test_subfactory_only_its_model -CREATES-> ArticleFactory  :36
+test_subfactory_only_its_model -WRITES-> articles  :36
+test_unknown_model -CREATES-> UnknownFactory  :40
+tests.py -IMPORTS-> factories.py  :1
+type Article  app/models.py:13
+type ArticleFactory  app/factories.py:18
+type ArticleFactory.Meta  app/factories.py:21
+type BaseFactory  app/factories.py:7
+type BaseFactory.Meta  app/factories.py:8
+type Model  app/models.py:4
+type NoModelFactory  app/factories.py:25
+type NoModelFactory.Meta  app/factories.py:26
+type Plain  app/models.py:18
+type PlainFactory  app/factories.py:30
+type PlainFactory.Meta  app/factories.py:31
+type UnknownFactory  app/factories.py:35
+type UnknownFactory.Meta  app/factories.py:36
+type User  app/models.py:8
+type UserFactory  app/factories.py:13
+type UserFactory.Meta  app/factories.py:14

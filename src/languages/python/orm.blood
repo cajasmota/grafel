@@ -6,6 +6,7 @@ pub struct OrmCfg {
     abstract_key: str, manager_name: str, manager_base: str, queryset_base: str,
     related_key: str, writes: Vec<str>, view_read_bases: Vec<str>, view_write_bases: Vec<str>,
     serializer_key: str, queryset_key: str, model_key: str,
+    factory: bool, factory_bases: Vec<str>,
 }
 
 pub struct ModelInfo {
@@ -20,13 +21,21 @@ pub struct OrmData {
     simple: Map<str, u32>,
     ids: Vec<u32>,
     assoc: Vec<AssocTable>,
+    factories: Map<u32, u32>,
+    factory_names: Map<str, bool>,
 }
 
 pub fn orm_cfgs(rules: [grafel.rules.Rule]) -> Vec<OrmCfg> {
     let out: Vec<OrmCfg> = []
     for i in 0..rules.len() {
         let ru = rules[i]
-        if ru.model_base == "" { continue }
+        let is_factory = ru.model_base == "" && ru.on == "class" && ru.meta_class != "" &&
+            ru.model_key != "" && ru.implements.len() > 0
+        if ru.model_base == "" && !is_factory { continue }
+        let bases: Vec<str> = []
+        if is_factory {
+            for j in 0..ru.implements.len() { bases.push(ru.implements[j].clone()) }
+        }
         let c = OrmCfg { rule: ru.id.clone(), model_base: ru.model_base.clone(),
             table_format: ru.table_format.clone(), meta_class: ru.meta_class.clone(),
             table_key: ru.table_key.clone(), abstract_key: ru.abstract_key.clone(),
@@ -34,7 +43,7 @@ pub fn orm_cfgs(rules: [grafel.rules.Rule]) -> Vec<OrmCfg> {
             queryset_base: ru.queryset_base.clone(), related_key: ru.related_key.clone(),
             writes: [], view_read_bases: [], view_write_bases: [],
             serializer_key: ru.serializer_key.clone(), queryset_key: ru.queryset_key.clone(),
-            model_key: ru.model_key.clone() }
+            model_key: ru.model_key.clone(), factory: is_factory, factory_bases: bases }
         for j in 0..ru.writes.len() { c.writes.push(ru.writes[j].clone()) }
         for j in 0..ru.view_read_bases.len() { c.view_read_bases.push(ru.view_read_bases[j].clone()) }
         for j in 0..ru.view_write_bases.len() { c.view_write_bases.push(ru.view_write_bases[j].clone()) }
@@ -99,6 +108,19 @@ fn nested_type(r: R, t: u32, name: str) -> u32 {
         let x = tys[i]
         if x == t { continue }
         if r.p.types[x.to_u64()].parent == t && r.p.types[x.to_u64()].simple == name { return x }
+    }
+    grafel.types.NONE
+}
+
+fn factory_meta(mut r: R, t: u32, meta_class: str) -> u32 fails { grafel.wire.Corrupt } {
+    let own = nested_type(r, t, meta_class.clone())
+    if own != grafel.types.NONE { return own }
+    let c = chain(mut r, grafel.types.project(t, []))?
+    for i in 0..c.levels.len() {
+        let bt = c.levels[i].t
+        if bt == t { continue }
+        let m = nested_type(r, bt, meta_class.clone())
+        if m != grafel.types.NONE { return m }
     }
     grafel.types.NONE
 }
@@ -187,7 +209,12 @@ fn field_is_manager(mut r: R, t: u32, f: u64, base: str) -> bool fails { grafel.
 }
 
 pub fn build_orm(mut r: R, cfgs: Vec<OrmCfg>, mut counts: Map<str, u64>) -> OrmData fails { grafel.wire.Corrupt } {
-    let data = OrmData { cfgs: cfgs.clone(), models: [], simple: [], ids: [], assoc: [] }
+    let data = OrmData { cfgs: cfgs.clone(), models: [], simple: [], ids: [], assoc: [], factories: [], factory_names: [] }
+    let factory_candidates: Vec<(u32, u32)> = []
+    let factory_cfgs: Vec<u32> = []
+    for ci in 0..data.cfgs.len() {
+        if data.cfgs[ci].factory { factory_cfgs.push(ci.to_u32()) }
+    }
     for fi in 0..r.p.files.len() {
         let rows: Vec<grafel.wire.Row> = []
         let spare: Vec<grafel.wire.Row> = []
@@ -218,12 +245,32 @@ pub fn build_orm(mut r: R, cfgs: Vec<OrmCfg>, mut counts: Map<str, u64>) -> OrmD
             if r.p.types[t.to_u64()].kind == "module" { continue }
             let chosen: i64 = -1
             for ci in 0..cfgs.len() {
+                if cfgs[ci].factory { continue }
                 if orm_is_model(mut r, t, cfgs[ci].model_base.clone())? {
                     chosen = ci.to_i64()
                     break
                 }
             }
-            if chosen < 0 { continue }
+            if chosen < 0 {
+                if factory_cfgs.len() > 0 {
+                    for fci in 0..factory_cfgs.len() {
+                        let fci_v = factory_cfgs[fci]
+                        let fcfg = data.cfgs[fci_v.to_u64()].clone()
+                        let matched = false
+                        for bi in 0..fcfg.factory_bases.len() {
+                            if orm_is_model(mut r, t, fcfg.factory_bases[bi].clone())? {
+                                matched = true
+                                break
+                            }
+                        }
+                        if matched {
+                            factory_candidates.push((t, fci_v))
+                            break
+                        }
+                    }
+                }
+                continue
+            }
             let ci = chosen.to_u64()
             let cfg = cfgs[ci].clone()
             let simple = r.p.types[t.to_u64()].simple.clone()
@@ -377,6 +424,20 @@ pub fn build_orm(mut r: R, cfgs: Vec<OrmCfg>, mut counts: Map<str, u64>) -> OrmD
         let found = data.models.modify(t, { v => { v.managers = mgrs.clone(); v.related = rel.clone() } })
         assert found
     }
+    for i in 0..factory_candidates.len() {
+        let t = factory_candidates[i].0
+        let cfg = data.cfgs[factory_candidates[i].1.to_u64()].clone()
+        if cfg.meta_class == "" || cfg.model_key == "" { continue }
+        let meta = factory_meta(mut r, t, cfg.meta_class.clone())?
+        if meta == grafel.types.NONE { continue }
+        if cfg.abstract_key != "" && literal_true(field_init(r, meta, cfg.abstract_key.clone()))? { continue }
+        let .Some(mf) = grafel.extract.common.field_index(r.p, meta, cfg.model_key.clone()) else { continue }
+        let mt = declared(mut r, meta, mf)?
+        if mt.p == grafel.types.NONE || !data.models.contains(mt.p) { continue }
+        data.factories.insert(t, mt.p)
+        data.factory_names.insert(r.p.types[t.to_u64()].simple.clone(), true)
+        grafel.linkrules.hit_rule(mut counts, cfg.rule.clone())
+    }
     rest_map(mut r, data)?
     data
 }
@@ -401,7 +462,15 @@ priv fn add_table_link(mut o: grafel.linkout.LOut, from: u32, table: str, rule: 
     grafel.linkout.out_link(mut o, from, to, kind, 16, line)
 }
 
-priv fn orm_decl_links(mut r: R, p: Plan, fi: u32, orm: OrmData, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
+pub fn orm_factory_write(orm: OrmData, cls: u32, from: u32, line: u32, mut o: grafel.linkout.LOut) {
+    if orm.factories.get_cloned(cls) is .Some(model) {
+        if orm.models.get_view(model) is .Some(mi) {
+            add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 15, line)
+        }
+    }
+}
+
+priv fn orm_type_links(r: R, p: Plan, fi: u32, orm: OrmData, mut o: grafel.linkout.LOut) {
     if orm.cfgs.len() == 0 { return }
     for ai in 0..orm.assoc.len() {
         if orm.assoc[ai].file == fi {
@@ -527,6 +596,14 @@ priv fn orm_call_links(mut r: R, plan: Plan, orm: OrmData, x: grafel.wire.Row, e
     }
     if recv_e.len() > 0 {
         let rt = infer(mut r, recv_e, x.s)?
+        if name == "create" && rt.p != grafel.types.NONE && orm.factories.contains(rt.p) {
+            if orm.factories.get_cloned(rt.p) is .Some(model) {
+                if orm.models.get_view(model) is .Some(mi) {
+                    add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 15, x.l)
+                }
+            }
+            return
+        }
         if rt.p != grafel.types.NONE && orm.models.contains(rt.p) {
             if orm.models.get_view(rt.p) is .Some(mi) {
                 let cfg = orm.cfgs[mi.cfg.to_u64()].clone()

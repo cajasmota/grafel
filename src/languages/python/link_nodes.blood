@@ -28,6 +28,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, c
         grafel.linkout.out_link(mut o, from, p.typ[cls.to_u64()], 5, 2, x.l)
         let (hit, _) = find(mut r, grafel.types.project(cls, []), "__init__")?
         if hit is .Some(h) { grafel.linkout.out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 1, 2, x.l) }
+        orm_factory_write(orm, cls, from, x.l, mut o)
         return
     }
     let c = call(mut r, e, parts, x.s)?
@@ -189,7 +190,7 @@ priv fn lean_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, c
         grafel.extract.common.declaration_links(r.p, p.typ, t, mut o)
     }
     imports(r, p, fid, mut o)?
-    orm_decl_links(mut r, p, fi.to_u32(), orm, mut o)?
+    orm_type_links(r, p, fi.to_u32(), orm, mut o)
     let annotations: Vec<u64> = []
     for i in 0..rows.len() {
         if rows[i].k == 'A' {

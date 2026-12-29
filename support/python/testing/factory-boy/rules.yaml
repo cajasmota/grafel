@@ -1,0 +1,9 @@
+# A factory class: its Meta.model names the model whose table creating it writes.
+- id: factory-boy-model
+  on: class
+  implements: [SQLAlchemyModelFactory]
+  meta_class: Meta
+  model_key: model
+  abstract_key: abstract
+  emit:
+    - {kind: SCOPE.Datastore, name: "model", shared: true, in: MAPS_TO}
