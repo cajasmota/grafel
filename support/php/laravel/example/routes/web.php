@@ -26,3 +26,24 @@ Route::resource("books", BookController::class, ["parameters" => ["books" => "bo
 Route::resource("missing", MissingController::class);
 Route::resource($dynamic, PostController::class);
 Other::resource("not-a-resource", UserController::class);
+
+Route::prefix("api")->group(function () {
+    Route::get("/users", [UserController::class, "show"]);
+});
+Route::middleware("auth")->prefix("api")->group(function () {
+    Route::get("/me", "UserController@show");
+});
+Route::group(["prefix" => "v1", "middleware" => "auth", "name" => "orders."], function () {
+    Route::post("/orders", "UserController@store");
+});
+Route::prefix($var)->group(function () {
+    Route::get("/from-variable", "UserController@show");
+});
+Route::prefix("admin")->group(function () {
+    Route::group(["prefix" => "v1", "name" => "admin."], function () {
+        Route::delete("/users/{id}", [UserController::class, "destroy"]);
+    });
+});
+Route::group(["middleware" => "web"], function () {
+    Route::patch("/plain", "UserController@edit");
+});

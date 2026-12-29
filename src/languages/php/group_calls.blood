@@ -1,0 +1,66 @@
+/// Calls with a closure argument and the static scope chain to the outer call, for route groups.
+namespace grafel.extract.php
+
+/// The body of the last closure given directly to a call, if any.
+priv fn closure_body(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let args_node = first_kind(ids, t, n, ids.arguments)
+    if args_node == NONE { return NONE }
+    let found = NONE
+    for c in t.named(args_node) {
+        if t.kind(c) != ids.argument { continue }
+        for x in t.named(c) {
+            if t.kind(x) == ids.anonymous_function || t.kind(x) == ids.arrow_function {
+                let b = child_of_field(t, x, ids.f_body)
+                if b != NONE { found = b }
+            }
+        }
+    }
+    found
+}
+
+/// Calls of a chain from its base scope to its outer call, as nodes.
+priv fn chain_calls(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<u32>) -> Option<Vec<u8>> {
+    let k = t.kind(n)
+    if k == ids.member_call_expression {
+        let obj = child_of_field(t, n, ids.f_object)
+        if obj == NONE { return .None }
+        let scope = chain_calls(ids, t, src, obj, mut out)?
+        let name_node = child_of_field(t, n, ids.f_name)
+        if name_node == NONE || t.kind(name_node) != ids.name { return .None }
+        out.push(n)
+        return .Some(scope)
+    }
+    if k == ids.scoped_call_expression {
+        let scope_node = child_of_field(t, n, ids.f_scope)
+        if scope_node == NONE { return .None }
+        let sk = t.kind(scope_node)
+        if !(sk == ids.name || sk == ids.qualified_name || sk == ids.relative_name || sk == ids.relative_scope) { return .None }
+        let name_node = child_of_field(t, n, ids.f_name)
+        if name_node == NONE || t.kind(name_node) != ids.name { return .None }
+        let raw = names_text(t, src, scope_node)
+        if raw.len() == 0 { return .None }
+        out.push(n)
+        return .Some(raw)
+    }
+    .None
+}
+
+/// A call with a closure argument and the chain that reaches it, for the linker to join route groups.
+priv fn emit_group_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let body = closure_body(ids, t, n)
+    if body == NONE { return }
+    let calls: Vec<u32> = []
+    let scope = match chain_calls(ids, t, src, n, mut calls) {
+        .Some(s) => s,
+        .None => return,
+    }
+    let c = std.bytes.Bytes.new()
+    grafel.wire.put_uvarint(mut c, calls.len())
+    for call in calls {
+        let nm = names_text(t, src, child_of_field(t, call, ids.f_name))
+        grafel.wire.put_str(mut c, nm)
+        put_arguments(ids, t, src, call, mut c)
+    }
+    out.push(grafel.wire.Row { k: 'G', s: t.start(body), e: t.end(body), l: t.line(n), el: t.end_line(n),
+        a: scope, b: [], c: c.into_vec() })
+}

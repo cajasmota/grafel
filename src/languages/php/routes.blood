@@ -4,6 +4,7 @@ namespace grafel.resolve.php
 priv struct WalkExpr { tag: u8, text: str, elems: Vec<WalkExpr> }
 priv struct ChainCall { name: str, args: Vec<WalkExpr> }
 priv struct CallExpr { args: Vec<WalkExpr>, chain: Vec<ChainCall> }
+priv struct RouteGroup { s: u32, e: u32, prefix: str }
 priv struct ResSpec { action: str, verb: str, path_kind: u8 }
 priv struct ResState { allowed: Vec<str>, base: Vec<str>, name: str, tail: str, param: str, ok: bool }
 
@@ -105,6 +106,18 @@ priv fn read_call(b: [u8]) -> CallExpr fails { grafel.wire.Corrupt } {
     CallExpr { args, chain }
 }
 
+/// Calls of a group chain, from the base scope to the outer call.
+priv fn read_chain(b: [u8]) -> Vec<ChainCall> fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let n = grafel.wire.get_uvarint(b, mut at)?
+    let out: Vec<ChainCall> = []
+    for _ in 0..n {
+        let m = grafel.wire.get_text(b, mut at)?
+        let args = read_exprs(b, mut at)?
+        out.push(ChainCall { name: m, args })
+    }
+    out
+}
 priv fn arg_of(args: [WalkExpr], i: u64) -> Option<WalkExpr> {
     if i >= args.len() { return .None }
     .Some(args[i].clone())
@@ -379,7 +392,7 @@ priv fn endpoint_node(mut f: grafel.lean.Facts, fid: u32, rule: str, mut seen: M
 }
 
 priv fn emit_resource(mut f: grafel.lean.Facts, fid: u32, x: grafel.wire.Row, rule: grafel.rules.Rule,
-    call: CallExpr, imports: Map<str, str>, ns: str, decl: Decl,
+    call: CallExpr, imports: Map<str, str>, ns: str, gprefix: str, decl: Decl,
     mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut st: Stats)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let args = call.args.view_of()
@@ -414,7 +427,7 @@ priv fn emit_resource(mut f: grafel.lean.Facts, fid: u32, x: grafel.wire.Row, ru
     if args.len() > 2 { apply_options(mut rs, args[2].clone()) }
     for m in call.chain { apply_modifier(mut rs, m) }
     if !rs.ok { return }
-    let base = "/${name}"
+    let base = join_route(gprefix, "/${name}")
     grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
     let specs: Vec<ResSpec> = [
         ResSpec { action: "index", verb: "GET", path_kind: 0 },
@@ -535,22 +548,103 @@ priv fn emit_route(mut f: grafel.lean.Facts, fid: u32, rule: grafel.rules.Rule, 
     }
 }
 
+priv fn join_piece(prefix: str, piece: str) -> str {
+    let t = piece.trim().clone()
+    let from: u64 = 0
+    let to = t.len()
+    while from < to && t.byte(from) == '/' { from += 1 }
+    while to > from && t.byte(to - 1) == '/' { to -= 1 }
+    if from >= to { return prefix.clone() }
+    let seg = t[from..to].clone()
+    if prefix == "" { return "/$seg" }
+    "$prefix/$seg"
+}
+
+priv fn join_route(prefix: str, path: str) -> str {
+    if prefix == "" { return path.clone() }
+    if path == "" || path == "/" { return prefix.clone() }
+    if path.byte(0) == '/' { return "$prefix$path" }
+    "$prefix/$path"
+}
+
+priv fn chain_prefix(chain: [ChainCall]) -> str {
+    let prefix = ""
+    for i in 0..chain.len() {
+        if chain[i].name == "prefix" {
+            match arg_of(chain[i].args.view_of(), 0) {
+                .Some(a) => if a.tag == 'S' { prefix = join_piece(prefix, a.text) },
+                .None => {},
+            }
+        } else if chain[i].name == "group" {
+            for j in 0..chain[i].args.len() {
+                if chain[i].args[j].tag != 'A' { continue }
+                let elems = chain[i].args[j].elems.view_of()
+                for k in 0..elems.len() {
+                    if elems[k].tag != 'K' || elems[k].elems.len() < 2 { continue }
+                    if elems[k].elems[0].tag != 'S' || elems[k].elems[0].text != "prefix" { continue }
+                    if elems[k].elems[1].tag == 'S' { prefix = join_piece(prefix, elems[k].elems[1].text) }
+                }
+            }
+        }
+    }
+    prefix
+}
+
+priv fn route_scope_ok(rules: [grafel.rules.Rule], raw: str, full: str, decl: Decl) -> bool {
+    for rule in rules {
+        if scope_ok(rule, raw.clone(), full.clone(), decl) { return true }
+    }
+    false
+}
+
+priv fn file_groups(rows: [grafel.wire.Row], decl: Decl, imports: Map<str, str>, spans: [(u32, u32, str)],
+    rules: [grafel.rules.Rule]) -> Vec<RouteGroup> fails { grafel.wire.Corrupt } {
+    let out: Vec<RouteGroup> = []
+    for x in rows {
+        if x.k != 'G' { continue }
+        let ns = namespace_at(spans, x.s)
+        let raw_scope = text(x.a.clone())
+        let full = resolve_name(raw_scope.clone(), imports, ns)
+        if !route_scope_ok(rules, raw_scope.clone(), full, decl) { continue }
+        let chain = read_chain(x.c.view_of())?
+        if chain.len() == 0 { continue }
+        if chain[chain.len() - 1].name != "group" { continue }
+        out.push(RouteGroup { s: x.s, e: x.e, prefix: chain_prefix(chain.view_of()) })
+    }
+    out
+}
+
+priv fn group_prefix(groups: [RouteGroup], pos: u32, end: u32) -> str {
+    let inside: Vec<RouteGroup> = []
+    for i in 0..groups.len() {
+        if groups[i].s <= pos && end <= groups[i].e { inside.push(groups[i].clone()) }
+    }
+    inside.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
+    let prefix = ""
+    for g in inside {
+        if g.prefix != "" { prefix = join_piece(prefix, g.prefix.clone()) }
+    }
+    prefix
+}
+
 pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], decl: Decl,
     imports: Map<str, str>, spans: [(u32, u32, str)], rules: [grafel.rules.Rule],
     mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut st: Stats)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let groups = file_groups(rows, decl, imports, spans, rules)?
     for x in rows {
         if x.k != 'R' { continue }
         let ns = namespace_at(spans, x.s)
         let raw_scope = text(x.a.clone())
         let method = text(x.b.clone())
         let full = resolve_name(raw_scope.clone(), imports, ns.clone())
+        let gprefix = group_prefix(groups.view_of(), x.s, x.e)
         for rule in rules {
             if rule.call_method != method { continue }
             if !scope_ok(rule, raw_scope.clone(), full.clone(), decl) { continue }
             if rule_is_resource(rule) {
                 let call = read_call(x.c.view_of())?
-                emit_resource(mut f, fid, x.clone(), rule.clone(), call, imports, ns.clone(), decl, mut seen, mut used, mut st)?
+                emit_resource(mut f, fid, x.clone(), rule.clone(), call, imports, ns.clone(), gprefix.clone(), decl, mut seen, mut used, mut st)?
                 continue
             }
             let call = read_call(x.c.view_of())?
@@ -561,13 +655,14 @@ pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], 
                 .None => "",
             }
             if path == "" { continue }
+            let full_path = join_route(gprefix.clone(), path.clone())
             let verb = verb_of(rule)
             let hi = arg_index(rule, "handler", 1)
             let handler: Option<(str, str)> = match arg_of(args.view_of(), hi) {
                 .Some(h) => handler_parts(h),
                 .None => .None,
             }
-            emit_route(mut f, fid, rule.clone(), verb, path, handler, x.l, imports, ns.clone(), decl, false, mut seen, mut used, mut st)?
+            emit_route(mut f, fid, rule.clone(), verb, full_path, handler, x.l, imports, ns.clone(), decl, false, mut seen, mut used, mut st)?
         }
     }
 }

@@ -52,6 +52,8 @@ priv struct Ids {
     string_content: u32
     escape_sequence: u32
     class_constant_access_expression: u32
+    anonymous_function: u32
+    arrow_function: u32
     f_name: u32
     f_body: u32
     f_type: u32
@@ -132,6 +134,8 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         string_content: p.kind_id("string_content")?,
         escape_sequence: p.kind_id("escape_sequence")?,
         class_constant_access_expression: p.kind_id("class_constant_access_expression")?,
+        anonymous_function: p.kind_id("anonymous_function")?,
+        arrow_function: p.kind_id("arrow_function")?,
         f_name: p.field_id("name")?,
         f_body: p.field_id("body")?,
         f_type: p.field_id("type")?,
@@ -731,8 +735,10 @@ priv fn emit_calls(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<
         let k = t.kind(n)
         if k == ids.member_call_expression || k == ids.nullsafe_member_call_expression {
             emit_member_call(ids, t, src, n, mut out)
+            if k == ids.member_call_expression { emit_group_call(ids, t, src, n, mut out) }
         } else if k == ids.scoped_call_expression {
             emit_scoped_call(ids, t, src, n, mut out)
+            emit_group_call(ids, t, src, n, mut out)
         } else if k == ids.function_call_expression {
             emit_function_call(ids, t, src, n, mut out)
         } else if k == ids.object_creation_expression {
