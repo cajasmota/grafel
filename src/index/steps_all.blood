@@ -93,13 +93,14 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
     }
     ptime("grammar packs", t_packs)
     // What the records and the stamps say is read for all languages before git is asked anything.
-    // Git is asked when another folder's record is read, when 50 or more sources have another stamp, or when a folder has no record.
+    // Git is asked for another folder's record, 50 moved sources, or a first record with 50 sources.
     let t_look = std.perf.now_ns()
     let at = nonneg_ns()
     let parts: Vec<Part> = []
     let moved: u64 = 0
     let elsewhere = false
     let any = false
+    let total_sources: u64 = 0
     for l in found {
         let lang = grafel.syntax.lang_name(l)
         let p = plan(lang, root, "$dir/$lang", o.no_calls)?
@@ -110,6 +111,7 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
         std.sys.Fs.make_dir_all("$dir/$lang")?
         let seen = grafel.facts.look(p, sources)
         moved += seen.moved
+        total_sources += sources.len()
         if seen.has { any = true }
         if seen.place == 1 { elsewhere = true }
         parts.push(Part { lang: lang.clone(), plan: move p, sources, seen: move seen, lock: "$dir/$lang" })
@@ -123,7 +125,7 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
         }
         m.bytes = grafel.metrics.run_bytes(root.clone(), names.view_of(), sized)
     }
-    let asked = elsewhere || !any || moved >= grafel.facts.MOVED_FROM
+    let asked = elsewhere || moved >= grafel.facts.MOVED_FROM || (!any && total_sources >= grafel.facts.MOVED_FROM)
     let t_ids = std.perf.now_ns()
     let gv = if asked { grafel.facts.git_view_for(root, found.clone(), nonneg_ns()) } else { grafel.facts.no_git() }
     t.ids = std.perf.now_ns() - t_ids
