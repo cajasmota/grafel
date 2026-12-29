@@ -1,0 +1,55 @@
+/// PHP expression encoding for receivers and assignments: V variable, T $this, M member call, P member access, F function call, K static call, N new.
+namespace grafel.extract.php
+
+pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    if n == NONE { return grafel.wire.op('?', []) }
+    let k = t.kind(n)
+    if k == ids.variable_name {
+        let v = variable_name(t, src, n)
+        if grafel.extract.common.bytes_eq(v.view_of(), b"this") { return grafel.wire.op('t', []) }
+        return grafel.wire.op('v', [v])
+    }
+    if k == ids.member_call_expression || k == ids.nullsafe_member_call_expression {
+        let obj = child_of_field(t, n, ids.f_object)
+        let name_node = child_of_field(t, n, ids.f_name)
+        if name_node == NONE { return grafel.wire.op('?', []) }
+        let base = expr_of(ids, t, src, obj)
+        let nm = names_text(t, src, name_node)
+        if nm.len() == 0 { return grafel.wire.op('?', []) }
+        let args = emit_args(ids, t, src, n)
+        return grafel.wire.op('M', [base, nm, args])
+    }
+    if k == ids.member_access_expression || k == ids.nullsafe_member_access_expression {
+        let obj = child_of_field(t, n, ids.f_object)
+        let name_node = child_of_field(t, n, ids.f_name)
+        if name_node == NONE { return grafel.wire.op('?', []) }
+        let base = expr_of(ids, t, src, obj)
+        let nm = names_text(t, src, name_node)
+        if nm.len() == 0 { return grafel.wire.op('?', []) }
+        return grafel.wire.op('P', [base, nm])
+    }
+    if k == ids.scoped_call_expression {
+        let scope = child_of_field(t, n, ids.f_scope)
+        let name_node = child_of_field(t, n, ids.f_name)
+        if scope == NONE || name_node == NONE { return grafel.wire.op('?', []) }
+        let raw = names_text(t, src, scope)
+        let nm = names_text(t, src, name_node)
+        if raw.len() == 0 || nm.len() == 0 { return grafel.wire.op('?', []) }
+        return grafel.wire.op('K', [raw, nm])
+    }
+    if k == ids.function_call_expression {
+        let fn_node = child_of_field(t, n, ids.f_function)
+        if fn_node == NONE { return grafel.wire.op('?', []) }
+        let raw = names_text(t, src, fn_node)
+        if raw.len() == 0 { return grafel.wire.op('?', []) }
+        return grafel.wire.op('F', [raw])
+    }
+    if k == ids.object_creation_expression {
+        let cls = new_class_node(ids, t, n)
+        if cls == NONE { return grafel.wire.op('?', []) }
+        let raw = names_text(t, src, cls)
+        if raw.len() == 0 { return grafel.wire.op('?', []) }
+        return grafel.wire.op('N', [raw])
+    }
+    grafel.wire.op('?', [])
+}

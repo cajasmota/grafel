@@ -12,6 +12,14 @@ LegacyPhotoModel -EXTENDS-> outside ext:CodeIgniter\Model  :3
 LegacyPhotoModel -MAPS_TO-> photos  :3
 MissingModel -EXTENDS-> outside ext:CodeIgniter\Model  :7
 MissingModel.php -IMPORTS-> outside ext:CodeIgniter\Model  :5
+Orders.deleteOrder -CALLS-> outside ?delete  :23
+Orders.deleteOrder -WRITES-> orders  :23
+Orders.index -READS-> orders  :8
+Orders.plain -CREATES-> outside ?stdClass  :36
+Orders.store -WRITES-> orders  :13
+Orders.typed -READS-> typed_orders  :27
+Orders.updateOrder -CALLS-> outside ?update  :18
+Orders.updateOrder -WRITES-> orders  :18
 PhotoModel -EXTENDS-> outside ext:CodeIgniter\Model  :5
 PhotoModel -MAPS_TO-> photos  :5
 Photos.create -IMPLEMENTS-> http:POST:/photos  :28
@@ -124,6 +132,22 @@ fact ItemController.delete return-type = void
 fact ItemController.index return-type = void
 fact ItemController.show return-type = void
 fact ItemController.update return-type = void
+fact Orders.deleteOrder calls left out = 2
+fact Orders.deleteOrder return-type = void
+fact Orders.index calls left out = 3
+fact Orders.index return-type = void
+fact Orders.lookup calls left out = 3
+fact Orders.lookup return-type = void
+fact Orders.plain calls left out = 2
+fact Orders.plain return-type = void
+fact Orders.store calls left out = 3
+fact Orders.store return-type = void
+fact Orders.typed calls left out = 2
+fact Orders.typed return-type = void
+fact Orders.unknown calls left out = 2
+fact Orders.unknown return-type = void
+fact Orders.updateOrder calls left out = 3
+fact Orders.updateOrder return-type = void
 fact Other.php calls left out = 2
 fact Photos.create return-type = void
 fact Photos.delete return-type = void
@@ -175,6 +199,7 @@ file Health.php  -:0  [App\Controllers]
 file ItemController.php  -:0  [App\Controllers]
 file LegacyPhotoModel.php  -:0
 file MissingModel.php  -:0  [App\Models]
+file Orders.php  -:0  [App\Controllers]
 file Other.php  -:0  [Config]
 file PhotoModel.php  -:0  [App\Models]
 file Photos.php  -:0  [App\Controllers]
@@ -192,6 +217,14 @@ function ItemController.delete  app/Controllers/ItemController.php:10
 function ItemController.index  app/Controllers/ItemController.php:6
 function ItemController.show  app/Controllers/ItemController.php:7
 function ItemController.update  app/Controllers/ItemController.php:9
+function Orders.deleteOrder  app/Controllers/Orders.php:21
+function Orders.index  app/Controllers/Orders.php:6
+function Orders.lookup  app/Controllers/Orders.php:30
+function Orders.plain  app/Controllers/Orders.php:35
+function Orders.store  app/Controllers/Orders.php:11
+function Orders.typed  app/Controllers/Orders.php:26  [\CodeIgniter\Database\BaseConnection]
+function Orders.unknown  app/Controllers/Orders.php:40
+function Orders.updateOrder  app/Controllers/Orders.php:16
 function Photos.create  app/Controllers/Photos.php:10
 function Photos.delete  app/Controllers/Photos.php:12
 function Photos.edit  app/Controllers/Photos.php:9
@@ -229,7 +262,9 @@ function Zebra.delete  app/Controllers/Api/Zebra.php:10
 function Zebra.index  app/Controllers/Api/Zebra.php:6
 function Zebra.show  app/Controllers/Api/Zebra.php:7
 function Zebra.update  app/Controllers/Api/Zebra.php:9
+table orders  -:8  [codeigniter-query-builder-reads]
 table photos  -:3  [codeigniter-model]
+table typed_orders  -:27  [codeigniter-query-builder-reads]
 table users  -:7  [codeigniter-model]
 type EmptyModel  app/Models/EmptyModel.php:7
 type Fake  app/Models/Fake.php:5
@@ -238,6 +273,7 @@ type Health  app/Controllers/Health.php:5
 type ItemController  app/Controllers/ItemController.php:5
 type LegacyPhotoModel  app/Models/LegacyPhotoModel.php:3
 type MissingModel  app/Models/MissingModel.php:7
+type Orders  app/Controllers/Orders.php:5
 type PhotoModel  app/Models/PhotoModel.php:5
 type Photos  app/Controllers/Photos.php:5
 type Posts  app/Controllers/Posts.php:5

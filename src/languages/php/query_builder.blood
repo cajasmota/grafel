@@ -1,0 +1,240 @@
+/// Query builder table calls from PHP rule and library tables.
+namespace grafel.resolve.php
+
+pub struct QueryCfg {
+    table_method: str,
+    table_arg: u64,
+    read_methods: Vec<str>,
+    read_rule: str,
+    write_methods: Vec<str>,
+    write_rule: str,
+    connection_types: Vec<str>,
+    conn_funcs: Map<str, str>,
+    conn_statics: Map<(str, str), str>,
+}
+
+pub struct QueryState {
+    cfg: QueryCfg,
+    tables: Map<str, u32>,
+}
+
+priv fn strip_bs(s: str) -> str {
+    if s.len() > 0 && s.byte(0) == '\\' { s[1..s.len()].clone() } else { s }
+}
+
+priv fn add_unique(mut xs: Vec<str>, s: str) {
+    if s != "" && !xs.contains(s.clone()) { xs.push(s.clone()) }
+}
+
+pub fn query_load() -> QueryState needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let table_method = ""
+    let table_arg: u64 = 0
+    let read_methods: Vec<str> = []
+    let read_rule = ""
+    let write_methods: Vec<str> = []
+    let write_rule = ""
+    let connection_types: Vec<str> = []
+    let conn_funcs: Map<str, str> = []
+    let conn_statics: Map<(str, str), str> = []
+    if std.sys.Fs.exists("rules/php")? {
+        let names: Vec<str> = []
+        for e in std.sys.Fs.list("rules/php")? {
+            if e.name != "library.json" && e.name.ends_with(".json") { names.push(e.name.clone()) }
+        }
+        names.sort_by { a, b => a.cmp(b) }
+        for name in names {
+            let rules = grafel.rules.parse_rules(name.clone(), std.sys.Fs.read("rules/php/$name")?)?
+            for r in rules {
+                if r.on != "call" { continue }
+                for em in r.emit {
+                    if em.fact == "query-builder-table" {
+                        if r.call_method != "" { table_method = r.call_method.clone() }
+                        for v in r.vars {
+                            if v.has_arg { table_arg = v.arg; break }
+                        }
+                    } else if em.fact == "query-builder-reads" {
+                        if r.call_method != "" { add_unique(mut read_methods, r.call_method.clone()) }
+                        for m in r.methods { add_unique(mut read_methods, m.clone()) }
+                        if r.id != "" { read_rule = r.id.clone() }
+                    } else if em.fact == "query-builder-writes" {
+                        if r.call_method != "" { add_unique(mut write_methods, r.call_method.clone()) }
+                        for m in r.methods { add_unique(mut write_methods, m.clone()) }
+                        if r.id != "" { write_rule = r.id.clone() }
+                    } else if em.fact == "query-builder-connection" {
+                        let typ = em.value.clone()
+                        add_unique(mut connection_types, typ.clone())
+                        if r.call_type == "" {
+                            if r.call_method != "" { conn_funcs.insert(r.call_method.clone(), typ.clone()) }
+                        } else {
+                            if r.call_method != "" {
+                                conn_statics.insert((strip_bs(r.call_type.clone()), r.call_method.clone()), typ.clone())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if table_method != "" && std.sys.Fs.exists("rules/php/library.json")? {
+        let lib = grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/php/library.json")?)?
+        let names: Vec<str> = []
+        for k in lib.keys_view() { names.push(k.clone()) }
+        names.sort_by { a, b => a.cmp(b) }
+        for i in 0..names.len() {
+            match lib.get_view(names[i].clone()) {
+                .Some(l) => {
+                    if l.methods.get_view(table_method.clone()).is_some() {
+                        add_unique(mut connection_types, names[i].clone())
+                    }
+                },
+                .None => {},
+            }
+        }
+        let changed = true
+        while changed {
+            changed = false
+            for i in 0..names.len() {
+                if connection_types.contains(names[i].clone()) { continue }
+                match lib.get_view(names[i].clone()) {
+                    .Some(l) => {
+                        for j in 0..l.extends.len() {
+                            if connection_types.contains(l.extends[j].clone()) {
+                                add_unique(mut connection_types, names[i].clone())
+                                changed = true
+                                break
+                            }
+                        }
+                    },
+                    .None => {},
+                }
+            }
+        }
+    }
+    let cfg = QueryCfg { table_method, table_arg, read_methods, read_rule, write_methods, write_rule,
+        connection_types, conn_funcs, conn_statics }
+    QueryState { cfg, tables: [] }
+}
+
+priv fn var_type(name: str, imports: Map<str, str>, ns: str, vars: [Local], pos: u32, cfg: QueryCfg, depth: u64) -> str
+    fails { grafel.wire.Corrupt } {
+    let found = false
+    let best: u64 = 0
+    let best_s: u32 = 0
+    for i in 0..vars.len() {
+        let v = vars[i]
+        if v.name == name && v.s <= pos && pos < v.e {
+            if !found || v.s >= best_s {
+                found = true
+                best = i
+                best_s = v.s
+            }
+        }
+    }
+    if !found { return "" }
+    let v = vars[best]
+    if v.typ != "" {
+        let t = clean_type(v.typ.clone())
+        if t == "" { return "" }
+        return resolve_name(t, imports, ns)
+    }
+    if v.expr.len() > 0 { return expr_type(v.expr.view_of(), imports, ns, vars, v.s, cfg, depth)? }
+    ""
+}
+
+priv fn expr_type(e: [u8], imports: Map<str, str>, ns: str, vars: [Local], pos: u32, cfg: QueryCfg, depth: u64) -> str
+    fails { grafel.wire.Corrupt } {
+    if depth > 8 || e.len() == 0 { return "" }
+    let tag = e[0]
+    let ps = grafel.wire.split(e)?
+    if tag == 'F' {
+        if ps.len() < 1 { return "" }
+        let raw = text(e[ps.at(0).from..ps.at(0).to].to_vec())
+        let simple = tail_of(raw)
+        return cfg.conn_funcs.get_cloned(simple) ?? ""
+    }
+    if tag == 'K' {
+        if ps.len() < 2 { return "" }
+        let raw_scope = text(e[ps.at(0).from..ps.at(0).to].to_vec())
+        let method = text(e[ps.at(1).from..ps.at(1).to].to_vec())
+        let full = resolve_name(raw_scope, imports, ns)
+        return cfg.conn_statics.get_cloned((strip_bs(full), method)) ?? ""
+    }
+    if tag == 'v' {
+        if ps.len() < 1 { return "" }
+        let name = text(e[ps.at(0).from..ps.at(0).to].to_vec())
+        return var_type(name, imports, ns, vars, pos, cfg, depth + 1)?
+    }
+    if tag == 'N' {
+        if ps.len() < 1 { return "" }
+        let raw = text(e[ps.at(0).from..ps.at(0).to].to_vec())
+        return resolve_name(raw, imports, ns)
+    }
+    ""
+}
+
+priv fn table_node(mut f: grafel.lean.Facts, mut q: QueryState, table: str, rule: str, line: u32) -> u32
+    fails { grafel.emit.BadEmit } {
+    match q.tables.get_cloned(table.clone()) {
+        .Some(t) => t,
+        .None => {
+            let name = grafel.lean.Facts.str(mut f, table.clone())
+            let rid = grafel.lean.Facts.str(mut f, rule)
+            let t = grafel.lean.Facts.node(mut f, 9, 0, grafel.lean.NONE_NODE, grafel.lean.NONE_NODE, name, rid, line, 0)
+            q.tables.insert(table.clone(), t)
+            t
+        },
+    }
+}
+
+pub fn query_call(mut f: grafel.lean.Facts, mut q: QueryState, x: grafel.wire.Row, from: u32,
+    imports: Map<str, str>, ns: str, vars: [Local], mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if q.cfg.table_method == "" { return }
+    let called = text(x.a.clone())
+    let write = grafel.text.in_list(q.cfg.write_methods, called.clone())
+    let read = grafel.text.in_list(q.cfg.read_methods, called.clone())
+    if !read && !write { return }
+    if x.b.len() == 0 || x.b[0] != 'c' { return }
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 1 { return }
+    let r0 = p.at(0)
+    let mut_cur = x.b[r0.from..r0.to].to_vec()
+    let calls_rev: Vec<(str, Vec<u8>)> = []
+    let done = false
+    while !done {
+        if mut_cur.len() == 0 || mut_cur[0] != 'M' {
+            done = true
+            break
+        }
+        let mp = grafel.wire.split(mut_cur)?
+        if mp.len() < 3 {
+            done = true
+            break
+        }
+        let m0 = mp.at(0)
+        let m1 = mp.at(1)
+        let m2 = mp.at(2)
+        let nm = text(mut_cur[m1.from..m1.to].to_vec())
+        let args = mut_cur[m2.from..m2.to].to_vec()
+        calls_rev.push((nm, args))
+        mut_cur = mut_cur[m0.from..m0.to].to_vec()
+    }
+    if calls_rev.len() == 0 { return }
+    let ti = calls_rev.len() - 1
+    if calls_rev[ti].0 != q.cfg.table_method { return }
+    let typ = expr_type(mut_cur.view_of(), imports, ns, vars, x.s, q.cfg, 0)?
+    if !grafel.text.in_list(q.cfg.connection_types, typ) { return }
+    let args = read_args(calls_rev[ti].1.view_of())?
+    if q.cfg.table_arg >= args.len() { return }
+    let arg = args[q.cfg.table_arg]
+    if arg.tag != 'S' { return }
+    let table = grafel.linkrules.table_plain(arg.text.trim().clone())
+    if table == "" { return }
+    let rule_id = if write { q.cfg.write_rule.clone() } else { q.cfg.read_rule.clone() }
+    if rule_id == "" { return }
+    let target = table_node(mut f, mut q, table.clone(), rule_id.clone(), x.l)?
+    let bound = grafel.lean.Facts.rule(mut f, rule_id.clone())?
+    let lk: u8 = if write { 15 } else { 14 }
+    grafel.lean.Facts.link(mut f, from, lk, bound, target.to_u64() * 2, x.l)
+    grafel.linkrules.hit_rule(mut counts, rule_id.clone())
+}
