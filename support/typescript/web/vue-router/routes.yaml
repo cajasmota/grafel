@@ -1,0 +1,15 @@
+output: vue-router.routes
+package: vue-router
+keys:
+  path: path
+  name: name
+  component: component
+  children: children
+  params: braces
+lazy: [component]
+navigation:
+  functions: [useRouter]
+  methods: [push, replace]
+  tags: [RouterLink, router-link]
+  attribute: to
+  key: path

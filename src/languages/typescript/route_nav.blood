@@ -2,7 +2,8 @@
 namespace grafel.resolve.typescript
 
 /// One call or tag that opens an address, before the route nodes of all files are known.
-pub struct NavReq { fi: u32, from: u32, line: u32, pattern: str, table: u32 }
+pub struct NavReq { fi: u32, from: u32, line: u32, pattern: str, table: u32, by_name: bool, unresolved: bool }
+priv struct NavTarget { pattern: str, by_name: bool }
 
 priv struct NavEnt { name: str, rule: str, id: u32 }
 
@@ -254,18 +255,54 @@ priv fn nav_array_address(mut r: R, e: [u8], pos: u32, t: grafel.linkrules.Route
     nav_normalize(raw)
 }
 
-priv fn nav_address_expr(mut r: R, e: [u8], pos: u32, t: grafel.linkrules.RouteTable) -> Option<str> fails { grafel.wire.Corrupt } {
+priv fn nav_name_value(mut r: R, e: [u8], pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    match route_const_string(mut r, r.fi, e, pos, 1)? {
+        .Some(v) => if v != "" && !nav_has_mark(v.clone()) { .Some(v) } else { .None },
+        .None => .None,
+    }
+}
+
+priv fn nav_expr_target(mut r: R, e: [u8], pos: u32, t: grafel.linkrules.RouteTable) -> Option<NavTarget> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
     if e[0] == 'o' {
         let .Some(obj) = route_obj_of(e, 0, pos)? else { return .None }
-        let .Some(v) = route_field(obj.fields, t.navigation.key.clone()) else { return .None }
-        return nav_address_expr(mut r, v.view_of(), pos, t)?
+        if t.navigation.key != "" {
+            match route_field(obj.fields, t.navigation.key.clone()) {
+                .Some(v) => {
+                    match nav_expr_target(mut r, v.view_of(), pos, t)? {
+                        .Some(nt) => { if !nt.by_name { return .Some(nt) } },
+                        .None => {}
+                    }
+                    return .None
+                },
+                .None => {}
+            }
+        }
+        if t.name_key != "" {
+            match route_field(obj.fields, t.name_key.clone()) {
+                .Some(v) => {
+                    match nav_name_value(mut r, v.view_of(), pos)? {
+                        .Some(nm) => return .Some(NavTarget { pattern: nm, by_name: true }),
+                        .None => return .None,
+                    }
+                },
+                .None => {}
+            }
+        }
+        return .None
     }
     if e[0] == '[' {
-        return nav_array_address(mut r, e, pos, t)?
+        return match nav_array_address(mut r, e, pos, t)? {
+            .Some(p) => .Some(NavTarget { pattern: p, by_name: false }),
+            .None => .None,
+        }
     }
     match nav_text(mut r, e, pos, 0)? {
-        .Some(text) => nav_normalize(text),
+        .Some(text) => match nav_normalize(text) {
+            .Some(p) => .Some(NavTarget { pattern: p, by_name: false }),
+            .None => .None,
+        },
         .None => .None,
     }
 }
@@ -288,7 +325,7 @@ priv fn nav_relative_to(mut r: R, e: [u8], pos: u32) -> bool fails { grafel.wire
     }
 }
 
-priv fn nav_call_address(mut r: R, ce: [u8], pos: u32, t: grafel.linkrules.RouteTable) -> Option<str> fails { grafel.wire.Corrupt } {
+priv fn nav_call_target(mut r: R, ce: [u8], pos: u32, t: grafel.linkrules.RouteTable) -> Option<NavTarget> fails { grafel.wire.Corrupt } {
     let p = grafel.wire.split(ce)?
     if p.len() < 3 { return .None }
     for i in 3..p.len() {
@@ -296,7 +333,7 @@ priv fn nav_call_address(mut r: R, ce: [u8], pos: u32, t: grafel.linkrules.Route
         if nav_relative_to(mut r, ce[s.from..s.to], pos)? { return .None }
     }
     let av = p.at(2)
-    nav_address_expr(mut r, ce[av.from..av.to], pos, t)?
+    nav_expr_target(mut r, ce[av.from..av.to], pos, t)?
 }
 
 priv fn nav_tag_origin(mut r: R, tag_expr: [u8], t: grafel.linkrules.RouteTable) -> Option<str> fails { grafel.wire.Corrupt } {
@@ -335,9 +372,11 @@ pub fn route_nav_row(mut r: R, tables: [grafel.linkrules.RouteTable], x: grafel.
         if !is_jsx {
             let ce = call_expr_of(x.b)?
             if ce.len() > 0 && ce[0] == 'c' && nav_call_trigger(mut r, ce, x.s, t)? {
-                match nav_call_address(mut r, ce, x.s, t)? {
-                    .Some(pat) => out.push(NavReq { fi: r.fi, from, line: x.l, pattern: pat, table: ti.to_u32() }),
-                    .None => {}
+                match nav_call_target(mut r, ce, x.s, t)? {
+                    .Some(nt) => out.push(NavReq { fi: r.fi, from, line: x.l, pattern: nt.pattern, table: ti.to_u32(),
+                        by_name: nt.by_name, unresolved: false }),
+                    .None => out.push(NavReq { fi: r.fi, from, line: x.l, pattern: "", table: ti.to_u32(),
+                        by_name: false, unresolved: true }),
                 }
             }
         }
@@ -348,9 +387,11 @@ pub fn route_nav_row(mut r: R, tables: [grafel.linkrules.RouteTable], x: grafel.
                         .Some(_) => {
                             match route_field(js.fields, t.navigation.attribute.clone()) {
                                 .Some(av) => {
-                                    match nav_address_expr(mut r, av.view_of(), js.pos, t)? {
-                                        .Some(pat) => out.push(NavReq { fi: r.fi, from, line: js.line, pattern: pat, table: ti.to_u32() }),
-                                        .None => {}
+                                    match nav_expr_target(mut r, av.view_of(), js.pos, t)? {
+                                        .Some(nt) => out.push(NavReq { fi: r.fi, from, line: js.line, pattern: nt.pattern,
+                                            table: ti.to_u32(), by_name: nt.by_name, unresolved: false }),
+                                        .None => out.push(NavReq { fi: r.fi, from, line: js.line, pattern: "",
+                                            table: ti.to_u32(), by_name: false, unresolved: true }),
                                     }
                                 }
                                 .None => {}
@@ -415,11 +456,17 @@ priv fn nav_rule_allowed(t: grafel.linkrules.RouteTable, rule: str) -> bool {
     false
 }
 
-/// Links with CALLS each request to the best route node of its address, at the line of the call.
+priv fn nav_count_errors(t: grafel.linkrules.RouteTable) -> bool {
+    t.name_key != ""
+}
+
+/// Links with CALLS each request to the best route node of its address or name, at the line of the call.
 pub fn route_nav_links(mut outs: Vec<grafel.linkout.LOut>, ent_nodes: Vec<Vec<u32>>, navs: [NavReq],
-    tables: [grafel.linkrules.RouteTable]) -> u64
+    tables: [grafel.linkrules.RouteTable], names: Map<(str, str), RouteName>) -> (u64, u64)
 {
-    if navs.len() == 0 { return 0 }
+    let linked: u64 = 0
+    let unresolved: u64 = 0
+    if navs.len() == 0 { return (linked, unresolved) }
     let routes: Vec<NavEnt> = []
     for fi in 0..outs.len() {
         for j in 0..outs[fi].ents.len() {
@@ -429,10 +476,36 @@ pub fn route_nav_links(mut outs: Vec<grafel.linkout.LOut>, ent_nodes: Vec<Vec<u3
             }
         }
     }
-    let linked: u64 = 0
     for ni in 0..navs.len() {
         let nv = navs[ni]
         let t = tables[nv.table.to_u64()]
+        if nv.unresolved {
+            if nav_count_errors(t) { unresolved += 1 }
+            continue
+        }
+        if nv.by_name {
+            let key = (t.rule.clone(), nv.pattern.clone())
+            match names.get_view(key) {
+                .Some(e) => {
+                    if e.count != 1 {
+                        if nav_count_errors(t) { unresolved += 1 }
+                        continue
+                    }
+                    let efi = e.fi.to_u64()
+                    let eidx = e.idx.to_u64()
+                    if efi < outs.len() && eidx < outs[efi].ents.len() && eidx < ent_nodes[efi].len()
+                        && outs[efi].ents[eidx].kind == 6 {
+                        let fi = nv.fi.to_u64()
+                        if fi < outs.len() {
+                            outs[fi].links.push(grafel.linkout.LLink { from: nv.from, to: ent_nodes[efi][eidx], line: nv.line, kind: 1, bound: 2, text: grafel.linkout.NODE_NONE })
+                            linked += 1
+                        }
+                    } else if nav_count_errors(t) { unresolved += 1 }
+                },
+                .None => { if nav_count_errors(t) { unresolved += 1 } },
+            }
+            continue
+        }
         let best: u32 = grafel.linkout.NODE_NONE
         let best_name = ""
         let best_score: i64 = -1
@@ -461,7 +534,7 @@ pub fn route_nav_links(mut outs: Vec<grafel.linkout.LOut>, ent_nodes: Vec<Vec<u3
                 outs[fi].links.push(grafel.linkout.LLink { from: nv.from, to: best, line: nv.line, kind: 1, bound: 2, text: grafel.linkout.NODE_NONE })
                 linked += 1
             }
-        }
+        } else if nav_count_errors(t) { unresolved += 1 }
     }
-    linked
+    (linked, unresolved)
 }

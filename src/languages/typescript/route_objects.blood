@@ -7,12 +7,15 @@ struct JsxObj { tag: Vec<u8>, fields: Vec<(str, Vec<u8>)>, children: Vec<u8>, li
 @derive(Copy)
 priv struct RouteOut { base: u32, by_file: bool, discover: bool }
 
+pub struct RouteName { pub rule: str, pub fi: u32, pub idx: u32, pub count: u32 }
+
 priv struct RouteWalk {
     outs: Vec<grafel.linkout.LOut>,
     covered: Map<u32, bool>,
     out: RouteOut,
     /// Files that may define lazy routes: the word for a path occurs in one of their expressions.
-    lazy: Vec<u32>
+    lazy: Vec<u32>,
+    names: Map<(str, str), RouteName>
 }
 
 priv fn route_file_path(r: R, file: u32) -> str {
@@ -266,6 +269,50 @@ priv fn route_components(mut r: R, pl: Plan, e: [u8], pos: u32, mut out: Vec<u32
     }
 }
 
+priv fn route_param_char(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '-'
+}
+
+/// Rewrites `:name(regex)?` path parts as `{name}`.
+priv fn route_braces(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < raw.len() {
+        let c = raw.byte(i)
+        if c != ':' { out.push_byte(c); i += 1; continue }
+        let j = i + 1
+        while j < raw.len() && route_param_char(raw.byte(j)) { j += 1 }
+        if j == i + 1 { out.push_byte(c); i += 1; continue }
+        let name = raw[i + 1..j].clone()
+        if j < raw.len() && raw.byte(j) == '(' {
+            let depth: u64 = 1
+            j += 1
+            while j < raw.len() && depth > 0 {
+                let d = raw.byte(j)
+                if d == '\\' { j += 2; continue }
+                if d == '(' { depth += 1 } else if d == ')' { depth -= 1 }
+                j += 1
+            }
+        }
+        while j < raw.len() {
+            let d = raw.byte(j)
+            if d == '?' || d == '*' || d == '+' { j += 1 } else { break }
+        }
+        out.push_str("{$name}")
+        i = j
+    }
+    out.into_str_lossy()
+}
+
+priv fn route_name_add(mut walk: RouteWalk, t: grafel.linkrules.RouteTable, name: str, fi: u32, idx: u32) {
+    let key = (t.rule.clone(), name.clone())
+    if walk.names.contains(key.clone()) {
+        let _ = walk.names.modify(key, { e => e.count += 1 })
+    } else {
+        walk.names.insert(key, RouteName { rule: t.rule.clone(), fi, idx, count: 1 })
+    }
+}
+
 priv fn route_trim_slash(s: str) -> str {
     let x = s.clone()
     while x.len() > 1 && x.ends_with("/") { x = x[0..x.len() - 1].clone() }
@@ -299,6 +346,14 @@ priv fn route_lazy_field(fields: [(str, Vec<u8>)], t: grafel.linkrules.RouteTabl
     .None
 }
 
+priv fn route_lazy_is_component(t: grafel.linkrules.RouteTable) -> bool {
+    if t.component_key == "" { return false }
+    for i in 0..t.lazy.len() {
+        if t.lazy[i] == t.component_key { return true }
+    }
+    false
+}
+
 priv fn route_object_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable, file: u32, depth: u32,
     fields: Vec<(str, Vec<u8>)>, line: u32, pos: u32, parent: str,
     mut walk: RouteWalk, in_module: bool, mut seen: Map<(u32, str, u32, u32), bool>, mut mods: Map<u32, bool>, mut st: Stats)
@@ -313,6 +368,8 @@ priv fn route_object_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.Route
     if !has_comp && ch is .None && lk is .None { return }
     let raw = ""
     let pf = route_field(fields.view_of(), t.path_key)
+    let idxf: Option<Vec<u8>> = if t.index_key != "" { route_field(fields.view_of(), t.index_key.clone()) } else { .None }
+    if pf is .None && ch is .None && idxf is .None { return }
     if pf is .Some(pe) {
         if pe.len() == 0 || (pe.len() == 1 && pe[0] == '?') {
             st.unresolved += 1
@@ -323,15 +380,30 @@ priv fn route_object_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.Route
             .None => return,
         }
     }
+    if t.param_style == "braces" { raw = route_braces(raw.clone()) }
     let wildcard = raw == "**" || raw == "*"
     let addr = route_join(parent.clone(), raw)
+    let rname = ""
+    if t.name_key != "" {
+        match route_field(fields.view_of(), t.name_key.clone()) {
+            .Some(ne) => {
+                if ne.len() > 0 && !(ne.len() == 1 && ne[0] == '?') {
+                    match route_const_string(mut r, file, ne.view_of(), pos, depth + 1)? {
+                        .Some(nm) => rname = nm,
+                        .None => {}
+                    }
+                }
+            },
+            .None => {}
+        }
+    }
     let here = route_file_path(r, file)
     let comps: Vec<u32> = []
     if ce is .Some(x) { route_components(mut r, pl, x.view_of(), pos, mut comps)? }
     if cc is .Some(x) { route_components(mut r, pl, x.view_of(), pos, mut comps)? }
     let lazy_route = false
     if lk is .Some(x) {
-        let target = route_lazy_target(mut r, file, x.view_of(), pos, depth + 1, t)?
+        let target = route_lazy_target(mut r, pl, file, x.view_of(), pos, depth + 1, t)?
         if target is .Some(lt) {
             if lt.module {
                 if !wildcard {
@@ -339,7 +411,8 @@ priv fn route_object_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.Route
                         mut walk, mut seen, mut mods, mut st)?
                 }
             } else {
-                route_add_comp(mut comps, pl.typ[lt.tid.to_u64()])
+                if route_lazy_is_component(t) { comps.truncate(0) }
+                route_add_comp(mut comps, lt.node)
             }
         } else if !wildcard {
             lazy_route = true
@@ -354,6 +427,7 @@ priv fn route_object_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.Route
         if fresh.len() > 0 {
             let idx = walk.outs[target].ents.len().to_u32()
             walk.outs[target].ents.push(grafel.linkout.LEnt { kind: 6, shared: false, name: addr.clone(), rule: t.rule.clone(), line })
+            if rname != "" { route_name_add(mut walk, t, rname.clone(), target.to_u32(), idx) }
             let pending = grafel.linkout.PENDING + idx
             for c in fresh {
                 seen.insert((file, addr.clone(), c, line), true)
@@ -366,7 +440,9 @@ priv fn route_object_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.Route
         let key = (file, addr.clone(), zc, line)
         if !seen.contains(key.clone()) {
             seen.insert(key, true)
+            let idx = walk.outs[target].ents.len().to_u32()
             walk.outs[target].ents.push(grafel.linkout.LEnt { kind: 6, shared: false, name: addr.clone(), rule: t.rule.clone(), line })
+            if rname != "" { route_name_add(mut walk, t, rname.clone(), target.to_u32(), idx) }
             grafel.linkrules.hit_rule(mut st.rules, t.rule.clone())
         }
     }
@@ -538,6 +614,7 @@ pub fn route_object_links(mut r: R, pl: Plan, tables: [grafel.linkrules.RouteTab
     needs { std.sys.Fs } fails { grafel.wire.Corrupt }
 {
     let fi = r.fi
+    if grafel.files.is_test(path.clone()) { return }
     for ti in 0..tables.len() {
         let t = tables[ti]
         if t.path_key == "" { continue }

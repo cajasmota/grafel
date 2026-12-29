@@ -2,11 +2,11 @@
 namespace grafel.resolve.typescript
 
 /// One navigation attribute of one page: its attribute name, normalized address and line.
-pub struct PageRow { pub attr: str, pub value: str, pub line: u32 }
+pub struct PageRow { pub attr: str, pub value: str, pub line: u32, pub tag: str, pub bound: bool }
 
 struct PageKept { stamp: grafel.facts.Stamp, rows: Vec<PageRow> }
 
-const PAGES_MARKS_FORM: u8 = 1
+const PAGES_MARKS_FORM: u8 = 2
 
 /// Whether this language's facts have pages beside them.
 pub fn has_pages_kind(l: grafel.syntax.Lang) -> bool { l == .TypeScript }
@@ -14,21 +14,22 @@ pub fn has_pages_kind(l: grafel.syntax.Lang) -> bool { l == .TypeScript }
 /// Whether this language's name has pages beside its facts.
 pub fn has_pages_lang(lang: str) -> bool { lang == "typescript" }
 
-/// The pages of the run: names ending in .html or .htm, sorted by path.
+/// The pages of the run: names ending in .html, .htm or .vue, sorted by path.
 pub fn pages_of(names: [str]) -> Vec<str> {
     let out: Vec<str> = []
     for n in names {
-        if n.ends_with(".html") || n.ends_with(".htm") { out.push(n.clone()) }
+        if n.ends_with(".html") || n.ends_with(".htm") || n.ends_with(".vue") { out.push(n.clone()) }
     }
     out.sort_by { a, b => a.cmp(b) }
     out
 }
 
-/// The navigation attributes that the route tables name for templates.
-fn nav_attrs(tables: [grafel.linkrules.RouteTable]) -> Vec<str> {
+/// The navigation attributes that the route tables name for templates, for files with or without tag names.
+fn nav_attrs(tables: [grafel.linkrules.RouteTable], tagged: bool) -> Vec<str> {
     let out: Vec<str> = []
     for t in tables {
-        if t.path_key == "" || t.navigation.attribute == "" || t.navigation.tags.len() > 0 { continue }
+        if t.path_key == "" || t.navigation.attribute == "" { continue }
+        if tagged != (t.navigation.tags.len() > 0) { continue }
         let attr = t.navigation.attribute.clone()
         if !out.contains(attr.clone()) { out.push(attr) }
     }
@@ -46,13 +47,13 @@ fn page_rows(root: str, path: str, attrs: [str]) -> Vec<PageRow> needs { std.sys
     let .Some(tp) = tree else { return [] }
     let out: Vec<PageRow> = []
     for attr in attrs {
-        let found: Vec<(str, u32)> = []
+        let found: Vec<(str, u32, str, bool)> = []
         route_tpl_walk(tp.clone(), 0, attr.clone(), mut found)
         for i in 0..found.len() {
-            out.push(PageRow { attr: attr.clone(), value: found[i].0.clone(), line: found[i].1 })
+            out.push(PageRow { attr: attr.clone(), value: found[i].0.clone(), line: found[i].1, tag: found[i].2.clone(), bound: found[i].3 })
         }
     }
-    out.sort_by { a, b => a.attr.cmp(b.attr).then(a.value.cmp(b.value)).then(a.line.cmp(b.line)) }
+    out.sort_by { a, b => a.attr.cmp(b.attr).then(a.value.cmp(b.value)).then(a.line.cmp(b.line)).then(a.tag.cmp(b.tag)) }
     out
 }
 
@@ -83,7 +84,10 @@ fn load_marks(dir: str, sum: [u8; 32], attrs: str) -> Map<str, PageKept> needs {
                 let attr = grafel.wire.get_text(b, mut at)?
                 let value = grafel.wire.get_text(b, mut at)?
                 let line = grafel.wire.get_uvarint(b, mut at)?.to_u32()
-                rows.push(PageRow { attr, value, line })
+                let tag = grafel.wire.get_text(b, mut at)?
+                let bound = b[at] != 0
+                at += 1
+                rows.push(PageRow { attr, value, line, tag, bound })
             }
             out.insert(path, PageKept { stamp, rows })
         }
@@ -99,12 +103,15 @@ fn load_marks(dir: str, sum: [u8; 32], attrs: str) -> Map<str, PageKept> needs {
 pub fn pages_write(root: str, dir: str, names: [str]) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
     let pages = pages_of(names)
     let attrs: Vec<str> = []
+    let tagged: Vec<str> = []
     if pages.len() > 0 {
         let tables = grafel.linkrules.read_route_tables("rules/typescript")?
-        attrs = nav_attrs(tables.view_of())
+        attrs = nav_attrs(tables.view_of(), false)
+        tagged = nav_attrs(tables.view_of(), true)
     }
-    let old: Map<str, PageKept> = if pages.len() > 0 && attrs.len() > 0 {
-        load_marks(dir.clone(), current_sum(dir.clone())?, std.text.join(attrs.clone(), " "))
+    let marks_key = "${std.text.join(attrs.clone(), " ")}|${std.text.join(tagged.clone(), " ")}"
+    let old: Map<str, PageKept> = if pages.len() > 0 && (attrs.len() > 0 || tagged.len() > 0) {
+        load_marks(dir.clone(), current_sum(dir.clone())?, marks_key)
     } else {
         []
     }
@@ -113,19 +120,22 @@ pub fn pages_write(root: str, dir: str, names: [str]) -> bool needs { std.sys.Cl
     for page in pages.clone() {
         let stamp = grafel.facts.stamp_at("$root/$page")?
         let .Some(st) = stamp else { continue }
+        let want: Vec<str> = if page.ends_with(".vue") { tagged.clone() } else { attrs.clone() }
         let rows: Vec<PageRow> = match old.get_view(page.clone()) {
             .Some(k) => if grafel.facts.same_stamp(k.stamp, st) {
                 k.rows.clone()
-            } else if attrs.len() > 0 {
-                page_rows(root.clone(), page.clone(), attrs.view_of())
+            } else if want.len() > 0 {
+                page_rows(root.clone(), page.clone(), want.view_of())
             } else { [] },
-            .None => if attrs.len() > 0 { page_rows(root.clone(), page.clone(), attrs.view_of()) } else { [] },
+            .None => if want.len() > 0 { page_rows(root.clone(), page.clone(), want.view_of()) } else { [] },
         }
         for r in rows.view_of() {
             grafel.wire.put_str(mut out, std.bytes.of_str(page.clone()))
             grafel.wire.put_str(mut out, std.bytes.of_str(r.attr.clone()))
             grafel.wire.put_str(mut out, std.bytes.of_str(r.value.clone()))
             grafel.wire.put_uvarint(mut out, r.line.to_u64())
+            grafel.wire.put_str(mut out, std.bytes.of_str(r.tag.clone()))
+            out.push_byte(if r.bound { 1 } else { 0 })
         }
         kept.insert(page.clone(), PageKept { stamp: st, rows: move rows })
     }
@@ -147,6 +157,8 @@ pub fn pages_write(root: str, dir: str, names: [str]) -> bool needs { std.sys.Cl
                     grafel.wire.put_str(mut rec, std.bytes.of_str(r.attr.clone()))
                     grafel.wire.put_str(mut rec, std.bytes.of_str(r.value.clone()))
                     grafel.wire.put_uvarint(mut rec, r.line.to_u64())
+                    grafel.wire.put_str(mut rec, std.bytes.of_str(r.tag.clone()))
+                    rec.push_byte(if r.bound { 1 } else { 0 })
                 }
             },
             .None => {},
@@ -170,7 +182,10 @@ pub fn pages_load(dir: str) -> Map<str, Vec<PageRow>> needs { std.sys.Fs } fails
         let attr = grafel.wire.get_text(b, mut at)?
         let value = grafel.wire.get_text(b, mut at)?
         let line = grafel.wire.get_uvarint(b, mut at)?.to_u32()
-        let row = PageRow { attr, value, line }
+        let tag = grafel.wire.get_text(b, mut at)?
+        let bound = b[at] != 0
+        at += 1
+        let row = PageRow { attr, value, line, tag, bound }
         if !out.modify(path.clone(), { v => v.push(row.clone()) }) { out.insert(path, [row]) }
     }
     out

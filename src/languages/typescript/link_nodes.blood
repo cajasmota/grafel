@@ -220,7 +220,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
     let walk = RouteWalk {
-        outs: [], covered: [], lazy: [],
+        outs: [], covered: [], lazy: [], names: [],
         out: RouteOut { base: 0, by_file: false, discover: false },
     }
     for fi in 0..r.p.files.len() {
@@ -237,9 +237,11 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     if litdeps.len() > 0 { remap(mut r, dir)? }
     literal_call_links(mut r, p, lit.view_of(), mut litdeps, mut rows, mut spare, mut walk, mut st)?
     route_lazy_links(mut r, p, route_tables, mut route_cache, mut walk, mut st)?
+    let route_names = walk.names
     let outs = walk.outs
     let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)
-    let _ = route_nav_links(mut outs, ent_nodes, navs, route_tables)
+    let (_, nav_unresolved) = route_nav_links(mut outs, ent_nodes, navs, route_tables, route_names)
+    st.unresolved += nav_unresolved
     let empty = grafel.lean.Facts.str(mut f, "")
     let fields_seen: Map<u64, bool> = []
     let fields: Map<u64, bool> = []

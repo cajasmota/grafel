@@ -1,0 +1,57 @@
+/ -ROUTES_TO-> HomePage  :4
+/dup-a -ROUTES_TO-> HomePage  :18
+/dup-b -ROUTES_TO-> Standalone  :23
+/orders/{id} -ROUTES_TO-> OrderPage  :9
+/orders/{id}/items -ROUTES_TO-> OrderItems  :14
+/standalone -ROUTES_TO-> Standalone  :15
+/{pathMatch} -ROUTES_TO-> NotFound  :28
+NavBar -CALLS-> /  :8
+NavBar -CALLS-> /orders/{id}  :7
+fact openByName calls left out = 1
+fact openByPath calls left out = 1
+fact openByVariable calls left out = 1
+fact openDuplicate calls left out = 1
+fact openForeign calls left out = 1
+field HomePage.vue.name: -  :0
+field NavBar.vue.title: -  :0
+field NotFound.vue.name: -  :0
+field OrderItems.vue.name: -  :0
+field OrderPage.vue.name: -  :0
+field Standalone.vue.name: -  :0
+field routes.ts.routes: -  :0
+file HomePage.vue  -:0
+file NavBar.vue  -:0
+file NotFound.vue  -:0
+file OrderItems.vue  -:0
+file OrderPage.vue  -:0
+file Standalone.vue  -:0
+file index.ts  -:0
+file routes.ts  -:0
+function HomePage  src/views/HomePage.vue:1
+function NavBar  src/components/NavBar.vue:1
+function NotFound  src/views/NotFound.vue:1
+function OrderItems  src/views/OrderItems.vue:1
+function OrderPage  src/views/OrderPage.vue:1
+function Standalone  src/views/Standalone.vue:1
+function openByName  src/router/index.ts:4
+function openByPath  src/router/index.ts:9
+function openByVariable  src/router/index.ts:14
+function openDuplicate  src/router/index.ts:19
+function openForeign  src/router/index.ts:24
+index.ts -IMPORTS-> outside ext:other-router  :1
+index.ts -IMPORTS-> outside ext:vue-router  :1
+openByName -CALLS-> /orders/{id}  :6
+openByName -CALLS-> outside ext:vue-router.useRouter.useRouter  :5
+openByPath -CALLS-> /orders/{id}  :11
+openByPath -CALLS-> outside ext:vue-router.useRouter.useRouter  :10
+openByVariable -CALLS-> outside ext:vue-router.useRouter.useRouter  :15
+openDuplicate -CALLS-> outside ext:vue-router.useRouter.useRouter  :20
+openForeign -CALLS-> outside ext:other-router.useRouter.foreignRouter  :25
+route /  src/router/routes.ts:4  [vue-router]
+route /dup-a  src/router/routes.ts:18  [vue-router]
+route /dup-b  src/router/routes.ts:23  [vue-router]
+route /orders/{id}  src/router/routes.ts:9  [vue-router]
+route /orders/{id}/items  src/router/routes.ts:14  [vue-router]
+route /standalone  src/router/routes.ts:15  [vue-router]
+route /{pathMatch}  src/router/routes.ts:28  [vue-router]
+routes.ts -IMPORTS-> outside ext:vue-router  :1

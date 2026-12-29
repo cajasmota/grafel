@@ -1,7 +1,7 @@
 /// Lazy route targets: loadChildren and loadComponent, and the routes of the modules they reach.
 namespace grafel.resolve.typescript
 
-struct LazyTarget { file: u32, tid: u32, module: bool }
+struct LazyTarget { file: u32, tid: u32, module: bool, node: u32 }
 
 priv fn route_rows_of(mut r: R, file: u32) -> Vec<grafel.wire.Row> fails { grafel.wire.Corrupt } {
     if file >= r.p.files.len().to_u32() { return [] }
@@ -163,7 +163,7 @@ priv fn route_lazy_expr(mut r: R, file: u32, e: [u8], pos: u32, d: u32) -> Optio
     .None
 }
 
-priv fn route_lazy_target(mut r: R, file: u32, e: [u8], pos: u32, d: u32, t: grafel.linkrules.RouteTable) -> Option<LazyTarget>
+priv fn route_lazy_target(mut r: R, pl: Plan, file: u32, e: [u8], pos: u32, d: u32, t: grafel.linkrules.RouteTable) -> Option<LazyTarget>
     fails { grafel.wire.Corrupt }
 {
     let .Some(tg) = route_lazy_expr(mut r, file, e, pos, d + 1)? else { return .None }
@@ -171,10 +171,19 @@ priv fn route_lazy_target(mut r: R, file: u32, e: [u8], pos: u32, d: u32, t: gra
     let .Some(h) = export_of(r, mf, sym, 0) else { return .None }
     let tf = h.0
     let tn = h.1.clone()
-    let tid = kid(r, mod_of(r, tf), tn)
-    if tid == grafel.types.NONE { return .None }
-    let module = route_is_module(mut r, tf, tid, t)?
-    .Some(LazyTarget { file: tf, tid, module })
+    let mo = mod_of(r, tf)
+    let tid = kid(r, mo, tn.clone())
+    if tid != grafel.types.NONE {
+        let module = route_is_module(mut r, tf, tid, t)?
+        return .Some(LazyTarget { file: tf, tid, module, node: pl.typ[tid.to_u64()] })
+    }
+    let mi = mo.to_u64()
+    for m in 0..r.p.types[mi].methods.len() {
+        if r.p.types[mi].methods[m].name == tn {
+            return .Some(LazyTarget { file: tf, tid: grafel.types.NONE, module: false, node: pl.fun[mi][m] })
+        }
+    }
+    .None
 }
 
 priv fn route_import_type(mut r: R, file: u32, e: [u8]) -> Option<(u32, u32)> fails { grafel.wire.Corrupt } {

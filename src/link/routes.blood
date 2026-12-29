@@ -15,8 +15,8 @@ pub struct NavRule { functions: Vec<str>, methods: Vec<str>, tags: Vec<str>, att
 /// A framework's route table, read from a `.routes` file under `rules/<language>/`.
 pub struct RouteTable {
     package: str, packages: Vec<str>, config: str, index: str, segments: Vec<RouteSeg>, routers: Vec<RouteKind>,
-    path_key: str, element_key: str, component_key: str, children_key: str, index_key: str, tag: str, rule: str,
-    lazy: Vec<str>, navigation: NavRule,
+    path_key: str, element_key: str, component_key: str, children_key: str, index_key: str, name_key: str, param_style: str,
+    tag: str, rule: str, lazy: Vec<str>, navigation: NavRule,
 }
 /// The address a route file makes, and which exports answer it.
 pub struct RouteFile {
@@ -181,6 +181,8 @@ fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.Bad
     let component_key = ""
     let children_key = ""
     let index_key = ""
+    let name_key = ""
+    let param_style = ""
     let tag = ""
     let lazy: Vec<str> = []
     let navigation = NavRule { functions: [], methods: [], tags: [], attribute: "", key: "" }
@@ -213,6 +215,8 @@ fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.Bad
                                 else if role == "component" { component_key = v }
                                 else if role == "children" { children_key = v }
                                 else if role == "index" { index_key = v }
+                                else if role == "name" { name_key = v }
+                                else if role == "params" { param_style = v }
                                 else { fail grafel.rules.BadRule { file: file.clone(), why: "unknown key role '$role'" } }
                             }
                         }
@@ -225,7 +229,10 @@ fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.Bad
             }
         }
     }
-    let object = tag != "" || lazy.len() > 0 || path_key != "" || element_key != "" || component_key != "" || children_key != "" || index_key != ""
+    if param_style != "" && param_style != "braces" {
+        fail grafel.rules.BadRule { file: file.clone(), why: "'keys.params' is '$param_style'; it must be 'braces' or empty" }
+    }
+    let object = tag != "" || lazy.len() > 0 || path_key != "" || element_key != "" || component_key != "" || children_key != "" || index_key != "" || name_key != ""
     if object {
         if package == "" || path_key == "" || component_key == "" || children_key == "" {
             fail grafel.rules.BadRule { file: file.clone(), why: "an object route table needs 'package' and 'keys' path, component and children" }
@@ -237,7 +244,7 @@ fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.Bad
         fail grafel.rules.BadRule { file: file.clone(), why: "a route table needs 'package' and 'routers'" }
     }
     if packages.len() == 0 && package != "" { packages.push(package.clone()) }
-    RouteTable { package, packages, config, index, segments, routers, path_key, element_key, component_key, children_key, index_key, tag, rule: "", lazy, navigation }
+    RouteTable { package, packages, config, index, segments, routers, path_key, element_key, component_key, children_key, index_key, name_key, param_style, tag, rule: "", lazy, navigation }
 }
 
 /// Reads every `.routes` table of one language folder, sorted by file name.

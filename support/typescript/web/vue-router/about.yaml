@@ -1,0 +1,5 @@
+name: Vue Router
+language: typescript
+type: web
+packages: [vue-router]
+uses: []
