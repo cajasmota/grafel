@@ -1,0 +1,5 @@
+shop.lookalike:
+  path: '/shop/lookalike/{id}'
+  methods: [GET, POST]
+  defaults:
+    _controller: 'Drupal\shop\ShopController::show'

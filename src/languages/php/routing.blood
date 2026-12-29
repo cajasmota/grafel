@@ -1,0 +1,174 @@
+/// Routing YAML files of PHP frameworks: path routes to endpoint nodes and handler links.
+namespace grafel.resolve.php
+
+struct RouteYaml {
+    id: str, suffix: str, path_key: str, methods_key: str, defaults_key: str,
+    controller_key: str, form_key: str, verb: str,
+}
+
+priv fn route_yaml_config() -> Option<RouteYaml> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    if !std.sys.Fs.exists("rules/php")? { return .None }
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list("rules/php")? {
+        if e.name != "library.json" && e.name.ends_with(".json") { names.push(e.name.clone()) }
+    }
+    names.sort()
+    for name in names {
+        let rules = grafel.rules.parse_rules(name.clone(), std.sys.Fs.read("rules/php/$name")?)?
+        for r in rules {
+            if r.keys.len() < 5 || r.modules.len() == 0 { continue }
+            for em in r.emit {
+                if em.fact != "route-yaml" || em.value == "" { continue }
+                return .Some(RouteYaml {
+                    id: r.id.clone(), suffix: r.modules[0].clone(),
+                    path_key: r.keys[0].clone(), methods_key: r.keys[1].clone(), defaults_key: r.keys[2].clone(),
+                    controller_key: r.keys[3].clone(), form_key: r.keys[4].clone(), verb: em.value.clone(),
+                })
+            }
+        }
+    }
+    .None
+}
+
+priv fn scalar_text(t: grafel.documents.Tree, n: u32) -> Option<str> {
+    if n == grafel.documents.NONE { return .None }
+    let k = grafel.documents.kind_at(t, n)
+    if k != grafel.documents.TEXT { return .None }
+    .Some(grafel.documents.text(t, n).trim().clone())
+}
+
+priv fn route_verbs(t: grafel.documents.Tree, route: u32, cfg: RouteYaml) -> Vec<str> {
+    let out: Vec<str> = []
+    let mn = grafel.documents.get(t, route, cfg.methods_key.clone())
+    if mn == grafel.documents.NONE {
+        if cfg.verb != "" { out.push(grafel.syntax.ascii_upper(cfg.verb.trim().clone())) }
+        return out
+    }
+    if grafel.documents.kind_at(t, mn) == grafel.documents.LIST {
+        for c in grafel.documents.children(t, mn) {
+            match scalar_text(t, c) {
+                .Some(s) => if s != "" {
+                    let v = grafel.syntax.ascii_upper(s)
+                    if !out.contains(v.clone()) { out.push(v) }
+                },
+                .None => {},
+            }
+        }
+    } else {
+        match scalar_text(t, mn) {
+            .Some(s) => if s != "" { out.push(grafel.syntax.ascii_upper(s)) },
+            .None => {},
+        }
+    }
+    out
+}
+
+priv fn split_pair(s: str) -> Option<(str, str)> {
+    let i: u64 = 0
+    while i + 1 < s.len() {
+        if s.byte(i) == ':' && s.byte(i + 1) == ':' {
+            let a = s[0..i].trim().clone()
+            let b = s[i + 2..s.len()].trim().clone()
+            if a != "" && b != "" { return .Some((a, b)) }
+            return .None
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn class_name(raw: str) -> str {
+    let s = raw.trim().clone()
+    if s.len() > 0 && s.byte(0) == '\\' { return s[1..s.len()].trim().clone() }
+    s
+}
+
+priv fn controller_target(value: str, decl: Decl) -> Option<u32> {
+    let .Some(p) = split_pair(value) else { return .None }
+    let cls = match decl.by_full.get_cloned(class_name(p.0.clone())) { .Some(c) => c, .None => return .None }
+    decl.methods.get_cloned((cls, p.1.clone()))
+}
+
+priv fn form_target(value: str, decl: Decl) -> Option<u32> {
+    decl.by_full.get_cloned(class_name(value))
+}
+
+priv fn route_target(t: grafel.documents.Tree, route: u32, cfg: RouteYaml, decl: Decl) -> Option<u32> {
+    let dn = grafel.documents.get(t, route, cfg.defaults_key.clone())
+    if dn == grafel.documents.NONE || !grafel.documents.is_map(t, dn) { return .None }
+    let cn = grafel.documents.get(t, dn, cfg.controller_key.clone())
+    if cn != grafel.documents.NONE {
+        match scalar_text(t, cn) {
+            .Some(s) => return controller_target(s, decl),
+            .None => return .None,
+        }
+    }
+    let form_n = grafel.documents.get(t, dn, cfg.form_key.clone())
+    if form_n != grafel.documents.NONE {
+        match scalar_text(t, form_n) {
+            .Some(s) => return form_target(s, decl),
+            .None => return .None,
+        }
+    }
+    .None
+}
+
+priv fn route_file(mut f: grafel.lean.Facts, root: str, path: str, cfg: RouteYaml, decl: Decl,
+    mut seen: Map<str, u32>, mut used: Map<(u32, u32), bool>, mut counts: Map<str, u64>)
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.emit.BadEmit } {
+    let raw: Option<Vec<u8>> = try { .Some(std.sys.Fs.read("$root/$path")?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(bytes) = raw else { return }
+    let tree: Option<grafel.documents.Tree> = try { .Some(grafel.documents.read(path.clone(), bytes.view_of())?) } catch {
+        grafel.documents.Bad { .. } => .None,
+    }
+    let .Some(t) = tree else { return }
+    let top = grafel.documents.root(t)
+    if top == grafel.documents.NONE || !grafel.documents.is_map(t, top) { return }
+    for route in grafel.documents.children(t, top) {
+        if !grafel.documents.is_map(t, route) { continue }
+        let pn = grafel.documents.get(t, route, cfg.path_key.clone())
+        if pn == grafel.documents.NONE { continue }
+        let path_v = match scalar_text(t, pn) { .Some(s) => s, .None => continue }
+        if path_v == "" { continue }
+        let verbs = route_verbs(t, route, cfg.clone())
+        if verbs.len() == 0 { continue }
+        let line = grafel.documents.line_at(t, route)
+        let target = route_target(t, route, cfg.clone(), decl)
+        let src = match target { .Some(s) => s, .None => grafel.lean.NONE_NODE }
+        let rid_s = grafel.lean.Facts.str(mut f, cfg.id.clone())
+        let made = false
+        for verb in verbs {
+            let ep_name = "http:$verb:$path_v"
+            let name_id = grafel.lean.Facts.str(mut f, ep_name.clone())
+            let ep = match seen.get_cloned(ep_name.clone()) {
+                .Some(n) => n,
+                .None => {
+                    let n = grafel.lean.Facts.node(mut f, 7, 0, grafel.lean.NONE_NODE, grafel.lean.NONE_NODE, name_id, rid_s, line, 0)
+                    seen.insert(ep_name, n)
+                    n
+                },
+            }
+            made = true
+            if src != grafel.lean.NONE_NODE {
+                let lk = (src, ep)
+                if !used.contains(lk.clone()) {
+                    used.insert(lk, true)
+                    let bound = grafel.lean.Facts.rule(mut f, cfg.id.clone())?
+                    grafel.lean.Facts.link(mut f, src, 4, bound, ep.to_u64() * 2, line)
+                }
+            }
+        }
+        if made { grafel.linkrules.hit_rule(mut counts, cfg.id.clone()) }
+    }
+}
+
+pub fn emit_routing(mut f: grafel.lean.Facts, dir: str, root: str, decl: Decl, mut counts: Map<str, u64>)
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
+    let cfg = match route_yaml_config()? { .Some(c) => c, .None => return }
+    let files = load_routing_files(dir, root.clone(), cfg.suffix.clone())?
+    let seen: Map<str, u32> = []
+    let used: Map<(u32, u32), bool> = []
+    for path in files {
+        route_file(mut f, root.clone(), path, cfg.clone(), decl, mut seen, mut used, mut counts)?
+    }
+}

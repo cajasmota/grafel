@@ -1,13 +1,27 @@
+ShopController.save -IMPLEMENTS-> http:GET:/shop/{id}/save  :7
+ShopController.save -IMPLEMENTS-> http:POST:/shop/{id}/save  :7
+ShopController.show -IMPLEMENTS-> http:GET:/shop/{id}  :2
+ShopForm -IMPLEMENTS-> http:GET:/shop/new  :12
+endpoint http:GET:/shop/missing  -:16  [drupal-route]
+endpoint http:GET:/shop/new  -:12  [drupal-route]
+endpoint http:GET:/shop/{id}  -:2  [drupal-route]
+endpoint http:GET:/shop/{id}/save  -:7  [drupal-route]
+endpoint http:POST:/shop/{id}/save  -:7  [drupal-route]
 fact empty.module module = Empty
 fact shop.module module = Shop
 fact shop_entity_insert hook = entity_insert
 fact shop_form_alter hook = form_alter
 fact shop_help hook = help
 fact shop_node_insert hook = node_insert
+file ShopController.php  -:0  [Drupal\shop]
+file ShopForm.php  -:0  [Drupal\shop]
 file empty.module  -:0
 file helpers.inc  -:0
 file shop.module  -:0
 file shop.php  -:0
+function ShopController.save  sites/all/modules/custom/shop/ShopController.php:6
+function ShopController.show  sites/all/modules/custom/shop/ShopController.php:5
+function ShopForm.buildForm  sites/all/modules/custom/shop/ShopForm.php:5
 function empty_debug  sites/all/modules/custom/empty/empty.module:2
 function other_help  sites/all/modules/custom/shop/shop.module:5
 function shop_entity_insert  sites/all/modules/custom/shop/shop.module:3
@@ -17,3 +31,5 @@ function shop_help  sites/all/modules/custom/shop/includes/helpers.inc:3
 function shop_menu  sites/all/modules/custom/shop/shop.php:2
 function shop_node_insert  sites/all/modules/custom/shop/includes/helpers.inc:2
 function wrong_help  sites/all/modules/custom/shop/includes/helpers.inc:4
+type ShopController  sites/all/modules/custom/shop/ShopController.php:4
+type ShopForm  sites/all/modules/custom/shop/ShopForm.php:4

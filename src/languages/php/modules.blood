@@ -13,27 +13,41 @@ pub fn root_of(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     std.text.from_utf8_lossy(raw.view_of()).trim().clone()
 }
 
-priv fn walk_info(root: str, rel: str, mut out: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn walk_ending(root: str, rel: str, ending: str, mut out: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
     let dir = if rel == "" { root.clone() } else { "$root/$rel" }
     for e in std.sys.Fs.list(dir)? {
         if e.kind is .Dir {
             if e.name == ".git" || e.name == "node_modules" || e.name == "vendor" { continue }
             let sub = if rel == "" { e.name.clone() } else { "$rel/${e.name}" }
-            walk_info(root.clone(), sub, mut out)?
-        } else if e.name.ends_with(".info.yml") {
+            walk_ending(root.clone(), sub, ending.clone(), mut out)?
+        } else if e.name.ends_with(ending.clone()) {
             out.push(if rel == "" { e.name.clone() } else { "$rel/${e.name}" })
         }
     }
 }
 
-priv fn run_names(dir: str, root: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+priv fn run_names(dir: str, root: str, ending: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let list = "$dir/../files.run"
     if std.sys.Fs.exists(list.clone())? {
         let (names, _, _, _) = grafel.files.get(list)?
         return names
     }
     let out: Vec<str> = []
-    if root != "" { walk_info(root.clone(), "", mut out)? }
+    if root != "" { walk_ending(root.clone(), "", ending, mut out)? }
+    out.sort()
+    out
+}
+
+/// The routing YAML files of the run's file list with the table's suffix, sorted by path.
+pub fn load_routing_files(dir: str, root: str, suffix: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let names = run_names(dir, root, suffix.clone())?
+    let out: Vec<str> = []
+    for n in names {
+        if !n.ends_with(suffix.clone()) { continue }
+        let low = grafel.syntax.ascii_lower(n.clone())
+        if low.starts_with("node_modules/") || low.starts_with("vendor/") || low.contains("/node_modules/") || low.contains("/vendor/") { continue }
+        out.push(n.clone())
+    }
     out.sort()
     out
 }
@@ -58,7 +72,7 @@ priv fn info_name(root: str, path: str) -> str needs { std.sys.Fs } {
 
 /// The module metadata files of the run's file list, sorted by path.
 pub fn load_modules(dir: str, root: str) -> Vec<ModuleInfo> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let names = run_names(dir, root.clone())?
+    let names = run_names(dir, root.clone(), ".info.yml")?
     let out: Vec<ModuleInfo> = []
     for n in names {
         if !n.ends_with(".info.yml") { continue }

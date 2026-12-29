@@ -1,0 +1,19 @@
+shop.show:
+  path: '/shop/{id}'
+  methods: [GET]
+  defaults:
+    _controller: 'Drupal\shop\ShopController::show'
+shop.save:
+  path: '/shop/{id}/save'
+  methods: [GET, POST]
+  defaults:
+    _controller: 'Drupal\shop\ShopController::save'
+shop.form:
+  path: '/shop/new'
+  defaults:
+    _form: 'Drupal\shop\ShopForm'
+shop.missing:
+  path: '/shop/missing'
+  methods: [GET]
+  defaults:
+    _controller: 'Drupal\shop\MissingController::show'

@@ -4,5 +4,5 @@
   {"language": "python", "names": ["pyproject.toml", "setup.cfg"]},
   {"language": "go", "names": ["go.mod"]},
   {"language": "csharp", "names": ["appsettings.json"], "endings": [".csproj"]},
-  {"language": "php", "names": ["*.info.yml"]}
+  {"language": "php", "names": ["*.info.yml", "*.routing.yml"]}
 ]

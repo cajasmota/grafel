@@ -613,6 +613,9 @@ pub fn lean_run(dir: str) -> Stats
     let decl = declare_body(dir.clone(), mut f, plan.nodes.view_of(), mut unk, mods, hooks, mut counts)?
     let rules = route_rules()?
     let st = link_calls(dir.clone(), mut f, plan.nodes.view_of(), plan.paths.view_of(), decl, rules.view_of(), mut unk)?
+    let route_counts: Map<str, u64> = []
+    emit_routing(mut f, dir.clone(), root, decl, mut route_counts)?
+    grafel.linkrules.merge_rules(mut st.rules, route_counts)
     grafel.linkrules.merge_rules(mut st.rules, counts)
     grafel.lean.Facts.left_out(mut f, unk)
     grafel.lean.Facts.flush(mut f, out, 1)?
