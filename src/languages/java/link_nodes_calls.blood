@@ -237,16 +237,18 @@ priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
         let n = grafel.extract.common.note_of(rows[annotations[i]])?
         on.push_entry(grafel.resolve.java.range_key(n.s, n.e), move n)
     }
+    let shape = grafel.resolve.java.shape_cfg(rules)
     let unresolved: u64 = 0
     for i in 0..annotations.len() {
         let note = grafel.extract.common.note_of(rows[annotations[i]])?
-        unresolved += lean_annotated(r, mut w, plan, rules, note, on, rows, path, meta, mut o, mut counts)?
+        unresolved += lean_annotated(r, mut w, plan, rules, shape, note, on, rows, path, meta, mut o, mut counts)?
     }
-    lean_class_rules(r, mut w, plan, rules, on, meta, mut o, mut counts)?
+    lean_class_rules(r, mut w, plan, rules, shape, on, meta, mut o, mut counts)?
     unresolved
 }
 
-priv fn lean_class_rules(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], on: Map<u64, Vec<grafel.emit.Note>>, meta: Meta,
+priv fn lean_class_rules(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], shape: grafel.resolve.java.ShapeCfg,
+    on: Map<u64, Vec<grafel.emit.Note>>, meta: Meta,
     mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let fi = w.fi.to_u64()
@@ -280,7 +282,10 @@ priv fn lean_class_rules(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule]
                 { e, en, take => try { consts(r, mut w, e, x.s, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
                 { _ => "" }, asks, mut counts)?
             if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
-            let _ = grafel.linkout.apply_applied(mut o, applied)
+            let shaped = grafel.resolve.java.shape_result(shape, ready, move applied,
+                { e, en, take => try { consts(r, mut w, e, x.s, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } }, mut counts)
+            if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+            let _ = grafel.linkout.apply_applied(mut o, shaped)
         }
     }
 }
@@ -319,8 +324,9 @@ priv fn field_type_names(r: R, mut w: W, rows: [grafel.wire.Row], s: u32, e: u32
     .Some(out)
 }
 
-priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], note: grafel.emit.Note,
-    on: Map<u64, Vec<grafel.emit.Note>>, rows: [grafel.wire.Row], path: str, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) -> u64 fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], shape: grafel.resolve.java.ShapeCfg,
+    note: grafel.emit.Note, on: Map<u64, Vec<grafel.emit.Note>>, rows: [grafel.wire.Row], path: str, meta: Meta,
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) -> u64 fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let t = type_at(r, w, note.s)
     if t == grafel.types.NONE { return 0 }
@@ -380,7 +386,10 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
         { j => if kind == "method" && mi != grafel.types.NONE { param_type_name(r, t, mi, j) } else { "" } },
         asks, mut counts)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
-    let _ = grafel.linkout.apply_applied(mut o, applied)
+    let shaped = grafel.resolve.java.shape_result(shape, ready, move applied,
+        { e, en, take => try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } }, mut counts);
+    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    let _ = grafel.linkout.apply_applied(mut o, shaped)
     let _ = path
     if kind != "field" || !has_field_type { return 0 }
     let ok = false

@@ -1,0 +1,150 @@
+/// Options of Java annotation rules: plain endpoint paths and an annotation value that skips the rule.
+namespace grafel.resolve.java
+
+priv fn one_slash(p: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let slash = false
+    for i in 0..p.len() {
+        let c = p.byte(i)
+        if c != '/' {
+            out.push_byte(c)
+            slash = false
+        } else if !slash {
+            out.push_byte(c)
+            slash = true
+        }
+    }
+    let s = out.into_str_lossy()
+    if s.len() > 1 && s.byte(s.len() - 1) == '/' { return s[0..s.len() - 1].clone() }
+    s
+}
+
+/// `http:<verb>:<path>` keeps `:id` and `*` as written; only repeated and last slashes are dropped.
+fn endpoint_name(name: str) -> str {
+    if !name.starts_with("http:") { return name.clone() }
+    let cut: u64 = name.len()
+    let i = 5
+    while i < name.len() {
+        if name.byte(i) == ':' { cut = i + 1; break }
+        i += 1
+    }
+    if cut == name.len() { return name.clone() }
+    let head = name[0..cut].clone()
+    let tail = one_slash(name[cut..name.len()].clone())
+    "$head$tail"
+}
+
+/// What the Java rules of one file need from `shape_result`: plain endpoint paths and skip flags.
+pub struct ShapeCfg { plain: Vec<str>, skips: Vec<(str, str, str)> }
+
+/// Reads the `plain_path` and `skip` vars once for a file's rules.
+pub fn shape_cfg(rules: [grafel.rules.Rule]) -> ShapeCfg {
+    let out = ShapeCfg { plain: [], skips: [] }
+    for i in 0..rules.len() {
+        let ru = rules[i]
+        let plain = false
+        for j in 0..ru.vars.len() {
+            let v = ru.vars[j]
+            if v.name == "plain_path" { plain = true }
+            else if v.name == "skip" && v.flag_arg != "" {
+                out.skips.push((ru.id.clone(), v.flag_arg.clone(), v.flag_value.clone()))
+            }
+        }
+        if plain { out.plain.push(ru.id.clone()) }
+    }
+    out
+}
+
+fn flag_matches(note: grafel.emit.Note, arg: str, value: str, const_of: ([u8], bool, str) -> Option<Vec<str>>) -> bool {
+    let .Some(e) = grafel.linkrules.arg_of_note(note, arg) else { return value == "false" }
+    match const_of(e, true, "") {
+        .Some(vals) => {
+            for i in 0..vals.len() {
+                if vals[i] == value { return true }
+            }
+            false
+        }
+        .None => false,
+    }
+}
+
+priv fn skip_ids_of(cfg: ShapeCfg, note: grafel.emit.Note,
+    const_of: ([u8], bool, str) -> Option<Vec<str>>) -> Vec<str>
+{
+    let out: Vec<str> = []
+    for i in 0..cfg.skips.len() {
+        let id = cfg.skips[i].0.clone()
+        let arg = cfg.skips[i].1.clone()
+        let value = cfg.skips[i].2.clone()
+        if flag_matches(note, arg, value, const_of) && !out.contains(id.clone()) { out.push(id) }
+    }
+    out
+}
+
+priv fn remap_pending(v: u32, map: [u32]) -> u32 {
+    if v < grafel.linkout.PENDING { return v }
+    let old = (v - grafel.linkout.PENDING).to_u64()
+    if old >= map.len() || map[old] == grafel.linkout.NODE_NONE { return grafel.linkout.NODE_NONE }
+    grafel.linkout.PENDING + map[old]
+}
+
+/// Drops a rule's entities when its `skip` var matches the note, normalizes the endpoints of a rule
+/// with a `plain_path` var, and renumbers the pending ends of the kept links.
+pub fn shape_result(cfg: ShapeCfg, note: grafel.emit.Note, move applied: grafel.linkrules.Applied,
+    const_of: ([u8], bool, str) -> Option<Vec<str>>, mut counts: Map<str, u64>) -> grafel.linkrules.Applied
+{
+    if applied.ents.len() == 0 || (cfg.plain.len() == 0 && cfg.skips.len() == 0) { return applied }
+    let may_change = false
+    for i in 0..applied.ents.len() {
+        let e = applied.ents[i]
+        if e.kind == 7 && grafel.text.in_list(cfg.plain, e.rule) { may_change = true; break }
+        for j in 0..cfg.skips.len() {
+            if cfg.skips[j].0 == e.rule { may_change = true; break }
+        }
+        if may_change { break }
+    }
+    if !may_change { return applied }
+    let skip_ids = skip_ids_of(cfg, note, const_of)
+    let will_skip = false
+    let will_plain = false
+    for i in 0..applied.ents.len() {
+        let e = applied.ents[i]
+        if grafel.text.in_list(skip_ids.view_of(), e.rule) { will_skip = true }
+        if e.kind == 7 && grafel.text.in_list(cfg.plain, e.rule) { will_plain = true }
+    }
+    if !will_skip && !will_plain { return applied }
+    if !will_skip {
+        let out = applied
+        for i in 0..out.ents.len() {
+            if out.ents[i].kind == 7 && grafel.text.in_list(cfg.plain, out.ents[i].rule) {
+                let name = endpoint_name(out.ents[i].name.clone())
+                out.ents[i].name = name
+            }
+        }
+        return out
+    }
+    let grafel.linkrules.Applied { links, ents, unresolved } = move applied
+    let out = grafel.linkrules.Applied { links: [], ents: [], unresolved }
+    let map: Vec<u32> = []
+    let dec: Vec<str> = []
+    for e in move ents {
+        if grafel.text.in_list(skip_ids.view_of(), e.rule) {
+            map.push(grafel.linkout.NODE_NONE)
+            if !dec.contains(e.rule.clone()) {
+                dec.push(e.rule.clone())
+                let _ = counts.modify(e.rule.clone(), { v => if v > 0 { v -= 1 } })
+            }
+            continue
+        }
+        map.push(out.ents.len().to_u32())
+        if e.kind == 7 && grafel.text.in_list(cfg.plain, e.rule) { e.name = endpoint_name(e.name) }
+        out.ents.push(move e)
+    }
+    for l in links {
+        let from = remap_pending(l.from, map.view_of())
+        let to = remap_pending(l.to, map.view_of())
+        if from == grafel.linkout.NODE_NONE || to == grafel.linkout.NODE_NONE { continue }
+        out.links.push(grafel.linkrules.ELink { from: from, to: to, kind: l.kind, bound: l.bound, line: l.line })
+    }
+    out
+}

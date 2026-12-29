@@ -1,0 +1,14 @@
+- id: quarkus-reactive-route
+  on: method
+  from: [io.quarkus.vertx.web]
+  annotations: {Route: {}}
+  vars:
+    verb: {args: [methods], enum: true}
+    path:
+      parts:
+        - {on: class, annotation: RouteBase, args: [path, value]}
+        - {args: [path, value]}
+    plain_path: {optional: true}
+    skip: {optional: true, when: {arg: type, value: FAILURE, text: "skip"}}
+  emit:
+    - {kind: http_endpoint_definition, name: "http:{verb}:{path}", in: IMPLEMENTS}

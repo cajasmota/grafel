@@ -1,0 +1,36 @@
+FruitResource.catchAll -IMPLEMENTS-> http:GET:/fruits/*  :22
+FruitResource.getSingle -IMPLEMENTS-> http:GET:/fruits/:id  :13
+FruitResource.java -IMPORTS-> outside ext:io.quarkus.vertx.web.Route  :1
+FruitResource.java -IMPORTS-> outside ext:io.quarkus.vertx.web.RouteBase  :1
+FruitResource.listOrCreate -IMPLEMENTS-> http:GET:/fruits  :16
+FruitResource.listOrCreate -IMPLEMENTS-> http:POST:/fruits  :16
+FruitResource.update -IMPLEMENTS-> http:PUT:/fruits  :19
+LookalikeRoute.java -IMPORTS-> outside ext:java.lang.annotation.Retention  :1
+LookalikeRoute.java -IMPORTS-> outside ext:java.lang.annotation.RetentionPolicy  :1
+PlainRoute.hello -IMPLEMENTS-> http:GET:/hello  :8
+PlainRoute.java -IMPORTS-> outside ext:io.quarkus.vertx.web.Route  :1
+endpoint http:GET:/fruits  com/example/routes/FruitResource.java:16  [quarkus-reactive-route]
+endpoint http:GET:/fruits/*  com/example/routes/FruitResource.java:22  [quarkus-reactive-route]
+endpoint http:GET:/fruits/:id  com/example/routes/FruitResource.java:13  [quarkus-reactive-route]
+endpoint http:GET:/hello  com/example/routes/PlainRoute.java:8  [quarkus-reactive-route]
+endpoint http:POST:/fruits  com/example/routes/FruitResource.java:16  [quarkus-reactive-route]
+endpoint http:PUT:/fruits  com/example/routes/FruitResource.java:19  [quarkus-reactive-route]
+file FruitResource.java  -:0  [com.example.routes]
+file Lookalike.java  -:0  [com.example.routes]
+file LookalikeRoute.java  -:0  [com.example.routes]
+file PlainRoute.java  -:0  [com.example.routes]
+function FruitResource.catchAll  com/example/routes/FruitResource.java:22
+function FruitResource.error  com/example/routes/FruitResource.java:28
+function FruitResource.errorWithVerb  com/example/routes/FruitResource.java:25
+function FruitResource.getSingle  com/example/routes/FruitResource.java:13
+function FruitResource.listOrCreate  com/example/routes/FruitResource.java:16
+function FruitResource.noVerb  com/example/routes/FruitResource.java:31
+function FruitResource.update  com/example/routes/FruitResource.java:19
+function Lookalike.fake  com/example/routes/Lookalike.java:4
+function LookalikeRouteUser.fake  com/example/routes/LookalikeRoute.java:11
+function PlainRoute.hello  com/example/routes/PlainRoute.java:8
+type FruitResource  com/example/routes/FruitResource.java:11
+type Lookalike  com/example/routes/Lookalike.java:3
+type LookalikeRouteUser  com/example/routes/LookalikeRoute.java:10
+type PlainRoute  com/example/routes/PlainRoute.java:7
+type Route  com/example/routes/LookalikeRoute.java:6

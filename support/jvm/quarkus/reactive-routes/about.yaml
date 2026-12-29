@@ -1,0 +1,5 @@
+name: Quarkus Reactive Routes
+language: java
+type: web
+packages: [io.quarkus.vertx.web]
+uses: []
