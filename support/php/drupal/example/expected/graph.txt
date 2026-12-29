@@ -18,6 +18,16 @@ ChainHolder.c13 -CALLS-> ChainHolder.save  :96
 ChildTraitUser -EXTENDS-> BaseWithTrait  :12
 ChildTraitUser.run -CALLS-> BaseTrait.helper  :14
 ChildWithParentCtor -EXTENDS-> ParentCtor  :8
+CloneCalls.run -CALLS-> ClonePlain.plainSave  :36
+CloneCalls.run -CALLS-> CloneRepo.newSave  :37
+CloneCalls.run -CALLS-> CloneRepo.propSave  :33
+CloneCalls.run -CALLS-> CloneRepo.save  :32
+CloneCalls.run -CALLS-> outside ?save  :34
+CloneCalls.run -CREATES-> ClonePlain  :35
+CloneCalls.run -CREATES-> CloneRepo  :37
+CloneChild -EXTENDS-> CloneBase  :20
+CloneChild.go -CALLS-> CloneBase.me  :22
+CloneChild.go -CALLS-> CloneChild.target  :22
 CoalescePropHolder.agreeing -CALLS-> Repo.save  :30
 CoalescePropHolder.aliasFunction -CALLS-> make_alt  :78
 CoalescePropHolder.aliasFunction -CALLS-> outside ?save  :80
@@ -163,6 +173,7 @@ fact ChainHolder.c13 return-type = void
 fact ChainHolder.next return-type = ChainHolder
 fact ChainHolder.save return-type = void
 fact ChildTraitUser.run calls left out = 1
+fact CloneBase.me return-type = static
 fact CoalescePropHolder.agreeing return-type = void
 fact CoalescePropHolder.aliasFunction return-type = void
 fact CoalescePropHolder.aliasParam return-type = void
@@ -236,6 +247,8 @@ field Article.body: -  :18
 field Article.title: -  :11
 field AttrEntity.count: -  :10
 field AttrEntity.name: string  :13
+field CloneCalls.repo: CloneRepo  :29
+field ClonePlain.repo: CloneRepo  :11
 field CoalescePropHolder.alt: AltRepo  :14
 field CoalescePropHolder.repo: Repo  :13
 field CoalescePropHolder.union: Repo|AltRepo  :16
@@ -262,6 +275,7 @@ field TypedStaticHolder.staticp: static  :35
 field TypedStaticHolder.union: Repo|OtherRepo  :42
 file Article.php  -:0  [Drupal\shop\Entity]
 file AttrEntity.php  -:0  [Drupal\shop\Entity]
+file CloneCalls.php  -:0  [Drupal\shop]
 file CoalescePropCalls.php  -:0  [Drupal\shop]
 file ConstId.php  -:0  [Drupal\shop\Entity]
 file DataCalls.php  -:0  [Drupal\shop]
@@ -303,6 +317,15 @@ function ChainHolder.c13  sites/all/modules/custom/shop/CoalescePropCalls.php:95
 function ChainHolder.next  sites/all/modules/custom/shop/CoalescePropCalls.php:89
 function ChainHolder.save  sites/all/modules/custom/shop/CoalescePropCalls.php:93
 function ChildTraitUser.run  sites/all/modules/custom/shop/InheritedTrait.php:13
+function CloneBase.me  sites/all/modules/custom/shop/CloneCalls.php:16
+function CloneBase.target  sites/all/modules/custom/shop/CloneCalls.php:17
+function CloneCalls.run  sites/all/modules/custom/shop/CloneCalls.php:31  [CloneRepo;]
+function CloneChild.go  sites/all/modules/custom/shop/CloneCalls.php:21
+function CloneChild.target  sites/all/modules/custom/shop/CloneCalls.php:25
+function ClonePlain.plainSave  sites/all/modules/custom/shop/CloneCalls.php:12
+function CloneRepo.newSave  sites/all/modules/custom/shop/CloneCalls.php:7
+function CloneRepo.propSave  sites/all/modules/custom/shop/CloneCalls.php:6
+function CloneRepo.save  sites/all/modules/custom/shop/CloneCalls.php:5
 function CoalescePropHolder.agreeing  sites/all/modules/custom/shop/CoalescePropCalls.php:28  [?Repo]
 function CoalescePropHolder.aliasFunction  sites/all/modules/custom/shop/CoalescePropCalls.php:77
 function CoalescePropHolder.aliasParam  sites/all/modules/custom/shop/CoalescePropCalls.php:71  [?AltRepo]
@@ -430,6 +453,11 @@ type CaseChild  sites/all/modules/custom/shop/ParentCalls.php:50
 type ChainHolder  sites/all/modules/custom/shop/CoalescePropCalls.php:88
 type ChildTraitUser  sites/all/modules/custom/shop/InheritedTrait.php:12
 type ChildWithParentCtor  sites/all/modules/custom/shop/InheritedCtor.php:8
+type CloneBase  sites/all/modules/custom/shop/CloneCalls.php:15
+type CloneCalls  sites/all/modules/custom/shop/CloneCalls.php:28
+type CloneChild  sites/all/modules/custom/shop/CloneCalls.php:20
+type ClonePlain  sites/all/modules/custom/shop/CloneCalls.php:10
+type CloneRepo  sites/all/modules/custom/shop/CloneCalls.php:4
 type CoalescePropHolder  sites/all/modules/custom/shop/CoalescePropCalls.php:12
 type ConflictingRepoA  sites/all/modules/custom/shop/TraitStaticProp.php:42
 type ConflictingRepoB  sites/all/modules/custom/shop/TraitStaticProp.php:46

@@ -139,6 +139,13 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
 priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u32)
     -> Option<u32> fails { grafel.wire.Corrupt } {
     if recv.len() == 0 { return .None }
+    if recv[0] == 'L' {
+        if depth > 12 { return .None }
+        let lp = grafel.wire.split(recv)?
+        if lp.len() < 1 { return .None }
+        let i0 = lp.at(0)
+        return receiver_type_at(recv[i0.from..i0.to], pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
+    }
     if recv[0] == 't' {
         let t = owner_type(types, pos)
         if t == NONE { return .None }
@@ -160,6 +167,10 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
                 .None => {},
             }
             return coalesce_type(expr.view_of(), pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?;
+        }
+        if expr.len() > 0 && (depth > 0 || expr[0] == 'L') {
+            if depth > 12 { return .None }
+            return receiver_type_at(expr.view_of(), pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
         }
     }
     if recv[0] == 'M' {

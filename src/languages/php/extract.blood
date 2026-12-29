@@ -48,6 +48,7 @@ priv struct Ids {
     scoped_property_access_expression: u32
     function_call_expression: u32
     object_creation_expression: u32
+    clone_expression: u32
     anonymous_class: u32
     assignment_expression: u32
     relative_name: u32
@@ -142,6 +143,7 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         scoped_property_access_expression: p.kind_id("scoped_property_access_expression")?,
         function_call_expression: p.kind_id("function_call_expression")?,
         object_creation_expression: p.kind_id("object_creation_expression")?,
+        clone_expression: p.kind_id("clone_expression")?,
         anonymous_class: p.kind_id("anonymous_class")?,
         assignment_expression: p.kind_id("assignment_expression")?,
         relative_name: p.kind_id("relative_name")?,

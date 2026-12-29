@@ -1,4 +1,4 @@
-/// PHP expression encoding for receivers and assignments: V variable, T $this, M member call, P member access, F function call, K static call, N new.
+/// PHP expression encoding for receivers and assignments: v variable, t $this, L clone, M member call, P member access, F function call, K static call, N new.
 namespace grafel.extract.php
 
 pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
@@ -35,6 +35,13 @@ pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8
         let v = variable_name(t, src, n)
         if grafel.extract.common.bytes_eq(v.view_of(), b"this") { return grafel.wire.op('t', []) }
         return grafel.wire.op('v', [v])
+    }
+    if k == ids.clone_expression {
+        let inner = t.named(n)
+        if inner.len() == 0 { return grafel.wire.op('?', []) }
+        let child = expr_of(ids, t, src, inner[0])
+        if child.len() == 0 || child[0] == '?' { return grafel.wire.op('?', []) }
+        return grafel.wire.op('L', [child])
     }
     if k == ids.member_call_expression || k == ids.nullsafe_member_call_expression {
         let obj = child_of_field(t, n, ids.f_object)
