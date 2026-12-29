@@ -67,7 +67,7 @@ Tables with no explicit direct operation (`pets`, `visits`, `specialties`, `vet_
 - `reactive-routes-quickstart/src/main/java/org/acme/reactive/routes/MyDeclarativeRoutes.java:12` `GET /` `handle`; `:17` `GET /hello` `greetings`.
 - Three open nodes (`http:GET:/extensions`, `/adminName`, `/userName`, no file) are HTTP requests without an offer, not source endpoints.
 
-**Tables.** True names (15): `TASKS`, `author`, `book`, `fruit`, `fruitEntity`, `greeting`, `lesson`, `price`, `room`, `timeslot`, `test_user`, `user_table`, `WebAuthnCredential`, `personForEntity`, `personForRepository`. Graph has 30 table nodes: 11 correct JPA names (+3 wrong) and 16 SQL-only/duplicate nodes (11 `QRTZ_*` and a stray `quarkus` from `quartz-quickstart/.../V2.0.0__QuarkusQuartzTasks.sql`; `Greeting`, `fruitEntity` from `getting-started-dev-services/.../data.sql:1` and `hibernate-orm-panache-quickstart/.../data.sql:1`; `personForEntity`/`personForRepository` from `hibernate-orm-rest-data-panache-quickstart/.../import.sql:2,6`). Wrong JPA table nodes:
+**Tables.** True names (15): `TASKS`, `author`, `book`, `fruit`, `fruitEntity`, `greeting`, `lesson`, `price`, `room`, `timeslot`, `test_user`, `user_table`, `WebAuthnCredential`, `personForEntity`, `personForRepository`. Graph has 30 table nodes: 11 correct JPA names (+3 wrong) and 16 SQL-only/duplicate nodes (11 `QRTZ_*` and a stray `quarkus` from `liquibase-quickstart/src/main/resources/db/changeLog.xml:10`; `Greeting`, `fruitEntity` from `getting-started-dev-services/.../data.sql:1` and `hibernate-orm-panache-quickstart/.../data.sql:1`; `personForEntity`/`personForRepository` from `hibernate-orm-rest-data-panache-quickstart/.../import.sql:2,6`). Wrong JPA table nodes:
 
 - `hibernate-orm-panache-quickstart/.../panache/entity/FruitEntity.java:9` -> `fruit_entity`; source uses `fruitEntity` (`data.sql:1`). `jpa-entity-table` always snake-cases, but Quarkus/Hibernate keeps the entity name.
 - `hibernate-orm-rest-data-panache-quickstart/.../rest/entity/Person.java:10` and `.../rest/repository/Person.java:10`: both `@Entity(name = ...)` map to `person`; true tables are `personForEntity` and `personForRepository` (`import.sql:2,6`).
@@ -150,8 +150,6 @@ Found links are the 5 Jakarta Data calls in `hibernate-orm-jakarta-data-quicksta
    `vetRepository.findAll()` -> `showVetList -READS-> vets`. Output: `vets` link. Edge
    cases: `save/delete` writes; unknown entity type gives no link.
 
-## Open
+## Open (checked in `check-java-open.md`)
 
-SQL-only tables (`QRTZ_*`) and SQL script links were not compared with JPA/Panache truth;
-MongoDB Panache and generated REST Data endpoints were not counted (no user function body:
-2 Panache REST interfaces, 3 OptaPlanner resources, 1 Spring Data REST repository).
+MongoDB Panache, generated REST Data and Spring Data REST endpoints, and SQL-only QRTZ tables were checked in `check-java-open.md`: 23 missing MongoDB Panache collection links (2 collection nodes, 3 MAPS_TO, 0 found, 0 wrong), 34 generated endpoint nodes missing (29 Quarkus REST Data Panache, 5 Spring Data REST; 0 function links expected, 0 wrong), and 11 QRTZ tables named and linked by their SQL script with 0 missing and 0 Java/JPA links (correct).
