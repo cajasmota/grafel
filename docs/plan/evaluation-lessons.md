@@ -41,20 +41,42 @@ Then check the generic and technology-specific gaps:
 
 Add the discovered gaps as tasks by `docs/plan/technologies.md`; keep the generic output/honesty fixes in the questions/MCP layer so every new technology inherits them.
 
+## A second evaluation pass added these lessons
+
+A later pass (new questions on the same PHP/Drupal 7 repository plus a second Java repository) confirmed the failures above and found more of the same kind:
+
+- **Long bodies need a window and a filter, not only an omission count.** When `show` samples a long array/config export, the reader must be able to ask for a line range or matching lines with context and real line numbers; otherwise a sampled export looks authoritative while hiding the important keys (menu items, permission-role lists, SQL seeds). Task T1092 extends T1086.
+- **Unresolved sites deserve a bounded hint.** When a method has zero static callers because callers dispatch through a queue, interface, reflection or magic member, `callers`/`impact` can name the same-name unresolved call sites as candidates *not links*. Keep the edge unresolved and label it. Task T1093.
+- **Give agents a bounded context pack.** A first-class `pack` answer with capped body, callers, callees, impact and tests (no full flow dump) is more useful than an unbounded recipe. Task T1094.
+- **Test entry points and framework tags are graph facts.** A production function reached through a test helper should list the public test entry point in `impact`; test group tags in docblocks can be shown. Markdown hotspot catalogs remain docs SSOT. Task T1095.
+- **Query ergonomics matter.** `modules` with an inline folder list (instead of a temporary file) keeps scoped questions usable; unknown folders must say so. Task T1096.
+- **One MCP process serves the folder in its config.** Switching indexed repositories requires updating the config, reconnecting/authenticating and smoke-testing a known symbol; a background `serve` is not a client session. Document it with the static-only limits, non-goals and optional status of diagrams. Task T1097.
+- **Declarative schedule tables are the next registration form.** Spring/Quarkus annotation schedules work, while Quartz XML/jobreg job tables and `Project_Job_Schedule` SQL seed rows do not produce schedule edges or cron literal links. This is the Java analogue of Drupal `hook_menu`/`.info`; it needs a split task because it spans XML/SQL extraction and Java handler linking.
+- **Diagrams and prose are not graph facts.** C4 context/containers need product/reverse-engineering docs; grafel is strongest at L3 module coupling and flow evidence. Prefer pasteable implementation packs/fences over Mermaid; diagrams are optional, never gates.
+
 ## Related backlog tasks
 
 Generic (all languages/technologies):
 - **T1085** — answers and MCP descriptions say what the static graph cannot see.
 - **T1086** — `show` reports omitted lines/file range, field/constant declarations and syntax notes.
 - **T1087** — `stages` validates its infrastructure-only scope; `find` explains concept words outside the graph.
+- **T1092** — `show --grep` / `--from --to` line window and filter for long bodies.
+- **T1093** — `callers`/`impact` name bounded same-name unresolved call sites as non-links.
+- **T1094** — bounded `pack` context question/CLI/MCP tool.
+- **T1096** — `modules --folders A,B` inline folder list.
+- **T1097** — `docs/setup.md` multi-repo MCP switching, honest static limits and optional diagrams.
 
 PHP/Drupal 7 evidence used for these patterns:
 - **T1088** — Drupal 7 `hook_menu` literal arrays become endpoints/callbacks.
 - **T1089** — Drupal 7 `.info` metadata, declared dependencies and `module_exists` references (after T1088).
 - **T1090** — PHP literal function names and callable arrays link to their targets (after T1089).
+- **T1095** — PHP test entry points through helpers and PHPUnit group tags.
 
 Measurement and cost (separate, generic):
 - **T1083** — expose measures through a CLI command and MCP tool.
 - **T1084** — keep every PHP index step under 150 MB.
+- **T1091** — keep Java `resolve java` and steps under 150 MB.
+
+Future split / deferred (not small tasks): Java Quartz/jobreg/SQL schedule registration, a first-class Features ACL permission→roles model, and literal Spring XML datasource beans. Config/secret values, live roles/flags, docs/hotspot catalogs, cross-repo semantics and business-flow counts/rankings remain explicit non-goals: say “not in graph; use grep/Read/docs”.
 
 Use the checklist above for every new language or technology, and revisit these patterns when adding frameworks with registration tables (for example Java annotations/Spring wiring, Laravel/CodeIgniter route tables, Express/Rails route files, Django signals/views, or message consumers).
