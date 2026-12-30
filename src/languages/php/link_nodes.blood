@@ -224,6 +224,10 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             type_kinds.insert(node, kind)
             type_order.push(node)
         }
+        let doc_types: Map<(u32, u32), str> = []
+        for i in 0..rows.len() {
+            if rows[i].k == 'L' { doc_types.insert((rows[i].s, rows[i].e), text(rows[i].a.clone())) }
+        }
         let imports: Map<str, str> = []
         for i in 0..rows.len() {
             if rows[i].k == 'I' && text(rows[i].c.clone()) != "function" && text(rows[i].c.clone()) != "const" {
@@ -247,14 +251,16 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 let length = if x.el >= x.l { x.el - x.l + 1 } else { 0 }
                 let node = grafel.lean.Facts.node(mut f, 4, form, owner_node, fid, name, extra, x.l, length)
                 let ret = text(x.b.clone())
-                let full_ret = if ret == "" { "" } else {
-                    add_fact(mut facts, node, "return-type", ret.clone())
-                    let ty = clean_type(ret.clone())
-                    if ty == "" { "" } else { prop_type(ret, imports, namespace_at(spans.view_of(), x.s), types.view_of(), owner) }
+                let doc_ret = if ret == "" { doc_types.get_cloned((x.s, x.e)) ?? "" } else { "" }
+                let ret_ty = if ret != "" { ret.clone() } else { doc_ret }
+                let full_ret = if ret_ty == "" { "" } else {
+                    if ret != "" { add_fact(mut facts, node, "return-type", ret.clone()) }
+                    let ty = clean_type(ret_ty.clone())
+                    if ty == "" { "" } else { prop_type(ret_ty, imports, namespace_at(spans.view_of(), x.s), types.view_of(), owner) }
                 }
-                if ret != "" {
+                if ret_ty != "" {
                     if full_ret != "" {
-                        let low = grafel.syntax.ascii_lower(clean_type(ret.clone()))
+                        let low = grafel.syntax.ascii_lower(clean_type(ret_ty.clone()))
                         if low == "static" { method_static.insert(node, true) }
                         if low == "self" && in_type { method_self.insert(node, true) }
                     }
@@ -315,7 +321,9 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 }
                 if x.k == 'F' || x.k == 'G' {
                     let ns = namespace_at(spans.view_of(), x.s)
-                    let pfull = prop_type(raw_typ, imports, ns, types.view_of(), owner)
+                    let doc_typ = if raw_typ == "" { doc_types.get_cloned((x.s, x.e)) ?? "" } else { "" }
+                    let typed = if raw_typ != "" { raw_typ } else { doc_typ }
+                    let pfull = prop_type(typed, imports, ns, types.view_of(), owner)
                     if x.k == 'F' && !prop_types.contains((owner, nm.clone())) {
                         prop_types.insert((owner, nm.clone()), pfull)
                     } else if x.k == 'G' && !static_props.contains((owner, nm.clone())) {

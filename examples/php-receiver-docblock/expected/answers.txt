@@ -1,0 +1,9 @@
+$ callers QueueService.enqueue
+7 callers of QueueService.enqueue
+ShopJob.run  function  src/ShopJob.php:63
+ShopJob.useProperty  function  src/ShopJob.php:80
+ShopJob.useDirectProperty  function  src/ShopJob.php:84
+ShopJob.useDirectGetter  function  src/ShopJob.php:88
+ShopJob.useFactory  function  src/ShopJob.php:92
+useFunction  function  src/ShopJob.php:102
+NamedHolder.useNamed  function  src/ShopJob.php:113

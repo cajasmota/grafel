@@ -24,6 +24,71 @@ priv fn docblock_before(src: [u8], decl_start: u32) -> Option<(u64, u64)> {
     .None
 }
 
+
+priv fn doc_token_ok(tok: [u8]) -> bool {
+    if tok.len() == 0 { return false }
+    let i: u64 = if tok[0] == '?' { 1 } else { 0 }
+    if i >= tok.len() { return false }
+    if tok[i] == '\\' { i += 1 }
+    if i >= tok.len() { return false }
+    let need_name = true
+    while i < tok.len() {
+        let c = tok[i]
+        if c == '\\' {
+            if need_name { return false }
+            need_name = true
+        } else {
+            let ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                (c >= '0' && c <= '9') || c == '_' || c >= 128
+            if !ok { return false }
+            need_name = false
+        }
+        i += 1
+    }
+    !need_name
+}
+
+/// The literal class name of a `@return` or `@var` tag in the docblock directly before a declaration.
+pub fn docblock_type(src: [u8], decl_start: u32, tag: [u8]) -> Vec<u8> {
+    let .Some((start, end)) = docblock_before(src, decl_start) else { return [] }
+    let found: Vec<Vec<u8>> = []
+    let i = start
+    while i < end {
+        let le = i
+        while le < end && src[le] != 10 { le += 1 }
+        let p = i
+        while p < le && (src[p] == ' ' || src[p] == '\t' || src[p] == '\r') { p += 1 }
+        if p < le && src[p] == '*' { p += 1 }
+        while p < le && (src[p] == ' ' || src[p] == '\t' || src[p] == '\r') { p += 1 }
+        if p < le && src[p] == '@' {
+            let ns = p + 1
+            let j = ns
+            while j < le && is_name_byte(src[j]) { j += 1 }
+            if grafel.extract.common.bytes_eq(src[ns..j], tag) && (j == le || !is_name_byte(src[j])) {
+                let a = j
+                while a < le && (src[a] == ' ' || src[a] == '\t' || src[a] == '\r') { a += 1 }
+                let ts = a
+                while a < le && !is_ws(src[a]) { a += 1 }
+                let te = a
+                while a < le && (src[a] == ' ' || src[a] == '\t' || src[a] == '\r') { a += 1 }
+                if a < le && grafel.extract.common.bytes_eq(tag, b"var") && src[a] == '$' {
+                    a += 1
+                    let vs = a
+                    while a < le && is_name_byte(src[a]) && src[a] != '\\' { a += 1 }
+                    if a == vs { a = le + 1 } else { while a < le && (src[a] == ' ' || src[a] == '\t' || src[a] == '\r') { a += 1 } }
+                }
+                if a == le && doc_token_ok(src[ts..te]) {
+                    found.push(src[ts..te].to_vec())
+                } else {
+                    found.push([])
+                }
+            }
+        }
+        i = if le < end { le + 1 } else { end }
+    }
+    if found.len() == 1 { found[0].clone() } else { [] }
+}
+
 priv fn line_at(src: [u8], from: u64, decl_start: u32, decl_line: u32) -> u32 {
     let to = decl_start.to_u64()
     if from >= to { return decl_line }

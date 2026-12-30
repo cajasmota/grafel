@@ -443,8 +443,13 @@ priv fn emit_method(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
     let nm = names_text(t, src, child_of_field(t, n, ids.f_name))
     if nm.len() == 0 { return }
     let ret = grafel.extract.common.type_of(t, src, child_of_field(t, n, ids.f_return))
+    let doc_ret: Vec<u8> = if ret.len() == 0 { docblock_type(src, t.start(n), b"return") } else { [] }
     let ps = params_text(ids, t, src, n)
     out.push(grafel.extract.common.mk('M', t, n, nm, ret, ps))
+    if doc_ret.len() > 0 {
+        out.push(grafel.wire.Row { k: 'L', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n),
+            a: doc_ret, b: [], c: [] })
+    }
     emit_attrs(ids, t, src, n, mut out)
     emit_doc_annotations(t, src, n, mut out)
     let plist = child_of_field(t, n, ids.f_parameters)
@@ -474,10 +479,15 @@ priv fn emit_method(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
 
 priv fn emit_property(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let typ = grafel.extract.common.type_of(t, src, child_of_field(t, n, ids.f_type))
+    let doc_typ: Vec<u8> = if typ.len() == 0 { docblock_type(src, t.start(n), b"var") } else { [] }
     for c in t.named(n) {
         if t.kind(c) != ids.property_element { continue }
         emit_attrs_span(ids, t, src, n, t.start(c), t.end(c), mut out)
         emit_doc_annotations_span(t, src, n, t.start(c), t.end(c), mut out)
+        if doc_typ.len() > 0 {
+            out.push(grafel.wire.Row { k: 'L', s: t.start(c), e: t.end(c), l: t.line(c), el: t.end_line(c),
+                a: doc_typ.clone(), b: [], c: [] })
+        }
         let nm = variable_name(t, src, child_of_field(t, c, ids.f_name))
         if nm.len() == 0 { continue }
         let prefix = src[t.start(n)..t.start(c)]

@@ -1,0 +1,98 @@
+BaseJob.child -CREATES-> BaseJob  :127
+ChildJob -EXTENDS-> BaseJob  :131
+ChildJob.runChild -CALLS-> BaseJob.child  :135
+ChildJob.runChild -CALLS-> ChildJob.enqueue  :135
+HelperUser.useHelper -CALLS-> HelperUser.onlyHelper  :154
+HelperUser.useHelper -CALLS-> QueueHelper.helper  :154
+NamedHolder.useNamed -CALLS-> QueueService.enqueue  :114
+NamedHolder.useTwoNames -CALLS-> outside ?enqueue  :118
+QueueService.create -CREATES-> QueueService  :9
+ShopJob.getLocal -CREATES-> LocalQueue  :36
+ShopJob.php -IMPORTS-> QueueService  :4
+ShopJob.run -CALLS-> LocalQueue.enqueue  :68
+ShopJob.run -CALLS-> QueueService.enqueue  :64
+ShopJob.run -CALLS-> ShopJob.getDirect  :66
+ShopJob.run -CALLS-> ShopJob.getDynamic  :73
+ShopJob.run -CALLS-> ShopJob.getExternal  :71
+ShopJob.run -CALLS-> ShopJob.getLocal  :68
+ShopJob.run -CALLS-> ShopJob.getMissing  :77
+ShopJob.run -CALLS-> ShopJob.getPlain  :75
+ShopJob.run -CALLS-> ShopJob.getQueue  :64
+ShopJob.run -CALLS-> ShopJob.getUnion  :69
+ShopJob.run -CALLS-> outside ?enqueue  :69
+ShopJob.useDirectGetter -CALLS-> QueueService.enqueue  :89
+ShopJob.useDirectGetter -CALLS-> ShopJob.getDirect  :89
+ShopJob.useDirectProperty -CALLS-> QueueService.enqueue  :85
+ShopJob.useFactory -CALLS-> QueueService.create  :93
+ShopJob.useFactory -CALLS-> QueueService.enqueue  :93
+ShopJob.useProperty -CALLS-> QueueService.enqueue  :81
+fact BaseJob.enqueue return-type = void
+fact ChildJob.enqueue return-type = void
+fact ChildJob.runChild return-type = void
+fact HelperUser uses = QueueHelper
+fact HelperUser.onlyHelper return-type = void
+fact HelperUser.useHelper return-type = void
+fact LocalQueue.enqueue return-type = void
+fact NamedHolder.useNamed return-type = void
+fact NamedHolder.useTwoNames return-type = void
+fact OtherService.enqueue return-type = void
+fact QueueHelper.onlyHelper return-type = void
+fact QueueService.enqueue return-type = void
+fact ShopJob.run return-type = void
+fact ShopJob.useDirectGetter return-type = void
+fact ShopJob.useDirectProperty return-type = void
+fact ShopJob.useFactory return-type = void
+fact ShopJob.useProperty return-type = void
+fact useFunction return-type = void
+field NamedHolder.namedService: -  :108
+field NamedHolder.twoNames: -  :111
+field ShopJob.direct: -  :11
+field ShopJob.dynamic: -  :20
+field ShopJob.external: -  :17
+field ShopJob.missing: -  :22
+field ShopJob.service: -  :8
+field ShopJob.unionService: -  :14
+file LocalQueue.php  -:0  [App\Shop]
+file QueueService.php  -:0  [App\Queue]
+file ShopJob.php  -:0  [App\Shop]
+function BaseJob.child  src/ShopJob.php:126
+function BaseJob.enqueue  src/ShopJob.php:123
+function ChildJob.enqueue  src/ShopJob.php:132
+function ChildJob.runChild  src/ShopJob.php:134
+function HelperUser.onlyHelper  src/ShopJob.php:151
+function HelperUser.useHelper  src/ShopJob.php:153
+function LocalQueue.enqueue  src/LocalQueue.php:5
+function NamedHolder.useNamed  src/ShopJob.php:113
+function NamedHolder.useTwoNames  src/ShopJob.php:117
+function OtherService.enqueue  src/QueueService.php:14
+function QueueHelper.helper  src/ShopJob.php:141
+function QueueHelper.onlyHelper  src/ShopJob.php:145
+function QueueService.create  src/QueueService.php:8
+function QueueService.enqueue  src/QueueService.php:5
+function ShopJob.getDirect  src/ShopJob.php:30
+function ShopJob.getDynamic  src/ShopJob.php:50
+function ShopJob.getExternal  src/ShopJob.php:45
+function ShopJob.getLocal  src/ShopJob.php:35
+function ShopJob.getMissing  src/ShopJob.php:59
+function ShopJob.getPlain  src/ShopJob.php:55
+function ShopJob.getQueue  src/ShopJob.php:25
+function ShopJob.getUnion  src/ShopJob.php:40
+function ShopJob.run  src/ShopJob.php:63
+function ShopJob.useDirectGetter  src/ShopJob.php:88
+function ShopJob.useDirectProperty  src/ShopJob.php:84
+function ShopJob.useFactory  src/ShopJob.php:92
+function ShopJob.useProperty  src/ShopJob.php:80
+function makeQueue  src/ShopJob.php:98
+function useFunction  src/ShopJob.php:102
+makeQueue -CREATES-> QueueService  :99
+type BaseJob  src/ShopJob.php:122
+type ChildJob  src/ShopJob.php:131
+type HelperUser  src/ShopJob.php:148
+type LocalQueue  src/LocalQueue.php:4
+type NamedHolder  src/ShopJob.php:106
+type OtherService  src/QueueService.php:13
+type QueueHelper  src/ShopJob.php:139
+type QueueService  src/QueueService.php:4
+type ShopJob  src/ShopJob.php:6
+useFunction -CALLS-> QueueService.enqueue  :103
+useFunction -CALLS-> makeQueue  :103
