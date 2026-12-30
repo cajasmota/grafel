@@ -64,7 +64,7 @@ A later live-session catalogue on the Java repository (no new paired A/B arms) a
 - **Config, secrets and ops state are not graph facts.** Appconf/secret values, live scheduled-job rows, runtime cursor/rebuild procedures and pool health stay outside; literal Spring bean refs, non-secret qualifier/key names and code constants can be facts.
 - **Datasource association needs explicit bean/qualifier facts.** Literal `@Bean`/`@Qualifier`/XML bean IDs/property keys can link DAO services to datasource names; runtime selection and credential values stay non-goals. Task T1113.
 
-## Related backlog tasks (evaluation plan: 28 tasks)
+## Related backlog tasks (evaluation plan: 30 tasks)
 
 Generic answers, MCP guidance and output honesty (8): **T1085**, **T1086**, **T1087**, **T1092**, **T1093**, **T1094**, **T1096**, **T1097**.
 - **T1085** — answers and MCP descriptions say what the static graph cannot see.
@@ -76,18 +76,20 @@ Generic answers, MCP guidance and output honesty (8): **T1085**, **T1086**, **T1
 - **T1096** — `modules --folders A,B` inline folder list.
 - **T1097** — `docs/setup.md` multi-repo MCP switching, honest static limits and optional diagrams.
 
-PHP/Drupal 7 capabilities and test evidence (4): **T1088**, **T1089**, **T1090**, **T1095**.
+PHP/Drupal 7 capabilities and test evidence (5): **T1088**, **T1119**, **T1120**, **T1090**, **T1095**.
 - **T1088** — Drupal 7 `hook_menu` literal arrays become endpoints/callbacks.
-- **T1089** — Drupal 7 `.info` metadata, declared dependencies and `module_exists` references (after T1088).
-- **T1090** — PHP literal function names and callable arrays link to their targets (after T1089).
-- **T1095** — PHP test entry points through helpers and PHPUnit group tags.
+- **T1119** — Drupal 7 `.info` module metadata and declared dependencies.
+- **T1120** — Drupal 7 `module_exists` calls record optional module references (after T1119).
+- **T1090** — PHP literal function names and callable arrays link to their targets (after T1120).
+- **T1095** — PHP test entry points through helpers and PHPUnit group tags (after T1093/T1086).
 
-Split future capabilities (6): **T1114**, **T1115**, **T1099**, **T1100**, **T1101**, **T1102**.
-- **T1114** — Java: Quartz XML job entries become schedules.
-- **T1115** — Java: jobreg/properties job entries become schedules (after T1114).
+Split future capabilities (7): **T1118**, **T1117**, **T1115**, **T1099**, **T1100**, **T1101**, **T1102**.
+- **T1118** — Java: Quartz XML job parser and raw job facts.
+- **T1117** — Java: Quartz XML schedules trigger their Java handler methods (after T1118).
+- **T1115** — Java: jobreg/properties job entries become schedules (after T1117).
 - **T1099** — Java: `Project_Job_Schedule` SQL seed rows become schedules (after T1115).
 - **T1100** — Java: Spring XML bean refs and literal datasource properties (after T1099).
-- **T1101** — Drupal 7: Features permission-to-role exports become facts.
+- **T1101** — Drupal 7: Features permission-to-role exports become facts (after T1120/T1095).
 - **T1102** — Drupal 7: `roles` question answers permission-to-role grants (after T1101).
 
 Java live-session delta (5): **T1109**, **T1110**, **T1111**, **T1112**, **T1113**.
@@ -104,7 +106,7 @@ Measurement and memory (5): **T1083**, **T1103**, **T1104**, **T1105**, **T1106*
 - **T1105** — Java `resolve java` first reduction under 180 MB.
 - **T1106** — Java `resolve java` and total index peak stay under 150 MB (after T1105).
 
-T1084 (`PHP memory`) and T1091 (`Java memory`) were split into T1103/T1104 and T1105/T1106 after two 10-minute timeouts and marked dropped. T1098 (combined Quartz XML+jobreg schedules) was split into T1114/T1115 after two 10-minute timeouts and marked dropped.
+T1084 (`PHP memory`) and T1091 (`Java memory`) were split into T1103/T1104 and T1105/T1106 after two 10-minute timeouts and marked dropped. T1098 (combined Quartz XML+jobreg schedules) was split into T1114/T1115 after two 10-minute timeouts and marked dropped. T1114 timed out twice and was split into T1116/T1117; T1116 timed out again and was split into T1118 (parser unit tests) and T1117 (graph integration) and marked dropped. T1089 timed out twice and was split into T1119 (`.info` metadata/dependencies) and T1120 (`module_exists` references) and marked dropped.
 
 Still explicit non-goals (not tasks): config/secret values, live roles/flags, docs/hotspot catalogs, cross-repo semantics, business-flow counts/rankings, unsound dynamic dispatch, C4 L1/L2/product diagrams as gates. Say “not in graph; use grep/Read/docs”.
 
