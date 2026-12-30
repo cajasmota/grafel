@@ -1,6 +1,6 @@
 # Writing Blood here
 
-Version 0.0.26. Every snippet in the last section is a real test that passes; copy from it. For anything else: `$BLOOD guide std`, `$BLOOD guide language`, `$BLOOD guide traps`, `$BLOOD show <name>`. Do not guess a library function. The error usually names the right one.
+Version 0.0.27. Every snippet in the last section is a real test that passes; copy from it. For anything else: `$BLOOD guide std`, `$BLOOD guide language`, `$BLOOD guide traps`, `$BLOOD show <name>`. Do not guess a library function. The error usually names the right one.
 
 ## Rules that trip people up
 | Do | Not |
