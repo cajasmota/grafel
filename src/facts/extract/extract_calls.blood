@@ -45,7 +45,8 @@ struct Ir { nodes: Vec<Nd>, kids: Vec<u32>, names: Vec<str>, name_at: Map<str, u
 
 /// The `Z` row of a file whose source is `src` and tree is `t`. `full`: with the full syntax (TypeScript only).
 pub fn tree_row(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], full: bool = false) -> grafel.wire.Row {
-    let ir = Ir { nodes: [], kids: [], names: [], name_at: [] }
+    let cap: u64 = 1; for i in 0..t.count() { if t.is_named(i) && !t.is_extra(i) { cap += 1 } }
+    let ir = Ir { nodes: Vec.with_capacity(cap), kids: Vec.with_capacity(cap), names: [], name_at: [] }
     // Node 0 stands for "no receiver" and is written as one byte.
     ir.nodes.push(Nd { k: OTHER, name: 0, aux: 0, first: 0, n: 0, line: 0, vis: 0, syn: 0, flags: 0, stext: 0, sline: 0 })
     let root = if full {

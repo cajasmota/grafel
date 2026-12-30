@@ -8,7 +8,8 @@ shareable extern service TsFlat {
     fn open(base: [u8], symbol: [u8], query: [u8], mut err: [u32], mut msg: [u8]) -> u64 = "tsf_open"
     fn abi_readable(v: u32) -> u32 = "tsf_abi_readable"
     fn parse(h: u64, src: [u8], limit_ms: u32, mut counts: [u32]) -> u32 = "tsf_parse"
-    fn take(h: u64, mut nodes: [u32], mut caps: [u32]) = "tsf_take"
+    fn fill(h: u64, mut nodes: [u32], mut counts: [u32]) -> u32 = "tsf_fill"
+    fn take(h: u64, mut caps: [u32]) = "tsf_take"
     fn kind_count(h: u64) -> u32 = "tsf_kind_count"
     fn field_count(h: u64) -> u32 = "tsf_field_count"
     fn capture_count(h: u64) -> u32 = "tsf_capture_count"
@@ -203,8 +204,11 @@ pub fn Parser.parse_within(p: Parser, src: [u8], limit_ms: u32) -> Tree needs { 
     if status == 2 { fail TooSlow { limit_ms } }
     if status != 0 { fail ParseFailed { code: status } }
     let nodes: Vec<u32> = std.Vec.filled<u32>(c[0].to_u64() * 8, 0)
+    let got = TsFlat.fill(p.handle, mut nodes, mut c)
+    if got == 2 { fail TooSlow { limit_ms } }
+    if got != 0 { fail ParseFailed { code: got } }
     let caps: Vec<u32> = std.Vec.filled<u32>(c[1].to_u64() * 3, 0)
-    TsFlat.take(p.handle, mut nodes, mut caps)
+    TsFlat.take(p.handle, mut caps)
     Tree { nodes, caps, has_error: c[2] != 0 }
 }
 

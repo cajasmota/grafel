@@ -34,8 +34,8 @@ priv struct Limits {
     /// is also what bounds the memory of the reading.
     round_files: u64 = 96
     /// Source bytes in one round; one larger file makes a round of its own. Two rounds are held at once: the one
-    /// being parsed and the one read ahead of it.
-    round_bytes: u64 = 4194304
+    /// being parsed and the one read ahead of it. Parse trees take about 30 times the source, so this bounds them.
+    round_bytes: u64 = 1048576
     parse_ms: u32 = 5000
     /// A larger source is left out and never parsed: its tree would take about 30 times its size (1.7 GB for 60 MB).
     max_bytes: u64 = 4000000

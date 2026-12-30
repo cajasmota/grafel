@@ -220,15 +220,18 @@ priv fn parsed(p: bloody.treesitter.Parser, shared: Shared, path: str, src: [u8]
         if vue { grafel.languages.add_source_rows(shared.lang, path, src, mut rows) }
         let wide = shared.gate_all || (shared.gates.len() > 0 && bloody.treesitter.TsFlat.names(src, shared.gates.view_of()) > 0)
         let text = text_frame(path, src, rows.view_of(), decl_lines(rows.view_of(), wide).view_of())
-        let record = std.bytes.Bytes.new()
-        grafel.wire.put_str(mut record, std.bytes.of_str(path))
-        for r in rows { grafel.wire.put_row(mut record, r) }
+        // The frame starts with its own length; its rows go straight into one buffer sized for them.
+        let cap: u64 = 64 + path.len()
+        for r in rows { cap += r.a.len() + r.b.len() + r.c.len() + 40 }
+        let frame = std.bytes.Bytes.with_capacity(cap)
+        frame.push_u32_le(0)
+        grafel.wire.put_str(mut frame, std.bytes.of_str(path))
+        for i in 0..rows.len() { grafel.wire.put_row(mut frame, rows[i]) }
         // The marker makes a frame change when only the syntax-error state changes, so an edit sees it.
-        if t.has_error { grafel.wire.put_row(mut record, grafel.wire.Row { k: 'Q', s: 0, e: 0, l: 0, el: 0, a: [], b: [], c: [] }) }
-        if (shared.calls || shared.full) && shared.trees { grafel.wire.put_row(mut record, grafel.extract.calls.tree_row(p, t, src, shared.full)) }
-        let frame = std.bytes.Bytes.with_capacity(record.len() + 4)
-        frame.push_u32_le(record.len().to_u32())
-        frame.push_bytes(record.view_of())
+        if t.has_error { grafel.wire.put_row(mut frame, grafel.wire.Row { k: 'Q', s: 0, e: 0, l: 0, el: 0, a: [], b: [], c: [] }) }
+        if (shared.calls || shared.full) && shared.trees { grafel.wire.put_row(mut frame, grafel.extract.calls.tree_row(p, t, src, shared.full)) }
+        let body_len = (frame.len() - 4).to_u32()
+        frame.put_u32_le(0, body_len)
         Out.Kept { frame: frame.into_vec(), content, has_error: t.has_error, reused: false, key, text: text }
     } catch {
         bloody.treesitter.TooSlow { limit_ms } => .Failed { why: "parse took over $limit_ms ms" },

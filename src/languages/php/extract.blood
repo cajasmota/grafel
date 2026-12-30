@@ -486,7 +486,7 @@ priv fn emit_property(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
         if ptyp.len() == 0 && statics >= 2 { ptyp = b"static" }
         let k: u8 = if statics > 0 { 'G' } else { 'F' }
         let dv = child_of_field(t, c, ids.f_default_value)
-        let init = std.bytes.Bytes.new()
+        let init = std.bytes.Bytes.with_capacity(if dv == NONE { 0 } else { (t.end(dv) - t.start(dv)).to_u64() })
         if dv != NONE { put_expr(ids, t, src, dv, mut init) }
         out.push(grafel.extract.common.mk(k, t, c, nm, ptyp, init.into_vec()))
     }
@@ -637,19 +637,22 @@ priv fn put_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out
             out.push_byte('?')
         }
     } else if k == ids.array_creation_expression {
-        let entries: Vec<(u32, u32)> = []
+        let count: u64 = 0
+        for c in t.named(n) { if t.kind(c) == ids.array_element_initializer { count += 1 } }
+        out.push_byte('A')
+        grafel.wire.put_uvarint(mut out, count)
         for c in t.named(n) {
             if t.kind(c) != ids.array_element_initializer { continue }
             let inn = t.named(c)
-            if inn.len() == 1 { entries.push((NONE, inn[0])) }
-            else if inn.len() >= 2 { entries.push((inn[0], inn[1])) }
-            else { entries.push((NONE, NONE)) }
-        }
-        out.push_byte('A')
-        grafel.wire.put_uvarint(mut out, entries.len())
-        for e in entries {
-            if e.0 != NONE { out.push_byte('K'); put_expr(ids, t, src, e.0, mut out) }
-            put_expr(ids, t, src, e.1, mut out)
+            if inn.len() >= 2 {
+                out.push_byte('K')
+                put_expr(ids, t, src, inn[0], mut out)
+                put_expr(ids, t, src, inn[1], mut out)
+            } else if inn.len() == 1 {
+                put_expr(ids, t, src, inn[0], mut out)
+            } else {
+                put_expr(ids, t, src, NONE, mut out)
+            }
         }
     } else {
         out.push_byte('?')

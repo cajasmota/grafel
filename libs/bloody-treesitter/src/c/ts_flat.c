@@ -17,6 +17,7 @@
 #include <dlfcn.h>
 #include <pthread.h>
 #include <sys/resource.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
 #ifdef __APPLE__
@@ -105,8 +106,140 @@ static void close_lib(void *lib) {
 #endif
 }
 
+typedef struct AHead { size_t block; } AHead;
+typedef struct FreeNode { size_t block; struct FreeNode *next; } FreeNode;
+typedef struct Chunk { char *base; size_t size, used; struct Chunk *next; } Chunk;
+#define ABINS 192
+typedef struct Arena { Chunk *chunks; FreeNode *bins[ABINS]; } Arena;
+#ifdef _WIN32
+static __declspec(thread) Arena *active_arena;
+#else
+static __thread Arena *active_arena;
+#endif
+
+static unsigned abin(size_t n) {
+  if (n <= 2048) return (unsigned)(n / 16);
+  unsigned c = 129; size_t s = 4096;
+  while (s < n && c < ABINS - 1) { s <<= 1; c++; }
+  return c;
+}
+static size_t block_need(size_t n) { return 16 + ((n + 7) & ~(size_t)15); }
+static int in_arena(Arena *a, void *p) {
+  if (!a) return 0;
+  for (Chunk *ch = a->chunks; ch; ch = ch->next)
+    if ((char *)p >= ch->base && (char *)p < ch->base + ch->used) return 1;
+  return 0;
+}
+static void *arena_alloc(Arena *a, size_t n) {
+  size_t need = block_need(n);
+  unsigned c = abin(need);
+  for (unsigned i = c; i < ABINS; i++) {
+    FreeNode **pp = &a->bins[i];
+    while (*pp) {
+      FreeNode *b = *pp;
+      if (b->block < need) { pp = &b->next; continue; }
+      *pp = b->next;
+      if (b->block >= need + 16) {
+        FreeNode *rest = (FreeNode *)((char *)b + need);
+        rest->block = b->block - need;
+        unsigned rc = abin(rest->block);
+        rest->next = a->bins[rc];
+        a->bins[rc] = rest;
+        b->block = need;
+      }
+      return (char *)b + sizeof(AHead);
+    }
+  }
+  Chunk *ch = a->chunks;
+  if (!ch || ch->used > ch->size || ch->size - ch->used < need) {
+    size_t sz = 16u << 20;
+    if (sz < need) sz = (need + 4095) & ~(size_t)4095;
+#ifndef _WIN32
+    char *mem = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (mem == MAP_FAILED) return NULL;
+#else
+    char *mem = malloc(sz);
+    if (!mem) return NULL;
+#endif
+    Chunk *nc = malloc(sizeof(Chunk));
+    if (!nc) return NULL;
+    nc->base = mem; nc->size = sz; nc->used = 8; nc->next = a->chunks;
+    a->chunks = nc; ch = nc;
+  }
+  FreeNode *b = (FreeNode *)(ch->base + ch->used);
+  ch->used += need;
+  b->block = need;
+  return (char *)b + sizeof(AHead);
+}
+static void *normal_alloc(size_t n) { return malloc(n ? n : 1); }
+static void *tsf_malloc(size_t n) { return active_arena ? arena_alloc(active_arena, n) : normal_alloc(n); }
+static void *tsf_calloc(size_t c, size_t n) {
+  if (c && n > (size_t)-1 / c) return NULL;
+  size_t total = c * n;
+  void *p = tsf_malloc(total);
+  if (p) memset(p, 0, total);
+  return p;
+}
+static void tsf_free(void *p) {
+  if (!p) return;
+  if (!in_arena(active_arena, p)) { free(p); return; }
+  FreeNode *f = (FreeNode *)((char *)p - sizeof(AHead));
+  unsigned c = abin(f->block);
+  f->next = active_arena->bins[c];
+  active_arena->bins[c] = f;
+}
+static void *tsf_realloc(void *p, size_t n) {
+  if (!p) return tsf_malloc(n);
+  if (n == 0) { tsf_free(p); return NULL; }
+  if (!in_arena(active_arena, p)) return realloc(p, n);
+  Arena *a = active_arena;
+  AHead *h = (AHead *)((char *)p - sizeof(AHead));
+  size_t oldcap = h->block - sizeof(AHead);
+  if (n <= oldcap) return p;
+  size_t need = block_need(n);
+  for (Chunk *ch = a->chunks; ch; ch = ch->next) {
+    if ((char *)h >= ch->base && (char *)h < ch->base + ch->used) {
+      if ((char *)h + h->block == ch->base + ch->used && ch->size - ch->used >= need - h->block) {
+        ch->used += need - h->block;
+        h->block = need;
+        return p;
+      }
+      break;
+    }
+  }
+  void *q = arena_alloc(a, n);
+  if (!q) return NULL;
+  memcpy(q, p, oldcap);
+  tsf_free(p);
+  return q;
+}
+static void release_arena(Arena **pa) {
+  Arena *a = *pa;
+  if (!a) return;
+  if (active_arena == a) active_arena = NULL;
+  Chunk *ch = a->chunks;
+  while (ch) {
+    Chunk *nx = ch->next;
+#ifndef _WIN32
+    munmap(ch->base, ch->size);
+#else
+    free(ch->base);
+#endif
+    free(ch);
+    ch = nx;
+  }
+  free(a);
+  *pa = NULL;
+}
+
+// A large parse lives in its own mmap arena, released before the facts of that file are built,
+// so pages returned to the system are not stacked under later allocations.
+#define ARENA_FROM 262144
+
 typedef struct { void *lib; const TSLanguage *lang; TSParser *parser; TSQuery *query; TSQueryCursor *cursor;
-  uint32_t *nodes, n_nodes, cap_nodes, *caps, n_caps, cap_caps; const void **ids; uint32_t *slots, cap_slots; uint16_t *kind;
+  TSTree *tree; uint32_t total, n_nodes, cap_ids, *caps, n_caps, cap_caps; const void **ids; uint32_t *slots, cap_slots; uint16_t *kind;
+  uint64_t deadline;
+  Arena *arena;
   // For a query that only lists kinds of nodes: capture number plus one for each kind, else NULL. See node_list.
   uint16_t *listed; uint32_t n_listed;
   // What this handle was made from: the library file as it was, the symbol and the query.
@@ -119,8 +252,11 @@ typedef struct { void *lib; const TSLanguage *lang; TSParser *parser; TSQuery *q
 static H *idle[IDLE];
 
 static void destroy(H *h) {
+  if (h->arena) active_arena = h->arena;
+  if (h->tree) ts_tree_delete(h->tree);
   ts_query_cursor_delete(h->cursor); ts_query_delete(h->query); ts_parser_delete(h->parser);
-  free(h->nodes); free(h->caps); free(h->ids); free(h->slots); free(h->kind); free(h->listed); free(h->path); free(h->key);
+  release_arena(&h->arena);
+  free(h->caps); free(h->ids); free(h->slots); free(h->kind); free(h->listed); free(h->path); free(h->key);
   close_lib(h->lib); // last: the parser and query above point into the library
   free(h);
 }
@@ -219,6 +355,12 @@ static uint64_t no_load(H *h, uint32_t *err, const char *why, uint8_t *msg, size
 // library stays loaded while any handle uses it. dlopen, dlclose and dlerror are safe between threads.
 uint64_t tsf_open(const uint8_t *base, size_t bn, const uint8_t *sym, size_t sn, const uint8_t *q, size_t qn,
                   uint32_t *err, size_t en, uint8_t *msg, size_t mn) {
+  static int alloc_set = 0;
+  if (!alloc_set) {
+    lock_idle();
+    if (!alloc_set) { ts_set_allocator(tsf_malloc, tsf_calloc, tsf_realloc, tsf_free); alloc_set = 1; }
+    unlock_idle();
+  }
   if (en < 3) return 0;
   H *h = calloc(1, sizeof(H));
   char rel[TSF_PATH_MAX], full[TSF_PATH_MAX], name[128], why[512];
@@ -285,11 +427,17 @@ static uint32_t *put_capture(H *h) {
   return h->caps + (size_t)h->n_caps++ * CAP;
 }
 
-// counts: nodes, captures, has_error. Returns 0 on success, 2 over the time limit, 1 or 3 other failures.
+// Parses one source into h->tree. counts: nodes, 0 (captures come from fill), has_error.
+// Returns 0 on success, 2 over the time limit, 1 or 3 other failures.
 uint32_t tsf_parse(uint64_t hh, const uint8_t *src, size_t n, uint32_t limit_ms, uint32_t *counts, size_t cn) {
   H *h = (H *)hh; if (cn < 3 || n > UINT32_MAX) return 1;
   Buf buf = { (const char *)src, (uint32_t)n };
-  Limit limit = { now_ns() + (uint64_t)limit_ms * 1000000u, false };
+  if (n >= ARENA_FROM && !h->arena) {
+    h->arena = malloc(sizeof(Arena));
+    if (h->arena) { memset(h->arena, 0, sizeof(Arena)); active_arena = h->arena; }
+  }
+  h->deadline = now_ns() + (uint64_t)limit_ms * 1000000u;
+  Limit limit = { h->deadline, false };
   TSInput input = { .payload = &buf, .read = read_buf, .encoding = TSInputEncodingUTF8 };
   TSParseOptions options = { .payload = &limit, .progress_callback = over_limit };
   TSTree *t = ts_parser_parse_with_options(h->parser, NULL, input, options);
@@ -297,20 +445,50 @@ uint32_t tsf_parse(uint64_t hh, const uint8_t *src, size_t n, uint32_t limit_ms,
   // ts_parser_reset does not clear that: the next parse fails an assertion (SIGABRT). So the parser is replaced.
   if (!t) {
     ts_parser_delete(h->parser);
+    release_arena(&h->arena);
     h->parser = ts_parser_new();
     if (!h->parser || !ts_parser_set_language(h->parser, h->lang)) return 3;
     return limit.expired ? 2 : 3;
   }
+  if (h->tree) ts_tree_delete(h->tree);
+  h->tree = t;
+  h->total = ts_node_descendant_count(ts_tree_root_node(t));
+  counts[0] = h->total; counts[1] = 0; counts[2] = ts_node_has_error(ts_tree_root_node(t)) ? 1 : 0;
+  return 0;
+}
+
+// Steps the parser and cursor out of the big arena and starts fresh ones outside it.
+static uint32_t after_parse(H *h) {
+  if (h->arena) {
+    ts_query_cursor_delete(h->cursor);
+    ts_parser_delete(h->parser);
+    release_arena(&h->arena);
+    h->parser = ts_parser_new();
+    if (!h->parser || !ts_parser_set_language(h->parser, h->lang)) return 3;
+    h->cursor = ts_query_cursor_new();
+    if (!h->cursor) return 3;
+  }
+  return 0;
+}
+
+// Walks h->tree into the caller's flat array of `total` nodes, filling h->caps from the query.
+// counts: nodes, captures, has_error. Returns 0 on success or 2 over the time limit.
+uint32_t tsf_fill(uint64_t hh, uint32_t *nodes, size_t nn, uint32_t *counts, size_t cn) {
+  H *h = (H *)hh; if (cn < 3 || !h->tree) return 1;
+  TSTree *t = h->tree;
   TSNode root = ts_tree_root_node(t);
-  h->n_nodes = h->n_caps = 0;
-  uint32_t total = ts_node_descendant_count(root);
-  if (total > h->cap_nodes) { h->cap_nodes = total * 2; h->nodes = realloc(h->nodes, (size_t)h->cap_nodes * NODE * 4); h->ids = realloc(h->ids, (size_t)h->cap_nodes * sizeof(void *)); }
+  uint32_t total = h->total;
+  if (nn < (size_t)total * NODE) { ts_tree_delete(t); h->tree = NULL; after_parse(h); return 1; }
+  if (!h->listed && total > h->cap_ids) { h->cap_ids = total; h->ids = realloc(h->ids, (size_t)total * sizeof(void *)); }
   uint32_t want = 64; while (want < total * 2) want <<= 1;
-  if (want > h->cap_slots) { h->cap_slots = want; h->slots = realloc(h->slots, (size_t)want * 4); }
-  if (!h->listed) memset(h->slots, 0, (size_t)want * 4);
+  if (!h->listed) {
+    if (want > h->cap_slots) { h->cap_slots = want; h->slots = realloc(h->slots, (size_t)want * 4); }
+    memset(h->slots, 0, (size_t)want * 4);
+  }
+  h->n_nodes = h->n_caps = 0;
   TSTreeCursor c = ts_tree_cursor_new(root); uint32_t parent = UINT32_MAX;
   for (;;) {
-    TSNode x = ts_tree_cursor_current_node(&c); uint32_t i = h->n_nodes++; uint32_t *r = h->nodes + (size_t)i * NODE;
+    TSNode x = ts_tree_cursor_current_node(&c); uint32_t i = h->n_nodes++; uint32_t *r = nodes + (size_t)i * NODE;
     r[0] = kind_of(h, ts_node_symbol(x)) | (uint32_t)ts_tree_cursor_current_field_id(&c) << 16;
     r[1] = ts_node_start_byte(x); r[2] = ts_node_end_byte(x); r[3] = ts_node_start_point(x).row; r[4] = ts_node_end_point(x).row;
     r[5] = parent; r[6] = i + 1;
@@ -324,34 +502,37 @@ uint32_t tsf_parse(uint64_t hh, const uint8_t *src, size_t n, uint32_t limit_ms,
     if (ts_tree_cursor_goto_first_child(&c)) { parent = i; continue; }
     while (!ts_tree_cursor_goto_next_sibling(&c)) {
       if (!ts_tree_cursor_goto_parent(&c)) goto walked;
-      h->nodes[(size_t)parent * NODE + 6] = h->n_nodes; parent = h->nodes[(size_t)parent * NODE + 5];
+      nodes[(size_t)parent * NODE + 6] = h->n_nodes; parent = nodes[(size_t)parent * NODE + 5];
     }
   }
 walked:
   ts_tree_cursor_delete(&c);
   if (h->listed) goto done;
-  // The same deadline as the parse. The cursor keeps a pointer to these options while matching.
-  TSQueryCursorOptions within = { .payload = &limit, .progress_callback = query_over_limit };
-  ts_query_cursor_exec_with_options(h->cursor, h->query, root, &within);
-  TSQueryMatch m; uint32_t mi = 0;
-  while (ts_query_cursor_next_match(h->cursor, &m)) {
-    for (uint16_t k = 0; k < m.capture_count; k++) {
-      const void *id = m.captures[k].node.id; uint32_t s = hash(id) & (want - 1);
-      while (h->slots[s] && h->ids[h->slots[s] - 1] != id) s = (s + 1) & (want - 1);
-      uint32_t *r = put_capture(h); r[0] = mi; r[1] = m.captures[k].index; r[2] = h->slots[s] - 1;
+  {
+    Limit limit = { h->deadline, false };
+    // The same deadline as the parse. The cursor keeps a pointer to these options while matching.
+    TSQueryCursorOptions within = { .payload = &limit, .progress_callback = query_over_limit };
+    ts_query_cursor_exec_with_options(h->cursor, h->query, root, &within);
+    TSQueryMatch m; uint32_t mi = 0;
+    while (ts_query_cursor_next_match(h->cursor, &m)) {
+      for (uint16_t k = 0; k < m.capture_count; k++) {
+        const void *id = m.captures[k].node.id; uint32_t s = hash(id) & (want - 1);
+        while (h->slots[s] && h->ids[h->slots[s] - 1] != id) s = (s + 1) & (want - 1);
+        uint32_t *r = put_capture(h); r[0] = mi; r[1] = m.captures[k].index; r[2] = h->slots[s] - 1;
+      }
+      mi++;
     }
-    mi++;
+    // A cancelled query looks like a finished one; never hand back the shorter list.
+    if (limit.expired) { ts_tree_delete(t); h->tree = NULL; after_parse(h); return 2; }
   }
-  // A cancelled query looks like a finished one; never hand back the shorter list.
-  if (limit.expired) { ts_tree_delete(t); return 2; }
 done:
-  counts[0] = h->n_nodes; counts[1] = h->n_caps; counts[2] = ts_node_has_error(root);
-  ts_tree_delete(t);
-  return 0;
+  counts[0] = h->n_nodes; counts[1] = h->n_caps; counts[2] = ts_node_has_error(root) ? 1 : 0;
+  ts_tree_delete(t); h->tree = NULL;
+  return after_parse(h);
 }
-void tsf_take(uint64_t hh, uint32_t *nodes, size_t nn, uint32_t *caps, size_t cn) {
-  H *h = (H *)hh; size_t a = (size_t)h->n_nodes * NODE, b = (size_t)h->n_caps * CAP;
-  memcpy(nodes, h->nodes, (nn < a ? nn : a) * 4); if (b) memcpy(caps, h->caps, (cn < b ? cn : b) * 4);
+void tsf_take(uint64_t hh, uint32_t *caps, size_t cn) {
+  H *h = (H *)hh; size_t b = (size_t)h->n_caps * CAP;
+  if (b) memcpy(caps, h->caps, (cn < b ? cn : b) * 4);
 }
 uint32_t tsf_kind_count(uint64_t h) { return ts_language_symbol_count(((H *)h)->lang); }
 uint32_t tsf_field_count(uint64_t h) { return ts_language_field_count(((H *)h)->lang); }
