@@ -54,9 +54,9 @@ A later pass (new questions on the same PHP/Drupal 7 repository plus a second Ja
 - **Declarative schedule tables are the next registration form.** Spring/Quarkus annotation schedules work, while Quartz XML/jobreg job tables and `Project_Job_Schedule` SQL seed rows do not produce schedule edges or cron literal links. This is the Java analogue of Drupal `hook_menu`/`.info`; it needs a split task because it spans XML/SQL extraction and Java handler linking.
 - **Diagrams and prose are not graph facts.** C4 context/containers need product/reverse-engineering docs; grafel is strongest at L3 module coupling and flow evidence. Prefer pasteable implementation packs/fences over Mermaid; diagrams are optional, never gates.
 
-## Related backlog tasks
+## Related backlog tasks (evaluation plan: 22 tasks)
 
-Generic (all languages/technologies):
+Generic answers, MCP guidance and output honesty (8): **T1085**, **T1086**, **T1087**, **T1092**, **T1093**, **T1094**, **T1096**, **T1097**.
 - **T1085** — answers and MCP descriptions say what the static graph cannot see.
 - **T1086** — `show` reports omitted lines/file range, field/constant declarations and syntax notes.
 - **T1087** — `stages` validates its infrastructure-only scope; `find` explains concept words outside the graph.
@@ -66,17 +66,28 @@ Generic (all languages/technologies):
 - **T1096** — `modules --folders A,B` inline folder list.
 - **T1097** — `docs/setup.md` multi-repo MCP switching, honest static limits and optional diagrams.
 
-PHP/Drupal 7 evidence used for these patterns:
+PHP/Drupal 7 capabilities and test evidence (4): **T1088**, **T1089**, **T1090**, **T1095**.
 - **T1088** — Drupal 7 `hook_menu` literal arrays become endpoints/callbacks.
 - **T1089** — Drupal 7 `.info` metadata, declared dependencies and `module_exists` references (after T1088).
 - **T1090** — PHP literal function names and callable arrays link to their targets (after T1089).
 - **T1095** — PHP test entry points through helpers and PHPUnit group tags.
 
-Measurement and cost (separate, generic):
-- **T1083** — expose measures through a CLI command and MCP tool.
-- **T1084** — keep every PHP index step under 150 MB.
-- **T1091** — keep Java `resolve java` and steps under 150 MB.
+Split future capabilities (5): **T1098**, **T1099**, **T1100**, **T1101**, **T1102**.
+- **T1098** — Java: Quartz XML and jobreg job entries become schedules.
+- **T1099** — Java: `Project_Job_Schedule` SQL seed rows become schedules (after T1098).
+- **T1100** — Java: Spring XML bean refs and literal datasource properties (after T1099).
+- **T1101** — Drupal 7: Features permission-to-role exports become facts.
+- **T1102** — Drupal 7: `roles` question answers permission-to-role grants (after T1101).
 
-Future split / deferred (not small tasks): Java Quartz/jobreg/SQL schedule registration, a first-class Features ACL permission→roles model, and literal Spring XML datasource beans. Config/secret values, live roles/flags, docs/hotspot catalogs, cross-repo semantics and business-flow counts/rankings remain explicit non-goals: say “not in graph; use grep/Read/docs”.
+Measurement and memory (5): **T1083**, **T1103**, **T1104**, **T1105**, **T1106**.
+- **T1083** — expose measures through a CLI command and MCP tool.
+- **T1103** — PHP `facts php` stays under 150 MB.
+- **T1104** — PHP `resolve php` and total index peak stay under 150 MB (after T1103).
+- **T1105** — Java `resolve java` first reduction under 180 MB.
+- **T1106** — Java `resolve java` and total index peak stay under 150 MB (after T1105).
+
+T1084 (`PHP memory`) and T1091 (`Java memory`) were split into T1103/T1104 and T1105/T1106 after two 10-minute timeouts and marked dropped.
+
+Still explicit non-goals (not tasks): config/secret values, live roles/flags, docs/hotspot catalogs, cross-repo semantics, business-flow counts/rankings, unsound dynamic dispatch, C4 L1/L2/product diagrams as gates. Say “not in graph; use grep/Read/docs”.
 
 Use the checklist above for every new language or technology, and revisit these patterns when adding frameworks with registration tables (for example Java annotations/Spring wiring, Laravel/CodeIgniter route tables, Express/Rails route files, Django signals/views, or message consumers).
