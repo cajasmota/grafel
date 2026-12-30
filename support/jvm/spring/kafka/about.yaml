@@ -1,5 +1,5 @@
 name: Spring Kafka
 language: java
 type: messaging
-packages: [org.springframework.kafka.annotation]
+packages: [org.springframework.kafka.annotation, org.springframework.kafka.core]
 uses: []

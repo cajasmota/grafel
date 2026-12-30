@@ -1,0 +1,5 @@
+name: Spring AMQP
+language: java
+type: messaging
+packages: [org.springframework.amqp.rabbit.annotation, org.springframework.amqp.rabbit.core]
+uses: []

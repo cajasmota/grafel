@@ -1,0 +1,15 @@
+- id: spring-amqp-listener
+  on: method
+  from: [org.springframework.amqp.rabbit.annotation]
+  annotations: {RabbitListener: {}}
+  vars: {topic: {args: [queues, value]}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: SUBSCRIBES_TO}
+
+- id: spring-amqp-send
+  on: call
+  type: org.springframework.amqp.rabbit.core.RabbitTemplate
+  method: convertAndSend
+  vars: {topic: {arg: 0, take: string}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: PUBLISHES_TO}

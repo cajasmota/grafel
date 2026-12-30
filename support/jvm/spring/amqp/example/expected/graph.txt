@@ -1,0 +1,40 @@
+LookalikeSender -CREATES-> MessageSender  :7
+LookalikeSender -CREATES-> RabbitTemplate  :6
+LookalikeSender.java -IMPORTS-> MessageSender  :1
+LookalikeSender.lookalike -CALLS-> MessageSender.convertAndSend  :11
+LookalikeSender.lookalike -CALLS-> RabbitTemplate.convertAndSend  :10
+OrdersListener.java -IMPORTS-> outside ext:org.springframework.amqp.rabbit.annotation.RabbitListener  :1
+OrdersListener.onOrder -SUBSCRIBES_TO-> orders  :8
+RabbitPublisher.dynamic -CALLS-> outside ext:org.springframework.amqp.rabbit.core.RabbitTemplate.convertAndSend  :17
+RabbitPublisher.java -IMPORTS-> outside ext:org.springframework.amqp.rabbit.core.RabbitTemplate  :1
+RabbitPublisher.publish -CALLS-> outside ext:org.springframework.amqp.rabbit.core.RabbitTemplate.convertAndSend  :13
+RabbitPublisher.publish -PUBLISHES_TO-> exchange  :13
+field LookalikeSender.rabbitTemplate: RabbitTemplate  :5
+field LookalikeSender.sender: MessageSender  :5
+field OrdersListener.dynamicQueue: String  :5
+field RabbitPublisher.rabbitTemplate: RabbitTemplate  :5
+file LookalikeListener.java  -:0  [com.example.lookalike]
+file LookalikeSender.java  -:0  [com.example.lookalike]
+file MessageSender.java  -:0  [com.example.orders]
+file OrdersListener.java  -:0  [com.example.orders]
+file RabbitListener.java  -:0  [com.example.lookalike]
+file RabbitPublisher.java  -:0  [com.example.orders]
+file RabbitTemplate.java  -:0  [com.example.lookalike]
+function LookalikeListener.onMessage  com/example/lookalike/LookalikeListener.java:4  [String]
+function LookalikeSender.lookalike  com/example/lookalike/LookalikeSender.java:9
+function MessageSender.convertAndSend  com/example/orders/MessageSender.java:4  [String;String;String]
+function OrdersListener.onDynamic  com/example/orders/OrdersListener.java:11  [String]
+function OrdersListener.onOrder  com/example/orders/OrdersListener.java:8  [String]
+function RabbitPublisher.RabbitPublisher  com/example/orders/RabbitPublisher.java:8  [RabbitTemplate]
+function RabbitPublisher.dynamic  com/example/orders/RabbitPublisher.java:16  [String;String]
+function RabbitPublisher.publish  com/example/orders/RabbitPublisher.java:12  [String]
+function RabbitTemplate.convertAndSend  com/example/lookalike/RabbitTemplate.java:4  [String;String;Object]
+topic exchange  -:13  [spring-amqp-send]
+topic orders  -:8  [spring-amqp-listener]
+type LookalikeListener  com/example/lookalike/LookalikeListener.java:3
+type LookalikeSender  com/example/lookalike/LookalikeSender.java:5
+type MessageSender  com/example/orders/MessageSender.java:3
+type OrdersListener  com/example/orders/OrdersListener.java:5
+type RabbitListener  com/example/lookalike/RabbitListener.java:3
+type RabbitPublisher  com/example/orders/RabbitPublisher.java:5
+type RabbitTemplate  com/example/lookalike/RabbitTemplate.java:3

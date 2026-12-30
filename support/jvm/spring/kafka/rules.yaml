@@ -1,6 +1,15 @@
 - id: spring-kafka-listener
   on: method
+  from: [org.springframework.kafka.annotation]
   annotations: {KafkaListener: {}}
   vars: {topic: {args: [topics, value]}}
   emit:
     - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: SUBSCRIBES_TO}
+
+- id: spring-kafka-send
+  on: call
+  type: org.springframework.kafka.core.KafkaTemplate
+  method: send
+  vars: {topic: {arg: 0, take: string}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: PUBLISHES_TO}
