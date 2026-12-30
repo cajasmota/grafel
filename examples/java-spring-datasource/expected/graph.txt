@@ -1,0 +1,43 @@
+DataSourceConfig.java -IMPORTS-> outside ext:javax.sql.DataSource  :1
+DataSourceConfig.java -IMPORTS-> outside ext:org.springframework.beans.factory.annotation.Qualifier  :1
+DataSourceConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Bean  :1
+DataSourceConfig.setup -CREATES-> Setup  :16
+OrderDao -MAPS_TO-> primaryDataSource  :0
+OrderDao -MAPS_TO-> secondaryDb  :0
+OrderDao.java -IMPORTS-> outside ext:javax.sql.DataSource  :1
+OrderDao.java -IMPORTS-> outside ext:org.springframework.beans.factory.annotation.Qualifier  :1
+OrderDao.java -IMPORTS-> outside ext:org.springframework.beans.factory.annotation.Value  :1
+fact DataSourceConfig.hiddenBean called by = Spring, at the start
+fact DataSourceConfig.primaryDataSource bean = primaryDataSource
+fact DataSourceConfig.primaryDataSource called by = Spring, at the start
+fact DataSourceConfig.primaryDataSource qualifier = primaryDb
+fact DataSourceConfig.secondaryDb bean = secondaryDb
+fact DataSourceConfig.secondaryDb called by = Spring, at the start
+fact DataSourceConfig.setup called by = Spring, at the start
+fact OrderDao datasource = primaryDb;secondaryDb
+fact OrderDao datasource-key = appconf.db.alpha.url;appconf.db.alpha.pool
+fact OrderDao qualifier = primaryDb;secondaryDb;missingDb
+fact appconf.yml datasource-key = appconf.db.alpha.url;appconf.db.alpha.pool
+fact primaryDataSource bean = primaryDataSource
+fact primaryDataSource class = DataSource
+fact secondaryDb bean = secondaryDb
+fact secondaryDb class = DataSource
+field OrderDao.POOL_KEY: String  :7
+field OrderDao.datasource: DataSource  :7
+field OrderDao.hiddenValue: String  :7
+field OrderDao.missingDatasource: DataSource  :7
+field OrderDao.url: String  :7
+file DataSourceConfig.java  -:0  [com.example.boot]
+file OrderDao.java  -:0  [com.example.boot]
+file Setup.java  -:0  [com.example.boot]
+file appconf.yml  -:0
+function DataSourceConfig.hiddenBean  com/example/boot/DataSourceConfig.java:18
+function DataSourceConfig.primaryDataSource  com/example/boot/DataSourceConfig.java:8
+function DataSourceConfig.secondaryDb  com/example/boot/DataSourceConfig.java:12
+function DataSourceConfig.setup  com/example/boot/DataSourceConfig.java:15
+function OrderDao.setDatasource  com/example/boot/OrderDao.java:11  [DataSource]
+job primaryDataSource  com/example/boot/DataSourceConfig.java:8
+job secondaryDb  com/example/boot/DataSourceConfig.java:12
+type DataSourceConfig  com/example/boot/DataSourceConfig.java:7
+type OrderDao  com/example/boot/OrderDao.java:7
+type Setup  com/example/boot/Setup.java:3

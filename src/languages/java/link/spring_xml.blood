@@ -8,6 +8,7 @@ pub struct SpringXmlBean {
     pub line: u32
     pub refs: Vec<str>
     pub props: Vec<str>
+    pub ds_refs: Vec<str>
 }
 
 priv fn spring_attr(t: grafel.documents.Tree, node: u32, key: str) -> str {
@@ -100,6 +101,7 @@ priv fn spring_parse(bytes: [u8], path: str) -> Vec<SpringXmlBean> {
         let class_name = if spring_literal(raw_class.clone()) { raw_class } else { "" }
         let refs: Vec<str> = []
         let props: Vec<str> = []
+        let ds_refs: Vec<str> = []
         for p in grafel.documents.children(t, c) {
             if grafel.documents.kind_at(t, p) != grafel.documents.MAP { continue }
             if grafel.documents.child_key(t, p) != "property" { continue }
@@ -107,16 +109,22 @@ priv fn spring_parse(bytes: [u8], path: str) -> Vec<SpringXmlBean> {
             if !spring_literal(name) { continue }
             if spring_secret_key(name.clone()) { continue }
             if !props.contains(name.clone()) { props.push(name.clone()) }
+            let low = grafel.syntax.ascii_lower(name.clone())
+            let ds_prop = low.contains("datasource") || low.contains("qualifier") || low == "data-source"
             let target = spring_attr(t, p, "@ref")
-            if spring_literal(target.clone()) && !refs.contains(target.clone()) { refs.push(target) }
+            if spring_literal(target.clone()) && !refs.contains(target.clone()) { refs.push(target.clone()) }
+            if ds_prop && spring_literal(target.clone()) && !ds_refs.contains(target.clone()) { ds_refs.push(target.clone()) }
+            let value = spring_attr(t, p, "@value")
+            if ds_prop && spring_literal(value.clone()) && !ds_refs.contains(value.clone()) { ds_refs.push(value) }
             for ch in grafel.documents.children(t, p) {
                 if grafel.documents.kind_at(t, ch) != grafel.documents.MAP { continue }
                 if grafel.documents.child_key(t, ch) != "ref" { continue }
                 let nested = spring_attr(t, ch, "@bean")
-                if spring_literal(nested.clone()) && !refs.contains(nested.clone()) { refs.push(nested) }
+                if spring_literal(nested.clone()) && !refs.contains(nested.clone()) { refs.push(nested.clone()) }
+                if ds_prop && spring_literal(nested.clone()) && !ds_refs.contains(nested.clone()) { ds_refs.push(nested) }
             }
         }
-        out.push(SpringXmlBean { path: path.clone(), id, class_name, line: grafel.documents.line_at(t, c), refs, props })
+        out.push(SpringXmlBean { path: path.clone(), id, class_name, line: grafel.documents.line_at(t, c), refs, props, ds_refs })
     }
     out
 }
@@ -170,19 +178,21 @@ priv fn spring_type_node(r: R, plan: LPlan, idx: SjTypeIndex, class_name: str) -
     plan.typ[t.to_u64()]
 }
 
-priv fn spring_beans(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean], files: Map<str, u32>) fails { grafel.emit.BadEmit } {
-    if beans.len() == 0 { return }
-    let idx = sj_type_index(r)
+priv fn spring_beans(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean], files: Map<str, u32>, configs: [SpringConfig]) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let seen: Map<(str, str), u32> = []
-    for bean in beans {
-        let key = (bean.path.clone(), bean.id.clone())
-        if seen.contains(key.clone()) { continue }
-        let file = files.get_cloned(bean.path.clone()) ?? NONE
-        let node = spring_bean_emit(mut r.texts, mut w, bean, file)
-        seen.insert(key, node)
-        if bean.class_name != "" {
-            let target = spring_type_node(r, plan, idx, bean.class_name.clone())
-            if target != NONE { spring_link_emit(mut r.texts, mut w, node, target)? }
+    if beans.len() > 0 {
+        let idx = sj_type_index(r)
+        for bean in beans {
+            let key = (bean.path.clone(), bean.id.clone())
+            if seen.contains(key.clone()) { continue }
+            let file = files.get_cloned(bean.path.clone()) ?? NONE
+            let node = spring_bean_emit(mut r.texts, mut w, bean, file)
+            seen.insert(key, node)
+            if bean.class_name != "" {
+                let target = spring_type_node(r, plan, idx, bean.class_name.clone())
+                if target != NONE { spring_link_emit(mut r.texts, mut w, node, target)? }
+            }
         }
     }
+    spring_datasource(mut r, mut w, plan, beans, seen, files, configs)?
 }

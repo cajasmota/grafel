@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <beans xmlns="http://www.springframework.org/schema/beans">
     <bean id="setup" class="com.example.boot.HelperBean"/>
+    <bean id="dupXmlDb" class="com.example.boot.HelperBean"/>
 </beans>

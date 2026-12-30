@@ -175,6 +175,13 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         job_paths.insert(path.clone(), true)
         jobs.push(QuartzXmlFact { path: path.clone(), job_class: "", cron: "", interval: "", properties: [] })
     }
+    let configs = load_spring_configs(dir)
+    for cfg in configs.view_of() {
+        let path = cfg.path.clone()
+        if job_paths.contains(path.clone()) { continue }
+        job_paths.insert(path.clone(), true)
+        jobs.push(QuartzXmlFact { path: path.clone(), job_class: "", cron: "", interval: "", properties: [] })
+    }
     let ctx = table_ctx(dir, r)
     for i in 0..ctx.sql_jobs.len() {
         let path = ctx.sql_jobs[i].path.clone()
@@ -212,7 +219,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         }
     }
     lw_insert_facts(mut r.texts, mut w, unk)
-    spring_beans(mut r, mut w, plan, beans.view_of(), qfiles)?
+    spring_beans(mut r, mut w, plan, beans.view_of(), qfiles, configs.view_of())?
     quartz_schedules(mut r, mut w, plan, jobs.view_of(), qfiles)?
     sql_schedules(mut r, mut w, plan, ctx.sql_jobs.view_of(), qfiles)?
     std.sys.Fs.write_all(out, w.buf.view_of())?

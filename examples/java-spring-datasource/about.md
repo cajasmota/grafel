@@ -1,0 +1,1 @@
+Spring Java datasource `@Bean` qualifiers link DAO qualifiers to datasource facts without requiring Spring XML, and `appconf` YAML config keys become datasource keys; non-datasource `@Bean` methods, secrets and unmatched qualifiers give no bean link.

@@ -24,5 +24,21 @@
     <bean id="dynamicBean" class="${runtime.bean.class}"/>
     <bean id="caseBean" class="setup"/>
     <bean id="simpleBean" class="Setup"/>
+    <bean id="xmlDao" class="com.example.boot.OrderDao">
+        <property name="qualifier" value="xmlPrimaryDb"/>
+        <property name="password" value="xml-secret-never-print"/>
+    </bean>
+    <bean id="xmlPrimaryDb" class="com.example.boot.HelperBean">
+        <property name="driverClassName" value="${jdbc.driver}"/>
+        <property name="jdbcUrl" value="jdbc:postgresql://db/orders"/>
+        <property name="username" value="orders"/>
+        <property name="password" value="xml-db-password-never-print"/>
+        <property name="apiKey" value="xml-api-key-never-print"/>
+        <property name="monkey" value="lookalike-not-a-secret"/>
+    </bean>
+    <bean id="ambiguousDao" class="com.example.boot.OrderDao">
+        <property name="qualifier" value="dupXmlDb"/>
+    </bean>
+    <bean id="dupXmlDb" class="com.example.boot.HelperBean"/>
     <notABean id="lookalike" class="com.example.boot.Setup"/>
 </beans>

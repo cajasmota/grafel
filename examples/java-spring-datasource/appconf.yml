@@ -1,0 +1,3 @@
+appconf.db.alpha.url: jdbc:postgresql://db/alpha
+appconf.db.alpha.pool: 8
+appconf.db.alpha.password: appconf-secret-never-print

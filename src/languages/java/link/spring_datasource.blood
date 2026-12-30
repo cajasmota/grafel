@@ -1,0 +1,514 @@
+/// Non-secret datasource and bean qualifier facts of Spring Java and XML beans.
+namespace grafel.resolve.jlean
+
+struct SpringDef { name: str, node: u32, like: bool }
+
+struct SpringJavaBean {
+    name: str
+    aliases: Vec<str>
+    node: u32
+    method_node: u32
+    fi: u32
+    line: u32
+    ret: str
+    like: bool
+}
+
+pub struct SpringConfig {
+    pub path: str
+    pub keys: Vec<str>
+}
+
+priv fn spring_cfg_sep(line: str) -> u64 {
+    let eq = line.len()
+    let colon = line.len()
+    for i in 0..line.len() {
+        let c = line.byte(i)
+        if c == '=' && eq == line.len() { eq = i }
+        if c == ':' && colon == line.len() { colon = i }
+    }
+    if eq < colon { eq } else { colon }
+}
+
+/// Non-secret datasource key names of Spring properties and appconf property files of the run.
+pub fn load_spring_configs(dir: str) -> Vec<SpringConfig> needs { std.sys.Fs } {
+    let root = read_root(dir)
+    let names = run_names(dir)
+    let out: Vec<SpringConfig> = []
+    for rel in names {
+        let base = grafel.text.after_last(rel.clone(), '/')
+        if !(rel.ends_with(".properties")
+            || base.starts_with("appconf") && (rel.ends_with(".yml") || rel.ends_with(".yaml"))) { continue }
+        let full = if root == "" { rel.clone() } else { "$root/$rel" }
+        let body = read_text(full)
+        if body == "" { continue }
+        let keys: Vec<str> = []
+        for line in body.split("\n") {
+            let t = std.text.trim(line.clone())
+            if t == "" || t.byte(0) == '#' || t.byte(0) == '!' { continue }
+            let at = spring_cfg_sep(t.clone())
+            if at >= t.len() { continue }
+            let key = std.text.trim(t[0..at].clone())
+            if spring_ds_key_name(key.clone()) && !spring_secret_key(key.clone()) && !keys.contains(key.clone()) {
+                keys.push(key)
+            }
+        }
+        if keys.len() > 0 { out.push(SpringConfig { path: rel.clone(), keys }) }
+    }
+    out.sort_by { a, b => a.path.cmp(b.path) }
+    out
+}
+
+priv fn spring_ds_like_name(s: str) -> bool {
+    let low = grafel.syntax.ascii_lower(s)
+    low.contains("datasource") || low.contains("jdbc") || low.contains("jndi")
+        || low.ends_with("db") || low.starts_with("db") || low.contains("hikari")
+        || low.contains("dbcp") || low.contains("c3p0") || low.contains("pool")
+}
+
+priv fn spring_ds_like_xml(bean: SpringXmlBean) -> bool {
+    if spring_ds_like_name(bean.id.clone()) || spring_ds_like_name(bean.class_name.clone()) { return true }
+    for p in bean.props {
+        let low = grafel.syntax.ascii_lower(p.clone())
+        if low == "jdbcurl" || low == "jdbc-url" || low == "jdbc_url" || low.contains("datasource") { return true }
+    }
+    false
+}
+
+priv fn spring_ds_key_name(s: str) -> bool {
+    let t = std.text.trim(s)
+    if t == "" { return false }
+    let low = grafel.syntax.ascii_lower(t.clone())
+    if low.contains("://") || low.contains("/") || low.contains(" ") || low.contains("=")
+        || low.contains("$${") || low.contains("#{") { return false }
+    low.contains("datasource") || low.contains("jdbc") || low.starts_with("appconf.db")
+}
+
+priv fn spring_ds_placeholders(s: str, mut out: Vec<str>) {
+    let at: u64 = 0
+    while at + 2 < s.len() {
+        if s.byte(at) == '$' && s.byte(at + 1) == '{' {
+            let end = at + 2
+            while end < s.len() && s.byte(end) != '}' { end += 1 }
+            if end < s.len() {
+                let raw = std.text.trim(s[at + 2..end].clone())
+                let cut = raw.len()
+                for i in 0..raw.len() { if raw.byte(i) == ':' { cut = i; break } }
+                let key = std.text.trim(raw[0..cut].clone())
+                if spring_ds_key_name(key.clone()) && !spring_secret_key(key.clone()) && !out.contains(key.clone()) {
+                    out.push(key)
+                }
+                at = end + 1
+                continue
+            }
+        }
+        at += 1
+    }
+}
+
+priv fn spring_ds_values(r: R, fi: u32, row: NoteRow, keys: [str]) -> (Vec<str>, bool) fails { grafel.wire.Corrupt } {
+    let args = grafel.extract.common.parse_note_args(row.args)?
+    let out: Vec<str> = []
+    let had = false
+    for a in args {
+        let want = false
+        for k in keys { if a.0 == k { want = true } }
+        if !want { continue }
+        had = true
+        let wt = empty_w()
+        wt.fi = fi
+        match consts(r, mut wt, a.1, row.s, false, 0)? {
+            .Some(vs) => {
+                for v in vs {
+                    let t = std.text.trim(v.clone())
+                    if t != "" && !sj_dynamic(t.clone()) && !out.contains(t.clone()) { out.push(t) }
+                }
+            },
+            .None => {}
+        }
+    }
+    (out, had)
+}
+
+priv fn spring_ds_raw_strings(r: R, fi: u32, row: NoteRow, keys: [str]) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let args = grafel.extract.common.parse_note_args(row.args)?
+    let out: Vec<str> = []
+    for a in args {
+        let want = false
+        for k in keys { if a.0 == k { want = true } }
+        if !want { continue }
+        let wt = empty_w()
+        wt.fi = fi
+        match consts(r, mut wt, a.1, row.s, false, 0)? {
+            .Some(vs) => {
+                for v in vs {
+                    let t = std.text.trim(v.clone())
+                    if t != "" && !out.contains(t.clone()) { out.push(t) }
+                }
+            },
+            .None => {}
+        }
+    }
+    out
+}
+
+priv fn spring_ds_note_method(r: R, fi: u32, s: u32, e: u32) -> (u32, u32) {
+    let f = r.files[fi.to_u64()]
+    for j in 0..f.nty.to_u64() {
+        let t = (f.ty.to_u64() + j).to_u32()
+        for m in 0..m_count(r, t.to_u64()) {
+            let x = m_row(r, t.to_u64(), m)
+            if x.s == s && x.e == e { return (t, m.to_u32()) }
+        }
+    }
+    (grafel.types.NONE, grafel.types.NONE)
+}
+
+priv fn spring_ds_has_note(r: R, fi: u32, s: u32, e: u32, name: str) -> bool {
+    let notes = r.notes[fi.to_u64()]
+    for i in 0..notes.len() {
+        if notes[i].name == name && notes[i].s == s && notes[i].e == e { return true }
+    }
+    false
+}
+
+priv fn spring_ds_owner_type(r: R, fi: u32, s: u32, e: u32) -> u32 {
+    let f = r.files[fi.to_u64()]
+    let best = grafel.types.NONE
+    let best_len = std.u64.MAX
+    for j in 0..f.nty.to_u64() {
+        let t = (f.ty.to_u64() + j).to_u32()
+        let x = r.types[t.to_u64()]
+        if x.s <= s && e <= x.e {
+            let len = (x.e - x.s).to_u64()
+            if len < best_len {
+                best = t
+                best_len = len
+            }
+        }
+    }
+    best
+}
+
+priv fn spring_ds_bean_names(r: R, fi: u32, row: NoteRow, method_name: str) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let out: Vec<str> = []
+    let (vals, had) = spring_ds_values(r, fi, row, ["value", "name"])?
+    if had {
+        for v in vals {
+            if !spring_secret_key(v.clone()) && !out.contains(v.clone()) { out.push(v.clone()) }
+        }
+        return out
+    }
+    if spring_literal(method_name.clone()) && !spring_secret_key(method_name.clone()) { out.push(method_name.clone()) }
+    out
+}
+
+priv fn spring_ds_fact_add(mut m: Map<u32, Vec<(str, str)>>, node: u32, key: str, value: str) {
+    if node == grafel.types.NONE || value == "" { return }
+    let list = m.get_cloned(node) ?? []
+    for i in 0..list.len() {
+        if list[i].0 == key {
+            let parts = list[i].1.split(";")
+            if !parts.contains(value.clone()) {
+                list[i].1 = if list[i].1 == "" { value.clone() } else { "${list[i].1};$value" }
+            }
+            m.insert(node, move list)
+            return
+        }
+    }
+    list.push((key.clone(), value.clone()))
+    m.insert(node, move list)
+}
+
+priv fn spring_ds_insert_facts(mut t: Texts, mut w: LW, facts: Map<u32, Vec<(str, str)>>) {
+    if facts.len() == 0 { return }
+    let ids: Vec<u32> = []
+    for k in facts.keys_view() { ids.push(k.clone()) }
+    std.slice.sort_u32(mut ids)
+    let new_strs = std.bytes.Bytes.new()
+    let blocks: Map<u32, std.bytes.Bytes> = []
+    for id in ids {
+        let list = facts.get_cloned(id.clone()) ?? []
+        list.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
+        let block = std.bytes.Bytes.new()
+        for kv in list {
+            let k = lw_str_in(mut t, mut w, kv.0.clone(), mut new_strs)
+            let v = lw_str_in(mut t, mut w, kv.1.clone(), mut new_strs)
+            block.push_byte('P')
+            block.push_byte(0)
+            grafel.wire.put_uvarint(mut block, k.to_u64())
+            grafel.wire.put_uvarint(mut block, v.to_u64())
+        }
+        blocks.insert(id, move block)
+    }
+    let old = w.buf.view_of().to_vec()
+    let old_strs = std.bytes.Bytes.new()
+    let n_old = old.len()
+    let at: u64 = 8
+    while at < n_old {
+        let end = lw_record_end(old, at)
+        if old[at] == 'S' { old_strs.push_bytes(old[at..end]) }
+        at = end
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(old[0..8])
+    out.push_bytes(old_strs.view_of())
+    out.push_bytes(new_strs.view_of())
+    at = 8
+    let node: u32 = 0
+    while at < n_old {
+        let end = lw_record_end(old, at)
+        let tag = old[at]
+        if tag != 'S' {
+            out.push_bytes(old[at..end])
+            if tag == 'N' {
+                match blocks.get_view(node) {
+                    .Some(block) => out.push_bytes(block.view_of()),
+                    .None => {}
+                }
+                node += 1
+            }
+        }
+        at = end
+    }
+    w.buf = out
+}
+
+priv fn spring_ds_link(mut t: Texts, mut w: LW, from: u32, to: u32, rule: str) fails { grafel.emit.BadEmit } {
+    let rid = lw_rule(mut t, mut w, rule)?
+    w.buf.push_byte('L')
+    grafel.wire.put_uvarint(mut w.buf, from.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, 9)
+    grafel.wire.put_uvarint(mut w.buf, 16 + rid.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, to.to_u64() * 2)
+    grafel.wire.put_uvarint(mut w.buf, 0)
+}
+
+priv fn spring_ds_ref_target(defs: [SpringDef], name: str) -> u32 {
+    let found: Vec<u32> = []
+    for d in defs {
+        if d.name == name {
+            if !found.contains(d.node) { found.push(d.node) }
+            if found.len() > 1 { return grafel.types.NONE }
+        }
+    }
+    if found.len() == 1 { return found[0] }
+    grafel.types.NONE
+}
+
+priv fn spring_ds_ref_like(defs: [SpringDef], name: str) -> bool {
+    for d in defs {
+        if d.name == name { return d.like }
+    }
+    false
+}
+
+pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean], xml_nodes: Map<(str, str), u32>,
+    files: Map<str, u32>, configs: [SpringConfig])
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let idx = sj_type_index(r)
+    let facts: Map<u32, Vec<(str, str)>> = []
+    for cfg in configs {
+        let node = files.get_cloned(cfg.path.clone()) ?? grafel.types.NONE
+        if node == grafel.types.NONE || cfg.keys.len() == 0 { continue }
+        spring_ds_fact_add(mut facts, node, "datasource-key", spring_join(cfg.keys.view_of()))
+    }
+    let qualifiers: Vec<(u32, str)> = []
+    let method_quals: Map<(u32, u32), Vec<str>> = []
+    let defs: Vec<SpringDef> = []
+    let xml_seen: Map<u32, bool> = []
+    for bean in beans {
+        let key = (bean.path.clone(), bean.id.clone())
+        let node = xml_nodes.get_cloned(key) ?? grafel.types.NONE
+        if node == grafel.types.NONE || xml_seen.contains(node) { continue }
+        xml_seen.insert(node, true)
+        let like = spring_ds_like_xml(bean.clone())
+        defs.push(SpringDef { name: bean.id.clone(), node, like })
+        if like {
+            spring_ds_fact_add(mut facts, node, "bean", bean.id.clone())
+            if bean.props.len() > 0 {
+                spring_ds_fact_add(mut facts, node, "datasource-key", spring_join(bean.props.view_of()))
+            }
+        }
+    }
+    let java_beans: Vec<SpringJavaBean> = []
+    let wanted: Map<str, bool> = []
+    for fi in 0..r.files.len() {
+        let notes = r.notes[fi]
+        let bean_notes: Vec<u64> = []
+        for ni in 0..notes.len() {
+            let row = notes[ni].clone()
+            if row.name == "Qualifier" {
+                let (vals, _) = spring_ds_values(r, fi.to_u32(), row.clone(), ["value", "name"])?
+                let (mt, mm) = spring_ds_note_method(r, fi.to_u32(), row.s, row.e)
+                if mt != grafel.types.NONE && spring_ds_has_note(r, fi.to_u32(), row.s, row.e, "Bean") {
+                    let list = method_quals.get_cloned((mt, mm)) ?? []
+                    for v in vals {
+                        if spring_secret_key(v.clone()) { continue }
+                        if !list.contains(v.clone()) { list.push(v.clone()) }
+                        wanted.insert(v.clone(), true)
+                    }
+                    method_quals.insert((mt, mm), move list)
+                } else {
+                    let owner = if mt != grafel.types.NONE { mt } else { spring_ds_owner_type(r, fi.to_u32(), row.s, row.e) }
+                    if owner != grafel.types.NONE {
+                        let node = plan.typ[owner.to_u64()]
+                        if node != grafel.types.NONE {
+                            for v in vals {
+                                if spring_secret_key(v.clone()) { continue }
+                                spring_ds_fact_add(mut facts, node, "qualifier", v.clone())
+                                qualifiers.push((node, v.clone()))
+                                wanted.insert(v.clone(), true)
+                            }
+                        }
+                    }
+                }
+            } else if row.name == "Value" {
+                let vals = spring_ds_raw_strings(r, fi.to_u32(), row.clone(), ["value"])?
+                let owner = spring_ds_owner_type(r, fi.to_u32(), row.s, row.e)
+                if owner != grafel.types.NONE {
+                    let node = plan.typ[owner.to_u64()]
+                    let keys: Vec<str> = []
+                    for v in vals { spring_ds_placeholders(v, mut keys) }
+                    for k in keys {
+                        if !spring_secret_key(k.clone()) { spring_ds_fact_add(mut facts, node, "datasource-key", k.clone()) }
+                    }
+                }
+            } else if row.name == "Bean" {
+                bean_notes.push(ni)
+            }
+        }
+        // Literal datasource key constants of fields.
+        let f = r.files[fi]
+        for j in 0..f.nty.to_u64() {
+            let t = (f.ty.to_u64() + j).to_u32()
+            let node = plan.typ[t.to_u64()]
+            if node == grafel.types.NONE { continue }
+            for k in 0..f_count(r, t.to_u64()) {
+                let row = f_row(r, t.to_u64(), k)
+                let init = get_bytes(r.texts, row.init)
+                if init.len() == 0 { continue }
+                let wt = empty_w()
+                wt.fi = fi.to_u32()
+                let vals = try { consts(r, mut wt, init, r.types[t.to_u64()].s, false, 0)? } catch { grafel.wire.Corrupt { .. } => .None }
+                if vals is .Some(vs) {
+                    for v in vs {
+                        let one = std.text.trim(v.clone())
+                        if spring_ds_key_name(one.clone()) && !spring_secret_key(one.clone()) {
+                            spring_ds_fact_add(mut facts, node, "datasource-key", one)
+                        }
+                    }
+                }
+            }
+        }
+        for bi in 0..bean_notes.len() {
+            let row = notes[bean_notes[bi]].clone()
+            let (mt, mm) = spring_ds_note_method(r, fi.to_u32(), row.s, row.e)
+            if mt == grafel.types.NONE { continue }
+            let mx = m_row(r, mt.to_u64(), mm.to_u64())
+            let method_name = get(r.texts, mx.name)
+            let ret = get(r.texts, mx.ret)
+            let names = spring_ds_bean_names(r, fi.to_u32(), row.clone(), method_name.clone())?
+            if names.len() == 0 { continue }
+            let aliases = method_quals.get_cloned((mt, mm)) ?? []
+            let method_node = plan.method[mt.to_u64()][mm.to_u64()]
+            if method_node == grafel.types.NONE { continue }
+            let mut_like = spring_ds_like_name(ret.clone()) || spring_ds_like_name(method_name.clone())
+            for name in names.view_of() {
+                if spring_ds_like_name(name.clone()) { mut_like = true }
+            }
+            for a in aliases.view_of() { wanted.insert(a.clone(), true) }
+            spring_ds_fact_add(mut facts, method_node, "qualifier", spring_join(aliases.view_of()))
+            for name in names {
+                java_beans.push(SpringJavaBean {
+                    name: name.clone(), aliases: aliases.clone(), node: grafel.types.NONE, method_node,
+                    fi: fi.to_u32(), line: row.line, ret: ret.clone(), like: mut_like,
+                })
+            }
+        }
+    }
+    // XML references also need a bean node when they point at a Java bean.
+    for bean in beans {
+        for ref in bean.refs { wanted.insert(ref.clone(), true) }
+        for ref in bean.ds_refs { wanted.insert(ref.clone(), true) }
+    }
+    for a in method_quals.keys_view() {
+        let list = method_quals.get_cloned(a.clone()) ?? []
+        for v in list { wanted.insert(v.clone(), true) }
+    }
+    let java_defs: Vec<SpringDef> = []
+    let ds_links: Map<(u32, u32, str), bool> = []
+    for i in 0..java_beans.len() {
+        let jb = java_beans[i].clone()
+        if !jb.like && !wanted.contains(jb.name.clone()) && jb.aliases.len() == 0 { continue }
+        let name_id = lw_str(mut r.texts, mut w, jb.name.clone())
+        let file = plan.file[jb.fi.to_u64()]
+        let node = lw_node(mut w, 10, 0, NONE, file, name_id, NONE, jb.line, 0)
+        spring_ds_fact_add(mut facts, node, "bean", jb.name.clone())
+        if jb.ret != "" { spring_ds_fact_add(mut facts, node, "class", jb.ret.clone()) }
+        spring_ds_fact_add(mut facts, jb.method_node, "bean", jb.name.clone())
+        java_defs.push(SpringDef { name: jb.name.clone(), node, like: jb.like })
+        for a in jb.aliases {
+            if a != jb.name { java_defs.push(SpringDef { name: a.clone(), node, like: jb.like }) }
+        }
+    }
+    for d in java_defs { defs.push(d.clone()) }
+    // Resolve DAO qualifiers to one matching bean.
+    let seen_quals: Map<(u32, str), bool> = []
+    for q in qualifiers {
+        let k = (q.0, q.1.clone())
+        if seen_quals.contains(k.clone()) { continue }
+        seen_quals.insert(k, true)
+        let target = spring_ds_ref_target(defs.view_of(), q.1.clone())
+        if target != grafel.types.NONE && target != q.0 {
+            spring_ds_fact_add(mut facts, q.0, "datasource", q.1.clone())
+            let lk = (q.0, target, q.1.clone())
+            if !ds_links.contains(lk.clone()) {
+                ds_links.insert(lk, true)
+                spring_ds_link(mut r.texts, mut w, q.0, target, "spring-datasource-qualifier")?
+            }
+        }
+    }
+    // XML bean references and datasource/qualifier properties.
+    for bean in beans {
+        let key = (bean.path.clone(), bean.id.clone())
+        let source = xml_nodes.get_cloned(key) ?? grafel.types.NONE
+        if source == grafel.types.NONE { continue }
+        let like_src = spring_ds_like_xml(bean.clone())
+        if bean.ds_refs.len() == 1 {
+            let target = spring_ds_ref_target(defs.view_of(), bean.ds_refs[0].clone())
+            if target != grafel.types.NONE && target != source {
+                spring_ds_fact_add(mut facts, source, "datasource", bean.ds_refs[0].clone())
+                let lk = (source, target, bean.ds_refs[0].clone())
+                if !ds_links.contains(lk.clone()) {
+                    ds_links.insert(lk, true)
+                    spring_ds_link(mut r.texts, mut w, source, target, "spring-bean-ref")?
+                }
+                if bean.class_name != "" {
+                    let cnode = spring_type_node(r, plan, idx, bean.class_name.clone())
+                    if cnode != grafel.types.NONE && cnode != target && cnode != source {
+                        spring_ds_fact_add(mut facts, cnode, "datasource", bean.ds_refs[0].clone())
+                        let ck = (cnode, target, bean.ds_refs[0].clone())
+                        if !ds_links.contains(ck.clone()) {
+                            ds_links.insert(ck, true)
+                            spring_ds_link(mut r.texts, mut w, cnode, target, "spring-datasource-qualifier")?
+                        }
+                    }
+                }
+            }
+        }
+        for ref in bean.refs {
+            let target = spring_ds_ref_target(defs.view_of(), ref.clone())
+            if target == grafel.types.NONE || target == source { continue }
+            let target_like = spring_ds_ref_like(defs.view_of(), ref.clone())
+            if !like_src && !target_like && bean.ds_refs.len() == 0 { continue }
+            let lk = (source, target, ref.clone())
+            if !ds_links.contains(lk.clone()) {
+                ds_links.insert(lk, true)
+                spring_ds_link(mut r.texts, mut w, source, target, "spring-bean-ref")?
+            }
+        }
+    }
+    spring_ds_insert_facts(mut r.texts, mut w, facts)
+}
