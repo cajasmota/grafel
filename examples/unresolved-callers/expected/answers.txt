@@ -1,0 +1,18 @@
+$ callers Shop.run
+0 callers of Shop.run
+no static caller in graph: 2 unresolved calls named run are not links: Runner.runAll runner.php:4, handle worker.php:3; use grep or Read to verify
+$ impact Shop.run
+Shop.run  src/Shop.php:3
+nothing in this repository uses it; 2 unresolved calls named run are not links: Runner.runAll runner.php:4, handle worker.php:3
+$ callers Shop.used
+1 caller of Shop.used
+Entry.start  function  src/Entry.php:3
+$ callers Shop.capped
+0 callers of Shop.capped
+no static caller in graph: 7 unresolved calls named capped are not links: cap1 many.php:3, cap2 many.php:7, cap3 many.php:11, cap4 many.php:15, cap5 many.php:19; 2 more; use grep or Read to verify
+$ callers Shop.only
+0 callers of Shop.only
+no static caller in graph: 1 unresolved call named only is not a link: one worker.php:12; use grep or Read to verify
+$ callers Shop.silent
+0 callers of Shop.silent
+no static caller in graph: framework hooks, routes, reflection and string dispatch are not edges; use grep or Read to verify it is unused.

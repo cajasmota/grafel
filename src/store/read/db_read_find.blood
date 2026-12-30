@@ -162,6 +162,52 @@ priv fn call_ents(db: bloody.sqlite.Db, m: Map<i64, CallSrc>) -> Vec<Ent>
     sorted(out)
 }
 
+/// The own name of a node, without its owner's name.
+pub fn own_name(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let m = memo_new()
+    let r = row_of(db, mut m, id)?
+    r.name
+}
+
+const UNRESOLVED_SHOW: u64 = 5
+
+priv struct UnresolvedSite { key: Vec<u8>, text: str }
+
+/// The bounded hint about unresolved call sites of a method's own name: not links.
+pub fn unresolved_note(db: bloody.sqlite.Db, method: str) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select l.src, l.line from link l join node n on n.id = l.src where l.kind = 1 and l.dst = -(select id from outside where name = ?1) and n.kind = 4 order by l.src, l.line")?
+    defer s.finalize()?
+    s.bind_text(1, "?${method}")?
+    let m = memo_new()
+    let sites: Vec<UnresolvedSite> = []
+    while s.step()? {
+        let id = s.column_i64(0)
+        let e = node_ent(db, mut m, id)?
+        let line = e.line + s.column_i64(1).to_u32()
+        let b = std.bytes.Bytes.new()
+        b.push_bytes(std.bytes.of_str(e.file.clone()))
+        b.push_byte(0)
+        b.push_u32_be(line)
+        b.push_bytes(std.bytes.of_str(e.name.clone()))
+        b.push_byte(0)
+        sites.push(UnresolvedSite { key: b.into_vec(), text: "${e.name} ${e.file}:$line" })
+    }
+    let total = sites.len()
+    if total == 0 { return "" }
+    sites.sort_by { a, b => std.slice.cmp(a.key.view_of(), b.key.view_of()) }
+    let show = if total < UNRESOLVED_SHOW { total } else { UNRESOLVED_SHOW }
+    let shown: Vec<str> = []
+    for i in 0..show { shown.push(sites[i].text.clone()) }
+    let list = std.text.join(shown, ", ")
+    let head = if total == 1 {
+        "1 unresolved call named $method is not a link"
+    } else {
+        "$total unresolved calls named $method are not links"
+    }
+    if total > show { "${head}: ${list}; ${total - show} more" } else { "${head}: ${list}" }
+}
+
 /// Each node with a CALLS or MAY_CALL link to `id`, and for a class or component the CREATES and ROUTES_TO
 /// links; a queue or topic adds its senders, an endpoint the functions that ask for it.
 pub fn callers(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {

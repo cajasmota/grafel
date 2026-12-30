@@ -355,6 +355,40 @@ priv fn cross_one_side(db: bloody.sqlite.Db, id: i64, e_kind: u8, move question:
     out
 }
 
+/// Replaces the zero-caller note with unresolved same-name call sites when the function has no static caller.
+priv fn unresolved_callers_text(dir: str, name: str, text: str) -> str
+    needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let found = grafel.db_read.find(db, name)?
+    let notes: Map<str, str> = []
+    for e in found {
+        if e.field || e.kind != "function" { continue }
+        if !text.contains("0 callers of ${e.name}\n${grafel.db_read.zero_callers_note()}") { continue }
+        let own = grafel.db_read.own_name(db, e.id)?
+        let note = grafel.db_read.unresolved_note(db, own)?
+        if note != "" { notes.insert(e.name.clone(), note) }
+    }
+    if notes.len() == 0 { return text.clone() }
+    let prefix = "0 callers of "
+    let lines = text.split("\n")
+    let out: Vec<str> = []
+    let prev = ""
+    for line in lines {
+        if line == grafel.db_read.zero_callers_note() && prev.starts_with(prefix) {
+            let nm = prev[prefix.len()..prev.len()].clone()
+            match notes.get_cloned(nm) {
+                .Some(note) => out.push("no static caller in graph: ${note}; use grep or Read to verify"),
+                .None => out.push(line.clone()),
+            }
+        } else {
+            out.push(line.clone())
+        }
+        prev = line.clone()
+    }
+    std.text.join(out, "\n")
+}
+
 /// Extra lines for `callers` and `callees`: the links that cross systems, in the same words as search and impact.
 priv fn cross_link_lines(dir: str, question: str, name: str, lim: Option<u64>) -> Vec<str>
     needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
@@ -538,6 +572,9 @@ priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answe
             grafel.db_read.answer(dir, q.name.clone(), name.clone(), lim)?
         }
         if base.bad { return base }
+        if q.name == "callers" {
+            base.text = unresolved_callers_text(dir.clone(), name.clone(), base.text.clone())?
+        }
         let extra = cross_link_lines(dir, q.name.clone(), name, lim)?
         let text = base.text.clone()
         if extra.len() == 0 { return grafel.answers.Text { text, bad: false } }

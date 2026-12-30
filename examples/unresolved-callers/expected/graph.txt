@@ -1,0 +1,57 @@
+Entry.start -CALLS-> Shop.used  :4
+Runner.runAll -CALLS-> outside ?run  :4
+cap1 -CALLS-> outside ?capped  :3
+cap2 -CALLS-> outside ?capped  :7
+cap3 -CALLS-> outside ?capped  :11
+cap4 -CALLS-> outside ?capped  :15
+cap5 -CALLS-> outside ?capped  :19
+cap6 -CALLS-> outside ?capped  :23
+cap7 -CALLS-> outside ?capped  :27
+fact Entry.start return-type = void
+fact Runner.runAll return-type = void
+fact Shop.capped return-type = void
+fact Shop.only return-type = void
+fact Shop.run return-type = void
+fact Shop.save return-type = void
+fact Shop.silent return-type = void
+fact Shop.used return-type = void
+fact cap1 return-type = void
+fact cap2 return-type = void
+fact cap3 return-type = void
+fact cap4 return-type = void
+fact cap5 return-type = void
+fact cap6 return-type = void
+fact cap7 return-type = void
+fact handle return-type = void
+fact loose return-type = void
+fact one return-type = void
+file Entry.php  -:0
+file Shop.php  -:0
+file many.php  -:0
+file runner.php  -:0
+file worker.php  -:0
+function Entry.start  src/Entry.php:3  [Shop]
+function Runner.runAll  runner.php:3
+function Shop.capped  src/Shop.php:19
+function Shop.only  src/Shop.php:15
+function Shop.run  src/Shop.php:3
+function Shop.save  src/Shop.php:11
+function Shop.silent  src/Shop.php:23
+function Shop.used  src/Shop.php:7
+function cap1  many.php:2
+function cap2  many.php:6
+function cap3  many.php:10
+function cap4  many.php:14
+function cap5  many.php:18
+function cap6  many.php:22
+function cap7  many.php:26
+function handle  worker.php:2
+function loose  worker.php:6
+function one  worker.php:11
+handle -CALLS-> outside ?run  :3
+loose -CALLS-> outside ?save  :8
+loose -CALLS-> outside ?used  :7
+one -CALLS-> outside ?only  :12
+type Entry  src/Entry.php:2
+type Runner  runner.php:2
+type Shop  src/Shop.php:2
