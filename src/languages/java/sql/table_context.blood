@@ -8,6 +8,7 @@ pub struct TableCtx {
     module_text: Map<str, Vec<str>>
     matches: Map<str, bool>
     sql_names: Map<str, str>
+    sql_jobs: Vec<SqlScheduledJob>
     picked: Vec<str>
 }
 
@@ -230,13 +231,21 @@ $body")
         if pkg != "" { add_token(mut module_text, m.clone(), pkg) }
     }
     let sql_names: Map<str, str> = []
-    for rel in names {
-        if !rel.ends_with(".sql") { continue }
+    let sql_jobs: Vec<SqlScheduledJob> = []
+    let sql_rels: Vec<str> = []
+    for rel in names.clone() { if rel.ends_with(".sql") { sql_rels.push(rel.clone()) } }
+    sql_rels.sort_by { a, b => a.cmp(b) }
+    let targets: Vec<str> = []
+    if sql_rels.len() > 0 { targets = scheduled_table_names(root.clone(), names.view_of()) }
+    for rel in sql_rels {
         let full = if root == "" { rel.clone() } else { "$root/$rel" }
         let body = read_text(full)
-        if body != "" { sql_script_names(body, mut sql_names) }
+        if body != "" {
+            sql_script_names(body.clone(), mut sql_names)
+            sql_scheduled_jobs(rel.clone(), body, targets.view_of(), mut sql_jobs)
+        }
     }
-    TableCtx { modules, module_text, matches: [], sql_names, picked: [] }
+    TableCtx { modules, module_text, matches: [], sql_names, sql_jobs, picked: [] }
 }
 
 pub fn module_has(mut ctx: TableCtx, fi: u32, marker: str) -> bool {
