@@ -30,7 +30,7 @@ struct Ty {
 }
 struct LocalType { ty: u32, s: u32, e: u32 }
 /// The types of a file are `tys[tys_from..tys_to]`: a file adds its types in one run.
-struct FRow { path: str, project: str, off: u64, ns: str, imports: Vec<ImportRow>, locals: Vec<LocalType>, notes: Vec<grafel.emit.Note>, tys_from: u64, tys_to: u64 }
+struct FRow { path: str, project: str, off: u64, ns: str, imports: Vec<ImportRow>, locals: Vec<LocalType>, notes: Vec<grafel.emit.Note>, calls: Vec<str>, tys_from: u64, tys_to: u64 }
 struct Pspan { s: u32, e: u32, name: str }
 
 struct R {
@@ -46,6 +46,8 @@ struct R {
     short_types: Map<str, str>
     lib_shorts: Map<str, bool>
     context_bases: Vec<str>
+    called: Map<str, bool>
+    offer: grafel.values.OfferRule
 }
 
 fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
@@ -109,7 +111,7 @@ priv fn count_arity(rows: [grafel.wire.Row], s: u32, e: u32) -> u32 {
 }
 
 pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let r = R { lib, files: [], tys: [], namespaces: [], by_key: [], by_full: [], children: [], global_usings: [], global_statics: [], short_types: [], lib_shorts: [], context_bases: [] }
+    let r = R { lib, files: [], tys: [], namespaces: [], by_key: [], by_full: [], children: [], global_usings: [], global_statics: [], short_types: [], lib_shorts: [], context_bases: [], called: [], offer: grafel.values.no_offers() }
     let pdirs = csproj_dirs(dir)
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -127,6 +129,7 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
         let imports: Vec<ImportRow> = []
         let locals: Vec<LocalType> = []
         let notes: Vec<grafel.emit.Note> = []
+        let calls: Vec<str> = []
         let tys_from = r.tys.len()
         for x in rows {
             if x.k == 'P' {
@@ -135,6 +138,10 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
                 imports.push(ImportRow { target: text(x.a).trim().clone(), flags: text(x.b).trim().clone(), alias: text(x.c).trim().clone(), line: x.l })
             } else if x.k == 'A' {
                 notes.push(grafel.emit.Note { name: text(x.a), args: grafel.extract.common.parse_note_args(x.b)?, s: x.s, e: x.e, line: x.l })
+            } else if x.k == 'C' {
+                let nm = text(x.a)
+                r.called.insert(nm.clone(), true)
+                if !calls.contains(nm.clone()) { calls.push(nm) }
             } else if x.k == 'T' {
                 let ns = namespace_at(spans, x.s)
                 let simple = text(x.a)
@@ -249,7 +256,7 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
             fns = spans[0].name.clone()
         }
         let project = project_folder(path.clone(), pdirs.view_of())
-        r.files.push(FRow { path, project, off, ns: fns, imports, locals, notes, tys_from, tys_to })
+        r.files.push(FRow { path, project, off, ns: fns, imports, locals, notes, calls, tys_from, tys_to })
     }
     for fi in 0..r.files.len() {
         let n = r.files[fi].imports.len()

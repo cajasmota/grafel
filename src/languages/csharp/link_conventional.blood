@@ -353,6 +353,32 @@ pub fn write_world_extra(dir: str, r: R, rules: [grafel.rules.Rule], gate: Map<s
         let p = k[6..k.len()].clone()
         if !paths.contains(p.clone()) { paths.push(p) }
     }
+    let ext_names: Vec<str> = []
+    for ti in 0..r.tys.len() {
+        for mi in 0..r.tys[ti].members.len() {
+            let mem = r.tys[ti].members[mi]
+            if mem.form != "extension" { continue }
+            let app_param = false
+            for pi in 0..mem.pnames.len() {
+                if pi >= mem.params.len() || mem.pnames[pi].len() == 0 { continue }
+                let ty = external_type_name(r, mem.params[pi].clone(), mem.file, ti.to_u32())
+                if app_receiver_type(r, ty) { app_param = true; break }
+            }
+            if app_param && !ext_names.contains(mem.name.clone()) { ext_names.push(mem.name.clone()) }
+        }
+    }
+    if ext_names.len() > 0 {
+        for fi in 0..r.files.len() {
+            let hit = false
+            for ci in 0..r.files[fi].calls.len() {
+                if ext_names.contains(r.files[fi].calls[ci].clone()) { hit = true; break }
+            }
+            if hit {
+                let p = r.files[fi].path.clone()
+                if !paths.contains(p.clone()) { paths.push(p) }
+            }
+        }
+    }
     paths.sort_by { a, b => a.cmp(b) }
     let b = std.bytes.Bytes.new()
     for p in paths { b.push_str("$p\n") }

@@ -46,6 +46,7 @@ GateLookalike.Check -CALLS-> OtherRouter.MapDefaultControllerRoute  :48
 GateLookalike.Check -CALLS-> WebApplication.CreateBuilder  :52
 GateLookalike.Check -CALLS-> WebApplication.MapDefaultControllerRoute  :50
 GateLookalike.Check -CALLS-> WebApplication.MapGet  :54
+GateLookalike.Check -CALLS-> outside ext:SomeLib.WebApplication.MapGet  :56
 GateTypes.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 GenericController -EXTENDS-> outside ext:Controller  :20
 GroupHolder -CALLS-> outside ?Build  :32

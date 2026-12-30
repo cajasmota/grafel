@@ -1,0 +1,107 @@
+/// C# minimal API routes: endpoints, groups and handlers from the offers table.
+namespace grafel.resolve.csharp
+
+fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut gate: Map<str, bool>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let name = text(x.a)
+    let is_map = name == "MapDefaultControllerRoute"
+    let is_add = name.starts_with("AddControllers") || name.starts_with("AddMvc")
+    if is_map || is_add {
+        if p.len() > 0 {
+            let recv = p.at(0)
+            let ok = if is_map {
+                receiver_is_webapp(r, mut w, fi, e[recv.from..recv.to], x.s, 0, false)?
+            } else {
+                receiver_is_services(r, mut w, fi, e[recv.from..recv.to], x.s, 0)?
+            }
+            if ok {
+                gate.insert(r.files[fi.to_u64()].project.clone(), true)
+                gate.insert("@file:${r.files[fi.to_u64()].path}", true)
+            }
+        }
+        return
+    }
+    let .Some(verb0) = grafel.values.offer_verb(r.offer, name.clone()) else { return }
+    if p.len() < 4 { return }
+    let path_i = 2 + r.offer.path_arg.to_u64()
+    let handler_i = 2 + grafel.values.offer_handler_arg(r.offer, name.clone(), r.offer.handler_arg).to_u64()
+    if path_i >= p.len() || handler_i >= p.len() { return }
+    let recv = p.at(0)
+    let .Some(prefix) = route_receiver(r, mut w, fi, e[recv.from..recv.to], x.s, 0)? else { return }
+    let psp = arg_span(e, p.at(path_i))?
+    let e0 = e[psp.from..psp.to]
+    if e0.len() == 0 || e0[0] != 'S' { return }
+    let .Some(vals) = consts_expr(e0, 0)? else { return }
+    if vals.len() == 0 { return }
+    let raw_path = vals[0].clone()
+    if raw_path == "" { return }
+    let seg = route_path_norm(raw_path)
+    if seg == "" { return }
+    let norm = join_route_path(prefix, seg)
+    let hsp = arg_span(e, p.at(handler_i))?
+    let arg1 = e[hsp.from..hsp.to]
+    let ok_handler = arg1.len() > 0 && (arg1[0] == 'L' || arg1[0] == 'v' || arg1[0] == 'f' || arg1[0] == '|' || (arg1.len() == 1 && arg1[0] == '?'))
+    if !ok_handler { return }
+    let verbs: Vec<str> = []
+    if r.offer.has_verbs_arg && verb0 == "ANY" {
+        let vi = 2 + r.offer.verbs_arg.to_u64()
+        if vi >= p.len() { return }
+        let vsp = arg_span(e, p.at(vi))?
+        let .Some(vs) = method_verbs(e[vsp.from..vsp.to], 0)? else { return }
+        for v in move vs { if v != "" && !verbs.contains(v.clone()) { verbs.push(v) } }
+        if verbs.len() == 0 { return }
+    } else if verb0 == "ANY" {
+        verbs.push("ANY".clone())
+    } else {
+        verbs.push(verb0.clone())
+    }
+    let file = plan.file_node[fi.to_u64()]
+    let rule_id = "aspnet-minimal-api"
+    let bound = grafel.lean.Facts.rule(mut f, rule_id)?
+    let mg = method_group(r, mut w, arg1, x.s)?
+    let is_lambda = expr_is_lambda(mut w, arg1, x.s, 0)?
+    for verb in verbs {
+        let ep_name = "http:$verb:$norm"
+        let ep = rule_node(mut f, mut seen, 7, false, ep_name, rule_id, file, x.l)
+        if mg is .Some(h) {
+            let target = r.tys[h.t.to_u64()].members[h.m.to_u64()].node
+            grafel.lean.Facts.link(mut f, target, 4, bound, ep.to_u64() * 2, x.l)
+        } else if is_lambda {
+            let fn_name = "handler of $verb $norm"
+            let fn_node = rule_node(mut f, mut seen, 4, false, fn_name, "", file, x.l)
+            grafel.lean.Facts.link(mut f, fn_node, 4, bound, ep.to_u64() * 2, x.l)
+        }
+    }
+}
+
+priv fn method_verbs(e: [u8], d: u64) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'S' {
+        if p.len() == 0 { return .None }
+        let a = p.at(0)
+        let one: Vec<str> = [grafel.syntax.ascii_upper(text(e[a.from..a.to]))]
+        return .Some(one)
+    }
+    if tag == '[' {
+        let out: Vec<str> = []
+        for i in 0..p.len() {
+            let x = p.at(i)
+            let .Some(vs) = method_verbs(e[x.from..x.to], d + 1)? else { return .None }
+            for v in move vs { if !out.contains(v.clone()) { out.push(v) } }
+        }
+        return .Some(out)
+    }
+    if tag == 'f' {
+        if p.len() < 2 { return .None }
+        let r = p.at(0)
+        let n = p.at(1)
+        let ds = dotted(e[r.from..r.to])?
+        if ds != "HttpMethods" && !ds.ends_with(".HttpMethods") { return .None }
+        let one: Vec<str> = [grafel.syntax.ascii_upper(text(e[n.from..n.to]))]
+        return .Some(one)
+    }
+    .None
+}

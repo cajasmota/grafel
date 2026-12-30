@@ -1,0 +1,78 @@
+Handlers.Check -IMPLEMENTS-> http:GET:/check  :13
+Handlers.Check -IMPLEMENTS-> http:GET:/named-path  :16
+Handlers.Check -IMPLEMENTS-> http:GET:/named-verbs  :17
+Handlers.Check -IMPLEMENTS-> http:HEAD:/health  :18
+Handlers.Check -IMPLEMENTS-> http:OPTIONS:/health  :19
+Handlers.Check -IMPLEMENTS-> http:POST:/named  :15
+Handlers.DeleteProfile -IMPLEMENTS-> http:DELETE:/profile/{}  :11
+Handlers.PatchProfile -IMPLEMENTS-> http:PATCH:/profile/{}  :12
+Handlers.UpdateProfile -IMPLEMENTS-> http:PUT:/profile  :10
+OrdersApi.CreateOrderAsync -CALLS-> outside ext:System.Threading.Tasks.Task.FromResult  :25
+OrdersApi.CreateOrderAsync -CREATES-> Order  :25
+OrdersApi.CreateOrderAsync -IMPLEMENTS-> http:POST:/api/orders  :17
+OrdersApi.GetOrderAsync -CALLS-> outside ext:System.Threading.Tasks.Task.FromResult  :24
+OrdersApi.GetOrderAsync -CREATES-> Order  :24
+OrdersApi.GetOrderAsync -IMPLEMENTS-> http:GET:/api/orders/orders/{}  :18
+OrdersApi.GetOrderAsync -IMPLEMENTS-> http:GET:/api/orders/{}  :14
+OrdersApi.ListV1 -CALLS-> outside ext:System.Threading.Tasks.Task.FromResult  :26
+OrdersApi.ListV1 -IMPLEMENTS-> http:GET:/api/items/all  :19
+OrdersApi.ListV2 -CALLS-> outside ext:System.Threading.Tasks.Task.FromResult  :27
+OrdersApi.ListV2 -IMPLEMENTS-> http:GET:/api/items/all  :20
+OrdersApi.MapOrdersApiV1 -CALLS-> OrdersApi.CreateOrderAsync  :17
+OrdersApi.MapOrdersApiV1 -CALLS-> OrdersApi.GetOrderAsync  :14
+OrdersApi.MapOrdersApiV1 -CALLS-> OrdersApi.ListV1  :19
+OrdersApi.MapOrdersApiV1 -CALLS-> OrdersApi.ListV2  :20
+OrdersApi.MapOrdersApiV1 -CALLS-> outside ?MapGet  :14
+OrdersApi.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Builder  :1
+OrdersApi.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Routing  :2
+Program.cs -CALLS-> Cache.MapGet  :24
+Program.cs -CALLS-> Handlers.Check  :13
+Program.cs -CALLS-> Handlers.DeleteProfile  :11
+Program.cs -CALLS-> Handlers.PatchProfile  :12
+Program.cs -CALLS-> Handlers.UpdateProfile  :10
+Program.cs -CALLS-> outside ?MapGet  :16
+Program.cs -CALLS-> outside ?MapOrdersApiV1  :8
+Program.cs -CALLS-> outside ext:WebApplication.CreateBuilder  :5
+Program.cs -CALLS-> outside ext:c.Response.WriteAsync  :9
+Program.cs -CREATES-> Cache  :23
+Program.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Builder  :1
+Program.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Http  :2
+endpoint http:DELETE:/profile/{}  Program.cs:11  [aspnet-minimal-api]
+endpoint http:GET:/api/items/all  Endpoints/OrdersApi.cs:19  [aspnet-minimal-api]
+endpoint http:GET:/api/orders/orders/{}  Endpoints/OrdersApi.cs:18  [aspnet-minimal-api]
+endpoint http:GET:/api/orders/{}  Endpoints/OrdersApi.cs:14  [aspnet-minimal-api]
+endpoint http:GET:/check  Program.cs:13  [aspnet-minimal-api]
+endpoint http:GET:/named-path  Program.cs:16  [aspnet-minimal-api]
+endpoint http:GET:/named-verbs  Program.cs:17  [aspnet-minimal-api]
+endpoint http:HEAD:/health  Program.cs:18  [aspnet-minimal-api]
+endpoint http:OPTIONS:/health  Program.cs:19  [aspnet-minimal-api]
+endpoint http:OPTIONS:/report  Program.cs:14  [aspnet-minimal-api]
+endpoint http:PATCH:/profile/{}  Program.cs:12  [aspnet-minimal-api]
+endpoint http:POST:/api/orders  Endpoints/OrdersApi.cs:17  [aspnet-minimal-api]
+endpoint http:POST:/logout  Program.cs:9  [aspnet-minimal-api]
+endpoint http:POST:/named  Program.cs:15  [aspnet-minimal-api]
+endpoint http:PUT:/profile  Program.cs:10  [aspnet-minimal-api]
+fact OrdersApi.MapOrdersApiV1 calls left out = 9
+fact Program.cs calls left out = 13
+file OrdersApi.cs  -:0  [MinimalApi]
+file Program.cs  -:0
+function Cache.MapGet  Endpoints/OrdersApi.cs:43  [string;System.Action]
+function Handlers.Check  Endpoints/OrdersApi.cs:38
+function Handlers.DeleteProfile  Endpoints/OrdersApi.cs:36  [int]
+function Handlers.PatchProfile  Endpoints/OrdersApi.cs:37  [int]
+function Handlers.UpdateProfile  Endpoints/OrdersApi.cs:35
+function OrdersApi.CreateOrderAsync  Endpoints/OrdersApi.cs:25  [CreateOrder]
+function OrdersApi.GetOrderAsync  Endpoints/OrdersApi.cs:24  [int]
+function OrdersApi.ListV1  Endpoints/OrdersApi.cs:26
+function OrdersApi.ListV2  Endpoints/OrdersApi.cs:27
+function OrdersApi.MapOrdersApiV1  Endpoints/OrdersApi.cs:8  [IEndpointRouteBuilder]
+function handler of OPTIONS /report  Program.cs:14
+function handler of POST /logout  Program.cs:9
+handler of OPTIONS /report -IMPLEMENTS-> http:OPTIONS:/report  :14
+handler of POST /logout -IMPLEMENTS-> http:POST:/logout  :9
+type Cache  Endpoints/OrdersApi.cs:41
+type CreateOrder  Endpoints/OrdersApi.cs:31
+type Greeting  Endpoints/OrdersApi.cs:46
+type Handlers  Endpoints/OrdersApi.cs:33
+type Order  Endpoints/OrdersApi.cs:30
+type OrdersApi  Endpoints/OrdersApi.cs:6

@@ -100,6 +100,9 @@ priv struct Kinds {
     array_creation_expression: u32
     implicit_array_creation_expression: u32
     initializer_expression: u32
+    collection_expression: u32
+    collection_element: u32
+    expression_element: u32
     await_expression: u32
     throw_expression: u32
     global_statement: u32
@@ -353,6 +356,9 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         array_creation_expression: p.kind_id("array_creation_expression")?,
         implicit_array_creation_expression: p.kind_id("implicit_array_creation_expression")?,
         initializer_expression: p.kind_id("initializer_expression")?,
+        collection_expression: p.kind_id("collection_expression")?,
+        collection_element: p.kind_id("collection_element")?,
+        expression_element: p.kind_id("expression_element")?,
         await_expression: p.kind_id("await_expression")?,
         throw_expression: p.kind_id("throw_expression")?,
         global_statement: p.kind_id("global_statement")?,

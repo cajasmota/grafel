@@ -1,17 +1,33 @@
 /// Gate receiver types: framework kinds, never a type the project declares itself.
 namespace grafel.resolve.csharp
 
-/// A simple name only when it is not a type of the project, which a framework gate must never match.
-priv fn external_typ_name(r: R, t: grafel.types.Typ) -> str {
-    if t.p != NONE { return "" }
-    simple_typ_name(r, t)
+/// A framework type by its full name, or a simple name that could not be resolved yet.
+priv fn external_is(name: str, full: str) -> bool {
+    if name == full { return true }
+    if !name.contains(".") && last_segment(full) == name { return true }
+    false
 }
 
+priv fn offer_has_type(list: [str], name: str) -> bool {
+    if name == "" { return false }
+    for full in list {
+        if external_is(name.clone(), full.clone()) { return true }
+    }
+    false
+}
+
+/// The full name of an external type, "" when the project declares it. An unresolved simple name stays simple.
 priv fn external_type_name(r: R, raw: str, fi: u32, at: u32) -> str {
-    let simple = grafel.linkrules.simple_type_name(raw)
-    if simple == "" { return "" }
-    if parse_type(r, raw, fi, at).p != NONE { return "" }
-    simple
+    let t = parse_type(r, raw, fi, at)
+    if t.p != NONE { return "" }
+    if t.l != "" { return t.l.clone() }
+    grafel.linkrules.simple_type_name(raw)
+}
+
+priv fn external_typ_name(r: R, t: grafel.types.Typ) -> str {
+    if t.p != NONE || t.dim > 0 { return "" }
+    if t.l != "" { return t.l.clone() }
+    grafel.linkrules.simple_type_name(t.l.clone())
 }
 
 priv fn field_external_name(r: R, t: u32, name: str) -> str {

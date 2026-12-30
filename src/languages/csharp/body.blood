@@ -230,13 +230,17 @@ fn expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Vec
         for c in t.named(n) { return expr(t, src, ids, c, d + 1) }
         return b"?"
     }
-    if k == ids.array_creation_expression || k == ids.implicit_array_creation_expression || k == ids.initializer_expression {
+    if k == ids.array_creation_expression || k == ids.implicit_array_creation_expression || k == ids.initializer_expression || k == ids.collection_expression {
         let parts: Vec<Vec<u8>> = []
         for c in t.named(n) {
             if k == ids.array_creation_expression && (t.kind(c) == ids.array_type || t.kind(c) == ids.predefined_type || t.kind(c) == ids.identifier) { continue }
             parts.push(expr(t, src, ids, c, d + 1))
         }
         return grafel.wire.op(91, parts)
+    }
+    if k == ids.collection_element || k == ids.expression_element {
+        for c in t.named(n) { return expr(t, src, ids, c, d + 1) }
+        return b"?"
     }
     b"?"
 }

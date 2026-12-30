@@ -727,6 +727,8 @@ priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, g
     let all_tables = load_rules()?
     let cfg = load_model()?
     let r = load(dir, move lib)?
+    let cs_offers = grafel.values.load_offers_for("rules/needs/offers.json", "csharp")?
+    if cs_offers.len() > 0 { r.offer = cs_offers[0].clone() }
     let all_rules = every_rule(all_tables.view_of())
     let name_rules = every_rule(all_tables.view_of())
     let gated = gate_rules(all_tables, r)

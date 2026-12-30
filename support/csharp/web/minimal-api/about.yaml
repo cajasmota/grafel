@@ -1,0 +1,5 @@
+name: ASP.NET Core Minimal APIs
+language: csharp
+type: web
+packages: []
+uses: []

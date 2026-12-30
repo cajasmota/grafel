@@ -317,70 +317,6 @@ fn emit_integration_event(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Ro
     }
 }
 
-fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut gate: Map<str, bool>)
-    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
-{
-    let name = text(x.a)
-    let is_map = name == "MapDefaultControllerRoute"
-    let is_add = name.starts_with("AddControllers") || name.starts_with("AddMvc")
-    if is_map || is_add {
-        if p.len() > 0 {
-            let recv = p.at(0)
-            let ok = if is_map {
-                receiver_is_webapp(r, mut w, fi, e[recv.from..recv.to], x.s, 0, false)?
-            } else {
-                receiver_is_services(r, mut w, fi, e[recv.from..recv.to], x.s, 0)?
-            }
-            if ok {
-                gate.insert(r.files[fi.to_u64()].project.clone(), true)
-                gate.insert("@file:${r.files[fi.to_u64()].path}", true)
-            }
-        }
-        return
-    }
-    let verb = match name {
-        "MapGet" => "GET",
-        "MapPost" => "POST",
-        "MapPut" => "PUT",
-        "MapDelete" => "DELETE",
-        "MapPatch" => "PATCH",
-        _ => "",
-    }
-    if verb == "" { return }
-    if p.len() < 4 { return }
-    let recv = p.at(0)
-    let .Some(prefix) = route_receiver(r, mut w, fi, e[recv.from..recv.to], x.s, 0)? else { return }
-    let a0 = p.at(2)
-    let e0 = e[a0.from..a0.to]
-    if e0.len() == 0 || e0[0] != 'S' { return }
-    let .Some(vals) = consts_expr(e0, 0)? else { return }
-    if vals.len() == 0 { return }
-    let raw_path = vals[0].clone()
-    if raw_path == "" { return }
-    let seg = route_path_norm(raw_path)
-    if seg == "" { return }
-    let norm = join_route_path(prefix, seg)
-    let a1 = p.at(3)
-    let arg1 = e[a1.from..a1.to]
-    let ok_handler = arg1.len() > 0 && (arg1[0] == 'L' || arg1[0] == 'v' || arg1[0] == 'f' || arg1[0] == '|' || (arg1.len() == 1 && arg1[0] == '?'))
-    if !ok_handler { return }
-    let file = plan.file_node[fi.to_u64()]
-    let rule_id = "aspnet-minimal-api"
-    let ep_name = "http:$verb:$norm"
-    let ep = rule_node(mut f, mut seen, 7, false, ep_name, rule_id, file, x.l)
-    let bound = grafel.lean.Facts.rule(mut f, rule_id)?
-    let mg = method_group(r, mut w, arg1, x.s)?
-    let is_lambda = expr_is_lambda(mut w, arg1, x.s, 0)?
-    if mg is .Some(h) {
-        let target = r.tys[h.t.to_u64()].members[h.m.to_u64()].node
-        grafel.lean.Facts.link(mut f, target, 4, bound, ep.to_u64() * 2, x.l)
-    } else if is_lambda {
-        let fn_name = "handler of $verb $norm"
-        let fn_node = rule_node(mut f, mut seen, 4, false, fn_name, "", file, x.l)
-        grafel.lean.Facts.link(mut f, fn_node, 4, bound, ep.to_u64() * 2, x.l)
-    }
-}
-
 fn emit_ef_tables(r: R, plan: Plan, cfg: grafel.linkrules.ModelTable, model: EfModel,
     mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
     fails { grafel.emit.BadEmit }
@@ -549,7 +485,24 @@ priv fn route_consts(e: [u8], controller: str, action: str) -> Option<Vec<str>> 
 
 priv fn route_path_norm(raw: str) -> str {
     let path = route_text(raw.clone(), "", "")
-    let norm0 = path_piece(path.clone())
+    let cleared = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < path.len() {
+        if path.byte(i) == '{' {
+            let close = find_byte_between(path.clone(), '}', i + 1, path.len())
+            if close is .Some(end) {
+                cleared.push_str("{}")
+                i = end + 1
+            } else {
+                cleared.push_byte('{')
+                i += 1
+            }
+        } else {
+            cleared.push_byte(path.byte(i))
+            i += 1
+        }
+    }
+    let norm0 = path_piece(cleared.into_str_lossy())
     if norm0 == "" {
         if path.trim() == "/" { "/".clone() } else { "".clone() }
     } else { norm0 }
@@ -630,7 +583,7 @@ priv fn expr_is_webapp(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) -
         return expr_is_builder(r, mut w, fi, e[a.from..a.to], pos, depth + 1)?
     }
     if nm == "CreateBuilder" || nm == "Create" {
-        return static_receiver_external(r, e, fi, pos)? == "WebApplication"
+        return app_receiver_type(r, static_receiver_external(r, e, fi, pos)?)
     }
     false
 }
@@ -639,7 +592,7 @@ priv fn expr_is_builder(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) 
     if depth > 12 || e.len() == 0 { return false }
     if e[0] == 'c' {
         let nm = expr_call_name(e)?
-        return nm == "CreateBuilder" && static_receiver_external(r, e, fi, pos)? == "WebApplication"
+        return nm == "CreateBuilder" && app_receiver_type(r, static_receiver_external(r, e, fi, pos)?)
     }
     if e[0] != 'v' { return false }
     let p = grafel.wire.split(e)?
@@ -647,13 +600,13 @@ priv fn expr_is_builder(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) 
     let a = p.at(0)
     let name = text(e[a.from..a.to])
     if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
-        if external_type_name(r, text(row.b), fi, type_at(r, fi, row.s)) == "WebApplicationBuilder" { return true }
+        if external_is(external_type_name(r, text(row.b), fi, type_at(r, fi, row.s)), "Microsoft.AspNetCore.Builder.WebApplicationBuilder") { return true }
         if row.c.len() > 0 { return expr_is_builder(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? }
         return false
     }
     let at = type_at(r, w.fi, pos)
     if at != NONE {
-        if field_external_name(r, at, name.clone()) == "WebApplicationBuilder" { return true }
+        if external_is(field_external_name(r, at, name.clone()), "Microsoft.AspNetCore.Builder.WebApplicationBuilder") { return true }
         if field_init(r, at, name) is .Some(q) {
             if q.0.len() > 0 { return expr_is_builder(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? }
         }
@@ -661,18 +614,12 @@ priv fn expr_is_builder(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) 
     false
 }
 
-priv fn simple_typ_name(r: R, t: grafel.types.Typ) -> str {
-    if t.dim > 0 { return "" }
-    if t.p != NONE { return grafel.linkrules.simple_type_name(r.tys[t.p.to_u64()].name.clone()) }
-    grafel.linkrules.simple_type_name(t.l.clone())
+priv fn app_receiver_type(r: R, name: str) -> bool {
+    offer_has_type(r.offer.apps, name.clone()) || offer_has_type(r.offer.params, name.clone())
 }
 
-priv fn app_receiver_type(name: str) -> bool {
-    name == "WebApplication" || name == "IEndpointRouteBuilder"
-}
-
-priv fn app_or_builder_type(name: str, allow_builder: bool) -> bool {
-    app_receiver_type(name) || (allow_builder && name == "IApplicationBuilder")
+priv fn app_or_builder_type(r: R, name: str, allow_builder: bool) -> bool {
+    app_receiver_type(r, name.clone()) || (allow_builder && external_is(name, "Microsoft.AspNetCore.Builder.IApplicationBuilder"))
 }
 
 priv fn use_endpoints_receiver(r: R, mut w: W, fi: u32, row: grafel.wire.Row, depth: u32) -> bool fails { grafel.wire.Corrupt } {
@@ -685,7 +632,7 @@ priv fn use_endpoints_receiver(r: R, mut w: W, fi: u32, row: grafel.wire.Row, de
 
 priv fn receiver_is_webapp(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32, allow_builder: bool) -> bool fails { grafel.wire.Corrupt } {
     if depth > 12 || e.len() == 0 { return false }
-    if app_or_builder_type(external_typ_name(r, infer_expr(r, mut w, e, pos)?), allow_builder) { return true }
+    if app_or_builder_type(r, external_typ_name(r, infer_expr(r, mut w, e, pos)?), allow_builder) { return true }
     let tag = e[0]
     if tag == 'v' {
         let p = grafel.wire.split(e)?
@@ -693,7 +640,7 @@ priv fn receiver_is_webapp(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u3
         let a = p.at(0)
         let name = text(e[a.from..a.to])
         if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
-            if app_or_builder_type(external_type_name(r, text(row.b), fi, type_at(r, fi, row.s)), allow_builder) { return true }
+            if app_or_builder_type(r, external_type_name(r, text(row.b), fi, type_at(r, fi, row.s)), allow_builder) { return true }
             if row.k == 'H' && use_endpoints_receiver(r, mut w, fi, row, depth)? { return true }
             if row.c.len() > 0 {
                 if expr_is_webapp(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? { return true }
@@ -703,7 +650,7 @@ priv fn receiver_is_webapp(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u3
         }
         let at = type_at(r, w.fi, pos)
         if at != NONE {
-            if app_or_builder_type(field_external_name(r, at, name.clone()), allow_builder) { return true }
+            if app_or_builder_type(r, field_external_name(r, at, name.clone()), allow_builder) { return true }
             if field_init(r, at, name) is .Some(q) {
                 if q.0.len() > 0 {
                     if expr_is_webapp(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? { return true }
@@ -719,7 +666,7 @@ priv fn receiver_is_webapp(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u3
 
 priv fn receiver_is_services(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) -> bool fails { grafel.wire.Corrupt } {
     if depth > 12 || e.len() == 0 { return false }
-    if external_typ_name(r, infer_expr(r, mut w, e, pos)?) == "IServiceCollection" { return true }
+    if external_is(external_typ_name(r, infer_expr(r, mut w, e, pos)?), "Microsoft.Extensions.DependencyInjection.IServiceCollection") { return true }
     let tag = e[0]
     if tag == 'v' {
         let p = grafel.wire.split(e)?
@@ -727,13 +674,13 @@ priv fn receiver_is_services(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: 
         let a = p.at(0)
         let name = text(e[a.from..a.to])
         if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
-            if external_type_name(r, text(row.b), fi, type_at(r, fi, row.s)) == "IServiceCollection" { return true }
+            if external_is(external_type_name(r, text(row.b), fi, type_at(r, fi, row.s)), "Microsoft.Extensions.DependencyInjection.IServiceCollection") { return true }
             if row.c.len() > 0 { return receiver_is_services(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? }
             return false
         }
         let at = type_at(r, w.fi, pos)
         if at != NONE {
-            if field_external_name(r, at, name.clone()) == "IServiceCollection" { return true }
+            if external_is(field_external_name(r, at, name.clone()), "Microsoft.Extensions.DependencyInjection.IServiceCollection") { return true }
             if field_init(r, at, name) is .Some(q) {
                 if q.0.len() > 0 { return receiver_is_services(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? }
             }

@@ -52,6 +52,8 @@ class GateLookalike {
         var fakeBuilder = WebApplication.CreateBuilder(null);
         var fakeApp = fakeBuilder.Build();
         fakeApp.MapGet("/lookalike", () => "no");
+        SomeLib.WebApplication fake = new SomeLib.WebApplication();
+        fake.MapGet("/fake", () => "no");
         WebApplication.CreateBuilder(null).Build().MapGet("/chain", () => "no");
     }
 }

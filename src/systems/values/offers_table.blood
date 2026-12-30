@@ -14,10 +14,13 @@ pub struct OfferRule {
     pub apps: Vec<str>,
     pub routers: Vec<str>,
     pub methods: Vec<(str, str)>,
+    pub handler_args: Vec<(str, u32)>,
     pub path_arg: u32,
     pub handler_arg: u32,
     pub handler_last: bool,
     pub verb_in_path: bool,
+    pub has_verbs_arg: bool,
+    pub verbs_arg: u32,
     pub mount_method: str,
     pub mount_prefix_arg: u32,
     pub mount_router_arg: u32,
@@ -34,8 +37,9 @@ pub struct OfferTable {
 }
 pub fn no_offers() -> OfferRule {
     OfferRule {
-        language: "", modules: [], apps: [], routers: [], methods: [], path_arg: 0, handler_arg: 1,
-        handler_last: false, verb_in_path: false, mount_method: "", mount_prefix_arg: 0, mount_router_arg: 1,
+        language: "", modules: [], apps: [], routers: [], methods: [], handler_args: [], path_arg: 0, handler_arg: 1,
+        handler_last: false, verb_in_path: false, has_verbs_arg: false, verbs_arg: 0,
+        mount_method: "", mount_prefix_arg: 0, mount_router_arg: 1,
         group_method: "", group_prefix_arg: 0, groups: [], params: [], root_mode: "", on_module: false, library: "",
     }
 }
@@ -162,6 +166,21 @@ fn offer_parse_one(c: std.json.Cursor) -> OfferRule needs { std.sys.Fs } fails {
                             }
                         }
                     }
+                } else if key == "handler_args" {
+                    if f.value.kind()? == std.json.Kind.Object {
+                        let m = f.value
+                        loop {
+                            match m.next_field()? {
+                                .None => break,
+                                .Some(g) => {
+                                    let k = std.text.from_utf8_slice(g.key_raw) ?? ""
+                                    if g.value.kind()? == std.json.Kind.Number {
+                                        r.handler_args.push((k, g.value.as_i64()?.to_u32()))
+                                    }
+                                }
+                            }
+                        }
+                    }
                 } else if key == "route" {
                     r.path_arg = offer_num_field(f.value, "path", r.path_arg)?
                     let h = offer_i64_field(f.value, "handler", 1)?
@@ -173,6 +192,11 @@ fn offer_parse_one(c: std.json.Cursor) -> OfferRule needs { std.sys.Fs } fails {
                         r.handler_arg = h.to_u32()
                     }
                     r.verb_in_path = offer_bool_field(f.value, "verb_in_path")?
+                    let va = offer_i64_field(f.value, "verbs", -1)?
+                    if va >= 0 {
+                        r.verbs_arg = va.to_u32()
+                        r.has_verbs_arg = true
+                    }
                 } else if key == "mount" {
                     r.mount_method = offer_str_field(f.value, "method")?
                     r.mount_prefix_arg = offer_num_field(f.value, "prefix", r.mount_prefix_arg)?
@@ -221,10 +245,19 @@ fn offer_merge(mut r: OfferRule, o: OfferRule) {
         let has = offer_verb(r.clone(), m.0.clone())
         if has is .None { r.methods.push(m.clone()) }
     }
+    for h in o.handler_args {
+        let seen = false
+        for x in r.handler_args { if x.0 == h.0 { seen = true; break } }
+        if !seen { r.handler_args.push(h.clone()) }
+    }
     r.path_arg = o.path_arg
     r.handler_arg = o.handler_arg
     r.handler_last = o.handler_last
     r.verb_in_path = o.verb_in_path
+    if o.has_verbs_arg {
+        r.has_verbs_arg = true
+        r.verbs_arg = o.verbs_arg
+    }
     if o.mount_method != "" {
         r.mount_method = o.mount_method.clone()
         r.mount_prefix_arg = o.mount_prefix_arg
@@ -309,6 +342,12 @@ pub fn offer_verb(of: OfferRule, method: str) -> Option<str> {
         if m.0 == method { return .Some(m.1.clone()) }
     }
     .None
+}
+pub fn offer_handler_arg(of: OfferRule, method: str, dflt: u32) -> u32 {
+    for h in of.handler_args {
+        if h.0 == method { return h.1 }
+    }
+    dflt
 }
 pub fn offer_get_group(of: OfferRule, method: str) -> Option<OfferGroup> {
     for g in of.groups {
