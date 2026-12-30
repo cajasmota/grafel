@@ -1,0 +1,188 @@
+/// Literal Spring XML bean definitions of the run's XML inputs, for the Java linker.
+namespace grafel.resolve.jlean
+
+pub struct SpringXmlBean {
+    pub path: str
+    pub id: str
+    pub class_name: str
+    pub line: u32
+    pub refs: Vec<str>
+    pub props: Vec<str>
+}
+
+priv fn spring_attr(t: grafel.documents.Tree, node: u32, key: str) -> str {
+    let c = grafel.documents.get(t, node, key)
+    if c == grafel.documents.NONE { return "" }
+    std.text.trim(grafel.documents.text(t, c))
+}
+
+priv fn spring_literal(s: str) -> bool {
+    let v = std.text.trim(s)
+    v != "" && !sj_dynamic(v)
+}
+
+priv fn spring_alnum(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+priv fn spring_key_word(name: str) -> bool {
+    let n = name.len()
+    for i in 0..n {
+        if i + 3 > n { break }
+        let c = name.byte(i)
+        let e = name.byte(i + 1)
+        let y = name.byte(i + 2)
+        if (c != 'k' && c != 'K') || (e != 'e' && e != 'E') || (y != 'y' && y != 'Y') { continue }
+        let before = if i == 0 { true } else {
+            let p = name.byte(i - 1)
+            let p_low = (p >= 'a' && p <= 'z') || (p >= '0' && p <= '9')
+            let p_up = p >= 'A' && p <= 'Z'
+            let c_up = c == 'K'
+            let next_low = i + 1 < n && name.byte(i + 1) >= 'a' && name.byte(i + 1) <= 'z'
+            !spring_alnum(p) || (p_low && c_up) || (p_up && c_up && next_low)
+        }
+        if !before { continue }
+        let j = i + 3
+        let after = if j == n { true } else {
+            let x = name.byte(j)
+            let y_low = (y >= 'a' && y <= 'z') || (y >= '0' && y <= '9')
+            let x_up = x >= 'A' && x <= 'Z'
+            !spring_alnum(x) || (x_up && y_low)
+        }
+        if after { return true }
+    }
+    false
+}
+
+priv fn spring_secret_key(name: str) -> bool {
+    let low = grafel.syntax.ascii_lower(name)
+    if low.contains("pass") || low.contains("pwd") || low.contains("secret") || low.contains("credential")
+        || low.contains("token") || low.contains("authorization")
+        || low.contains("apikey") || low.contains("api_key") || low.contains("api-key")
+        || low.contains("privatekey") || low.contains("private_key") || low.contains("private-key")
+        || low.contains("accesskey") || low.contains("access_key") || low.contains("access-key")
+        || low.contains("publickey") || low.contains("public_key") || low.contains("public-key")
+        || low.contains("signingkey") || low.contains("signing_key") || low.contains("signing-key")
+        || low.contains("encryptionkey") || low.contains("encryption_key") || low.contains("encryption-key")
+        || low.contains("keystore") || low.contains("key_store") || low.contains("key-store") {
+        return true
+    }
+    spring_key_word(name)
+}
+
+priv fn spring_root(bytes: [u8]) -> bool {
+    grafel.documents.root_name(bytes) == "beans"
+}
+
+priv fn spring_parse(bytes: [u8], path: str) -> Vec<SpringXmlBean> {
+    if !spring_root(bytes) { return [] }
+    let tree: Option<grafel.documents.Tree> = try {
+        .Some(grafel.documents.read_xml(bytes)?)
+    } catch {
+        grafel.documents.Bad { .. } => .None,
+    }
+    let t = match tree {
+        .Some(v) => v,
+        .None => return [],
+    }
+    let tops = grafel.documents.children(t, 0)
+    if tops.len() != 1 { return [] }
+    let root = tops[0]
+    if grafel.documents.kind_at(t, root) != grafel.documents.MAP { return [] }
+    if grafel.documents.child_key(t, root) != "beans" { return [] }
+    let out: Vec<SpringXmlBean> = []
+    for c in grafel.documents.children(t, root) {
+        if grafel.documents.kind_at(t, c) != grafel.documents.MAP { continue }
+        if grafel.documents.child_key(t, c) != "bean" { continue }
+        let id = spring_attr(t, c, "@id")
+        if !spring_literal(id) { continue }
+        let raw_class = spring_attr(t, c, "@class")
+        let class_name = if spring_literal(raw_class.clone()) { raw_class } else { "" }
+        let refs: Vec<str> = []
+        let props: Vec<str> = []
+        for p in grafel.documents.children(t, c) {
+            if grafel.documents.kind_at(t, p) != grafel.documents.MAP { continue }
+            if grafel.documents.child_key(t, p) != "property" { continue }
+            let name = spring_attr(t, p, "@name")
+            if !spring_literal(name) { continue }
+            if spring_secret_key(name.clone()) { continue }
+            if !props.contains(name.clone()) { props.push(name.clone()) }
+            let target = spring_attr(t, p, "@ref")
+            if spring_literal(target.clone()) && !refs.contains(target.clone()) { refs.push(target) }
+            for ch in grafel.documents.children(t, p) {
+                if grafel.documents.kind_at(t, ch) != grafel.documents.MAP { continue }
+                if grafel.documents.child_key(t, ch) != "ref" { continue }
+                let nested = spring_attr(t, ch, "@bean")
+                if spring_literal(nested.clone()) && !refs.contains(nested.clone()) { refs.push(nested) }
+            }
+        }
+        out.push(SpringXmlBean { path: path.clone(), id, class_name, line: grafel.documents.line_at(t, c), refs, props })
+    }
+    out
+}
+
+priv fn spring_node_fact(mut t: Texts, mut w: LW, key: str, value: str) {
+    let k = lw_str(mut t, mut w, key)
+    let v = lw_str(mut t, mut w, value)
+    w.buf.push_byte('P')
+    w.buf.push_byte(0)
+    grafel.wire.put_uvarint(mut w.buf, k.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, v.to_u64())
+}
+
+priv fn spring_join(xs: [str]) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..xs.len() {
+        if i > 0 { b.push_byte(';') }
+        b.push_str(xs[i])
+    }
+    b.into_str_lossy()
+}
+
+priv fn spring_bean_emit(mut t: Texts, mut w: LW, bean: SpringXmlBean, file: u32) -> u32 {
+    let name = lw_str(mut t, mut w, bean.id.clone())
+    let node = lw_node(mut w, 10, 0, NONE, file, name, NONE, bean.line, 0)
+    if bean.class_name != "" { spring_node_fact(mut t, mut w, "class", bean.class_name.clone()) }
+    if bean.refs.len() > 0 { spring_node_fact(mut t, mut w, "ref", spring_join(bean.refs.view_of())) }
+    if bean.props.len() > 0 { spring_node_fact(mut t, mut w, "property", spring_join(bean.props.view_of())) }
+    node
+}
+
+priv fn spring_link_emit(mut t: Texts, mut w: LW, from: u32, to: u32) fails { grafel.emit.BadEmit } {
+    let rid = lw_rule(mut t, mut w, "spring-xml-bean")?
+    w.buf.push_byte('L')
+    grafel.wire.put_uvarint(mut w.buf, from.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, 9)
+    grafel.wire.put_uvarint(mut w.buf, 16 + rid.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, to.to_u64() * 2)
+    grafel.wire.put_uvarint(mut w.buf, 0)
+}
+
+priv fn spring_type_node(r: R, plan: LPlan, idx: SjTypeIndex, class_name: str) -> u32 {
+    let ids = fq_ids(r, class_name.clone())
+    let t = if ids.len() == 1 { ids[0] } else { NONE }
+    if ids.len() == 0 {
+        if idx.exact.get_cloned(class_name.clone()) is .Some(v) {
+            if v != 0 { t = (v - 1).to_u32() }
+        }
+    }
+    if t == NONE || t.to_u64() >= plan.typ.len() { return NONE }
+    plan.typ[t.to_u64()]
+}
+
+priv fn spring_beans(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean], files: Map<str, u32>) fails { grafel.emit.BadEmit } {
+    if beans.len() == 0 { return }
+    let idx = sj_type_index(r)
+    let seen: Map<(str, str), u32> = []
+    for bean in beans {
+        let key = (bean.path.clone(), bean.id.clone())
+        if seen.contains(key.clone()) { continue }
+        let file = files.get_cloned(bean.path.clone()) ?? NONE
+        let node = spring_bean_emit(mut r.texts, mut w, bean, file)
+        seen.insert(key, node)
+        if bean.class_name != "" {
+            let target = spring_type_node(r, plan, idx, bean.class_name.clone())
+            if target != NONE { spring_link_emit(mut r.texts, mut w, node, target)? }
+        }
+    }
+}

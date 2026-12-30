@@ -40,25 +40,37 @@ priv fn quartz_names(run: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
-/// Literal jobs of the XML files named by files.run, with their run paths; malformed, placeholder,
-/// non-Quartz and non-listed files give none.
-pub fn load_quartz_xml(dir: str) -> Vec<QuartzXmlFact> needs { std.sys.Fs } {
+/// Literal Quartz jobs and Spring beans of the XML files named by files.run, read once after a cheap root check.
+pub fn load_xml_inputs(dir: str) -> (Vec<QuartzXmlFact>, Vec<SpringXmlBean>) needs { std.sys.Fs } {
     let (root, run) = quartz_paths(dir)
     let names = quartz_names(run)
-    let out: Vec<QuartzXmlFact> = []
+    let jobs: Vec<QuartzXmlFact> = []
+    let beans: Vec<SpringXmlBean> = []
     for rel in names {
         let full = if root == "" { rel.clone() } else { "$root/$rel" }
         let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
-        let jobs = grafel.extract.java.parse_quartz_xml(raw.view_of())
-        for job in move jobs {
-            out.push(QuartzXmlFact {
-                path: rel.clone(),
-                job_class: job.job_class,
-                cron: job.cron,
-                interval: job.interval,
-                properties: job.properties,
-            })
+        if grafel.extract.java.quartz_root(raw.view_of()) {
+            let parsed = grafel.extract.java.parse_quartz_xml(raw.view_of())
+            for job in move parsed {
+                jobs.push(QuartzXmlFact {
+                    path: rel.clone(),
+                    job_class: job.job_class,
+                    cron: job.cron,
+                    interval: job.interval,
+                    properties: job.properties,
+                })
+            }
+        } else if spring_root(raw.view_of()) {
+            let parsed = spring_parse(raw.view_of(), rel.clone())
+            for bean in move parsed { beans.push(bean) }
         }
     }
-    out
+    (jobs, beans)
+}
+
+/// Literal jobs of the XML files named by files.run, with their run paths; malformed, placeholder,
+/// non-Quartz and non-listed files give none.
+pub fn load_quartz_xml(dir: str) -> Vec<QuartzXmlFact> needs { std.sys.Fs } {
+    let (jobs, _) = load_xml_inputs(dir)
+    jobs
 }

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans https://www.springframework.org/schema/beans/spring-beans.xsd">
+    <!-- <bean id="commentedOut" class="com.example.boot.Setup"/> -->
+    <bean id="setup" class="com.example.boot.Setup">
+        <property name="helper"><ref bean="helper"/></property>
+        <property name="otherRef" ref="audit"/>
+        <property name="driverClass" value="${jdbc.driver}"/>
+        <property name="timeout" value="30"/>
+        <property name="password" value="s3cr3t-never-print"/>
+        <property name="key" value="plain-key-never-print"/>
+        <property name="privateKey" value="private-key-never-print"/>
+        <property name="apiKey" value="api-key-never-print"/>
+        <property name="secretRef" ref="hidden"/>
+        <property name="monkey" value="lookalike-not-a-secret"/>
+        <property name="keyboard" value="lookalike-not-a-secret"/>
+        <property name="dynamicRef" ref="${runtime.bean}"/>
+        <property name="nestedDynamic"><ref bean="${runtime.bean}"/></property>
+        <property name="${runtime.prop.name}" value="placeholder-name"/>
+    </bean>
+    <bean id="helper" class="com.example.boot.HelperBean"/>
+    <bean id="audit" class="com.example.boot.HelperBean"/>
+    <bean id="dynamicBean" class="${runtime.bean.class}"/>
+    <bean id="caseBean" class="setup"/>
+    <bean id="simpleBean" class="Setup"/>
+    <notABean id="lookalike" class="com.example.boot.Setup"/>
+</beans>

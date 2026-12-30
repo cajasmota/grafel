@@ -4,13 +4,38 @@ Setup.java -IMPORTS-> outside ext:jakarta.annotation.PreDestroy  :1
 Setup.java -IMPORTS-> outside ext:org.springframework.boot.ApplicationArguments  :1
 Setup.java -IMPORTS-> outside ext:org.springframework.boot.ApplicationRunner  :1
 Setup.java -IMPORTS-> outside ext:org.springframework.context.annotation.Bean  :1
+audit -MAPS_TO-> HelperBean  :0
 fact Setup.close called by = Spring, at the end
 fact Setup.init called by = Spring, at the start
 fact Setup.run called by = Spring, at the start
 fact Setup.setup called by = Spring, at the start
+fact audit class = com.example.boot.HelperBean
+fact caseBean class = setup
+fact helper class = com.example.boot.HelperBean
+fact setup class = com.example.boot.HelperBean
+fact setup class = com.example.boot.Setup
+fact setup property = helper;otherRef;driverClass;timeout;monkey;keyboard;dynamicRef;nestedDynamic
+fact setup ref = helper;audit
+fact simpleBean class = Setup
+file HelperBean.java  -:0  [com.example.boot]
 file Setup.java  -:0  [com.example.boot]
+file beans.xml  -:0
+file extra-beans.xml  -:0
+function HelperBean.help  com/example/boot/HelperBean.java:4
 function Setup.close  com/example/boot/Setup.java:16
 function Setup.init  com/example/boot/Setup.java:13
 function Setup.run  com/example/boot/Setup.java:19  [ApplicationArguments]
 function Setup.setup  com/example/boot/Setup.java:10
+helper -MAPS_TO-> HelperBean  :0
+job audit  beans.xml:23
+job caseBean  beans.xml:25
+job dynamicBean  beans.xml:24
+job helper  beans.xml:22
+job setup  beans.xml:6
+job setup  extra-beans.xml:3
+job simpleBean  beans.xml:26
+setup -MAPS_TO-> HelperBean  :0
+setup -MAPS_TO-> Setup  :0
+simpleBean -MAPS_TO-> Setup  :0
+type HelperBean  com/example/boot/HelperBean.java:3
 type Setup  com/example/boot/Setup.java:9
