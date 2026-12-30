@@ -85,10 +85,10 @@ priv fn declare_files(dir: str, infos: [ModuleInfo], mut f: grafel.lean.Facts) -
         nodes.push(node)
     }
     for info in infos {
-        if info.name == "" || info.machine == "" { continue }
+        if info.machine == "" { continue }
         let want = if info.dir == "" { "${info.machine}.module" } else { "${info.dir}/${info.machine}.module" }
         match by_path.get_cloned(want) {
-            .Some(node) => grafel.lean.Facts.node_fact(mut f, node, "module", info.name.clone()),
+            .Some(node) => emit_module_facts(mut f, node, info),
             .None => {},
         }
     }

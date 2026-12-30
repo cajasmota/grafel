@@ -1,8 +1,8 @@
 /// Module metadata and hook facts for PHP module files.
 namespace grafel.resolve.php
 
-/// One `.info.yml` file: its module folder, machine name and display name.
-pub struct ModuleInfo { path: str, dir: str, machine: str, name: str }
+/// One module metadata file: its module folder, machine name, display name and Drupal 7 metadata.
+pub struct ModuleInfo { path: str, dir: str, machine: str, name: str, core: str, dependencies: Vec<str> }
 
 pub fn root_of(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let raw = try {
@@ -13,27 +13,15 @@ pub fn root_of(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     std.text.from_utf8_lossy(raw.view_of()).trim().clone()
 }
 
-priv fn walk_ending(root: str, rel: str, ending: str, mut out: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let dir = if rel == "" { root.clone() } else { "$root/$rel" }
-    for e in std.sys.Fs.list(dir)? {
-        if e.kind is .Dir {
-            if e.name == ".git" || e.name == "node_modules" || e.name == "vendor" { continue }
-            let sub = if rel == "" { e.name.clone() } else { "$rel/${e.name}" }
-            walk_ending(root.clone(), sub, ending.clone(), mut out)?
-        } else if e.name.ends_with(ending.clone()) {
-            out.push(if rel == "" { e.name.clone() } else { "$rel/${e.name}" })
-        }
-    }
-}
-
 priv fn run_names(dir: str, root: str, ending: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let _ = root
     let list = "$dir/../files.run"
-    if std.sys.Fs.exists(list.clone())? {
-        let (names, _, _, _) = grafel.files.get(list)?
-        return names
-    }
+    if !std.sys.Fs.exists(list.clone())? { return [] }
+    let (names, _, _, _) = grafel.files.get(list)?
     let out: Vec<str> = []
-    if root != "" { walk_ending(root.clone(), "", ending, mut out)? }
+    for n in names {
+        if n.ends_with(ending.clone()) { out.push(n.clone()) }
+    }
     out.sort()
     out
 }
@@ -72,8 +60,9 @@ priv fn info_name(root: str, path: str) -> str needs { std.sys.Fs } {
 
 /// The module metadata files of the run's file list, sorted by path.
 pub fn load_modules(dir: str, root: str) -> Vec<ModuleInfo> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let names = run_names(dir, root.clone(), ".info.yml")?
+    let names = run_names(dir.clone(), root.clone(), ".info.yml")?
     let out: Vec<ModuleInfo> = []
+    let seen: Map<(str, str), bool> = Map.new()
     for n in names {
         if !n.ends_with(".info.yml") { continue }
         let low = grafel.syntax.ascii_lower(n.clone())
@@ -83,7 +72,31 @@ pub fn load_modules(dir: str, root: str) -> Vec<ModuleInfo> needs { std.sys.Fs }
         let machine = base[0..base.len() - 9].clone()
         let mut_name = info_name(root.clone(), n.clone())
         let name = if mut_name == "" { machine.clone() } else { mut_name }
-        out.push(ModuleInfo { path: n.clone(), dir: grafel.files.parent(n.clone()), machine: machine.clone(), name })
+        let d = grafel.files.parent(n.clone())
+        seen.insert((d.clone(), machine.clone()), true)
+        out.push(ModuleInfo { path: n.clone(), dir: d, machine: machine.clone(), name, core: "", dependencies: [] })
+    }
+    let plain = run_names(dir.clone(), root.clone(), ".info")?
+    for n in plain {
+        if !n.ends_with(".info") { continue }
+        let low = grafel.syntax.ascii_lower(n.clone())
+        if low.starts_with("node_modules/") || low.starts_with("vendor/") || low.contains("/node_modules/") || low.contains("/vendor/") { continue }
+        let base = grafel.text.after_last(n.clone(), '/')
+        if base.len() <= 5 { continue }
+        let machine = base[0..base.len() - 5].clone()
+        let d = grafel.files.parent(n.clone())
+        let raw = try {
+            std.sys.Fs.read("$root/$n")?
+        } catch {
+            std.sys.IoError { .. } => continue,
+        }
+        let info = parse_info(n.clone(), raw.view_of())
+        if info.core != "7.x" { continue }
+        // An `.info.yml` of the same module still wins the display name; Drupal 7 core and dependencies stay facts.
+        let dup = seen.contains((d.clone(), machine.clone()))
+        let name = if dup { "" } else if info.name == "" { machine.clone() } else { info.name.clone() }
+        if !dup { seen.insert((d.clone(), machine.clone()), true) }
+        out.push(ModuleInfo { path: n.clone(), dir: d, machine: machine.clone(), name, core: info.core.clone(), dependencies: info.dependencies.clone() })
     }
     out.sort_by { a, b => a.path.cmp(b.path) }
     out
@@ -110,6 +123,15 @@ pub fn load_hook_table() -> Map<str, (str, str)> needs { std.sys.Fs } fails { st
         }
     }
     hooks
+}
+
+/// Writes module metadata facts on the `.module` file node: display name, Drupal 7 core and dependencies.
+pub fn emit_module_facts(mut f: grafel.lean.Facts, node: u32, info: ModuleInfo) {
+    if info.name != "" { grafel.lean.Facts.node_fact(mut f, node, "module", info.name) }
+    if info.core != "" { grafel.lean.Facts.node_fact(mut f, node, "module-core", info.core) }
+    if info.dependencies.len() > 0 {
+        grafel.lean.Facts.node_fact(mut f, node, "module-dependencies", std.text.join(info.dependencies, ";"))
+    }
 }
 
 /// Module folder to machine name, from info files and `.module` files.

@@ -1,0 +1,6 @@
+; shop.info: Drupal 7 module metadata
+name = Shop
+core = 7.x
+dependencies[] = other_module
+; dependencies[] = commented_dependency
+not_dependencies[] = lookalike_dependency

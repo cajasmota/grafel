@@ -285,13 +285,21 @@ fact TypedStaticHolder.selfType return-type = void
 fact TypedStaticHolder.staticType return-type = void
 fact TypedStaticHolder.unionLookalike return-type = void
 fact altProvider return-type = AltRepo
+fact commented.module module = Commented
+fact commented.module module-core = 7.x
+fact commented_help hook = help
 fact empty.module module = Empty
 fact externalProvider return-type = \DateTimeInterface
 fact format_text return-type = string
 fact http:GET:/shop/orders access-arguments = manage orders
 fact make_alt return-type = AltRepo
+fact plain.module module = Plain
+fact plain.module module-core = 7.x
+fact plain_help hook = help
 fact repoProvider return-type = Repo
 fact shop.module module = Shop
+fact shop.module module-core = 7.x
+fact shop.module module-dependencies = other_module
 fact shop_entity_insert hook = entity_insert
 fact shop_form_alter hook = form_alter
 fact shop_help hook = help
@@ -352,8 +360,12 @@ file ShopController.php  -:0  [Drupal\shop]
 file ShopForm.php  -:0  [Drupal\shop]
 file StaticPropCalls.php  -:0  [Drupal\shop]
 file TraitStaticProp.php  -:0  [Drupal\shop\TraitStatic]
+file commented.module  -:0
+file eighth.module  -:0
 file empty.module  -:0
+file gnu.module  -:0
 file helpers.inc  -:0
+file plain.module  -:0
 file shop.module  -:0
 file shop.php  -:0
 function AltRepo.save  sites/all/modules/custom/shop/CoalescePropCalls.php:9
@@ -492,14 +504,18 @@ function TypedStaticHolder.staticType  sites/all/modules/custom/shop/StaticPropC
 function TypedStaticHolder.unionLookalike  sites/all/modules/custom/shop/StaticPropCalls.php:41
 function _shop_access  sites/all/modules/custom/shop/shop.module:44
 function altProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:14
+function commented_help  sites/all/modules/custom/commented/commented.module:2
 function create_inherited_ctors  sites/all/modules/custom/shop/InheritedCtor.php:18
+function eighth_lookalike  sites/all/modules/custom/eighth/eighth.module:2
 function empty_debug  sites/all/modules/custom/empty/empty.module:2
 function externalProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:93
 function format_text  sites/all/modules/custom/shop/src/Helper/Functions.php:4
+function gnu_lookalike  sites/all/modules/custom/gnu/gnu.module:2
 function make_alt  sites/all/modules/custom/shop/CoalescePropCalls.php:84
 function misplaced  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:29
 function noReturnProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:16
 function other_help  sites/all/modules/custom/shop/shop.module:5
+function plain_help  sites/all/modules/custom/plain/plain.module:2
 function repoProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:12
 function shop_after_page  sites/all/modules/custom/shop/shop.module:47
 function shop_entity_insert  sites/all/modules/custom/shop/shop.module:3

@@ -50,7 +50,7 @@ priv fn module_of(r: Rule, path: [u8]) -> u64 fails { grafel.wire.Corrupt } {
 
 priv fn count(o: grafel.cycles.Out, of: [u32]) -> Pairs {
     let contains = grafel.cycles.kind_number(o.kinds, "CONTAINS")
-    let nk = o.kinds.len()
+    let nk = o.kinds.len() + 1
     let row: Map<u64, u32> = Map.new()
     let key: Vec<u64> = []
     let count: Vec<u64> = []
@@ -114,14 +114,65 @@ pub fn text_db(dir: str, r: Rule) -> std.bytes.Bytes needs { std.sys.Fs, bloody.
         of.push(by_file[f])
     }
     let p = count(o, of.view_of())
+    let nk = o.kinds.len() + 1
+    // Declared dependencies are facts on the consuming module's `.module` file node, read with the graph only.
+    let declared: Vec<(str, str)> = []
+    let q = db.prepare("select fi.path, f.value from file fi cross join fact f on f.subject = fi.node and f.seq = -1 and f.key = 'module-dependencies'")?
+    defer q.finalize()?
+    while q.step()? {
+        declared.push((q.column_text(0)?.clone(), q.column_text(1)?.clone()))
+    }
+    for row in declared {
+        let base = grafel.text.after_last(row.0.clone(), '/')
+        if !base.ends_with(".module") || base.len() <= 7 { continue }
+        let machine = base[0..base.len() - 7].clone()
+        for dep in row.1.split(";") {
+            if dep == "" || dep == machine { continue }
+            let from = match ids.lookup(machine.clone()) {
+                .Some(x) => x,
+                .None => {
+                    let x = name.len().to_u32()
+                    name.push(machine.clone())
+                    ids.insert(machine.clone(), x)
+                    x
+                },
+            }
+            let to = match ids.lookup(dep.clone()) {
+                .Some(x) => x,
+                .None => {
+                    let x = name.len().to_u32()
+                    name.push(dep.clone())
+                    ids.insert(dep.clone(), x)
+                    x
+                },
+            }
+            let pair = (from.to_u64() << 32) | to.to_u64()
+            let r: u64 = 0
+            let found = false
+            for i in 0..p.key.len() {
+                if p.key[i] == pair { r = i; found = true; break }
+            }
+            if !found {
+                r = p.key.len()
+                p.key.push(pair)
+                p.total.push(0)
+                for _ in 0..nk { p.count.push(0) }
+            }
+            p.total[r] += 1
+            p.count[r * nk + o.kinds.len()] += 1
+        }
+    }
     render(o.kinds, Modules { of, name }, p)
 }
 
 priv fn render(kinds_names: [str], m: Modules, p: Pairs) -> std.bytes.Bytes {
-    let nk = kinds_names.len()
+    let names: Vec<str> = []
+    for k in kinds_names { names.push(k.clone()) }
+    names.push("DECLARES")
+    let nk = names.len()
     let kinds: Vec<u64> = []
     for k in 0..nk { kinds.push(k) }
-    kinds.sort_by { a, b => kinds_names[a].cmp(kinds_names[b]) }
+    kinds.sort_by { a, b => names[a].cmp(names[b]) }
     let rows: Vec<u64> = []
     for i in 0..p.key.len() { rows.push(i) }
     rows.sort_by { a, b =>
@@ -144,7 +195,7 @@ priv fn render(kinds_names: [str], m: Modules, p: Pairs) -> std.bytes.Bytes {
             let c = p.count[i * nk + k]
             if c == 0 { continue }
             out.push_byte('\t')
-            out.push_str(kinds_names[k])
+            out.push_str(names[k])
             out.push_byte('=')
             out.push_u64(c)
         }

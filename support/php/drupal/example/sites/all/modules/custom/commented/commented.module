@@ -1,0 +1,2 @@
+<?php
+function commented_help() { return "Commented"; }

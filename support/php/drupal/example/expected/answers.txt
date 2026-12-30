@@ -11,3 +11,7 @@ http:GET:/shop/orders  sites/all/modules/custom/shop/shop.module:11
     answers GET /shop/orders
   _shop_access  sites/all/modules/custom/shop/shop.module:44
     answers GET /shop/orders
+$ modules --depth 1
+modules	4	2
+module	sites	.	14	IMPLEMENTS=4	MAPS_TO=5	READS=3	WRITES=2
+module	shop	other_module	1	DECLARES=1

@@ -1,0 +1,4 @@
+name = Commented
+core = 7.x
+; dependencies[] = commented_only
+# dependencies[] = hash_comment

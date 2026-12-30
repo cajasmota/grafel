@@ -1,0 +1,72 @@
+/// Literal metadata of a plain Drupal 7 `.info` file.
+namespace grafel.resolve.php
+
+pub struct DrupalInfo {
+    path: str
+    dir: str
+    machine: str
+    name: str
+    core: str
+    dependencies: Vec<str>
+}
+
+priv fn info_literal(raw: str) -> str {
+    let s = raw.trim().clone()
+    if s.len() >= 2 {
+        let a = s.byte(0)
+        let b = s.byte(s.len() - 1)
+        if (a == 34 && b == 34) || (a == 39 && b == 39) { s = s[1..s.len() - 1].clone() }
+    }
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '$' || c == '{' || c == '}' || c == '[' || c == ']' { return "" }
+        i += 1
+    }
+    s.trim().clone()
+}
+
+priv fn info_key_value(line: str) -> Option<(str, str)> {
+    let t = line.trim().clone()
+    if t == "" || t.byte(0) == ';' || t.byte(0) == '#' || t.starts_with("//") { return .None }
+    let eq: u64 = 0
+    while eq < t.len() && t.byte(eq) != '=' { eq += 1 }
+    if eq >= t.len() { return .None }
+    let key = t[0..eq].trim().clone()
+    let raw = t[eq + 1..t.len()].trim().clone()
+    let value = info_literal(raw)
+    if value == "" { return .None }
+    .Some((key, value))
+}
+
+/// Parses a plain `.info` file; comments, lookalike keys and dynamic values give nothing.
+pub fn parse_info(path: str, raw: [u8]) -> DrupalInfo {
+    let base = grafel.text.after_last(path.clone(), '/')
+    let machine = if base.ends_with(".info") && base.len() > 5 { base[0..base.len() - 5].clone() } else { "" }
+    let t = std.text.from_utf8_lossy(raw)
+    let info = DrupalInfo {
+        path: path.clone(),
+        dir: grafel.files.parent(path),
+        machine,
+        name: "",
+        core: "",
+        dependencies: [],
+    }
+    let from: u64 = 0
+    for i in 0..t.len() + 1 {
+        if i < t.len() && t.byte(i) != '\n' { continue }
+        let line = t[from..i].trim().clone()
+        from = i + 1
+        match info_key_value(line) {
+            .Some(kv) => {
+                if kv.0 == "name" { info.name = kv.1.clone() }
+                else if kv.0 == "core" { info.core = kv.1.clone() }
+                else if kv.0 == "dependencies[]" && !info.dependencies.contains(kv.1.clone()) {
+                    info.dependencies.push(kv.1.clone())
+                }
+            },
+            .None => {},
+        }
+    }
+    info
+}

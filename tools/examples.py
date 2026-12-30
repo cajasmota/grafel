@@ -536,6 +536,40 @@ def edit_one(name):
                         return name, "differs", f"{label}: typescript was linked\n{log[-2000:]}"
                 elif not re.search(r"^grafel: typescript: linked ", log, re.M):
                     return name, "differs", f"{label}: typescript was not linked\n{log[-2000:]}"
+        if name == "php/drupal":
+            plain_info = "sites/all/modules/custom/plain/plain.info"
+            shop_info = "sites/all/modules/custom/shop/shop.info"
+            def module_answer(folder):
+                r = run(PROGRAM, "modules", folder, "--depth", "1")
+                return r.returncode, r.stdout, r.stderr
+            def info_edit():
+                with open(f"{p}/{plain_info}", encoding="utf-8", newline="") as f: text = f.read()
+                with open(f"{p}/{shop_info}", encoding="utf-8", newline="") as f: shop = f.read()
+                if "name = Plain\n" not in text or "dependencies[] = other_module\n" not in shop: return False
+                with open(f"{p}/{plain_info}", "w", encoding="utf-8", newline="") as f: f.write(text.replace("name = Plain", "name = PlainY", 1))
+                with open(f"{p}/{shop_info}", "w", encoding="utf-8", newline="") as f: f.write(shop.replace("dependencies[] = other_module", "dependencies[] = edited_dep", 1))
+            def info_delete():
+                os.remove(f"{p}/{plain_info}")
+                os.remove(f"{p}/{shop_info}")
+            info_steps = [("plain.info name and shop.info dependency edited", info_edit, "edited_dep", True),
+                          ("plain.info and shop.info deleted", info_delete, "edited_dep", False)]
+            for k, (label, step, word, present) in enumerate(info_steps, 200):
+                before_modules = module_answer(f"{tmp}/i")
+                if step() is False: continue
+                ghost = f"{p}/sites/all/modules/custom/shop/ghost.info"
+                with open(ghost, "w", encoding="utf-8", newline="") as f: f.write("name = Ghost\ncore = 7.x\ndependencies[] = ghost_dep\n")
+                stale = module_answer(f"{tmp}/i")
+                os.remove(ghost)
+                if stale != before_modules: return name, "differs", f"{label}: modules read the edited or untracked source before indexing\n"
+                run("git", "add", "-A", cwd=p)
+                ok_fresh, want = index(f"{tmp}/j{k}")
+                ok, got = index(f"{tmp}/i", edit=True)
+                if not ok_fresh or not ok: return name, "failed", (got if not ok else want) + "\n"
+                if want != got: return name, "differs", differ_text(label, want, got)
+                if whole_line(f"{tmp}/i"): return name, "differs", f"{label}: {whole_line(f'{tmp}/i')}\n"
+                edited_modules, fresh_modules = module_answer(f"{tmp}/i"), module_answer(f"{tmp}/j{k}")
+                if edited_modules != fresh_modules: return name, "differs", f"{label}: modules differs from a fresh index\n"
+                if (word in edited_modules[1]) != present: return name, "differs", f"{label}: modules has {word} = {present}\n"
         # The documents are checked like source edits. For each example and kind of YAML or JSON document one gets a
         # comment (YAML), an addition and a rename (templates); the chosen document turns with the example's name.
         doc_edits = []

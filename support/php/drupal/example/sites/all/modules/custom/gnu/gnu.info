@@ -1,0 +1,2 @@
+name = GNU Info
+dependencies[] = ghost_gnu
