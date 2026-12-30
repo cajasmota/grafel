@@ -17,3 +17,12 @@ module	sites	.	14	IMPLEMENTS=4	MAPS_TO=5	READS=3	WRITES=2
 module	shop	other_module	2	DECLARES=1	OPTIONAL=1
 module	ghostinfo	other_module	1	OPTIONAL=1
 module	shop	unknown_module	1	OPTIONAL=1
+$ roles 'view shop orders'
+admin
+editor
+packer
+$ roles 'manage shop orders'
+admin
+editor
+$ roles 'unknown permission'
+no literal Features role grants for unknown permission

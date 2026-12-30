@@ -82,8 +82,22 @@ priv fn feature_permissions(toks: [PhpTok], lo: u64, hi: u64) -> Vec<str> {
     out
 }
 
+/// Escapes the delimiters of a permission-role fact so names may hold `:`, `;` or `\`.
+priv fn feature_escape(s: str) -> str {
+    if !s.contains(":") && !s.contains(";") && !s.contains("\\") { return s.clone() }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == ':' || c == ';' || c == '\\' { out.push_byte('\\') }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
 priv fn feature_pair(mut facts: Map<u32, Vec<str>>, node: u32, permission: str, role: str) {
-    let val = "$permission: $role"
+    let val = "${feature_escape(permission)}: ${feature_escape(role)}"
     let k = node
     if !facts.modify(k, { v => if !v.contains(val.clone()) { v.push(val.clone()) } }) {
         facts.insert(node, [val])

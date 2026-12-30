@@ -1,0 +1,86 @@
+/// `grafel roles PERMISSION`: sorted literal Features roles granted a permission.
+namespace grafel.roles
+
+/// Grants of one fact value, split on unescaped `;`.
+priv fn grant_parts(value: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < value.len() {
+        let c = value.byte(i)
+        if c == '\\' && i + 1 < value.len() {
+            i += 2
+            continue
+        }
+        if c == ';' {
+            out.push(value[start..i].clone())
+            start = i + 1
+        }
+        i += 1
+    }
+    out.push(value[start..value.len()].clone())
+    out
+}
+
+/// The last unescaped `: ` of one grant, where its role starts.
+priv fn sep_at(grant: str) -> Option<u64> {
+    let at: Option<u64> = .None
+    let i: u64 = 0
+    while i < grant.len() {
+        let c = grant.byte(i)
+        if c == '\\' && i + 1 < grant.len() {
+            i += 2
+            continue
+        }
+        if c == ':' && i + 1 < grant.len() && grant.byte(i + 1) == ' ' { at = .Some(i) }
+        i += 1
+    }
+    at
+}
+
+priv fn unescape_field(s: str) -> str {
+    if !s.contains("\\") { return s.clone() }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '\\' && i + 1 < s.len() {
+            out.push_byte(s.byte(i + 1))
+            i += 2
+        } else {
+            out.push_byte(c)
+            i += 1
+        }
+    }
+    out.into_str_lossy()
+}
+
+pub fn answer(dir: str, permission: str) -> grafel.answers.Text
+    needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError } {
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let s = db.prepare("select value from fact where key = 'permission-role' order by subject, seq")?
+    defer s.finalize()?
+    let roles: Map<str, bool> = []
+    while s.step()? {
+        let value = s.column_text(0)?.clone()
+        for grant in grant_parts(value) {
+            match sep_at(grant.clone()) {
+                .Some(k) => {
+                    if unescape_field(grant[0..k].clone()) != permission { continue }
+                    let role = unescape_field(grant[k + 2..grant.len()].clone())
+                    if role == "" { continue }
+                    roles.insert(role, true)
+                },
+                .None => {},
+            }
+        }
+    }
+    if roles.len() == 0 {
+        return grafel.answers.Text { text: "no literal Features role grants for $permission", bad: false }
+    }
+    let out: Vec<str> = []
+    for r in roles.keys_view() { out.push(r.clone()) }
+    out.sort_by { a, b => a.cmp(b) }
+    grafel.answers.Text { text: std.text.join(out, "\n"), bad: false }
+}

@@ -42,7 +42,8 @@ fn make_indexes(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { blo
     db.exec("create unique index node_key on node(key); create index node_name on node(name); create index node_owner on node(owner); create index node_file on node(file, ord);
 create index field_owner on field(owner); create index link_back on link(dst, kind, src); create index link_cross on link(src) where seq >= 1000000;
 create unique index file_path on file(path); create index file_folder on file(folder); create index file_stem on file(stem);
-create index file_lang on file(lang); create index file_of_node on file(node);")?
+create index file_lang on file(lang); create index file_of_node on file(node);
+create index fact_key on fact(key, subject, seq);")?
 }
 
 /// Measured settings from the environment, for the measurements of docs/09 (none is set in a normal run).

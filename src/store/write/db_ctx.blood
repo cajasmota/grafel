@@ -116,7 +116,7 @@ fn save_meta(db: bloody.sqlite.Db, c: Ctx) needs { bloody.sqlite.DbFlat } fails 
         rules.push_bytes(c.rules[i].view_of())
     }
     meta_put(db, "rules", rules.view_of())?
-    meta_put(db, "format", std.bytes.of_str("graph.db 4"))?
+    meta_put(db, "format", std.bytes.of_str("graph.db 5"))?
 }
 
 /// The state that save_meta wrote, and the ids and names that the file holds already.

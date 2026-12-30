@@ -1,0 +1,19 @@
+$ roles 'manage shop orders'
+admin
+editor
+$ roles 'view shop orders'
+editor
+$ roles 'use: shop'
+editor
+$ roles use
+no literal Features role grants for use
+$ roles 'semi;colon'
+admin
+$ roles semi
+no literal Features role grants for semi
+$ roles 'unknown permission'
+no literal Features role grants for unknown permission
+$ roles 'delete shop orders'
+no literal Features role grants for delete shop orders
+$ roles 'empty shop orders'
+no literal Features role grants for empty shop orders

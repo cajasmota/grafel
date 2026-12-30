@@ -23,7 +23,7 @@ priv fn edit_all(db: bloody.sqlite.Db, dir: str, langs: [str], changed: [bool], 
     let olds: Vec<Map<str, Vec<i64>>> = []
     let why = edit_refusal(db, langs, changed, plans, c, mut olds)?
     if why != "" { fail EditRefused { why: why } }
-    db.exec("create index if not exists module_file on module(file)")?
+    db.exec("create index if not exists module_file on module(file); create index if not exists fact_key on fact(key, subject, seq)")?
     let shared = shared_rows(db)?
     let skipped = changed.any({ x => !x })
     // Read before any link goes.

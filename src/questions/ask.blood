@@ -89,6 +89,10 @@ pub fn all() -> Vec<Question> {
         ],
     })
     out.push(Question {
+        name: "roles", about: "Which Drupal 7 Features roles does a permission grant? Sorted literal permission-role facts only; never markdown docs or export arrays.",
+        args: [Arg { name: "permission", required: true, number: false, about: "the permission name to look up" }],
+    })
+    out.push(Question {
         name: "metrics",
         about: "Measures of this repository's own index: index times, peak memory and step, files, languages, nodes, links, unknown calls, syntax errors, and question runs by kind.",
         args: [],
@@ -558,6 +562,9 @@ priv fn callees_answer(dir: str, name: str, n: u64) -> grafel.answers.Text
 priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answers.Text
     needs { std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat }
     fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    if q.name == "roles" {
+        return grafel.roles.answer(dir, args.get_cloned("permission") ?? "")?
+    }
     if q.name == "metrics" {
         return grafel.measures.answer(dir)
     }

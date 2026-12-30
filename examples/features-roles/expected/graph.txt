@@ -1,0 +1,3 @@
+fact shop_user_default_permissions permission-role = manage shop orders: admin;manage shop orders: editor;semi\;colon: admin;use\: shop: editor;view shop orders: editor
+file shop.features.inc  -:0
+function shop_user_default_permissions  sites/all/modules/custom/shop/shop.features.inc:7
