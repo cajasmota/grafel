@@ -105,7 +105,7 @@ fn rule_called_names(aws: AwsRules, hr: HttpRules, qr: QueueRules, of: OfferTabl
         for x in r.routers { note_called(mut ld, x.clone()) }
         for m in r.methods { note_called(mut ld, m.0.clone()) }
         note_called(mut ld, r.mount_method.clone())
-        note_called(mut ld, r.group_method.clone())
+        for g in r.groups { note_called(mut ld, g.method.clone()) }
     }
     note_called(mut ld, "WebSocket".clone())
     note_called(mut ld, "ReconnectingWebSocket".clone())

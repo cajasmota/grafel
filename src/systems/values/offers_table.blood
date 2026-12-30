@@ -1,0 +1,363 @@
+/// Offers made by calls: an address and the function that answers it, from rules/needs/offers.json.
+namespace grafel.values
+
+pub struct OfferGroup {
+    pub method: str,
+    pub prefix_arg: u32,
+    pub has_prefix: bool,
+    pub callback_arg: u32,
+    pub has_callback: bool,
+}
+pub struct OfferRule {
+    pub language: str,
+    pub modules: Vec<str>,
+    pub apps: Vec<str>,
+    pub routers: Vec<str>,
+    pub methods: Vec<(str, str)>,
+    pub path_arg: u32,
+    pub handler_arg: u32,
+    pub handler_last: bool,
+    pub verb_in_path: bool,
+    pub mount_method: str,
+    pub mount_prefix_arg: u32,
+    pub mount_router_arg: u32,
+    pub group_method: str,
+    pub group_prefix_arg: u32,
+    pub groups: Vec<OfferGroup>,
+    pub params: Vec<str>,
+    pub root_mode: str,
+    pub on_module: bool,
+    pub library: str,
+}
+pub struct OfferTable {
+    pub rules: Vec<OfferRule>,
+}
+pub fn no_offers() -> OfferRule {
+    OfferRule {
+        language: "", modules: [], apps: [], routers: [], methods: [], path_arg: 0, handler_arg: 1,
+        handler_last: false, verb_in_path: false, mount_method: "", mount_prefix_arg: 0, mount_router_arg: 1,
+        group_method: "", group_prefix_arg: 0, groups: [], params: [], root_mode: "", on_module: false, library: "",
+    }
+}
+pub fn no_offer_table() -> OfferTable {
+    OfferTable { rules: [] }
+}
+fn offer_str_list(c: std.json.Cursor) -> Vec<str> needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    let out: Vec<str> = []
+    if c.kind()? != std.json.Kind.Array { return out }
+    let it = c
+    loop {
+        match it.next_elem()? {
+            .None => break,
+            .Some(e) => if e.kind()? == std.json.Kind.Str { out.push(e.as_str()?.clone()) },
+        }
+    }
+    out
+}
+fn offer_num_field(c: std.json.Cursor, key: str, dflt: u32) -> u32 needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    offer_i64_field(c, key, dflt.to_i64())?.to_u32()
+}
+fn offer_i64_field(c: std.json.Cursor, key: str, dflt: i64) -> i64 needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    let out = dflt
+    if c.kind()? != std.json.Kind.Object { return out }
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = std.text.from_utf8_slice(f.key_raw) ?? ""
+                if k == key && f.value.kind()? == std.json.Kind.Number {
+                    out = f.value.as_i64()?
+                }
+            }
+        }
+    }
+    out
+}
+fn offer_str_field(c: std.json.Cursor, key: str) -> str needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    let out = ""
+    if c.kind()? != std.json.Kind.Object { return out }
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = std.text.from_utf8_slice(f.key_raw) ?? ""
+                if k == key && f.value.kind()? == std.json.Kind.Str {
+                    out = f.value.as_str()?.clone()
+                }
+            }
+        }
+    }
+    out
+}
+fn offer_bool_field(c: std.json.Cursor, key: str) -> bool needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    let out = false
+    if c.kind()? != std.json.Kind.Object { return out }
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = std.text.from_utf8_slice(f.key_raw) ?? ""
+                if k == key && f.value.kind()? == std.json.Kind.Bool { out = f.value.as_bool()? }
+            }
+        }
+    }
+    out
+}
+fn offer_parse_group(c: std.json.Cursor) -> OfferGroup needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    let g = OfferGroup { method: "", prefix_arg: 0, has_prefix: false, callback_arg: 0, has_callback: false }
+    if c.kind()? != std.json.Kind.Object { return g }
+    g.method = offer_str_field(c, "method")?
+    let p = offer_i64_field(c, "prefix", -1)?
+    if p >= 0 {
+        g.prefix_arg = p.to_u32()
+        g.has_prefix = true
+    }
+    let cb = offer_i64_field(c, "callback", -1)?
+    if cb >= 0 {
+        g.callback_arg = cb.to_u32()
+        g.has_callback = true
+    }
+    g
+}
+fn offer_parse_one(c: std.json.Cursor) -> OfferRule needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    let r = no_offers()
+    if c.kind()? != std.json.Kind.Object { return r }
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let key = std.text.from_utf8_slice(f.key_raw) ?? ""
+                if key == "language" {
+                    if f.value.kind()? == std.json.Kind.Str { r.language = f.value.as_str()?.clone() }
+                }
+                else if key == "modules" { r.modules = offer_str_list(f.value)? }
+                else if key == "apps" || key == "app" { r.apps = offer_str_list(f.value)? }
+                else if key == "routers" || key == "router" { r.routers = offer_str_list(f.value)? }
+                else if key == "params" { r.params = offer_str_list(f.value)? }
+                else if key == "root" {
+                    if f.value.kind()? == std.json.Kind.Str { r.root_mode = f.value.as_str()?.clone() }
+                }
+                else if key == "on_module" {
+                    if f.value.kind()? == std.json.Kind.Bool { r.on_module = f.value.as_bool()? }
+                }
+                else if key == "library" {
+                    if f.value.kind()? == std.json.Kind.Str { r.library = f.value.as_str()?.clone() }
+                }
+                else if key == "methods" {
+                    if f.value.kind()? == std.json.Kind.Object {
+                        let m = f.value
+                        loop {
+                            match m.next_field()? {
+                                .None => break,
+                                .Some(g) => {
+                                    let k = std.text.from_utf8_slice(g.key_raw) ?? ""
+                                    if g.value.kind()? == std.json.Kind.Str {
+                                        r.methods.push((k, g.value.as_str()?.clone()))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if key == "route" {
+                    r.path_arg = offer_num_field(f.value, "path", r.path_arg)?
+                    let h = offer_i64_field(f.value, "handler", 1)?
+                    if h < 0 {
+                        r.handler_last = true
+                        r.handler_arg = 1
+                    } else {
+                        r.handler_last = false
+                        r.handler_arg = h.to_u32()
+                    }
+                    r.verb_in_path = offer_bool_field(f.value, "verb_in_path")?
+                } else if key == "mount" {
+                    r.mount_method = offer_str_field(f.value, "method")?
+                    r.mount_prefix_arg = offer_num_field(f.value, "prefix", r.mount_prefix_arg)?
+                    r.mount_router_arg = offer_num_field(f.value, "router", r.mount_router_arg)?
+                } else if key == "group" {
+                    let g = offer_parse_group(f.value)?
+                    if r.group_method == "" {
+                        r.group_method = g.method.clone()
+                        r.group_prefix_arg = g.prefix_arg
+                    }
+                    r.groups.push(g)
+                } else if key == "groups" {
+                    if f.value.kind()? == std.json.Kind.Array {
+                        let arr = f.value
+                        loop {
+                            match arr.next_elem()? {
+                                .None => break,
+                                .Some(e) => if e.kind()? == std.json.Kind.Object {
+                                    let g = offer_parse_group(e)?
+                                    if r.group_method == "" {
+                                        r.group_method = g.method.clone()
+                                        r.group_prefix_arg = g.prefix_arg
+                                    }
+                                    r.groups.push(g)
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    r
+}
+fn offer_add_list(mut to: Vec<str>, from: [str]) {
+    for x in from {
+        if !to.contains(x.clone()) { to.push(x.clone()) }
+    }
+}
+fn offer_merge(mut r: OfferRule, o: OfferRule) {
+    offer_add_list(mut r.modules, o.modules.view_of())
+    offer_add_list(mut r.apps, o.apps.view_of())
+    offer_add_list(mut r.routers, o.routers.view_of())
+    offer_add_list(mut r.params, o.params.view_of())
+    for m in o.methods {
+        let has = offer_verb(r.clone(), m.0.clone())
+        if has is .None { r.methods.push(m.clone()) }
+    }
+    r.path_arg = o.path_arg
+    r.handler_arg = o.handler_arg
+    r.handler_last = o.handler_last
+    r.verb_in_path = o.verb_in_path
+    if o.mount_method != "" {
+        r.mount_method = o.mount_method.clone()
+        r.mount_prefix_arg = o.mount_prefix_arg
+        r.mount_router_arg = o.mount_router_arg
+    }
+    for g in o.groups {
+        let has = offer_get_group(r.clone(), g.method.clone())
+        if has is .None { r.groups.push(g.clone()) }
+    }
+    if o.group_method != "" {
+        r.group_method = o.group_method.clone()
+        r.group_prefix_arg = o.group_prefix_arg
+    }
+    if o.root_mode != "" { r.root_mode = o.root_mode.clone() }
+    if o.on_module { r.on_module = true }
+    if o.library != "" { r.library = o.library.clone() }
+}
+fn offer_load_table(text: [u8]) -> OfferTable needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    let out = no_offer_table()
+    let top = std.json.Cursor.new(text)
+    let .Some(doc) = top.next_doc()? else { return out }
+    let k = doc.kind()?
+    if k == std.json.Kind.Object { out.rules.push(offer_parse_one(doc)?); return out }
+    if k != std.json.Kind.Array { return out }
+    let it = doc
+    loop {
+        match it.next_elem()? {
+            .None => break,
+            .Some(e) => if e.kind()? == std.json.Kind.Object { out.rules.push(offer_parse_one(e)?) },
+        }
+    }
+    out
+}
+pub fn load_offer_table(path: str) -> OfferTable needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    try { offer_load_table(bytes.view_of())? } catch {
+        std.json.Bad { .. } => no_offer_table(),
+        std.Malformed { .. } => no_offer_table(),
+    }
+}
+pub fn offer_rule_ids(of: OfferTable, lang: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..of.rules.len() {
+        if of.rules[i].language == lang { out.push(i.to_u32()) }
+    }
+    out
+}
+pub fn offer_rids_for_file(ix: Index, fid: u32) -> Vec<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let lang = ix.files[fid.to_u64()].lang.clone()
+    if grafel.languages.package_level_names(lang.clone()) {
+        let folder = folder_of(ix.files[fid.to_u64()].path.clone())
+        return ix.offer_dir_rules.get_cloned((lang, folder)) ?? []
+    }
+    ix.offer_file_rules[fid.to_u64()].clone()
+}
+pub fn load_offers_for(path: str, lang: str) -> Vec<OfferRule> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = load_offer_table(path)?
+    let out: Vec<OfferRule> = []
+    for r in all.rules {
+        if r.language == lang { out.push(r.clone()) }
+    }
+    out
+}
+/// The linker that reads `.ts` files asks for the offers without a language.
+pub fn load_offers(path: str) -> OfferRule needs { std.sys.Fs } fails { std.sys.IoError } {
+    let lang = ""
+    for l in grafel.syntax.users() {
+        if grafel.syntax.endings(l).contains(".ts".clone()) {
+            lang = grafel.syntax.lang_name(l)
+            break
+        }
+    }
+    let all = load_offer_table(path)?
+    let out = no_offers()
+    for r in all.rules {
+        if r.language == lang { offer_merge(mut out, r) }
+    }
+    out
+}
+pub fn offer_verb(of: OfferRule, method: str) -> Option<str> {
+    for m in of.methods {
+        if m.0 == method { return .Some(m.1.clone()) }
+    }
+    .None
+}
+pub fn offer_get_group(of: OfferRule, method: str) -> Option<OfferGroup> {
+    for g in of.groups {
+        if g.method == method { return .Some(g.clone()) }
+    }
+    .None
+}
+pub fn offer_is_group(of: OfferRule, method: str) -> bool {
+    offer_get_group(of, method) is .Some(_)
+}
+fn offer_last_part(s: str) -> str {
+    let parts = s.split(".")
+    if parts.len() == 0 { return "".clone() }
+    parts[parts.len() - 1].clone()
+}
+pub fn offer_is_word(of: OfferRule, name: str) -> bool {
+    for a in of.apps {
+        if offer_last_part(a.clone()) == name { return true }
+    }
+    for r in of.routers {
+        if offer_last_part(r.clone()) == name { return true }
+    }
+    for m in of.methods {
+        if m.0 == name { return true }
+    }
+    if of.mount_method != "" && of.mount_method == name { return true }
+    for g in of.groups {
+        if g.method == name { return true }
+    }
+    false
+}
+fn offer_file_has(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let _ = st
+    at(mut ld, ix, fsi).has_offer
+}
+pub fn offer_handler_name(of: OfferRule, method: str, raw: str) -> Option<str> {
+    match offer_verb(of, method) {
+        .Some(verb0) => {
+            let verb = verb0
+            let path = raw.clone()
+            if of.verb_in_path && verb == "ANY" {
+                let (mv, rest) = offer_split_method(raw)
+                if mv != "" {
+                    verb = mv
+                    path = offer_norm_path(rest)
+                }
+            }
+            .Some("handler of $verb ${offer_join_paths("", path)}")
+        },
+        .None => .None,
+    }
+}

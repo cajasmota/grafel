@@ -203,15 +203,104 @@ fn offer_ref_any(vs: Values, ix: Index, mut ld: Loaded, table: OfferTable, lang:
     .None
 }
 
+fn offer_rule_has_module(of: OfferRule, mod: str) -> bool {
+    for m in of.modules {
+        if mod == m || mod.starts_with("$m/") { return true }
+    }
+    false
+}
+fn offer_rule_has_module_exact(of: OfferRule, mod: str) -> bool {
+    for m in of.modules { if mod == m { return true } }
+    false
+}
+fn offer_import_alias(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, recv_node: u32) -> Option<(str, str)>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let t = at(mut ld, ix, fsi).tree
+    if tree_kind(t, recv_node) != KIND_NAME { return .None }
+    let alias = tree_name(t, recv_node)
+    // A local variable or parameter with the package's name hides the import.
+    let ai = fi
+    loop {
+        need(mut ld, ix, fsi)
+        let m = at(mut ld, ix, fsi)
+        if m.fns[ai.to_u64()].locals.contains(alias.clone()) { return .None }
+        let has_param = false
+        for p in m.fns[ai.to_u64()].params { if p.name == alias { has_param = true; break } }
+        if has_param { return .None }
+        let par = m.fns[ai.to_u64()].parent
+        if par == NONE || par.to_u64() >= m.fns.len() { break }
+        ai = par
+    }
+    let (modn, _) = at(mut ld, ix, fsi).imports.get_cloned(alias.clone()) ?? ("", "")
+    if modn == "" { return .None }
+    .Some((alias, modn))
+}
+fn offer_package_ref(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, recv_node: u32, of: OfferRule) -> Option<(str, str)>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if !of.on_module { return .None }
+    need(mut ld, ix, fsi)
+    let t = at(mut ld, ix, fsi).tree
+    let mut_node = recv_node
+    if tree_kind(t, mut_node) == KIND_MEMBER {
+        let kids = tree_kids(t, mut_node)
+        if kids.len() == 0 || kids[0] == NO_KID { return .None }
+        mut_node = kids[0]
+    }
+    match offer_import_alias(ix, mut ld, fsi, fi, mut_node) {
+        .Some(x) => {
+            let (_, modn) = x
+            if !offer_rule_has_module(of, modn.clone()) { return .None }
+            .Some(("app".clone(), "module:$modn"))
+        },
+        .None => .None,
+    }
+}
+fn offer_inst_any(vs: Values, v: u32) -> Option<(str, str, str, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let stack: Vec<u32> = [v]
+    let head: u64 = 0
+    while head < stack.len() && head < 64 {
+        let x = stack[head]
+        head += 1
+        if val_kind(vs, x) == K_ALT {
+            for j in 0..val_len(vs, x) { stack.push(val_child(vs, x, j)) }
+            continue
+        }
+        if offer_inst(vs, x) is .Some(inst) { return .Some(inst) }
+    }
+    .None
+}
+fn offer_group_target(ix: Index, mut ld: Loaded, si: u32, fi: u32, n: u32, of: OfferRule, g: OfferGroup) -> Option<(str, str)>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if g.has_callback {
+        need(mut ld, ix, si)
+        let t = at(mut ld, ix, si).tree
+        let arg = offer_call_arg_node(t, n, g.callback_arg)
+        if arg == NO_KID || tree_kind(t, arg) != KIND_FUNCTION { return .None }
+        let x = t.nodes[arg.to_u64()].x
+        if x >= 0 { return .None }
+        let cfi = (0 - x.to_i64() - 1).to_u32()
+        need(mut ld, ix, si)
+        if cfi.to_u64() >= at(mut ld, ix, si).fns.len() { return .None }
+        let m = at(mut ld, ix, si)
+        if m.fns[cfi.to_u64()].params.len() == 0 { return .None }
+        let ty = m.fns[cfi.to_u64()].params[0].ty.clone()
+        if !offer_param_type_ok(ix, mut ld, si, ty, of.clone()) { return .None }
+        return .Some((offer_param_id(ix, si, cfi, 0), "param".clone()))
+    }
+    let path = ix.files[si.to_u64()].path.clone()
+    let line = at(mut ld, ix, si).tree.nodes[n.to_u64()].line
+    .Some(("$path:$line:$n".clone(), "router".clone()))
+}
 pub fn offer_group_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if tree_kind(at(mut ld, ix, fsi).tree, n) != KIND_CALL { return .None }
     let method = tree_name(at(mut ld, ix, fsi).tree, n)
     let lang = ix.files[fsi.to_u64()].lang.clone()
-    let rids = offer_rule_ids(st.offers, lang.clone())
+    let rids = offer_rids_for_file(ix, fsi)
     let group_rids: Vec<u32> = []
     for ri in rids {
-        if st.offers.rules[ri.to_u64()].group_method == method { group_rids.push(ri) }
+        if offer_is_group(st.offers.rules[ri.to_u64()], method.clone()) { group_rids.push(ri) }
     }
     if group_rids.len() == 0 { return .None }
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
@@ -224,7 +313,7 @@ pub fn offer_group_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str
     match offer_ref_any(st.vs, ix, mut ld, st.offers, lang.clone(), rv) {
         .Some(refr) => {
             let of = st.offers.rules[refr.0.to_u64()]
-            if of.group_method == "" || method != of.group_method { return .None }
+            if offer_get_group(of.clone(), method.clone()) is .None { return .None }
             ri = refr.0
             found = true
         },
@@ -247,14 +336,14 @@ pub fn offer_group_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str
         },
     }
     if !found { return .None }
-    let path = ix.files[fsi.to_u64()].path.clone()
-    let line = at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line
-    let id = "$path:$line:$n"
-    .Some(offer_inst_make(mut st, "router", id, "", ri))
+    let of = st.offers.rules[ri.to_u64()]
+    let .Some(g) = offer_get_group(of.clone(), method) else { return .None }
+    let .Some((id, kind)) = offer_group_target(ix, mut ld, fsi, fi, n, of, g) else { return .None }
+    .Some(offer_inst_make(mut st, kind, id, "", ri))
 }
 
 fn offer_group(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    of: OfferRule, ri: u32, si: u32, fi: u32, n: u32, mut state: OfferState)
+    of: OfferRule, ri: u32, si: u32, fi: u32, n: u32, g: OfferGroup, mut state: OfferState)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let kids = tree_kids(at(mut ld, ix, si).tree, n)
     if kids.len() == 0 { return }
@@ -262,27 +351,31 @@ fn offer_group(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     if recv_node == NO_KID { return }
     let rv = ev(mut e.st, ix, mut ld, tails, recv_node, si, fi, 0)
     let refs = offer_refs_in(e.st.vs, ix, mut ld, of.clone(), ri, rv)
-    let path = ix.files[si.to_u64()].path.clone()
-    let line = at(mut ld, ix, si).tree.nodes[n.to_u64()].line
-    let child_id = "$path:$line:$n"
     if refs.len() == 0 && grafel.languages.types_are_receivers(ix.files[si.to_u64()].lang.clone()) {
         let rty = offer_go_expr_type(ix, mut ld, si, fi, recv_node, 0)
         if rty != "" {
             offer_go_embedded_refs(ix, mut ld, e.st.vs, of.clone(), ri, si, rty.clone(), rv, [], 0, mut refs)
             if refs.len() == 0 && (offer_go_embeds_param(ix, mut ld, si, rty.clone(), of.clone(), [], 0)
                 || offer_param_type_ok(ix, mut ld, si, rty, of.clone())) {
-                refs.push(("app".clone(), "embedded:$child_id".clone()))
+                let path = ix.files[si.to_u64()].path.clone()
+                let line = at(mut ld, ix, si).tree.nodes[n.to_u64()].line
+                refs.push(("app".clone(), "embedded:$path:$line:$n".clone()))
             }
         }
     }
     if refs.len() == 0 { return }
+    let .Some((child_id, child_kind)) = offer_group_target(ix, mut ld, si, fi, n, of.clone(), g.clone()) else { return }
     for pi in 0..refs.len() { offer_note_kind(mut state, refs[pi].1.clone(), refs[pi].0.clone()) }
-    offer_note_kind(mut state, child_id.clone(), "router".clone())
-    state.attempted.insert(child_id.clone(), true)
+    offer_note_kind(mut state, child_id.clone(), child_kind.clone())
+    if child_kind == "router" { state.attempted.insert(child_id.clone(), true) }
     let (pos, _) = args(mut e.st, ix, mut ld, tails, n, si, fi, 0)
     let prefixes: Vec<str> = []
-    if of.group_prefix_arg.to_u64() < pos.len() {
-        prefixes = offer_raw_paths(mut e.st.vs, pos[of.group_prefix_arg.to_u64()], grafel.languages.package_level_names(of.language.clone()))
+    if g.has_prefix {
+        if g.prefix_arg.to_u64() < pos.len() {
+            prefixes = offer_raw_paths(mut e.st.vs, pos[g.prefix_arg.to_u64()], grafel.languages.package_level_names(of.language.clone()))
+        }
+    } else {
+        prefixes.push("/".clone())
     }
     if prefixes.len() == 0 {
         lost_inc(mut e, "a prefix cannot be followed")
@@ -346,12 +439,19 @@ fn offer_go_embedded_refs(ix: Index, mut ld: Loaded, vs: Values, of: OfferRule, 
     }
 }
 
+fn offer_go_basic_type(ty: str) -> bool {
+    ty == "bool" || ty == "string" || ty == "byte" || ty == "rune" || ty == "error" || ty == "any"
+        || ty == "int" || ty == "int8" || ty == "int16" || ty == "int32" || ty == "int64"
+        || ty == "uint" || ty == "uint8" || ty == "uint16" || ty == "uint32" || ty == "uint64"
+        || ty == "uintptr" || ty == "float32" || ty == "float64" || ty == "complex64" || ty == "complex128"
+}
+
 fn offer_go_embeds_param(ix: Index, mut ld: Loaded, fsi: u32, ty: str, of: OfferRule, seen: Vec<str>, d: u32) -> bool
     needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 8 { return false }
     let mut_ty = ty.trim().clone()
     while mut_ty.starts_with("*") { mut_ty = mut_ty[1..mut_ty.len()].trim().clone() }
-    if mut_ty == "" { return false }
+    if mut_ty == "" || offer_go_basic_type(mut_ty.clone()) { return false }
     let (folder, simple) = match go_struct_folder(ix, mut ld, fsi, mut_ty.clone()) {
         .Some(x) => x,
         .None => return false,
@@ -569,9 +669,9 @@ fn offer_propagate_params(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(
     table: OfferTable, order: Vec<u32>, mut state: OfferState)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     for fsi in order {
-        let lang = ix.files[fsi.to_u64()].lang.clone()
-        let rids = offer_rule_ids(table, lang)
+        let rids = offer_rids_for_file(ix, fsi)
         if rids.len() == 0 { continue }
+        if ix.callnames[fsi.to_u64()].len() == 0 { continue }
         need(mut ld, ix, fsi)
         let nf = at(mut ld, ix, fsi).fns.len()
         for fi in 1..nf {

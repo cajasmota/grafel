@@ -1,9 +1,12 @@
 Config -CREATES-> Settings  :5
 Handler -CALLS-> save  :17
 Search -CALLS-> find  :24
+Server.serve -IMPLEMENTS-> http:ANY:/x  :28
 convert -CALLS-> outside ext:net/http.Handle  :46
 convert -CALLS-> outside ext:net/http.HandlerFunc  :46
 convert -MAY_CALL-> servePlain  :46
+endpoint http:ANY:/x  main.go:28
+endpoint http:ANY:/y  main.go:46
 fact Search calls left out = 1
 field Step.Name: string  :32
 field Step.Run: func()  :33
@@ -74,6 +77,7 @@ other -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :42
 other -MAY_CALL-> Handler  :42
 register -CALLS-> outside ext:net/http.HandleFunc  :28
 register -MAY_CALL-> Server.serve  :28
+servePlain -IMPLEMENTS-> http:ANY:/y  :46
 shadow -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :52
 twice -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :78
 twice -MAY_CALL-> Handler  :78

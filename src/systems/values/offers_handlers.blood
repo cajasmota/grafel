@@ -491,6 +491,36 @@ fn offer_go_method_gid(ix: Index, mut ld: Loaded, si: u32, fi: u32, hnode: u32) 
     offer_go_method_from(ix, mut ld, si, fi, kids[0], tree_name(tr, hnode))?
 }
 
+/// Whether an imported package declares `name` as a Go type rather than a function.
+fn offer_go_import_type(ix: Index, modn: str, name: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if ix.go_lib_types.contains("$modn.$name".clone()) { return true }
+    let folder = match go_folder_of(ix, modn) {
+        .Some(f) => f,
+        .None => return false,
+    }
+    match ix.name_at.get_view(name) {
+        .Some(id) => {
+            let files = ix.go_types.get_cloned((folder, id + 0)) ?? []
+            files.len() > 0
+        },
+        .None => false,
+    }
+}
+
+/// The argument of a Go conversion to an imported type, when the call has one argument.
+pub fn offer_handler_conv_arg(ix: Index, tr: Tree, imports: Map<str, (str, str)>, n: u32) -> Option<u32>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if tree_kind(tr, n) != KIND_CALL { return .None }
+    let kids = tree_kids(tr, n)
+    if kids.len() != 2 || kids[0] == NO_KID || kids[1] == NO_KID { return .None }
+    if tree_kind(tr, kids[0]) != KIND_NAME { return .None }
+    let alias = tree_name(tr, kids[0])
+    let (modn, _) = imports.get_cloned(alias) ?? ("", "")
+    if modn == "" { return .None }
+    if !offer_go_import_type(ix, modn, tree_name(tr, n)) { return .None }
+    .Some(kids[1])
+}
+
 /// The handlers a value argument names, following all local definitions in effect at the use.
 fn offer_handler_node_gids(ix: Index, mut ld: Loaded, si: u32, fi: u32, hnode: u32, d: u32) -> Vec<i64>
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
@@ -530,7 +560,37 @@ fn offer_handler_node_gids(ix: Index, mut ld: Loaded, si: u32, fi: u32, hnode: u
             ai = par
         }
     }
-    if k != KIND_CALL {
+    if k == KIND_CALL {
+        need(mut ld, ix, si)
+        let tr = at(mut ld, ix, si).tree.clone()
+        let imps = at(mut ld, ix, si).imports.clone()
+        match offer_handler_conv_arg(ix, tr, imps, hnode) {
+            .Some(inner) => {
+                let sub = offer_handler_node_gids(ix, mut ld, si, fi, inner, d + 1)?
+                for g in sub { if !out.contains(g) { out.push(g) } }
+            },
+            .None => {}
+        }
+    }
+    if k == KIND_FUNCTION {
+        need(mut ld, ix, si)
+        let tr = at(mut ld, ix, si).tree
+        let x = tr.nodes[hnode.to_u64()].x
+        if x < 0 {
+            let ffi = (0 - x.to_i64() - 1).to_u32()
+            let f = at(mut ld, ix, si)
+            if ffi.to_u64() < f.fns.len() {
+                let entry = f.fns[ffi.to_u64()]
+                if !entry.borrowed {
+                    match entry.gid {
+                        .Some(g) => if g > 0 { out.push(g) },
+                        .None => {}
+                    }
+                }
+            }
+        }
+    }
+    if k != KIND_CALL && k != KIND_FUNCTION {
         need(mut ld, ix, si)
         let name = tree_name(at(mut ld, ix, si).tree, hnode)
         match graph_handler_gid(ix, mut ld, si, fi, name)? {

@@ -307,6 +307,26 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     u(mut st.vs, node_kind_name(k))
 }
 
+fn go_typed_method_value(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32, ty0: str, method: str) -> Option<u32>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if ty0 == "" || method == "" { return .None }
+    let (folder, simple) = match offer_go_type_target(ix, mut ld, fsi, ty0) {
+        .Some(x) => x,
+        .None => return .None,
+    }
+    for fid in ix.go_dirs.get_cloned(folder) ?? [] {
+        need(mut ld, ix, fid)
+        let nf = at(mut ld, ix, fid).fns.len()
+        for i in 1..nf {
+            need(mut ld, ix, fid)
+            let m = at(mut ld, ix, fid)
+            if m.fns[i].name != method { continue }
+            if tree_aux(m.tree, m.fns[i].node) != simple { continue }
+            return .Some(fnv(mut st.vs, fid, i.to_u32()))
+        }
+    }
+    .None
+}
 pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     fsi: u32, fi: u32, d: u32, recv: u32, name: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
@@ -333,6 +353,15 @@ pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
     }
     let v = ev(mut st, ix, mut ld, tails, recv, fsi, fi, d + 1)
     let kv = val_kind(st.vs, v)
+    if kv == K_O && grafel.languages.types_are_receivers(at(mut ld, ix, fsi).lang.clone()) {
+        let ty = text_at(st.vs, val_a(st.vs, v))
+        if ty != "" {
+            match go_typed_method_value(mut st, ix, mut ld, fsi, ty, name.clone()) {
+                .Some(fv) => return fv,
+                .None => {}
+            }
+        }
+    }
     if kv == K_GORECV {
         let folder = text_at(st.vs, val_a(st.vs, v))
         let typ = text_at(st.vs, val_b(st.vs, v))

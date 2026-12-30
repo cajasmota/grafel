@@ -1,25 +1,62 @@
 namespace grafel.values
 
-fn offer_raw_paths(mut vs: Values, v: u32, empty_root: bool) -> Vec<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let out: Vec<str> = []
+fn offer_split_method(raw: str) -> (str, str) {
+    let sp: u64 = 0
+    let found = false
+    for i in 0..raw.len() {
+        if raw.byte(i) == ' ' || raw.byte(i) == 9 { sp = i; found = true; break }
+    }
+    if !found || sp == 0 { return ("".clone(), raw.clone()) }
+    let tok = raw[0..sp].clone()
+    let ok = tok == "GET" || tok == "HEAD" || tok == "POST" || tok == "PUT" || tok == "PATCH"
+        || tok == "DELETE" || tok == "CONNECT" || tok == "OPTIONS" || tok == "TRACE"
+    if !ok { return ("".clone(), raw.clone()) }
+    let rest = raw[sp + 1..raw.len()].trim().clone()
+    (tok, rest)
+}
+
+fn offer_raw_route_paths(mut vs: Values, v: u32, empty_root: bool, method_prefix: bool) -> Vec<(str, str)>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<(str, str)> = []
     let exps = expand(mut vs, v)
     for item in exps {
         let toks = item
         let ok = true
         let raw_len: u64 = 0
+        let raw = ""
         for t in toks {
             if t.kind != TOK_TEXT { ok = false; break }
             raw_len += t.text.len()
+            if method_prefix { raw = "$raw${t.text}" }
         }
         if !ok { continue }
         if raw_len == 0 {
             if !empty_root { continue }
             let root = "/".clone()
-            if !out.contains(root.clone()) { out.push(root) }
+            if !out.contains(("".clone(), root.clone())) { out.push(("".clone(), root)) }
             continue
         }
-        let (p, _) = path_of(toks.view_of())
-        if !out.contains(p.clone()) { out.push(p) }
+        let verb = ""
+        let path_toks = toks.clone()
+        if method_prefix {
+            let (m, rest) = offer_split_method(raw.clone())
+            let target = if m != "" { rest.clone() } else { raw.clone() }
+            if target != "" && target.byte(0) != '/' { continue }
+            if m != "" {
+                verb = m
+                let one: Vec<Tok> = [Tok { kind: TOK_TEXT, text: rest, prof: "", path: "" }]
+                path_toks = one
+            }
+        }
+        let (p, _) = path_of(path_toks.view_of())
+        if !out.contains((verb.clone(), p.clone())) { out.push((verb, p)) }
+    }
+    out
+}
+fn offer_raw_paths(mut vs: Values, v: u32, empty_root: bool) -> Vec<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<str> = []
+    for item in offer_raw_route_paths(mut vs, v, empty_root, false) {
+        if !out.contains(item.1.clone()) { out.push(item.1.clone()) }
     }
     out
 }
@@ -37,13 +74,18 @@ fn offer_var_seg(raw: str) -> str {
         return "{}".clone()
     }
     if n >= 1 && raw.byte(0) == '*' { return "{}".clone() }
+    if raw == "{$}" { return "".clone() }
+    if n >= 2 && raw.byte(0) == '{' && raw.ends_with("...}") { return "{}".clone() }
     raw.clone()
 }
 fn offer_segs(p0: str) -> Vec<str> {
     let out: Vec<str> = []
     let p = p0.clone()
     for raw in p.split("/") {
-        if raw != "" { out.push(offer_var_seg(raw.clone())) }
+        if raw != "" {
+            let s = offer_var_seg(raw.clone())
+            if s != "" { out.push(s) }
+        }
     }
     out
 }
@@ -52,4 +94,9 @@ fn offer_join_paths(prefix: str, path: str) -> str {
     for s in offer_segs(path.clone()) { segs.push(s.clone()) }
     if segs.len() == 0 { return "/".clone() }
     "/${std.text.join(segs, "/")}"
+}
+fn offer_norm_path(raw: str) -> str {
+    let one: Vec<Tok> = [Tok { kind: TOK_TEXT, text: raw.clone(), prof: "", path: "" }]
+    let (p, _) = path_of(one.view_of())
+    offer_join_paths("", p)
 }

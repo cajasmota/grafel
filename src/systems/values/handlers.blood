@@ -58,7 +58,7 @@ pub fn model_has_offer(m: FileModel, of: OfferTable) -> bool {
     false
 }
 
-fn associate(mut m: FileModel, graph: [(i64, str, u32)], of: OfferTable, rids: Vec<u32>)
+fn associate(mut m: FileModel, graph: [(i64, str, u32)], of: OfferTable, rids: Vec<u32>, ix: Index)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let byname: Map<str, Vec<(u32, i64)>> = []
     let byline: Map<u32, Vec<(i64, str)>> = []
@@ -81,7 +81,7 @@ fn associate(mut m: FileModel, graph: [(i64, str, u32)], of: OfferTable, rids: V
             }
         }
     }
-    let labels = handler_labels(m, of, rids)
+    let labels = handler_labels(m, of, rids, ix)
     let used: Map<i64, bool> = []
     let idx: u64 = 1
     while idx < m.fns.len() {
@@ -224,7 +224,7 @@ fn model_path_text(m: FileModel, n: u32, fi: u32, d: u32) -> str needs { bloody.
 }
 
 /// The name the linker gave each unnamed handler; which calls register a route is in the offers table.
-fn handler_labels(m: FileModel, of: OfferTable, rids: Vec<u32>) -> Map<u32, str>
+fn handler_labels(m: FileModel, of: OfferTable, rids: Vec<u32>, ix: Index) -> Map<u32, str>
     needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Map<u32, str> = []
     if !m.has_offer { return out }
@@ -245,6 +245,12 @@ fn handler_labels(m: FileModel, of: OfferTable, rids: Vec<u32>) -> Map<u32, str>
                 if offer_verb(rule, method.clone()) is .None { continue }
                 route_verb = true
                 let last = offer_handler_arg_node(m.tree, n, rule)
+                if last != NO_KID && tree_kind(m.tree, last) != KIND_FUNCTION {
+                    match grafel.values.offer_handler_conv_arg(ix, m.tree, m.imports, last) {
+                        .Some(inner) => last = inner,
+                        .None => continue,
+                    }
+                }
                 if last == NO_KID || tree_kind(m.tree, last) != KIND_FUNCTION { continue }
                 if m.tree.nodes[last.to_u64()].x >= 0 { continue }
                 let fi = (0 - m.tree.nodes[last.to_u64()].x.to_i64() - 1).to_u32()

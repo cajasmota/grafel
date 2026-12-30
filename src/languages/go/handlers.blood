@@ -188,6 +188,12 @@ fn go_router_receiver(mut r: R, fi: u32, pos: u32, e: [u8], rule: grafel.values.
                 }
             }
         }
+        if rule.on_module {
+            let path = r.files[fi.to_u64()].imports.get_cloned(nm.clone()) ?? ""
+            for m in rule.modules {
+                if path == m || path.starts_with("$m/") { return true }
+            }
+        }
         return false
     }
     if tag == 'k' {
@@ -201,7 +207,7 @@ fn go_router_receiver(mut r: R, fi: u32, pos: u32, e: [u8], rule: grafel.values.
         let ns = parts.at(1)
         let method = text(e[ns.from..ns.to])
         let recv_e = e[rs.from..rs.to]
-        if rule.group_method != "" && method == rule.group_method && recv_e.len() > 0 {
+        if grafel.values.offer_is_group(rule.clone(), method.clone()) && recv_e.len() > 0 {
             if go_router_receiver(mut r, fi, pos, recv_e, rule.clone(), d + 1)? { return true }
         }
         if recv_e.len() > 0 && recv_e[0] == 'v' {
@@ -215,6 +221,7 @@ fn go_router_receiver(mut r: R, fi: u32, pos: u32, e: [u8], rule: grafel.values.
                     if path != "" {
                         let full = "$path.$method"
                         for a in rule.apps { if full == a { return true } }
+                        for a in rule.routers { if full == a { return true } }
                     }
                 }
             }

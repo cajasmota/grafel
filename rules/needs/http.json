@@ -1,5 +1,5 @@
 {
- "gates": ["'express'", "\"express\"", "axios", "@angular/common/http", "node-fetch", "isomorphic-fetch", "cross-fetch", "fetch(", "createClient", "RestTemplate", "WebClient", "requests", "httpx", "net/http", "pg-boss", "bullmq", "bull", "amqplib", "kafkajs", "pika", "kafka", "confluent_kafka", "github.com/segmentio/kafka-go", "github.com/gin-gonic/gin", "github.com/labstack/echo"],
+ "gates": ["'express'", "\"express\"", "axios", "@angular/common/http", "node-fetch", "isomorphic-fetch", "cross-fetch", "fetch(", "createClient", "RestTemplate", "WebClient", "requests", "httpx", "net/http", "pg-boss", "bullmq", "bull", "amqplib", "kafkajs", "pika", "kafka", "confluent_kafka", "github.com/segmentio/kafka-go", "github.com/gin-gonic/gin", "github.com/labstack/echo", "github.com/go-chi/chi"],
  "kinds": ["axios", "requests", "fetch", "gohttp", "angular", "resttemplate", "webclient", "gohttpclient"],
  "modules": {
   "axios": "axios",

@@ -63,7 +63,7 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
     add_enum_fields(mut m, ix, si)
     m.fns[0].gid = src.node
     let graph = graph_funcs(ix.db, src.node)?
-    associate(mut m, graph, ix.offers, rids)
+    associate(mut m, graph, ix.offers, rids, ix)
     m
 }
 

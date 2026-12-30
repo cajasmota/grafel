@@ -1,253 +1,4 @@
-/// Offers made by calls: an address and the function that answers it, from rules/needs/offers.json.
 namespace grafel.values
-
-pub struct OfferRule {
-    pub language: str,
-    pub modules: Vec<str>,
-    pub apps: Vec<str>,
-    pub routers: Vec<str>,
-    pub methods: Vec<(str, str)>,
-    pub path_arg: u32,
-    pub handler_arg: u32,
-    pub handler_last: bool,
-    pub mount_method: str,
-    pub mount_prefix_arg: u32,
-    pub mount_router_arg: u32,
-    pub group_method: str,
-    pub group_prefix_arg: u32,
-    pub params: Vec<str>,
-}
-pub struct OfferTable {
-    pub rules: Vec<OfferRule>,
-}
-pub fn no_offers() -> OfferRule {
-    OfferRule {
-        language: "", modules: [], apps: [], routers: [], methods: [], path_arg: 0, handler_arg: 1,
-        handler_last: false, mount_method: "", mount_prefix_arg: 0, mount_router_arg: 1,
-        group_method: "", group_prefix_arg: 0, params: [],
-    }
-}
-pub fn no_offer_table() -> OfferTable {
-    OfferTable { rules: [] }
-}
-fn offer_str_list(c: std.json.Cursor) -> Vec<str> needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
-    let out: Vec<str> = []
-    if c.kind()? != std.json.Kind.Array { return out }
-    let it = c
-    loop {
-        match it.next_elem()? {
-            .None => break,
-            .Some(e) => if e.kind()? == std.json.Kind.Str { out.push(e.as_str()?.clone()) },
-        }
-    }
-    out
-}
-fn offer_num_field(c: std.json.Cursor, key: str, dflt: u32) -> u32 needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
-    offer_i64_field(c, key, dflt.to_i64())?.to_u32()
-}
-fn offer_i64_field(c: std.json.Cursor, key: str, dflt: i64) -> i64 needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
-    let out = dflt
-    if c.kind()? != std.json.Kind.Object { return out }
-    let it = c
-    loop {
-        match it.next_field()? {
-            .None => break,
-            .Some(f) => {
-                let k = std.text.from_utf8_slice(f.key_raw) ?? ""
-                if k == key && f.value.kind()? == std.json.Kind.Number {
-                    out = f.value.as_i64()?
-                }
-            }
-        }
-    }
-    out
-}
-fn offer_str_field(c: std.json.Cursor, key: str) -> str needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
-    let out = ""
-    if c.kind()? != std.json.Kind.Object { return out }
-    let it = c
-    loop {
-        match it.next_field()? {
-            .None => break,
-            .Some(f) => {
-                let k = std.text.from_utf8_slice(f.key_raw) ?? ""
-                if k == key && f.value.kind()? == std.json.Kind.Str {
-                    out = f.value.as_str()?.clone()
-                }
-            }
-        }
-    }
-    out
-}
-fn offer_parse_one(c: std.json.Cursor) -> OfferRule needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
-    let r = no_offers()
-    if c.kind()? != std.json.Kind.Object { return r }
-    let it = c
-    loop {
-        match it.next_field()? {
-            .None => break,
-            .Some(f) => {
-                let key = std.text.from_utf8_slice(f.key_raw) ?? ""
-                if key == "language" {
-                    if f.value.kind()? == std.json.Kind.Str { r.language = f.value.as_str()?.clone() }
-                }
-                else if key == "modules" { r.modules = offer_str_list(f.value)? }
-                else if key == "apps" || key == "app" { r.apps = offer_str_list(f.value)? }
-                else if key == "routers" || key == "router" { r.routers = offer_str_list(f.value)? }
-                else if key == "params" { r.params = offer_str_list(f.value)? }
-                else if key == "methods" {
-                    if f.value.kind()? == std.json.Kind.Object {
-                        let m = f.value
-                        loop {
-                            match m.next_field()? {
-                                .None => break,
-                                .Some(g) => {
-                                    let k = std.text.from_utf8_slice(g.key_raw) ?? ""
-                                    if g.value.kind()? == std.json.Kind.Str {
-                                        r.methods.push((k, g.value.as_str()?.clone()))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else if key == "route" {
-                    r.path_arg = offer_num_field(f.value, "path", r.path_arg)?
-                    let h = offer_i64_field(f.value, "handler", 1)?
-                    if h < 0 {
-                        r.handler_last = true
-                        r.handler_arg = 1
-                    } else {
-                        r.handler_last = false
-                        r.handler_arg = h.to_u32()
-                    }
-                } else if key == "mount" {
-                    r.mount_method = offer_str_field(f.value, "method")?
-                    r.mount_prefix_arg = offer_num_field(f.value, "prefix", r.mount_prefix_arg)?
-                    r.mount_router_arg = offer_num_field(f.value, "router", r.mount_router_arg)?
-                } else if key == "group" {
-                    r.group_method = offer_str_field(f.value, "method")?
-                    r.group_prefix_arg = offer_num_field(f.value, "prefix", r.group_prefix_arg)?
-                }
-            }
-        }
-    }
-    r
-}
-fn offer_add_list(mut to: Vec<str>, from: [str]) {
-    for x in from {
-        if !to.contains(x.clone()) { to.push(x.clone()) }
-    }
-}
-fn offer_merge(mut r: OfferRule, o: OfferRule) {
-    offer_add_list(mut r.modules, o.modules.view_of())
-    offer_add_list(mut r.apps, o.apps.view_of())
-    offer_add_list(mut r.routers, o.routers.view_of())
-    offer_add_list(mut r.params, o.params.view_of())
-    for m in o.methods {
-        let has = offer_verb(r.clone(), m.0.clone())
-        if has is .None { r.methods.push(m.clone()) }
-    }
-    r.path_arg = o.path_arg
-    r.handler_arg = o.handler_arg
-    r.handler_last = o.handler_last
-    if o.mount_method != "" {
-        r.mount_method = o.mount_method.clone()
-        r.mount_prefix_arg = o.mount_prefix_arg
-        r.mount_router_arg = o.mount_router_arg
-    }
-    if o.group_method != "" {
-        r.group_method = o.group_method.clone()
-        r.group_prefix_arg = o.group_prefix_arg
-    }
-}
-fn offer_load_table(text: [u8]) -> OfferTable needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
-    let out = no_offer_table()
-    let top = std.json.Cursor.new(text)
-    let .Some(doc) = top.next_doc()? else { return out }
-    let k = doc.kind()?
-    if k == std.json.Kind.Object { out.rules.push(offer_parse_one(doc)?); return out }
-    if k != std.json.Kind.Array { return out }
-    let it = doc
-    loop {
-        match it.next_elem()? {
-            .None => break,
-            .Some(e) => if e.kind()? == std.json.Kind.Object { out.rules.push(offer_parse_one(e)?) },
-        }
-    }
-    out
-}
-pub fn load_offer_table(path: str) -> OfferTable needs { std.sys.Fs } fails { std.sys.IoError } {
-    let bytes = std.sys.Fs.read(path)?
-    try { offer_load_table(bytes.view_of())? } catch {
-        std.json.Bad { .. } => no_offer_table(),
-        std.Malformed { .. } => no_offer_table(),
-    }
-}
-pub fn offer_rule_ids(of: OfferTable, lang: str) -> Vec<u32> {
-    let out: Vec<u32> = []
-    for i in 0..of.rules.len() {
-        if of.rules[i].language == lang { out.push(i.to_u32()) }
-    }
-    out
-}
-pub fn load_offers_for(path: str, lang: str) -> Vec<OfferRule> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let all = load_offer_table(path)?
-    let out: Vec<OfferRule> = []
-    for r in all.rules {
-        if r.language == lang { out.push(r.clone()) }
-    }
-    out
-}
-/// The linker that reads `.ts` files asks for the offers without a language.
-pub fn load_offers(path: str) -> OfferRule needs { std.sys.Fs } fails { std.sys.IoError } {
-    let lang = ""
-    for l in grafel.syntax.users() {
-        if grafel.syntax.endings(l).contains(".ts".clone()) {
-            lang = grafel.syntax.lang_name(l)
-            break
-        }
-    }
-    let all = load_offer_table(path)?
-    let out = no_offers()
-    for r in all.rules {
-        if r.language == lang { offer_merge(mut out, r) }
-    }
-    out
-}
-pub fn offer_verb(of: OfferRule, method: str) -> Option<str> {
-    for m in of.methods {
-        if m.0 == method { return .Some(m.1.clone()) }
-    }
-    .None
-}
-fn offer_last_part(s: str) -> str {
-    let parts = s.split(".")
-    if parts.len() == 0 { return "".clone() }
-    parts[parts.len() - 1].clone()
-}
-pub fn offer_is_word(of: OfferRule, name: str) -> bool {
-    for a in of.apps {
-        if offer_last_part(a.clone()) == name { return true }
-    }
-    for r in of.routers {
-        if offer_last_part(r.clone()) == name { return true }
-    }
-    for m in of.methods {
-        if m.0 == name { return true }
-    }
-    of.mount_method != "" && of.mount_method == name
-        || of.group_method != "" && of.group_method == name
-}
-fn offer_file_has(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let _ = st
-    at(mut ld, ix, fsi).has_offer
-}
-pub fn offer_handler_name(of: OfferRule, method: str, raw: str) -> Option<str> {
-    match offer_verb(of, method) {
-        .Some(verb) => .Some("handler of $verb ${offer_join_paths("", raw)}"),
-        .None => .None,
-    }
-}
 pub fn offer_parse_u32(s: str) -> u32 {
     let n: u32 = 0
     for i in 0..s.len() {
@@ -289,8 +40,7 @@ fn offer_inst(vs: Values, v: u32) -> Option<(str, str, str, u32)> needs { bloody
 }
 pub fn offer_ctor(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let lang = ix.files[fsi.to_u64()].lang.clone()
-    let rids = offer_rule_ids(st.offers, lang.clone())
+    let rids = offer_rids_for_file(ix, fsi)
     if rids.len() == 0 { return .None }
     let cname = tree_name(at(mut ld, ix, fsi).tree, n)
     let word = false
@@ -300,14 +50,49 @@ pub fn offer_ctor(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
     if !word { return .None }
     if !offer_file_has(mut st, ix, mut ld, fsi) { return .None }
     let cv = callee(mut st, ix, mut ld, tails, n, fsi, fi, d + 1)
-    if val_kind(st.vs, cv) != K_EXT { return .None }
-    let name = text_at(st.vs, val_a(st.vs, cv))
+    let cvk = val_kind(st.vs, cv)
+    let is_lib = cvk == K_LIB
+    let is_proj = cvk != K_EXT && !is_lib
+    let name = ""
+    let proj_mod = ""
+    if cvk == K_EXT {
+        name = text_at(st.vs, val_a(st.vs, cv))
+    } else if is_lib {
+        if val_len(st.vs, cv) != 1 { return .None }
+        name = text_at(st.vs, val_child(st.vs, cv, 0))
+    } else {
+        let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
+        if kids.len() == 0 || kids[0] == NO_KID { return .None }
+        match offer_import_alias(ix, mut ld, fsi, fi, kids[0]) {
+            .Some(x) => {
+                name = cname.clone()
+                proj_mod = x.1
+            },
+            .None => return .None,
+        }
+    }
     let kind = ""
     let rule: u32 = 0
     for ri in rids {
         let of = st.offers.rules[ri.to_u64()]
-        if of.apps.contains(name.clone()) { kind = "app"; rule = ri; break }
-        if of.routers.contains(name.clone()) { kind = "router"; rule = ri; break }
+        if is_proj && !offer_rule_has_module_exact(of, proj_mod.clone()) { continue }
+        if is_lib && (of.library == "" || text_at(st.vs, val_a(st.vs, cv)) != of.library) { continue }
+        let app = if is_proj || is_lib {
+            let hit = false
+            for a in of.apps { if offer_last_part(a.clone()) == name { hit = true; break } }
+            hit
+        } else { of.apps.contains(name.clone()) }
+        if app { kind = "app"; rule = ri; break }
+        let router = if is_proj || is_lib {
+            let hit = false
+            for r in of.routers { if offer_last_part(r.clone()) == name { hit = true; break } }
+            hit
+        } else { of.routers.contains(name.clone()) }
+        if router {
+            kind = if of.root_mode == "unmounted" { "router_root" } else { "router" }
+            rule = ri
+            break
+        }
     }
     if kind == "" { return .None }
     let path = ix.files[fsi.to_u64()].path.clone()
@@ -406,16 +191,42 @@ fn offer_route(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
             }
         }
     }
+    if refs.len() == 0 && of.on_module {
+        match offer_package_ref(ix, mut ld, si, fi, recv_node, of.clone()) {
+            .Some(r) => refs.push(r),
+            .None => {}
+        }
+    }
     if refs.len() == 0 { return }
     let (pos, _) = args(mut e.st, ix, mut ld, tails, n, si, fi, 0)
     if of.path_arg.to_u64() >= pos.len() { return }
     if pos.len() <= of.handler_arg.to_u64() { return }
-    let paths = offer_raw_paths(mut e.st.vs, pos[of.path_arg.to_u64()], grafel.languages.package_level_names(of.language.clone()))
+    let method_prefix = of.verb_in_path && verb == "ANY"
+    let paths = offer_raw_route_paths(mut e.st.vs, pos[of.path_arg.to_u64()],
+        grafel.languages.package_level_names(of.language.clone()), method_prefix)
     if paths.len() == 0 { return }
     let hnode = offer_handler_arg_node(at(mut ld, ix, si).tree, n, of.clone())
     let hval = if hnode != NO_KID {
         ev(mut e.st, ix, mut ld, tails, hnode, si, fi, 0)
     } else { undef(mut e.st.vs) }
+    if offer_inst_any(e.st.vs, hval) is .Some(c) {
+        if c.3 == ri {
+            for pi in 0..refs.len() { offer_note_kind(mut state, refs[pi].1.clone(), refs[pi].0.clone()) }
+            offer_note_kind(mut state, c.1.clone(), c.0.clone())
+            state.attempted.insert(c.1.clone(), true)
+            for item in paths {
+                let full = offer_join_paths("", item.1.clone())
+                for pi in 0..refs.len() {
+                    let inst = refs[pi]
+                    if inst.1 == c.1 { continue }
+                    state.mounts.push(OfferMount {
+                        parent: inst.1.clone(), child: c.1.clone(), prefix: full.clone(), cross: false,
+                    })
+                }
+            }
+            return
+        }
+    }
     let hgids = offer_handler_gid(mut ld, ix, e.st.vs, hval, si, fi, hnode)?
     let hparam = if hgids.len() == 0 {
         match offer_handler_param(ix, mut ld, e.st.vs, hval) {
@@ -432,20 +243,21 @@ fn offer_route(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     for pi in 0..refs.len() {
         offer_note_kind(mut state, refs[pi].1.clone(), refs[pi].0.clone())
     }
-    for raw in paths {
-        let full = offer_join_paths("", raw)
+    for item in paths {
+        let route_verb = if item.0 != "" { item.0.clone() } else { verb.clone() }
+        let full = offer_join_paths("", item.1.clone())
         for pi in 0..refs.len() {
             let inst = refs[pi]
             if hgids.len() == 0 {
                 state.routes.push(OfferRoute {
                     recv: inst.1.clone(), recv_kind: inst.0.clone(), file: path.clone(), language: lang.clone(),
-                    line, verb: verb.clone(), path: full.clone(), handler: .None, handler_param: hparam.clone(),
+                    line, verb: route_verb.clone(), path: full.clone(), handler: .None, handler_param: hparam.clone(),
                 })
             } else {
                 for hi in 0..hgids.len() {
                     state.routes.push(OfferRoute {
                         recv: inst.1.clone(), recv_kind: inst.0.clone(), file: path.clone(), language: lang.clone(),
-                        line, verb: verb.clone(), path: full.clone(), handler: .Some(hgids[hi]), handler_param: "".clone(),
+                        line, verb: route_verb.clone(), path: full.clone(), handler: .Some(hgids[hi]), handler_param: "".clone(),
                     })
                 }
             }
@@ -460,8 +272,19 @@ fn offer_mount(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     let recv_node = kids[0]
     if recv_node == NO_KID { return }
     let rv = ev(mut e.st, ix, mut ld, tails, recv_node, si, fi, 0)
-    let .Some(parent) = offer_inst(e.st.vs, rv) else { return }
-    if parent.3 != ri { return }
+    let parents = offer_refs_in(e.st.vs, ix, mut ld, of.clone(), ri, rv)
+    if parents.len() == 0 && grafel.languages.types_are_receivers(ix.files[si.to_u64()].lang.clone()) {
+        let rty = offer_go_expr_type(ix, mut ld, si, fi, recv_node, 0)
+        if rty != "" {
+            offer_go_embedded_refs(ix, mut ld, e.st.vs, of.clone(), ri, si, rty.clone(), rv, [], 0, mut parents)
+            if parents.len() == 0 && offer_go_embeds_param(ix, mut ld, si, rty, of.clone(), [], 0) {
+                let path = ix.files[si.to_u64()].path.clone()
+                let line = at(mut ld, ix, si).tree.nodes[n.to_u64()].line
+                parents.push(("app".clone(), "$path:$line:$n".clone()))
+            }
+        }
+    }
+    if parents.len() == 0 { return }
     let (pos, _) = args(mut e.st, ix, mut ld, tails, n, si, fi, 0)
     let tv0 = 0
     let prefixes: Vec<str> = []
@@ -479,22 +302,32 @@ fn offer_mount(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         return
     }
     let tv = offer_module_value(mut e.st, ix, mut ld, tails, tv0, 0)
-    let child = offer_inst(e.st.vs, tv)
-    if child is .Some(c) {
-        offer_note_kind(mut state, c.1.clone(), c.0.clone())
-        state.attempted.insert(c.1.clone(), true)
-    }
+    let .Some(c) = offer_inst_any(e.st.vs, tv) else { return }
+    offer_note_kind(mut state, c.1.clone(), c.0.clone())
+    state.attempted.insert(c.1.clone(), true)
     if prefixes.len() == 0 {
         lost_inc(mut e, "a prefix cannot be followed")
         return
     }
-    let .Some(c) = child else { return }
-    offer_note_kind(mut state, parent.1.clone(), parent.0.clone())
-    for pre in prefixes {
-        state.mounts.push(OfferMount {
-            parent: parent.1.clone(), child: c.1.clone(), prefix: offer_join_paths("", pre), cross: false,
-        })
+    for pi in 0..parents.len() {
+        let parent = parents[pi]
+        if parent.1 == c.1 { continue }
+        offer_note_kind(mut state, parent.1.clone(), parent.0.clone())
+        for pre in prefixes.clone() {
+            state.mounts.push(OfferMount {
+                parent: parent.1.clone(), child: c.1.clone(), prefix: offer_join_paths("", pre), cross: false,
+            })
+        }
     }
+}
+fn offer_file_relevant(ix: Index, mut ld: Loaded, fid: u32, rids: [u32], of: OfferTable) -> bool {
+    for ri in rids {
+        let rule = of.rules[ri.to_u64()]
+        for m in rule.methods { if ix_has_callname(ix, mut ld, fid, m.0.clone()) { return true } }
+        if rule.mount_method != "" && ix_has_callname(ix, mut ld, fid, rule.mount_method.clone()) { return true }
+        for g in rule.groups { if ix_has_callname(ix, mut ld, fid, g.method.clone()) { return true } }
+    }
+    false
 }
 pub fn offers_scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     of: OfferTable, seed: Vec<u32>) -> Vec<OfferFound> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
@@ -514,9 +347,9 @@ pub fn offers_scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, st
     order.sort_by { a, b => ix.files[a.to_u64()].path.cmp(ix.files[b.to_u64()].path) }
     let state = OfferState { routes: [], mounts: [], kinds: [], attempted: [], handlers: [], handler_params: [], handler_from: [], handler_pairs: [] }
     for fid in order {
-        let lang = ix.files[fid.to_u64()].lang.clone()
-        let rids = offer_rule_ids(of, lang)
+        let rids = offer_rids_for_file(ix, fid)
         if rids.len() == 0 { continue }
+        if !offer_file_relevant(ix, mut ld, fid, rids.clone(), of.clone()) { continue }
         need(mut ld, ix, fid)
         let nf = at(mut ld, ix, fid).fns.len()
         for fi in 0..nf {
@@ -530,12 +363,13 @@ pub fn offers_scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, st
                     let rule = of.rules[ri.to_u64()]
                     if rule.mount_method != "" && method == rule.mount_method {
                         offer_mount(mut e, ix, mut ld, tails, rule, ri, fid, fi.to_u32(), n, mut state)?
-                    } else if rule.group_method != "" && method == rule.group_method {
-                        offer_group(mut e, ix, mut ld, tails, rule, ri, fid, fi.to_u32(), n, mut state)?
                     } else {
-                        match offer_verb(rule, method.clone()) {
-                            .Some(verb) => offer_route(mut e, ix, mut ld, tails, rule, ri, fid, fi.to_u32(), n, verb, mut state)?,
-                            .None => {}
+                        match offer_get_group(rule.clone(), method.clone()) {
+                            .Some(g) => offer_group(mut e, ix, mut ld, tails, rule, ri, fid, fi.to_u32(), n, g, mut state)?,
+                            .None => match offer_verb(rule, method.clone()) {
+                                .Some(verb) => offer_route(mut e, ix, mut ld, tails, rule, ri, fid, fi.to_u32(), n, verb, mut state)?,
+                                .None => {}
+                            },
                         }
                     }
                 }
@@ -546,8 +380,12 @@ pub fn offers_scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, st
     offer_propagate_params(mut e, ix, mut ld, tails, of, order.clone(), mut state)?
     let prefixes: Map<str, Vec<(str, str)>> = []
     let work: Vec<(str, str, str)> = []
+    let mounted: Map<str, bool> = []
+    for m in state.mounts { mounted.insert(m.child.clone(), true) }
     for id in state.kinds.keys_view() {
-        if state.kinds.get_cloned(id.clone()) is .Some(k) && k == "app" {
+        let kind = state.kinds.get_cloned(id.clone()) ?? ""
+        let root = kind == "app" || (kind == "router_root" && !mounted.contains(id.clone()))
+        if root {
             let one: Vec<(str, str)> = [("".clone(), "".clone())]
             prefixes.insert(id.clone(), one)
             work.push((id.clone(), "".clone(), "".clone()))

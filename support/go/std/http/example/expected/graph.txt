@@ -1,0 +1,71 @@
+Wrap -CALLS-> outside ext:net/http.NotFoundHandler  :5
+createItem -IMPLEMENTS-> http:POST:/items  :15
+endHandler -IMPLEMENTS-> http:ANY:/end  :29
+endpoint http:ANY:/anonconv  main.go:24
+endpoint http:ANY:/end  main.go:29
+endpoint http:ANY:/mw  main.go:25
+endpoint http:ANY:/plain  main.go:19
+endpoint http:ANY:/registered  main.go:44
+endpoint http:ANY:/rooted  main.go:37
+endpoint http:ANY:/x  main.go:14
+endpoint http:ANY:/y  main.go:21
+endpoint http:ANY:/z  main.go:22
+endpoint http:GET:/anon/{id}  main.go:23
+endpoint http:GET:/files/{}  main.go:28
+endpoint http:GET:/items/{id}  main.go:18
+endpoint http:POST:/items  main.go:15
+file handlers.go  -:0  [example.com/nethttpweb]
+file main.go  -:0  [example.com/nethttpweb]
+file mw.go  -:0  [example.com/nethttpweb/mw]
+filesHandler -IMPLEMENTS-> http:GET:/files/{}  :28
+function Cache.HandleFunc  main.go:11
+function Wrap  mw/mw.go:5
+function createItem  handlers.go:6
+function endHandler  handlers.go:14
+function filesHandler  handlers.go:13
+function handler of ANY /anonconv  main.go:24
+function handler of GET /anon/{id}  main.go:23
+function hostHandler  handlers.go:12
+function main  main.go:13
+function plain  handlers.go:8
+function register  main.go:43
+function rooted  handlers.go:11
+function showItem  handlers.go:7
+function xHandler  handlers.go:5
+function yHandler  handlers.go:9
+function zHandler  handlers.go:10
+handler of ANY /anonconv -IMPLEMENTS-> http:ANY:/anonconv  :24
+handler of GET /anon/{id} -IMPLEMENTS-> http:GET:/anon/{id}  :23
+handlers.go -IMPORTS-> outside ext:net/http  :1
+main -CALLS-> Cache.HandleFunc  :34
+main -CALLS-> Wrap  :25
+main -CALLS-> outside ext:?.Handle  :21
+main -CALLS-> outside ext:?.HandleFunc  :18
+main -CALLS-> outside ext:net/http.Handle  :38
+main -CALLS-> outside ext:net/http.HandleFunc  :14
+main -CALLS-> outside ext:net/http.HandlerFunc  :20
+main -CALLS-> outside ext:net/http.ListenAndServe  :40
+main -CALLS-> outside ext:net/http.NewServeMux  :17
+main -CALLS-> register  :30
+main -CREATES-> Cache  :33
+main -MAY_CALL-> createItem  :15
+main -MAY_CALL-> endHandler  :29
+main -MAY_CALL-> filesHandler  :28
+main -MAY_CALL-> hostHandler  :26
+main -MAY_CALL-> plain  :19
+main -MAY_CALL-> rooted  :37
+main -MAY_CALL-> showItem  :18
+main -MAY_CALL-> xHandler  :14
+main -MAY_CALL-> yHandler  :20
+main -MAY_CALL-> zHandler  :22
+main.go -IMPORTS-> outside ext:net/http  :1
+mw.go -IMPORTS-> outside ext:net/http  :1
+plain -IMPLEMENTS-> http:ANY:/plain  :19
+register -CALLS-> outside ext:net/http.ServeMux.HandleFunc  :44
+rooted -IMPLEMENTS-> http:ANY:/rooted  :37
+showItem -IMPLEMENTS-> http:GET:/items/{id}  :18
+type Cache  main.go:9
+xHandler -IMPLEMENTS-> http:ANY:/registered  :44
+xHandler -IMPLEMENTS-> http:ANY:/x  :14
+yHandler -IMPLEMENTS-> http:ANY:/y  :21
+zHandler -IMPLEMENTS-> http:ANY:/z  :22

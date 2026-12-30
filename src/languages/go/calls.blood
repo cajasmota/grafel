@@ -255,20 +255,24 @@ priv fn handler_candidate(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u
     let total = grafel.wire.dec(args.len())
     for ai in 1..args.len() {
         let last = args[ai]
-        let is_lit = t.kind(last) == ids.func_literal
+        let target = if t.kind(last) == ids.call_expression {
+            let cargs = call_args(ids, t, last)
+            if cargs.len() == 1 && t.kind(cargs[0]) == ids.func_literal { cargs[0] } else { last }
+        } else { last }
+        let is_lit = t.kind(target) == ids.func_literal
         let lits: Vec<u32> = []
         let pidx: Option<u32> = .None
         if is_lit {
-            lits.push(last)
+            lits.push(target)
         } else {
-            if t.kind(last) != ids.identifier { continue }
-            let nm = std.text.from_utf8_lossy(txt(t, src, last))
+            if t.kind(target) != ids.identifier { continue }
+            let nm = std.text.from_utf8_lossy(txt(t, src, target))
             if vars.contains(nm.clone()) {
                 let found = local_literals(ids, t, src, n, nm.clone())
                 for x in found { lits.push(x) }
             } else if recv_e.len() > 0 && method.len() > 0 && method[0] >= 'A' && method[0] <= 'Z' {
                 match param_index(ids, t, src, n, nm.clone()) {
-                    .Some(pi) => { pidx = .Some(pi); lits.push(last) },
+                    .Some(pi) => { pidx = .Some(pi); lits.push(target) },
                     .None => {}
                 }
             }
@@ -276,9 +280,9 @@ priv fn handler_candidate(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u
         for lit in lits {
             let is_param = match pidx { .Some(_) => true, .None => false }
             let pair = match pidx {
-                .Some(pi) => grafel.wire.op('[', [recv_e.clone(), path_e.clone(), expr(ids, t, src, last, 0), std.bytes.of_str("param:$pi")]),
+                .Some(pi) => grafel.wire.op('[', [recv_e.clone(), path_e.clone(), expr(ids, t, src, target, 0), std.bytes.of_str("param:$pi")]),
                 .None => if is_lit { grafel.wire.op('[', [recv_e.clone(), path_e.clone()])
-                    } else { grafel.wire.op('[', [recv_e.clone(), path_e.clone(), expr(ids, t, src, last, 0)]) },
+                    } else { grafel.wire.op('[', [recv_e.clone(), path_e.clone(), expr(ids, t, src, target, 0)]) },
             }
             let params: Vec<Vec<u8>> = if is_param { [] } else {
                 param_types(ids, t, src, grafel.extract.common.field_child(t, lit, ids.f_parameters))

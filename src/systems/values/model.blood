@@ -42,6 +42,8 @@ pub struct Index {
     pub go_lits: Map<(str, u32), Vec<u32>>,
     pub go_dirs: Map<str, Vec<u32>>,
     pub go_aliases: Map<(str, str), str>,
+    /// Go library type names of the rules tables, such as `net/http.HandlerFunc`.
+    pub go_lib_types: Map<str, bool>,
     /// A Go method's first result type as written, by folder and `Receiver.Method`, with its file.
     pub go_method_rets: Map<(str, str), (str, u32)>,
     pub java_files: Map<str, Vec<u32>>,

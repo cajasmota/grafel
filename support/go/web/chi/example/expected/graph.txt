@@ -1,0 +1,192 @@
+adminAccounts -IMPLEMENTS-> http:GET:/admin/accounts  :83
+adminRouter -CALLS-> outside ext:?.Get  :82
+adminRouter -CALLS-> outside ext:github.com/go-chi/chi/v5.NewRouter  :81
+adminRouter -MAY_CALL-> adminAccounts  :83
+adminRouter -MAY_CALL-> adminUser  :84
+adminUser -IMPLEMENTS-> http:GET:/admin/users/{userId}  :84
+aliasGroup -CALLS-> outside ext:github.com/go-chi/chi/v5.Router.Get  :69
+aliasGroup -MAY_CALL-> index  :69
+anyHandler -IMPLEMENTS-> http:ANY:/any  :28
+connectItem -IMPLEMENTS-> http:CONNECT:/connect  :26
+createItem -IMPLEMENTS-> http:POST:/items  :20
+deleteArticle -IMPLEMENTS-> http:DELETE:/articles/{articleID}  :39
+deleteItem -IMPLEMENTS-> http:DELETE:/items/{id}  :23
+endpoint http:ANY:/any  main.go:28
+endpoint http:ANY:/everything  main.go:29
+endpoint http:CONNECT:/connect  main.go:26
+endpoint http:DELETE:/articles/{articleID}  main.go:39
+endpoint http:DELETE:/items/{id}  main.go:23
+endpoint http:DELETE:/users/{id}  resources.go:18
+endpoint http:GET:/  main.go:19
+endpoint http:GET:/admin  main.go:82
+endpoint http:GET:/admin/accounts  main.go:83
+endpoint http:GET:/admin/users/{userId}  main.go:84
+endpoint http:GET:/alias  main.go:69
+endpoint http:GET:/anon  main.go:52
+endpoint http:GET:/articles  main.go:34
+endpoint http:GET:/articles/{articleID}  main.go:37
+endpoint http:GET:/articles/{id}  main.go:35
+endpoint http:GET:/field  main.go:51
+endpoint http:GET:/files/{}  main.go:49
+endpoint http:GET:/forwarded  main.go:73
+endpoint http:GET:/group  main.go:47
+endpoint http:GET:/method  main.go:30
+endpoint http:GET:/orphan  main.go:77
+endpoint http:GET:/registered  main.go:65
+endpoint http:GET:/users  resources.go:13
+endpoint http:GET:/users/{id}  resources.go:16
+endpoint http:GET:/with  main.go:45
+endpoint http:HEAD:/head  main.go:24
+endpoint http:OPTIONS:/options  main.go:25
+endpoint http:PATCH:/items/{id}  main.go:22
+endpoint http:PATCH:/method-patch  main.go:31
+endpoint http:POST:/items  main.go:20
+endpoint http:POST:/users  resources.go:14
+endpoint http:PUT:/articles/{articleID}  main.go:38
+endpoint http:PUT:/items/{id}  main.go:21
+endpoint http:PUT:/users/{id}  resources.go:17
+endpoint http:TRACE:/trace  main.go:27
+everything -IMPLEMENTS-> http:ANY:/everything  :29
+field holder.r: chi.Router  :15
+file handlers.go  -:0  [example.com/chiweb]
+file main.go  -:0  [example.com/chiweb]
+file resources.go  -:0  [example.com/chiweb]
+files -IMPLEMENTS-> http:GET:/files/{}  :49
+function Cache.Get  main.go:11
+function adminAccounts  handlers.go:23
+function adminRouter  main.go:80
+function adminUser  handlers.go:24
+function aliasGroup  main.go:68
+function anyHandler  handlers.go:14
+function connectItem  handlers.go:12
+function createItem  handlers.go:6
+function deleteArticle  handlers.go:21
+function deleteItem  handlers.go:9
+function everything  handlers.go:15
+function files  handlers.go:22
+function getArticle  handlers.go:19
+function handler of GET /admin  main.go:82
+function handler of GET /anon  main.go:52
+function headItem  handlers.go:10
+function index  handlers.go:5
+function listArticles  handlers.go:18
+function main  main.go:17
+function methodHandler  handlers.go:16
+function methodPatch  handlers.go:17
+function mountWithHandler  main.go:72
+function optionsItem  handlers.go:11
+function orphan  main.go:76
+function paginate  handlers.go:25
+function patchItem  handlers.go:8
+function register  main.go:64
+function traceItem  handlers.go:13
+function updateArticle  handlers.go:20
+function updateItem  handlers.go:7
+function usersResource.Create  resources.go:24
+function usersResource.Delete  resources.go:27
+function usersResource.Get  resources.go:25
+function usersResource.List  resources.go:23
+function usersResource.Routes  resources.go:11
+function usersResource.Update  resources.go:26
+getArticle -IMPLEMENTS-> http:GET:/articles/{articleID}  :37
+getArticle -IMPLEMENTS-> http:GET:/articles/{id}  :35
+getArticle -IMPLEMENTS-> http:GET:/with  :45
+handler of GET /admin -IMPLEMENTS-> http:GET:/admin  :82
+handler of GET /anon -IMPLEMENTS-> http:GET:/anon  :52
+handlers.go -IMPORTS-> outside ext:net/http  :1
+headItem -IMPLEMENTS-> http:HEAD:/head  :24
+index -IMPLEMENTS-> http:GET:/  :19
+index -IMPLEMENTS-> http:GET:/alias  :69
+index -IMPLEMENTS-> http:GET:/field  :51
+index -IMPLEMENTS-> http:GET:/forwarded  :73
+index -IMPLEMENTS-> http:GET:/orphan  :77
+index -IMPLEMENTS-> http:GET:/registered  :65
+listArticles -IMPLEMENTS-> http:GET:/articles  :34
+listArticles -IMPLEMENTS-> http:GET:/group  :47
+main -CALLS-> Cache.Get  :59
+main -CALLS-> adminRouter  :43
+main -CALLS-> aliasGroup  :55
+main -CALLS-> mountWithHandler  :54
+main -CALLS-> outside ext:?.Connect  :26
+main -CALLS-> outside ext:?.Delete  :23
+main -CALLS-> outside ext:?.Get  :19
+main -CALLS-> outside ext:?.Group  :46
+main -CALLS-> outside ext:?.Handle  :28
+main -CALLS-> outside ext:?.HandleFunc  :29
+main -CALLS-> outside ext:?.Head  :24
+main -CALLS-> outside ext:?.Mount  :43
+main -CALLS-> outside ext:?.Options  :25
+main -CALLS-> outside ext:?.Patch  :22
+main -CALLS-> outside ext:?.Post  :20
+main -CALLS-> outside ext:?.Put  :21
+main -CALLS-> outside ext:?.Route  :33
+main -CALLS-> outside ext:?.Trace  :27
+main -CALLS-> outside ext:?.With  :45
+main -CALLS-> outside ext:github.com/go-chi/chi/v5.NewRouter  :18
+main -CALLS-> outside ext:github.com/go-chi/chi/v5.Router.Delete  :39
+main -CALLS-> outside ext:github.com/go-chi/chi/v5.Router.Get  :34
+main -CALLS-> outside ext:github.com/go-chi/chi/v5.Router.Put  :38
+main -CALLS-> outside ext:github.com/go-chi/chi/v5.Router.Route  :36
+main -CALLS-> outside ext:github.com/go-chi/chi/v5.Router.With  :35
+main -CALLS-> outside ext:net/http.ListenAndServe  :61
+main -CALLS-> register  :53
+main -CALLS-> usersResource.Routes  :44
+main -CREATES-> Cache  :58
+main -CREATES-> holder  :50
+main -CREATES-> usersResource  :44
+main -MAY_CALL-> anyHandler  :28
+main -MAY_CALL-> connectItem  :26
+main -MAY_CALL-> createItem  :20
+main -MAY_CALL-> deleteArticle  :39
+main -MAY_CALL-> deleteItem  :23
+main -MAY_CALL-> everything  :29
+main -MAY_CALL-> files  :49
+main -MAY_CALL-> getArticle  :35
+main -MAY_CALL-> headItem  :24
+main -MAY_CALL-> index  :19
+main -MAY_CALL-> listArticles  :34
+main -MAY_CALL-> methodHandler  :30
+main -MAY_CALL-> methodPatch  :31
+main -MAY_CALL-> optionsItem  :25
+main -MAY_CALL-> paginate  :35
+main -MAY_CALL-> patchItem  :22
+main -MAY_CALL-> traceItem  :27
+main -MAY_CALL-> updateArticle  :38
+main -MAY_CALL-> updateItem  :21
+main.go -IMPORTS-> outside ext:github.com/go-chi/chi/v5  :1
+main.go -IMPORTS-> outside ext:net/http  :1
+methodHandler -IMPLEMENTS-> http:GET:/method  :30
+methodPatch -IMPLEMENTS-> http:PATCH:/method-patch  :31
+mountWithHandler -CALLS-> outside ext:github.com/go-chi/chi/v5.Router.Get  :73
+optionsItem -IMPLEMENTS-> http:OPTIONS:/options  :25
+orphan -CALLS-> outside ext:github.com/go-chi/chi/v5.Router.Get  :77
+orphan -MAY_CALL-> index  :77
+patchItem -IMPLEMENTS-> http:PATCH:/items/{id}  :22
+register -CALLS-> outside ext:github.com/go-chi/chi/v5.Router.Get  :65
+register -MAY_CALL-> index  :65
+resources.go -IMPORTS-> outside ext:github.com/go-chi/chi/v5  :1
+resources.go -IMPORTS-> outside ext:net/http  :1
+traceItem -IMPLEMENTS-> http:TRACE:/trace  :27
+type Cache  main.go:9
+type RG  main.go:13
+type holder  main.go:15
+type usersResource  resources.go:9
+updateArticle -IMPLEMENTS-> http:PUT:/articles/{articleID}  :38
+updateItem -IMPLEMENTS-> http:PUT:/items/{id}  :21
+usersResource.Create -IMPLEMENTS-> http:POST:/users  :14
+usersResource.Delete -IMPLEMENTS-> http:DELETE:/users/{id}  :18
+usersResource.Get -IMPLEMENTS-> http:GET:/users/{id}  :16
+usersResource.List -IMPLEMENTS-> http:GET:/users  :13
+usersResource.Routes -CALLS-> outside ext:?.Get  :13
+usersResource.Routes -CALLS-> outside ext:?.Post  :14
+usersResource.Routes -CALLS-> outside ext:?.Route  :15
+usersResource.Routes -CALLS-> outside ext:github.com/go-chi/chi/v5.NewRouter  :12
+usersResource.Routes -CALLS-> outside ext:github.com/go-chi/chi/v5.Router.Delete  :18
+usersResource.Routes -CALLS-> outside ext:github.com/go-chi/chi/v5.Router.Get  :16
+usersResource.Routes -CALLS-> outside ext:github.com/go-chi/chi/v5.Router.Put  :17
+usersResource.Routes -MAY_CALL-> usersResource.Create  :14
+usersResource.Routes -MAY_CALL-> usersResource.Delete  :18
+usersResource.Routes -MAY_CALL-> usersResource.Get  :16
+usersResource.Routes -MAY_CALL-> usersResource.List  :13
+usersResource.Routes -MAY_CALL-> usersResource.Update  :17
+usersResource.Update -IMPLEMENTS-> http:PUT:/users/{id}  :17

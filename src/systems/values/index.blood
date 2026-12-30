@@ -440,6 +440,14 @@ fn build_offer_maps(mut ix: Index) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     ix.offer_seed = seed
 }
 
+fn load_go_lib_types() -> Map<str, bool> needs { std.sys.Fs } {
+    let out: Map<str, bool> = []
+    let bytes = try { std.sys.Fs.read("rules/go/library.json")? } catch { std.sys.IoError { .. } => return out }
+    let lib = try { grafel.rules.parse_library("library.json", bytes.view_of())? } catch { grafel.rules.BadRule { .. } => return out }
+    for k in lib.keys_view() { out.insert(k.clone(), true) }
+    out
+}
+
 pub fn open_index_part_root(dir: str, root: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     open_index_at_root(dir, "$dir/graph.db.part", root)?
@@ -458,7 +466,7 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
         names: [], name_at: [], imports: [], exports: [], callnames: [],
         file_types: [], file_pkgs: [], file_lits: [], file_loops: [], default_top: [],
         java_types: [], go_types: [], go_lits: [],
-        go_dirs: [], go_aliases: [], go_method_rets: [], java_files: [], node_map: [], rev: [],
+        go_dirs: [], go_aliases: [], go_lib_types: [], go_method_rets: [], java_files: [], node_map: [], rev: [],
         go_mods: [], dir_lang: [], profiles: [], conf: [], env_dirs: [], env_real: [], env_example: [], test_dirs: [],
         scoped_fields: [], scoped_vars: [], scoped_loops: [], enum_texts: [],
         offers: if root != "" { try { load_offer_table("rules/needs/offers.json")? } catch { std.sys.IoError { .. } => no_offer_table() } } else { no_offer_table() },
@@ -469,6 +477,7 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
     // One read transaction for the whole run: without it each small query locks the file and looks for a journal.
     ix.db.exec("BEGIN")?
     ix.langs = read_langs(ix.db)?
+    if root != "" { ix.go_lib_types = load_go_lib_types() }
     read_files(mut ix)?
     for _ in 0..ix.files.len() {
         ix.imports.push([])

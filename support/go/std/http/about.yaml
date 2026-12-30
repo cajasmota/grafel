@@ -1,0 +1,5 @@
+name: net/http
+language: go
+type: web
+packages: [net/http]
+uses: []
