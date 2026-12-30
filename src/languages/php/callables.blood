@@ -1,0 +1,159 @@
+/// PHP literal callables: call_user_func, callable arrays and variable function calls.
+namespace grafel.resolve.php
+
+priv fn call_bare(raw: str) -> str {
+    let s = raw.trim().clone()
+    if s.len() > 0 && s.byte(0) == '\\' { return s[1..s.len()].clone() }
+    s
+}
+
+priv fn call_short(raw: str) -> str {
+    let s = call_bare(raw)
+    if s == "" { return "" }
+    tail_of(s)
+}
+
+/// A string callback resolves only in the global namespace.
+pub fn callable_function(raw: str, decl: Decl, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str) -> Option<u32> {
+    let name = raw.trim().clone()
+    if name == "" { return .None }
+    let _ = imports
+    let _ = fn_imports
+    let _ = ns
+    decl.fns.get_cloned(call_bare(name))
+}
+
+priv fn callable_fixture(path: str) -> bool {
+    if grafel.files.is_test(path.clone()) { return true }
+    path.starts_with("examples/") || path.starts_with("example/") ||
+        path.contains("/examples/") || path.contains("/example/")
+}
+
+priv fn callable_target_ok(decl: Decl, t: u32) -> bool {
+    match decl.node_path.get_view(t) {
+        .Some(p) => !callable_fixture(p.clone()),
+        .None => true,
+    }
+}
+
+priv fn unresolved_call(mut f: grafel.lean.Facts, from: u32, line: u32, name: str, mut unk: grafel.lean.Unknowns, mut st: Stats) {
+    if grafel.lean.Unknowns.take(mut unk, from, name.clone()) {
+        grafel.extract.common.link_outside(mut f, from, 1, 5, line, "?$name")
+        st.unresolved += 1
+    }
+}
+
+priv fn emit_callable_target(mut f: grafel.lean.Facts, from: u32, line: u32, decl: Decl,
+    target: Option<u32>, missing: str, mut unk: grafel.lean.Unknowns, mut st: Stats) {
+    match target {
+        .Some(t) => {
+            if callable_target_ok(decl, t) {
+                st.project += 1
+                grafel.extract.common.link_node(mut f, from, t, 1, 2, line)
+            }
+        },
+        .None => unresolved_call(mut f, from, line, missing, mut unk, mut st),
+    }
+}
+
+/// Handles a call_user_func or call_user_func_array row; true when it is one.
+priv fn callable_dispatch(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
+    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, types: [Ty],
+    mut unk: grafel.lean.Unknowns, mut st: Stats) -> bool fails { grafel.wire.Corrupt } {
+    if x.k != 'C' { return false }
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 2 { return false }
+    let r0 = p.at(0)
+    if x.b[r0.from..r0.to].len() != 0 { return false }
+    let r1 = p.at(1)
+    let called = text(x.b[r1.from..r1.to].to_vec())
+    let low = grafel.syntax.ascii_lower(called.clone())
+    if low != "call_user_func" && low != "call_user_func_array" { return false }
+    let raw = text(x.a.clone())
+    let full = resolve_fn(raw.clone(), imports, fn_imports, ns.clone())
+    if decl.fns.contains(full.clone()) || decl.fns.contains(called.clone()) { return false }
+    if raw.len() > 0 && raw.byte(0) != '\\' && !raw.contains("\\") && fn_imports.contains(import_key(ns.clone(), raw.clone())) {
+        return false
+    }
+    st.calls += 1
+    let call = read_call(x.c.clone())?
+    let target: Option<u32> = .None
+    let missing = ""
+    if call.args.len() > 0 {
+        let e = call.args[0].clone()
+        if e.tag == 'S' {
+            let name = e.text.trim().clone()
+            missing = call_short(name.clone())
+            target = callable_function(name, decl, imports, fn_imports, ns.clone())
+        } else if e.tag == 'A' && e.elems.len() == 2 {
+            let method = if e.elems[1].tag == 'S' { e.elems[1].text.clone() } else { "" }
+            missing = method.clone()
+            if e.elems[0].tag == 'C' && e.elems[0].text != "" && method != "" {
+                let clsraw = e.elems[0].text.trim().clone()
+                match class_node(clsraw, x.s, imports, ns.clone(), types, decl) {
+                    .Some(c) => match find_method(decl, c, method) {
+                        .One(t) => target = .Some(t),
+                        _ => {},
+                    },
+                    .None => {},
+                }
+            }
+        }
+    }
+    emit_callable_target(mut f, from, x.l, decl, target, missing, mut unk, mut st)
+    true
+}
+
+/// Links a call row, with call_user_func handled as its literal callable.
+pub fn callable_link(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
+    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], mut unk: grafel.lean.Unknowns, mut st: Stats,
+    tables: Map<u32, ModelRef>, mut model_seen: Map<(u32, u32, u8), bool>, mut model_counts: Map<str, u64>,
+    services: Map<str, u32>, service_call: ServiceCall, facade: FacadeState, mut seen_shared: Map<(u8, str), u32>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if callable_dispatch(mut f, from, x.clone(), decl, imports, fn_imports, ns, types, mut unk, mut st)? { return }
+    link_call(mut f, from, x, decl, imports, fn_imports, ns, types, vars, mut unk, mut st,
+        tables, mut model_seen, mut model_counts, services, service_call, facade, mut seen_shared)?
+}
+
+/// The literal string of the newest visible assignment to `name` at `pos`.
+priv fn literal_var(vars: [Local], name: str, pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    let found = false
+    let best_s: u32 = 0
+    let expr: Vec<u8> = []
+    for i in 0..vars.len() {
+        let v = vars[i]
+        if v.name != name || v.s > pos || pos >= v.e { continue }
+        if !found || v.s >= best_s {
+            found = true
+            best_s = v.s
+            expr = v.expr.clone()
+        }
+    }
+    if !found || expr.len() == 0 || expr[0] != 'S' { return .None }
+    let ps = grafel.wire.split(expr.view_of())?
+    if ps.len() < 1 { return .None }
+    let p = ps.at(0)
+    .Some(std.text.from_utf8_lossy(expr[p.from..p.to]))
+}
+
+/// Variable function calls whose variable holds a literal string in that scope.
+pub fn link_file_callables(mut f: grafel.lean.Facts, fid: u32,
+    rows: [grafel.wire.Row], vars: [Local], fns: [FnSpan], decl: Decl,
+    imports: Map<str, str>, fn_imports: Map<str, str>, mut unk: grafel.lean.Unknowns, mut st: Stats)
+    fails { grafel.wire.Corrupt } {
+    for x in rows {
+        if x.k != 'C' || x.a.len() == 0 || x.a[0] != '$' { continue }
+        let raw = text(x.a.clone())
+        let name = raw[1..raw.len()].clone()
+        let lit_opt = literal_var(vars, name, x.s)?
+        match lit_opt {
+            .Some(lit) => {
+                let from = fn_at_pos(fns, x.s, fid)
+                st.calls += 1
+                let target = callable_function(lit.clone(), decl, imports, fn_imports, "")
+                emit_callable_target(mut f, from, x.l, decl, target, call_short(lit), mut unk, mut st)
+            },
+            .None => {},
+        }
+    }
+}

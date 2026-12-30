@@ -1,0 +1,14 @@
+$ callees run_unknown
+1 callees of run_unknown
+?total  not resolved, 1 function has this name
+and 3 calls of unknown things
+$ callers shop_total
+5 callers of shop_total
+by_literal  function  src/Callables.php:2
+by_literal_array  function  src/Callables.php:6
+by_variable  function  src/Callables.php:22
+after_html  function  src/InlineHtml.php:8
+other_assignment_between  function  src/LiteralFacts.php:20
+$ callers Shop.total
+1 caller of Shop.total
+by_class_array  function  src/Callables.php:10

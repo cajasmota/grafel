@@ -1,0 +1,274 @@
+/// PHP source tokens with byte places, shared by literal callables and menu entries.
+namespace grafel.resolve.php
+
+pub struct PhpTok { pub k: u8, pub s: str, pub line: u32, pub at: u64 }
+
+priv fn p_space(c: u8) -> bool { c == 32 || c == 9 || c == 10 || c == 13 }
+
+priv fn p_name_start(c: u8) -> bool {
+    (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c >= 128
+}
+
+priv fn p_name_byte(c: u8) -> bool {
+    p_name_start(c) || (c >= '0' && c <= '9')
+}
+
+priv fn p_word_start(c: u8) -> bool {
+    p_name_start(c) || (c >= '0' && c <= '9') || c == '\\'
+}
+
+priv fn p_word_byte(c: u8) -> bool {
+    p_name_byte(c) || c == '\\'
+}
+
+priv fn p_char(c: u8) -> str {
+    let o = std.bytes.Bytes.new()
+    o.push_byte(c)
+    o.into_str_lossy()
+}
+
+priv fn p_push(mut out: Vec<PhpTok>, k: u8, s: str, line: u32, at: u64) {
+    out.push(PhpTok { k, s: s.clone(), line, at })
+}
+
+priv fn p_is_p(c: u8) -> bool { c == 'p' || c == 'P' }
+priv fn p_is_h(c: u8) -> bool { c == 'h' || c == 'H' }
+
+/// The length of a PHP open tag at `i`, or 0 when there is none.
+priv fn p_open_tag(src: [u8], i: u64) -> u64 {
+    if i + 1 >= src.len() || src[i] != '<' || src[i + 1] != '?' { return 0 }
+    if i + 2 < src.len() && src[i + 2] == '=' { return 3 }
+    if i + 5 <= src.len() && p_is_p(src[i + 2]) && p_is_h(src[i + 3]) && p_is_p(src[i + 4]) {
+        if i + 5 == src.len() { return 5 }
+        let d = src[i + 5]
+        if d == 32 || d == 9 || d == 10 || d == 13 { return 5 }
+    }
+    if i + 2 == src.len() { return 2 }
+    let a = src[i + 2]
+    if !((a >= 'A' && a <= 'Z') || (a >= 'a' && a <= 'z')) { return 2 }
+    0
+}
+
+/// Moves past a heredoc or nowdoc block that starts at `start`; None when `<<<` is no label.
+priv fn p_heredoc(src: [u8], start: u64, mut line: u32) -> Option<(u64, u32)> {
+    let j = start + 3
+    while j < src.len() && (src[j] == 32 || src[j] == 9) { j += 1 }
+    if j >= src.len() { return .None }
+    let quote = if src[j] == 39 || src[j] == 34 { let q = src[j]; j += 1; q } else { 0 }
+    if j >= src.len() || !p_name_start(src[j]) { return .None }
+    let label_from = j
+    j += 1
+    while j < src.len() && p_name_byte(src[j]) { j += 1 }
+    let label_len = j - label_from
+    if quote != 0 {
+        if j >= src.len() || src[j] != quote { return .None }
+        j += 1
+    }
+    while j < src.len() && src[j] != 10 { j += 1 }
+    if j >= src.len() { return .Some((j, line)) }
+    line += 1
+    j += 1
+    while j < src.len() {
+        let k = j
+        while k < src.len() && (src[k] == 32 || src[k] == 9) { k += 1 }
+        if k + label_len <= src.len() {
+            let same = true
+            for d in 0..label_len {
+                if src[k + d] != src[label_from + d] { same = false; break }
+            }
+            if same {
+                let after = k + label_len
+                if after >= src.len() || !p_name_byte(src[after]) { return .Some((after, line)) }
+            }
+        }
+        while j < src.len() && src[j] != 10 { j += 1 }
+        if j < src.len() { line += 1; j += 1 }
+    }
+    .Some((j, line))
+}
+
+/// Tokens a full file inside PHP tags, or all of a code slice.
+pub fn php_tokens(src: [u8], base_line: u32, full_file: bool) -> Vec<PhpTok> {
+    let out: Vec<PhpTok> = []
+    let line = base_line
+    let i: u64 = 0
+    let in_php = !full_file
+    while i < src.len() {
+        let c = src[i]
+        if !in_php {
+            if c == 10 { line += 1; i += 1; continue }
+            let tag = p_open_tag(src, i)
+            if tag > 0 { i += tag; in_php = true; continue }
+            i += 1
+            continue
+        }
+        if c == 10 { line += 1; i += 1; continue }
+        if p_space(c) { i += 1; continue }
+        if c == '/' && i + 1 < src.len() && src[i + 1] == '/' {
+            i += 2
+            while i < src.len() && src[i] != 10 && !(src[i] == '?' && i + 1 < src.len() && src[i + 1] == '>') { i += 1 }
+            continue
+        }
+        if c == '#' && !(i + 1 < src.len() && src[i + 1] == '[') {
+            i += 1
+            while i < src.len() && src[i] != 10 && !(src[i] == '?' && i + 1 < src.len() && src[i + 1] == '>') { i += 1 }
+            continue
+        }
+        if c == '/' && i + 1 < src.len() && src[i + 1] == '*' {
+            i += 2
+            while i + 1 < src.len() && !(src[i] == '*' && src[i + 1] == '/') {
+                if src[i] == 10 { line += 1 }
+                i += 1
+            }
+            i += if i + 1 < src.len() { 2 } else { 1 }
+            continue
+        }
+        if c == 39 || c == 34 {
+            let quote = c
+            let start = i
+            let tl = line
+            let b = std.bytes.Bytes.new()
+            let dynamic = false
+            i += 1
+            while i < src.len() {
+                let d = src[i]
+                if d == 10 { line += 1 }
+                if d == '\\' && i + 1 < src.len() {
+                    let e = src[i + 1]
+                    if quote == 39 {
+                        if e == 39 || e == 92 { b.push_byte(e) } else { b.push_byte(92); b.push_byte(e) }
+                    } else if e == 34 || e == 92 || e == 36 {
+                        b.push_byte(e)
+                    } else if e == 'n' {
+                        b.push_byte(10)
+                    } else if e == 't' {
+                        b.push_byte(9)
+                    } else if e == 'r' {
+                        b.push_byte(13)
+                    } else {
+                        b.push_byte(92)
+                        b.push_byte(e)
+                    }
+                    i += 2
+                    continue
+                }
+                if d == quote { i += 1; break }
+                if quote == 34 && (d == '$' || d == '{') { dynamic = true }
+                b.push_byte(d)
+                i += 1
+            }
+            p_push(mut out, if dynamic { '?' } else { 's' }, b.into_str_lossy(), tl, start)
+            continue
+        }
+        if c == '<' && i + 2 < src.len() && src[i + 1] == '<' && src[i + 2] == '<' {
+            match p_heredoc(src, i, mut line) {
+                .Some(r) => { i = r.0; line = r.1; continue },
+                .None => {},
+            }
+        }
+        if c == '?' && i + 1 < src.len() && src[i + 1] == '>' {
+            in_php = false
+            i += 2
+            continue
+        }
+        if c == '$' {
+            let start = i
+            i += 1
+            while i < src.len() && p_name_byte(src[i]) { i += 1 }
+            if i > start + 1 {
+                p_push(mut out, 'v', std.text.from_utf8_lossy(src[start..i]), line, start)
+            } else {
+                p_push(mut out, 'p', "$", line, start)
+            }
+            continue
+        }
+        if p_word_start(c) {
+            let start = i
+            i += 1
+            while i < src.len() && p_word_byte(src[i]) { i += 1 }
+            p_push(mut out, 'w', std.text.from_utf8_lossy(src[start..i]), line, start)
+            continue
+        }
+        if c == '?' && i + 2 < src.len() && src[i + 1] == '-' && src[i + 2] == '>' {
+            p_push(mut out, 'p', "?->", line, i)
+            i += 3
+            continue
+        }
+        if c == '-' && i + 1 < src.len() && src[i + 1] == '>' {
+            p_push(mut out, 'p', "->", line, i)
+            i += 2
+            continue
+        }
+        if c == ':' && i + 1 < src.len() && src[i + 1] == ':' {
+            p_push(mut out, 'p', "::", line, i)
+            i += 2
+            continue
+        }
+        if c == '=' && i + 1 < src.len() && src[i + 1] == '>' {
+            p_push(mut out, 'p', "=>", line, i)
+            i += 2
+            continue
+        }
+        if c == '=' && i + 1 < src.len() && src[i + 1] == '=' {
+            if i + 2 < src.len() && src[i + 2] == '=' {
+                p_push(mut out, 'p', "===", line, i)
+                i += 3
+            } else {
+                p_push(mut out, 'p', "==", line, i)
+                i += 2
+            }
+            continue
+        }
+        if c == '!' && i + 1 < src.len() && src[i + 1] == '=' {
+            if i + 2 < src.len() && src[i + 2] == '=' {
+                p_push(mut out, 'p', "!==", line, i)
+                i += 3
+            } else {
+                p_push(mut out, 'p', "!=", line, i)
+                i += 2
+            }
+            continue
+        }
+        if c == '<' {
+            if i + 2 < src.len() && src[i + 1] == '=' && src[i + 2] == '>' {
+                p_push(mut out, 'p', "<=>", line, i)
+                i += 3
+                continue
+            }
+            if i + 1 < src.len() && src[i + 1] == '=' {
+                p_push(mut out, 'p', "<=", line, i)
+                i += 2
+                continue
+            }
+        }
+        if c == '>' && i + 1 < src.len() && src[i + 1] == '=' {
+            p_push(mut out, 'p', ">=", line, i)
+            i += 2
+            continue
+        }
+        if c == '?' && i + 1 < src.len() && src[i + 1] == '?' {
+            if i + 2 < src.len() && src[i + 2] == '=' {
+                p_push(mut out, 'p', "??=", line, i)
+                i += 3
+            } else {
+                p_push(mut out, 'p', "??", line, i)
+                i += 2
+            }
+            continue
+        }
+        if c == '?' && i + 1 < src.len() && src[i + 1] == '=' {
+            p_push(mut out, 'p', "?=", line, i)
+            i += 2
+            continue
+        }
+        if (c == '+' || c == '-' || c == '*' || c == '/' || c == '%' || c == '.' || c == '&' || c == '|' || c == '^') &&
+            i + 1 < src.len() && src[i + 1] == '=' {
+            p_push(mut out, 'p', "${p_char(c)}=", line, i)
+            i += 2
+            continue
+        }
+        p_push(mut out, 'p', p_char(c), line, i)
+        i += 1
+    }
+    out
+}

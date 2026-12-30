@@ -1,0 +1,78 @@
+Imported.php -IMPORTS-> helper  :4
+after_html -CALLS-> shop_total  :10
+by_class_array -CALLS-> Shop.total  :11
+by_class_call_array -CALLS-> Shop.label  :19
+by_literal -CALLS-> shop_total  :3
+by_literal_array -CALLS-> shop_total  :7
+by_short_array -CALLS-> Shop.price  :15
+by_variable -CALLS-> shop_total  :24
+fact Shop.label return-type = string
+fact Shop.price return-type = int
+fact Shop.total return-type = int
+fact after_html return-type = void
+fact by_class_array return-type = void
+fact by_class_call_array return-type = void
+fact by_literal return-type = void
+fact by_literal_array return-type = void
+fact by_short_array return-type = void
+fact by_variable return-type = void
+fact compound_assigned return-type = void
+fact example_helper return-type = void
+fact helper return-type = void
+fact here return-type = void
+fact heredoc_lookalike return-type = void
+fact imported_direct return-type = void
+fact imported_string return-type = void
+fact latest_literal return-type = void
+fact namespaced_string return-type = void
+fact nowdoc_lookalike return-type = void
+fact other_assignment_between return-type = void
+fact reassigned_literal return-type = void
+fact run_fixture return-type = void
+fact run_unknown calls left out = 3
+fact run_unknown return-type = void
+fact shop_total return-type = int
+fact test_only_helper return-type = void
+file Callables.php  -:0
+file ExampleHelper.php  -:0
+file Helper.php  -:0
+file Heredoc.php  -:0
+file Imported.php  -:0  [Imported]
+file InlineHtml.php  -:0
+file Lib.php  -:0  [Lib]
+file LiteralFacts.php  -:0
+file Namespaced.php  -:0  [App]
+file Shop.php  -:0
+function Shop.label  src/Shop.php:11
+function Shop.price  src/Shop.php:7
+function Shop.total  src/Shop.php:3
+function after_html  src/InlineHtml.php:8
+function by_class_array  src/Callables.php:10
+function by_class_call_array  src/Callables.php:18
+function by_literal  src/Callables.php:2
+function by_literal_array  src/Callables.php:6
+function by_short_array  src/Callables.php:14
+function by_variable  src/Callables.php:22
+function compound_assigned  src/LiteralFacts.php:8
+function example_helper  examples/ExampleHelper.php:2
+function helper  src/Lib.php:4
+function here  src/Namespaced.php:4
+function heredoc_lookalike  src/Heredoc.php:2
+function imported_direct  src/Imported.php:12
+function imported_string  src/Imported.php:6
+function latest_literal  src/LiteralFacts.php:14
+function namespaced_string  src/Namespaced.php:6
+function nowdoc_lookalike  src/Heredoc.php:9
+function other_assignment_between  src/LiteralFacts.php:20
+function reassigned_literal  src/LiteralFacts.php:2
+function run_fixture  src/Callables.php:37
+function run_unknown  src/Callables.php:27  [;;;]
+function shop_total  src/Shop.php:16
+function test_only_helper  tests/Helper.php:2
+imported_direct -CALLS-> helper  :13
+imported_string -CALLS-> outside ?helper  :7
+latest_literal -CALLS-> by_literal  :17
+namespaced_string -CALLS-> outside ?here  :7
+other_assignment_between -CALLS-> shop_total  :23
+run_unknown -CALLS-> outside ?total  :29
+type Shop  src/Shop.php:2

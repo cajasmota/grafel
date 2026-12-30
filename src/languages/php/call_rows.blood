@@ -1,0 +1,61 @@
+/// PHP assignment and variable-call rows for literal callables.
+namespace grafel.extract.php
+
+/// The value kept on a V row: a literal string is S, so its callable name is known.
+pub fn assign_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], right: u32) -> Vec<u8> {
+    let k = t.kind(right)
+    if k == ids.string || k == ids.encapsed_string {
+        match string_literal(ids, t, src, right) {
+            .Some(s) => return grafel.wire.op('S', [s]),
+            .None => {},
+        }
+    }
+    expr_of(ids, t, src, right)
+}
+
+/// A variable assigned a new object has that class as its type.
+pub fn emit_assign_vars(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
+    for n in 0..t.count() {
+        let k = t.kind(n)
+        if k != ids.assignment_expression && k != ids.augmented_assignment_expression { continue }
+        let left = child_of_field(t, n, ids.f_left)
+        let right = child_of_field(t, n, ids.f_right)
+        if left == NONE || right == NONE { continue }
+        if t.kind(left) != ids.variable_name { continue }
+        let nm = variable_name(t, src, left)
+        if nm.len() == 0 { continue }
+        let owner = enclosing_fn(ids, t, n)
+        let end = if owner == NONE { src.len().to_u32() } else { t.end(owner) }
+        let typ: Vec<u8> = []
+        let expr: Vec<u8> = if k == ids.assignment_expression {
+            if t.kind(right) == ids.object_creation_expression {
+                let cls = new_class_node(ids, t, right)
+                if cls == NONE { continue }
+                typ = names_text(t, src, cls)
+                if typ.len() == 0 { continue }
+            }
+            assign_expr(ids, t, src, right)
+        } else {
+            grafel.wire.op('v', [nm.clone()])
+        }
+        out.push(grafel.wire.Row { k: 'V', s: t.end(n), e: end, l: t.line(n), el: 0, a: nm, b: typ, c: expr })
+    }
+}
+
+priv fn in_heredoc(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> bool {
+    let p = t.parent(n)
+    while p != NONE {
+        let k = t.kind(p)
+        if k == ids.heredoc || k == ids.nowdoc { return true }
+        p = t.parent(p)
+    }
+    false
+}
+
+/// A direct variable function call, marked by a C row whose a starts with `$`.
+pub fn emit_var_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, fn_node: u32, mut out: Vec<grafel.wire.Row>) {
+    if in_heredoc(ids, t, n) { return }
+    let raw = names_text(t, src, fn_node)
+    if raw.len() == 0 { return }
+    out.push(grafel.wire.Row { k: 'C', s: t.start(fn_node), e: t.end(n), l: t.line(fn_node), el: 0, a: raw, b: [], c: [] })
+}

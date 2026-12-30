@@ -51,6 +51,7 @@ priv struct Ids {
     clone_expression: u32
     anonymous_class: u32
     assignment_expression: u32
+    augmented_assignment_expression: u32
     relative_name: u32
     relative_scope: u32
     arguments: u32
@@ -59,6 +60,8 @@ priv struct Ids {
     array_element_initializer: u32
     string: u32
     encapsed_string: u32
+    heredoc: u32
+    nowdoc: u32
     string_content: u32
     escape_sequence: u32
     class_constant_access_expression: u32
@@ -146,6 +149,7 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         clone_expression: p.kind_id("clone_expression")?,
         anonymous_class: p.kind_id("anonymous_class")?,
         assignment_expression: p.kind_id("assignment_expression")?,
+        augmented_assignment_expression: p.kind_id("augmented_assignment_expression")?,
         relative_name: p.kind_id("relative_name")?,
         relative_scope: p.kind_id("relative_scope")?,
         arguments: p.kind_id("arguments")?,
@@ -154,6 +158,8 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         array_element_initializer: p.kind_id("array_element_initializer")?,
         string: p.kind_id("string")?,
         encapsed_string: p.kind_id("encapsed_string")?,
+        heredoc: p.kind_id("heredoc")?,
+        nowdoc: p.kind_id("nowdoc")?,
         string_content: p.kind_id("string_content")?,
         escape_sequence: p.kind_id("escape_sequence")?,
         class_constant_access_expression: p.kind_id("class_constant_access_expression")?,
@@ -584,7 +590,7 @@ priv fn emit_member_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32,
     out.push(grafel.wire.Row { k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: 0, a: nm, b, c: emit_args(ids, t, src, n) })
 }
 /// A literal PHP string, without interpolation.
-priv fn string_literal(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Option<Vec<u8>> {
+pub fn string_literal(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Option<Vec<u8>> {
     let k = t.kind(n)
     if k != ids.string && k != ids.encapsed_string { return .None }
     let kids = t.named(n)
@@ -733,6 +739,10 @@ priv fn emit_function_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u3
     let fn_node = child_of_field(t, n, ids.f_function)
     if fn_node == NONE { return }
     let fk = t.kind(fn_node)
+    if fk == ids.variable_name {
+        emit_var_call(ids, t, src, n, fn_node, mut out)
+        return
+    }
     if !(fk == ids.name || fk == ids.qualified_name || fk == ids.relative_name) { return }
     let raw = names_text(t, src, fn_node)
     if raw.len() == 0 { return }
@@ -774,25 +784,3 @@ priv fn emit_calls(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<
     }
 }
 
-/// A variable assigned a new object has that class as its type.
-priv fn emit_assign_vars(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
-    for n in 0..t.count() {
-        if t.kind(n) != ids.assignment_expression { continue }
-        let left = child_of_field(t, n, ids.f_left)
-        let right = child_of_field(t, n, ids.f_right)
-        if left == NONE || right == NONE { continue }
-        if t.kind(left) != ids.variable_name { continue }
-        let nm = variable_name(t, src, left)
-        if nm.len() == 0 { continue }
-        let owner = enclosing_fn(ids, t, n)
-        let end = if owner == NONE { src.len().to_u32() } else { t.end(owner) }
-        let typ: Vec<u8> = []
-        if t.kind(right) == ids.object_creation_expression {
-            let cls = new_class_node(ids, t, right)
-            if cls == NONE { continue }
-            typ = names_text(t, src, cls)
-            if typ.len() == 0 { continue }
-        }
-        out.push(grafel.wire.Row { k: 'V', s: t.end(n), e: end, l: t.line(n), el: 0, a: nm, b: typ, c: expr_of(ids, t, src, right) })
-    }
-}

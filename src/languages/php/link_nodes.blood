@@ -31,6 +31,7 @@ priv struct Decl {
     return_written: Map<u32, bool>
     method_static: Map<u32, bool>, method_self: Map<u32, bool>
     order: Vec<u32>
+    node_path: Map<u32, str>
 }
 
 priv struct Rel { owner: u32, full: str, line: u32, kind: u8 }
@@ -166,6 +167,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let method_static: Map<u32, bool> = []
     let method_self: Map<u32, bool> = []
     let type_order: Vec<u32> = []
+    let node_path: Map<u32, str> = []
     let entities: Map<str, EntityTable> = []
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -215,6 +217,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             let node = grafel.lean.Facts.node(mut f, 3, form_of(kind.clone()), owner, fid, name, NONE, x.l, length)
             if !by_full.contains(full.clone()) { by_full.insert(full.clone(), node) }
             if !type_at.contains((fid, x.s, x.e)) { type_at.insert((fid, x.s, x.e), node) }
+            node_path.insert(node, path.clone())
             let backing = text(x.c.clone())
             if backing != "" { add_fact(mut facts, node, "enum-backing", backing) }
             types.push(Ty { s: x.s, e: x.e, node, full, kind: kind.clone() })
@@ -261,6 +264,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                         }
                     }
                 }
+                node_path.insert(node, path.clone())
                 method_spans.push((x.s, x.e, node))
                 if !fn_at.contains((fid, x.s, x.e)) { fn_at.insert((fid, x.s, x.e), node) }
                 if in_type {
@@ -476,7 +480,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     }
     (Decl { by_full, methods, method_returns, method_owner, fns, type_at, fn_at, names: type_names, lines: type_lines, kinds: type_kinds,
         bases: type_bases, trait_users, traits: type_traits, trait_rules, trait_aliases,
-        props: prop_values, prop_types, static_props, returns, return_written, method_static, method_self, order: type_order }, entities)
+        props: prop_values, prop_types, static_props, returns, return_written, method_static, method_self, order: type_order, node_path }, entities)
 }
 priv fn tail_of(s: str) -> str {
     let i = s.len()
@@ -517,13 +521,6 @@ priv fn local_type(vars: [Local], name: str, pos: u32) -> str {
         }
     }
     typ
-}
-
-priv fn unresolved_call(mut f: grafel.lean.Facts, from: u32, line: u32, name: str, mut unk: grafel.lean.Unknowns, mut st: Stats) {
-    if grafel.lean.Unknowns.take(mut unk, from, name.clone()) {
-        grafel.extract.common.link_outside(mut f, from, 1, 5, line, "?$name")
-        st.unresolved += 1
-    }
 }
 
 priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
@@ -729,6 +726,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
         apply_field_notes(mut f, field_rules, types.view_of(), fns.view_of(), rows.view_of(), spans.view_of(), imports, mut st.rules)?
         for i in 0..rows.len() {
             let x = rows[i]
+            if x.k == 'C' && x.a.len() > 0 && x.a[0] == '$' { continue }
             if x.k != 'C' && x.k != 'N' && x.k != 'R' { continue }
             let from = fn_at_pos(fns.view_of(), x.s, fid)
             let ns = namespace_at(spans.view_of(), x.s)
@@ -742,13 +740,15 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
                     emit_member_route(mut f, x.clone(), fid, decl, imports, ns, rules, mut seen_routes, mut used_routes, mut st)?
                 }
                 grafel.resolve.php.query_call(mut f, mut mut_qb, x.clone(), from, imports, ns, vars.view_of(), mut st.rules)?
-                link_call(mut f, from, x.clone(), decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), mut unk, mut st,
+                callable_link(mut f, from, x.clone(), decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), mut unk, mut st,
                     model_tables, mut model_seen, mut model_counts, services, service_call, facade, mut seen_shared)?
                 link_member_model_call(mut f, from, x.clone(), decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), model_tables, read_rules, return_rules, 14, false, mut seen_reads, mut st)?
                 link_member_model_call(mut f, from, x, decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), model_tables, write_rules, return_rules, 15, true, mut seen_writes, mut st)?
             }
         }
         emit_routes(mut f, fid, rows.view_of(), decl, imports, spans.view_of(), rules, mut seen_routes, mut used_routes, mut st)?
+        link_file_callables(mut f, fid, rows.view_of(), vars.view_of(), fns.view_of(), decl,
+            imports, fn_imports, mut unk, mut st)?
         let menu_ns = if spans.len() > 0 { spans[0].2.clone() } else { "" }
         hook_menu_file(mut f, root.clone(), paths[fi].clone(), fid, rows.view_of(), decl,
             imports, fn_imports, menu_ns, types.view_of(), mods, hooks, mut st.rules)?
