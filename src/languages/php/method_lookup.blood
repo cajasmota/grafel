@@ -50,3 +50,48 @@ priv fn find_method_level(decl: Decl, cur: u32, name: str, mut seen: Map<u32, bo
     }
     found
 }
+
+priv struct MethodEntry { owner: u32, hash: u64, off: u32, len: u32, node: u32 }
+pub struct MethodTable { bytes: std.bytes.Bytes, entries: Vec<MethodEntry> }
+
+fn MethodTable.new() -> MethodTable { MethodTable { bytes: std.bytes.Bytes.new(), entries: [] } }
+
+fn MethodTable.add(mut t: MethodTable, owner: u32, name: str, node: u32) {
+    let nb = std.bytes.of_str(name)
+    let off = t.bytes.len().to_u32()
+    let len = nb.len().to_u32()
+    let hash = grafel.wire.fnv_of(nb)
+    t.bytes.push_bytes(nb)
+    t.entries.push(MethodEntry { owner, hash, off, len, node })
+}
+
+fn MethodTable.finish(mut t: MethodTable) {
+    t.entries.sort_by { a, b => a.owner.cmp(b.owner).then(a.hash.cmp(b.hash)).then(a.node.cmp(b.node)) }
+}
+
+fn MethodTable.find(t: MethodTable, owner: u32, name: str) -> Option<u32> {
+    let nb = std.bytes.of_str(name)
+    let hash = grafel.wire.fnv_of(nb)
+    let lo: u64 = 0
+    let hi: u64 = t.entries.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let e = t.entries[mid]
+        if e.owner < owner || (e.owner == owner && e.hash < hash) { lo = mid + 1 } else { hi = mid }
+    }
+    let i = lo
+    while i < t.entries.len() {
+        let e = t.entries[i]
+        if e.owner != owner || e.hash != hash { break }
+        if e.len == nb.len().to_u32() {
+            let from = e.off.to_u64()
+            let to = from + e.len.to_u64()
+            if std.slice.cmp(t.bytes.view_of()[from..to], nb) is .Equal { return .Some(e.node) }
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn MethodTable.get_cloned(t: MethodTable, key: (u32, str)) -> Option<u32> { t.find(key.0, key.1) }
+pub fn MethodTable.get_view(t: MethodTable, key: (u32, str)) -> Option<u32> { t.find(key.0, key.1) }

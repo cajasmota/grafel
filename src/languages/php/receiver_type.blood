@@ -80,8 +80,9 @@ priv fn method_return(decl: Decl, method_node: u32, receiver: u32) -> Recv {
     if decl.method_static.contains(method_node) { return .Project(receiver) }
     let full = match decl.returns.get_cloned(method_node) {
         .Some(f) => f,
-        .None => return if decl.return_written.contains(method_node) { .NoProject } else { .Unknown },
+        .None => return .Unknown,
     }
+    if full == "" { return .NoProject }
     if decl.method_self.contains(method_node) {
         match decl.by_full.get_cloned(full.clone()) {
             .Some(target) => match decl.kinds.get_cloned(target) {
@@ -283,11 +284,14 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
         let raw = text(recv[fp.at(0).from..fp.at(0).to].to_vec())
         match function_node(raw, imports, fn_imports, ns, decl) {
             .Some(t) => match decl.returns.get_cloned(t) {
-                .Some(full) => match decl.by_full.get_cloned(full) {
-                    .Some(r) => return .Project(r),
-                    .None => return .NoProject,
+                .Some(full) => {
+                    if full == "" { return .NoProject }
+                    match decl.by_full.get_cloned(full) {
+                        .Some(r) => return .Project(r),
+                        .None => return .NoProject,
+                    }
                 },
-                .None => return if decl.return_written.contains(t) { .NoProject } else { .Unknown },
+                .None => return .Unknown,
             },
             .None => return .Unknown,
         }
@@ -541,6 +545,64 @@ priv fn static_property_type(decl: Decl, cls: u32, member: str) -> Option<u32> {
             .Many => return .None,
             .None => {},
         }
+    }
+    .None
+}
+
+priv struct ReturnEntry { node: u32, value: u32 }
+pub struct ReturnTable { entries: Vec<ReturnEntry>, texts: Vec<str> }
+
+fn ReturnTable.finish(mut t: ReturnTable) {
+    t.entries.sort_by { a, b => a.node.cmp(b.node) }
+}
+
+pub fn ReturnTable.get_cloned(t: ReturnTable, node: u32) -> Option<str> {
+    let lo: u64 = 0
+    let hi: u64 = t.entries.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let e = t.entries[mid]
+        if e.node < node { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < t.entries.len() {
+        let e = t.entries[lo]
+        if e.node == node {
+            if e.value == 0 { return .Some("") }
+            return .Some(t.texts[e.value.to_u64() - 1].clone())
+        }
+    }
+    .None
+}
+
+pub struct NodePaths { entries: Vec<(u32, u32)>, paths: Vec<str> }
+
+fn NodePaths.new() -> NodePaths { NodePaths { entries: [], paths: [] } }
+
+fn NodePaths.add_path(mut p: NodePaths, path: str) -> u32 {
+    let i = p.paths.len().to_u32()
+    p.paths.push(path.clone())
+    i
+}
+
+fn NodePaths.add(mut p: NodePaths, node: u32, path: u32) {
+    p.entries.push((node, path))
+}
+
+fn NodePaths.finish(mut p: NodePaths) {
+    p.entries.sort_by { a, b => a.0.cmp(b.0) }
+}
+
+pub fn NodePaths.get_view(p: NodePaths, node: u32) -> Option<str> {
+    let lo: u64 = 0
+    let hi: u64 = p.entries.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let e = p.entries[mid]
+        if e.0 < node { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < p.entries.len() {
+        let e = p.entries[lo]
+        if e.0 == node { return .Some(p.paths[e.1.to_u64()].clone()) }
     }
     .None
 }

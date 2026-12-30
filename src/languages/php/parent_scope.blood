@@ -115,3 +115,37 @@ priv fn method_in_chain(decl: Decl, start: u32, name: str) -> Option<u32> {
     }
     .None
 }
+
+priv fn tail_of(s: str) -> str {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s.byte(i) == '\\' { return s[i + 1..s.len()].clone() }
+    }
+    s.clone()
+}
+priv fn fn_at_pos(fns: [FnSpan], pos: u32, fid: u32) -> u32 {
+    let found = false
+    let best = fid
+    let best_len: u32 = 0
+    for i in 0..fns.len() {
+        let f = fns[i]
+        if f.s <= pos && pos < f.e {
+            let len = f.e - f.s
+            if !found || len < best_len { found = true; best = f.node; best_len = len }
+        }
+    }
+    best
+}
+priv fn local_type(vars: [Local], name: str, pos: u32) -> str {
+    let found = false
+    let best_s: u32 = 0
+    let typ = ""
+    for i in 0..vars.len() {
+        let v = vars[i]
+        if v.name == name && v.s <= pos && pos < v.e {
+            if !found || v.s >= best_s { found = true; best_s = v.s; typ = v.typ.clone() }
+        }
+    }
+    typ
+}

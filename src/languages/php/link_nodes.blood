@@ -10,12 +10,10 @@ priv struct FnSpan { s: u32, e: u32, node: u32 }
 priv struct Local { name: str, typ: str, s: u32, e: u32, expr: Vec<u8> }
 priv struct Decl {
     by_full: Map<str, u32>
-    methods: Map<(u32, str), u32>
-    method_returns: Map<u32, str>
-    method_owner: Map<u32, u32>
+    methods: MethodTable
     fns: Map<str, u32>
     type_at: Map<(u32, u32, u32), u32>
-    fn_at: Map<(u32, u32, u32), u32>
+    fn_nodes: Vec<u32>
     names: Map<u32, str>
     lines: Map<u32, u32>
     kinds: Map<u32, str>
@@ -27,11 +25,10 @@ priv struct Decl {
     props: Map<(u32, str), str>
     prop_types: Map<(u32, str), str>
     static_props: Map<(u32, str), str>
-    returns: Map<u32, str>
-    return_written: Map<u32, bool>
+    returns: ReturnTable
     method_static: Map<u32, bool>, method_self: Map<u32, bool>
     order: Vec<u32>
-    node_path: Map<u32, str>
+    node_path: NodePaths
 }
 
 priv struct Rel { owner: u32, full: str, line: u32, kind: u8 }
@@ -139,12 +136,10 @@ priv fn form_of(kind: str) -> u8 {
 priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: grafel.lean.Unknowns, mods: Map<str, str>, hooks: Map<str, (str, str)>, model_rules: [grafel.rules.Rule], facade_cfg: FacadeCfg, mut counts: Map<str, u64>) -> (Decl, Map<str, EntityTable>)
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let by_full: Map<str, u32> = []
-    let methods: Map<(u32, str), u32> = []
-    let method_returns: Map<u32, str> = []
-    let method_owner: Map<u32, u32> = []
+    let methods = MethodTable.new()
     let fns: Map<str, u32> = []
     let type_at: Map<(u32, u32, u32), u32> = []
-    let fn_at: Map<(u32, u32, u32), u32> = []
+    let fn_nodes: Vec<u32> = []
     let fields: Map<u64, bool> = []
     let table_keys: Map<str, bool> = []
     for r in model_rules { if r.table_key != "" { table_keys.insert(r.table_key.clone(), true) } }
@@ -162,12 +157,11 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let prop_values: Map<(u32, str), str> = []
     let prop_types: Map<(u32, str), str> = []
     let static_props: Map<(u32, str), str> = []
-    let returns: Map<u32, str> = []
-    let return_written: Map<u32, bool> = []
+    let return_groups: Map<str, Vec<u32>> = []
     let method_static: Map<u32, bool> = []
     let method_self: Map<u32, bool> = []
     let type_order: Vec<u32> = []
-    let node_path: Map<u32, str> = []
+    let node_path = NodePaths.new()
     let entities: Map<str, EntityTable> = []
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -179,6 +173,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     while grafel.extract.common.read_frame(fd, mut at, mut buf)? {
         let path = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
         rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
+        let path_id = node_path.add_path(path.clone())
         let fid = files[fi]
         let spans: Vec<(u32, u32, str)> = []
         for x in rows {
@@ -217,7 +212,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             let node = grafel.lean.Facts.node(mut f, 3, form_of(kind.clone()), owner, fid, name, NONE, x.l, length)
             if !by_full.contains(full.clone()) { by_full.insert(full.clone(), node) }
             if !type_at.contains((fid, x.s, x.e)) { type_at.insert((fid, x.s, x.e), node) }
-            node_path.insert(node, path.clone())
+            node_path.add(node, path_id)
             let backing = text(x.c.clone())
             if backing != "" { add_fact(mut facts, node, "enum-backing", backing) }
             types.push(Ty { s: x.s, e: x.e, node, full, kind: kind.clone() })
@@ -249,29 +244,26 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 let length = if x.el >= x.l { x.el - x.l + 1 } else { 0 }
                 let node = grafel.lean.Facts.node(mut f, 4, form, owner_node, fid, name, extra, x.l, length)
                 let ret = text(x.b.clone())
-                if ret != "" {
+                let full_ret = if ret == "" { "" } else {
                     add_fact(mut facts, node, "return-type", ret.clone())
-                    return_written.insert(node, true)
                     let ty = clean_type(ret.clone())
-                    if ty != "" {
-                        let ns = namespace_at(spans.view_of(), x.s)
-                        let full_ret = prop_type(ret, imports, ns, types.view_of(), owner)
-                        if full_ret != "" && !returns.contains(node) {
-                            returns.insert(node, full_ret)
-                            let low = grafel.syntax.ascii_lower(ty.clone())
-                            if low == "static" { method_static.insert(node, true) }
-                            if low == "self" && in_type { method_self.insert(node, true) }
-                        }
+                    if ty == "" { "" } else { prop_type(ret, imports, namespace_at(spans.view_of(), x.s), types.view_of(), owner) }
+                }
+                if ret != "" {
+                    if full_ret != "" {
+                        let low = grafel.syntax.ascii_lower(clean_type(ret.clone()))
+                        if low == "static" { method_static.insert(node, true) }
+                        if low == "self" && in_type { method_self.insert(node, true) }
+                    }
+                    if !return_groups.modify(full_ret.clone(), { v => v.push(node) }) {
+                        return_groups.insert(full_ret, [node])
                     }
                 }
-                node_path.insert(node, path.clone())
+                node_path.add(node, path_id)
+                fn_nodes.push(node)
                 method_spans.push((x.s, x.e, node))
-                if !fn_at.contains((fid, x.s, x.e)) { fn_at.insert((fid, x.s, x.e), node) }
                 if in_type {
-                    let key = (owner, simple.clone())
-                    if !methods.contains(key.clone()) { methods.insert(key, node) }
-                    if !method_returns.contains(node) { method_returns.insert(node, ret) }
-                    if !method_owner.contains(node) { method_owner.insert(node, owner) }
+                    methods.add(owner, simple.clone(), node)
                     let m = process_marks.get_cloned((x.s, x.e)); if m is .Some(mk) && mk.0 == "public" && (simple.starts_with("test") || mk.1) && grafel.files.is_test(path.clone()) && test_class(types.view_of(), type_bases, by_full, owner) { add_fact(mut facts, node, "test-entry", "phpunit") }
                 } else {
                     let ns = namespace_at(spans.view_of(), x.s)
@@ -478,17 +470,23 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             .None => grafel.extract.common.link_outside(mut f, rel.owner, rel.kind, 4, rel.line, "ext:${rel.full}"),
         }
     }
-    (Decl { by_full, methods, method_returns, method_owner, fns, type_at, fn_at, names: type_names, lines: type_lines, kinds: type_kinds,
-        bases: type_bases, trait_users, traits: type_traits, trait_rules, trait_aliases,
-        props: prop_values, prop_types, static_props, returns, return_written, method_static, method_self, order: type_order, node_path }, entities)
-}
-priv fn tail_of(s: str) -> str {
-    let i = s.len()
-    while i > 0 {
-        i -= 1
-        if s.byte(i) == '\\' { return s[i + 1..s.len()].clone() }
+    methods.finish()
+    node_path.finish()
+    let return_entries: Vec<ReturnEntry> = []
+    let return_texts: Vec<str> = []
+    for full in return_groups.keys_view() {
+        let nodes = return_groups.get_cloned(full.clone()) ?? []
+        let value: u32 = if full != "" && by_full.contains(full.clone()) {
+            return_texts.push(full.clone())
+            return_texts.len().to_u32()
+        } else { 0 }
+        for n in nodes { return_entries.push(ReturnEntry { node: n, value }) }
     }
-    s.clone()
+    let returns = ReturnTable { entries: return_entries, texts: return_texts }
+    returns.finish()
+    (Decl { by_full, methods, fns, type_at, fn_nodes, names: type_names, lines: type_lines, kinds: type_kinds,
+        bases: type_bases, trait_users, traits: type_traits, trait_rules, trait_aliases,
+        props: prop_values, prop_types, static_props, returns, method_static, method_self, order: type_order, node_path }, entities)
 }
 priv fn test_class(types: [Ty], bases: Map<u32, Vec<str>>, by_full: Map<str, u32>, owner: u32) -> bool {
     if type_kind(types, owner) != "class" { return false }; let cur = owner; for _ in 0..8 {
@@ -497,32 +495,6 @@ priv fn test_class(types: [Ty], bases: Map<u32, Vec<str>>, by_full: Map<str, u32
     }
     false
 }
-priv fn fn_at_pos(fns: [FnSpan], pos: u32, fid: u32) -> u32 {
-    let found = false
-    let best = fid
-    let best_len: u32 = 0
-    for i in 0..fns.len() {
-        let f = fns[i]
-        if f.s <= pos && pos < f.e {
-            let len = f.e - f.s
-            if !found || len < best_len { found = true; best = f.node; best_len = len }
-        }
-    }
-    best
-}
-priv fn local_type(vars: [Local], name: str, pos: u32) -> str {
-    let found = false
-    let best_s: u32 = 0
-    let typ = ""
-    for i in 0..vars.len() {
-        let v = vars[i]
-        if v.name == name && v.s <= pos && pos < v.e {
-            if !found || v.s >= best_s { found = true; best_s = v.s; typ = v.typ.clone() }
-        }
-    }
-    typ
-}
-
 priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
     imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], mut unk: grafel.lean.Unknowns, mut st: Stats,
     tables: Map<u32, ModelRef>, mut model_seen: Map<(u32, u32, u8), bool>, mut model_counts: Map<str, u64>,
@@ -665,6 +637,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
     let fi: u64 = 0
+    let fn_idx: u64 = 0
     while grafel.extract.common.read_frame(fd, mut at, mut buf)? {
         let _ = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
         rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
@@ -709,10 +682,10 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
         }
         let fns: Vec<FnSpan> = []
         for i in 0..rows.len() {
-            if rows[i].k != 'M' { continue }
-            match decl.fn_at.get_cloned((fid, rows[i].s, rows[i].e)) {
-                .Some(node) => fns.push(FnSpan { s: rows[i].s, e: rows[i].e, node }),
-                .None => {}
+            if rows[i].k != 'M' || text(rows[i].a.clone()) == "" { continue }
+            if fn_idx < decl.fn_nodes.len() {
+                fns.push(FnSpan { s: rows[i].s, e: rows[i].e, node: decl.fn_nodes[fn_idx] })
+                fn_idx += 1
             }
         }
         let vars: Vec<Local> = []
