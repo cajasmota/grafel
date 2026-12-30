@@ -382,24 +382,29 @@ fn element_of(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wi
 }
 fn builtin(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
     let name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
+    // A keyword name is not an expression: take the call's positional and keyword values.
+    let .Some(call) = rt_parse_call(e)? else { return .None }
+    let args: Vec<Vec<u8>> = []
+    for i in 0..call.pos.len() { args.push(call.pos[i].clone()) }
+    for i in 0..call.kws.len() { args.push(call.kws[i].1.clone()) }
     if name == "list" || name == "sorted" || name == "reversed" || name == "set" || name == "tuple" || name == "iter" {
-        if p.len() > 2 {
-            let t = element_of(mut r, e[p.at(2).from..p.at(2).to], pos)?
+        if args.len() > 0 {
+            let t = element_of(mut r, args[0].clone(), pos)?
             return .Some(grafel.types.library("list", [move t]))
         }
         return .Some(grafel.types.library("list", []))
     }
     if name == "next" || name == "max" || name == "min" {
-        if p.len() > 2 { return .Some(element_of(mut r, e[p.at(2).from..p.at(2).to], pos)?) }
+        if args.len() > 0 { return .Some(element_of(mut r, args[0].clone(), pos)?) }
     } else if name == "enumerate" {
-        if p.len() > 2 {
-            let t = element_of(mut r, e[p.at(2).from..p.at(2).to], pos)?
+        if args.len() > 0 {
+            let t = element_of(mut r, args[0].clone(), pos)?
             let pair = grafel.types.library("tuple", [grafel.types.library("int", []), move t])
             return .Some(grafel.types.library("list", [move pair]))
         }
     } else if name == "zip" {
         let a: Vec<grafel.types.Typ> = []
-        for i in 2..p.len() { a.push(element_of(mut r, e[p.at(i).from..p.at(i).to], pos)?) }
+        for i in 0..call.pos.len() { a.push(element_of(mut r, call.pos[i].clone(), pos)?) }
         let row = grafel.types.library("tuple", move a)
         return .Some(grafel.types.library("list", [move row]))
     }
