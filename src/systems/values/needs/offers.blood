@@ -177,9 +177,10 @@ fn offer_route(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     if kids.len() == 0 { return }
     let recv_node = kids[0]
     if recv_node == NO_KID { return }
+    let field_ok = offer_go_field_ok(ix, mut ld, si, fi, recv_node, of.clone())
     let rv = ev(mut e.st, ix, mut ld, tails, recv_node, si, fi, 0)
-    let refs = offer_refs_in(e.st.vs, ix, mut ld, of.clone(), ri, rv)
-    if refs.len() == 0 && grafel.languages.types_are_receivers(ix.files[si.to_u64()].lang.clone()) {
+    let refs = if field_ok { offer_refs_in(e.st.vs, ix, mut ld, of.clone(), ri, rv) } else { [] }
+    if refs.len() == 0 && field_ok && grafel.languages.types_are_receivers(ix.files[si.to_u64()].lang.clone()) {
         let rty = offer_go_expr_type(ix, mut ld, si, fi, recv_node, 0)
         if rty != "" {
             offer_go_embedded_refs(ix, mut ld, e.st.vs, of.clone(), ri, si, rty.clone(), rv, [], 0, mut refs)

@@ -152,7 +152,7 @@ fn callee_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         return v
     }
     if name == "" { return ev(mut st, ix, mut ld, tails, recv, fsi, fi, d + 1) }
-    ev_member(mut st, ix, mut ld, tails, fsi, fi, d + 1, recv, name)
+    ev_member(mut st, ix, mut ld, tails, fsi, fi, d + 1, recv, name, NO_KID)
 }
 pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {

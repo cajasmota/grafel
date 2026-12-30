@@ -292,6 +292,20 @@ fn offer_group_target(ix: Index, mut ld: Loaded, si: u32, fi: u32, n: u32, of: O
     let line = at(mut ld, ix, si).tree.nodes[n.to_u64()].line
     .Some(("$path:$line:$n".clone(), "router".clone()))
 }
+
+fn offer_go_field_ok(ix: Index, mut ld: Loaded, si: u32, fi: u32, recv: u32, of: OfferRule) -> bool
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if !grafel.languages.types_are_receivers(ix.files[si.to_u64()].lang.clone()) { return true }
+    if recv == NO_KID { return true }
+    match go_field_decl(ix, mut ld, si, fi, recv, 0) {
+        .Some(x) => {
+            if x.0 == NONE || x.1 == "" { return false }
+            offer_param_type_ok(ix, mut ld, x.0, x.1.clone(), of)
+        },
+        .None => true,
+    }
+}
+
 pub fn offer_group_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if tree_kind(at(mut ld, ix, fsi).tree, n) != KIND_CALL { return .None }
@@ -307,6 +321,7 @@ pub fn offer_group_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str
     if kids.len() == 0 { return .None }
     let recv_node = kids[0]
     if recv_node == NO_KID { return .None }
+    if !offer_go_field_ok(ix, mut ld, fsi, fi, recv_node, st.offers.rules[group_rids[0].to_u64()]) { return .None }
     let rv = ev(mut st, ix, mut ld, tails, recv_node, fsi, fi, d + 1)
     let ri: u32 = 0
     let found = false
@@ -349,6 +364,7 @@ fn offer_group(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     if kids.len() == 0 { return }
     let recv_node = kids[0]
     if recv_node == NO_KID { return }
+    if !offer_go_field_ok(ix, mut ld, si, fi, recv_node, of.clone()) { return }
     let rv = ev(mut e.st, ix, mut ld, tails, recv_node, si, fi, 0)
     let refs = offer_refs_in(e.st.vs, ix, mut ld, of.clone(), ri, rv)
     if refs.len() == 0 && grafel.languages.types_are_receivers(ix.files[si.to_u64()].lang.clone()) {

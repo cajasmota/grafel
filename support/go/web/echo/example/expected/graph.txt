@@ -3,6 +3,19 @@ B.Reg -CALLS-> outside ext:github.com/labstack/echo/v4.Group.GET  :20
 CacheSrv.Routes -CALLS-> Cache.GET  :29
 CacheSrv.Routes -CALLS-> NewHandler  :28
 CacheSrv.Routes -MAY_CALL-> Handler.CurrentUser  :29
+ChainSrv.Routes -CALLS-> NewHandler  :56
+ChainSrv.Routes -CALLS-> outside ext:github.com/labstack/echo/v4.Group.GET  :58
+ChainSrv.Routes -CALLS-> outside ext:github.com/labstack/echo/v4.Group.Group  :57
+ChainSrv.Routes -MAY_CALL-> Handler.CurrentUser  :58
+GroupSrv.Change -CALLS-> outside ext:github.com/labstack/echo/v4.Group.Group  :45
+GroupSrv.Routes -CALLS-> NewHandler  :39
+GroupSrv.Routes -CALLS-> outside ext:github.com/labstack/echo/v4.Group.GET  :40
+GroupSrv.Routes -MAY_CALL-> Handler.CurrentUser  :40
+GroupSrv.Routes -MAY_CALL-> Handler.UpdateUser  :41
+GroupSrv.RoutesAfter -CALLS-> NewHandler  :49
+GroupSrv.RoutesAfter -CALLS-> outside ext:github.com/labstack/echo/v4.Group.GET  :50
+GroupSrv.RoutesAfter -MAY_CALL-> Handler.CurrentUser  :50
+GroupSrv.Setup -CALLS-> outside ext:github.com/labstack/echo/v4.Group.Group  :35
 H.Reg -CALLS-> outside ext:github.com/labstack/echo/v4.Group.GET  :8
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/api/ewrap/sub/route  :68
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/api/ewrap/wrap  :66
@@ -12,14 +25,18 @@ Handler.CurrentUser -IMPLEMENTS-> http:GET:/dot-factory  :102
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/e  :13
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/edot/dot  :6
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/factory-alias  :90
+Handler.CurrentUser -IMPLEMENTS-> http:GET:/first/a  :58
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/handler-direct  :92
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/init/named  :115
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/lit  :40
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/method-return  :78
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/new  :41
+Handler.CurrentUser -IMPLEMENTS-> http:GET:/next/y  :50
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/orphan  :22
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/other-handler  :94
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/param  :18
+Handler.CurrentUser -IMPLEMENTS-> http:GET:/pre/x  :40
+Handler.CurrentUser -IMPLEMENTS-> http:GET:/second/b  :60
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/typed  :20
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/typed-group/route  :22
 Handler.CurrentUser -IMPLEMENTS-> http:GET:/v2/user  :12
@@ -29,6 +46,7 @@ Handler.Register -CALLS-> outside ext:?.PUT  :13
 Handler.Register -CALLS-> outside ext:github.com/labstack/echo/v4.Group.Group  :11
 Handler.Register -MAY_CALL-> Handler.CurrentUser  :12
 Handler.Register -MAY_CALL-> Handler.UpdateUser  :13
+Handler.UpdateUser -IMPLEMENTS-> http:GET:/pre/again  :41
 Handler.UpdateUser -IMPLEMENTS-> http:PUT:/api/user/{id}  :13
 Handler.UpdateUser -IMPLEMENTS-> http:PUT:/v2/user/{id}  :13
 Install -CALLS-> NewGroup  :6
@@ -41,9 +59,17 @@ NewDot -CREATES-> Handler  :12
 NewGroup -CALLS-> outside ext:?.Group  :10
 NewGroup -CALLS-> outside ext:github.com/labstack/echo/v4.New  :10
 NewHandler -CREATES-> Handler  :7
+NonRouterSrv.Routes -CALLS-> Cache.GET  :82
+NonRouterSrv.Routes -CALLS-> NewHandler  :81
+NonRouterSrv.Routes -MAY_CALL-> Handler.CurrentUser  :82
+NonRouterSrv.Setup -CALLS-> outside ext:github.com/labstack/echo/v4.Group.Group  :77
 RouteSrv.Routes -CALLS-> NewHandler  :12
 RouteSrv.Routes -CALLS-> outside ext:github.com/labstack/echo/v4.Echo.GET  :13
 RouteSrv.Routes -MAY_CALL-> Handler.CurrentUser  :13
+UnknownGroupSrv.Routes -CALLS-> NewHandler  :70
+UnknownGroupSrv.Routes -CALLS-> outside ?GET  :71
+UnknownGroupSrv.Routes -MAY_CALL-> Handler.CurrentUser  :71
+UnknownGroupSrv.Setup -CALLS-> outside ext:github.com/labstack/echo/v4.Group.Group  :66
 WrapG -EXTENDS-> outside ext:github.com/labstack/echo/v4.Group  :63
 copiedHandler -IMPLEMENTS-> http:GET:/copy/copied  :85
 crossCases -CALLS-> A.Reg  :104
@@ -76,6 +102,7 @@ endpoint http:GET:/e  srv.go:13
 endpoint http:GET:/edot/dot  dot.go:6
 endpoint http:GET:/ewrapped/from-wrapper  consumer/routes.go:7
 endpoint http:GET:/factory-alias  main.go:90
+endpoint http:GET:/first/a  srv.go:58
 endpoint http:GET:/handler-direct  main.go:92
 endpoint http:GET:/init/anon  main.go:113
 endpoint http:GET:/init/named  main.go:115
@@ -83,9 +110,13 @@ endpoint http:GET:/lit  main.go:40
 endpoint http:GET:/method-return  main.go:78
 endpoint http:GET:/missing-handler  main.go:98
 endpoint http:GET:/new  main.go:41
+endpoint http:GET:/next/y  srv.go:50
 endpoint http:GET:/orphan  main.go:22
 endpoint http:GET:/other-handler  main.go:94
 endpoint http:GET:/param  main.go:18
+endpoint http:GET:/pre/again  srv.go:41
+endpoint http:GET:/pre/x  srv.go:40
+endpoint http:GET:/second/b  srv.go:60
 endpoint http:GET:/swagger/{}  main.go:29
 endpoint http:GET:/two/registered  receiver/receiver.go:8
 endpoint http:GET:/typed  srv.go:20
@@ -97,7 +128,11 @@ endpoint http:POST:/v2/user/temp  handler/handler.go:14
 endpoint http:PUT:/api/user/{id}  handler/handler.go:13
 endpoint http:PUT:/v2/user/{id}  handler/handler.go:13
 field CacheSrv.c: *Cache  :25
+field ChainSrv.g: *echo.Group  :53
+field GroupSrv.g: *echo.Group  :32
+field NonRouterSrv.c: *Cache  :74
 field RouteSrv.e: *echo.Echo  :9
+field UnknownGroupSrv.g: *Missing  :63
 field WrapG.GroupAlias: *GroupAlias  :63
 file alias.go  -:0  [example.com/echoweb]
 file dot.go  -:0  [example.com/echoweb]
@@ -114,6 +149,11 @@ function AltHandler.CurrentUser  main.go:59
 function B.Reg  receiver/receiver.go:19
 function Cache.GET  main.go:15
 function CacheSrv.Routes  srv.go:27
+function ChainSrv.Routes  srv.go:55
+function GroupSrv.Change  srv.go:44
+function GroupSrv.Routes  srv.go:38
+function GroupSrv.RoutesAfter  srv.go:48
+function GroupSrv.Setup  srv.go:34
 function H.Reg  receiver/receiver.go:7
 function Handler.CurrentUser  handler/handler.go:17
 function Handler.CurrentUser  otherhandler/handler.go:7
@@ -127,8 +167,12 @@ function NewDot  factory/factory.go:12
 function NewGroup  wrapper/router.go:9
 function NewHandler  handler/handler.go:7
 function NewUnknown  factory/factory.go:10
+function NonRouterSrv.Routes  srv.go:80
+function NonRouterSrv.Setup  srv.go:76
 function Register  main.go:25
 function RouteSrv.Routes  srv.go:11
+function UnknownGroupSrv.Routes  srv.go:69
+function UnknownGroupSrv.Setup  srv.go:65
 function copiedHandler  main.go:81
 function crossCases  main.go:88
 function echoDot  dot.go:5
@@ -202,14 +246,18 @@ type AltHandler  main.go:57
 type B  receiver/receiver.go:17
 type Cache  main.go:13
 type CacheSrv  srv.go:25
+type ChainSrv  srv.go:53
 type Ctx  wrapper/router.go:5
 type GroupAlias  main.go:61
+type GroupSrv  srv.go:32
 type H  receiver/receiver.go:5
 type Handler  handler/handler.go:5
 type Handler  otherhandler/handler.go:5
 type MethodSource  main.go:71
+type NonRouterSrv  srv.go:74
 type RG  wrapper/router.go:7
 type RouteSrv  srv.go:9
+type UnknownGroupSrv  srv.go:63
 type WrapG  main.go:63
 typedLocal -CALLS-> NewHandler  :19
 typedLocal -CALLS-> outside ext:?.GET  :22

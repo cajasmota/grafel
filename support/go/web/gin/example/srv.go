@@ -43,3 +43,71 @@ type HandlerSrv struct {
 func (s *HandlerSrv) Routes() {
 	s.r.GET("/handler-field", s.h.Show)
 }
+
+type GroupSrv struct{ r *gin.RouterGroup }
+
+func (s *GroupSrv) Setup(r *gin.RouterGroup) {
+	s.r = r.Group("/pre")
+}
+
+func (s *GroupSrv) Routes() {
+	s.r.GET("/x", ping)
+	g := s.r
+	g.GET("/alias", auth)
+	s.r.GET("/again", ping)
+}
+
+func (s *GroupSrv) Change(r *gin.RouterGroup) {
+	s.r = r.Group("/next")
+}
+
+func (s *GroupSrv) RoutesAfter() {
+	s.r.GET("/y", ping)
+}
+
+type ChainSrv struct{ r *gin.RouterGroup }
+
+func (s *ChainSrv) Routes(r *gin.RouterGroup) {
+	s.r = r.Group("/first")
+	s.r.GET("/a", ping)
+	s.r = r.Group("/second")
+	s.r.GET("/b", auth)
+}
+
+type GroupHandlerSrv struct {
+	r *gin.RouterGroup
+	h *H
+}
+
+func (s *GroupHandlerSrv) Setup(r *gin.RouterGroup, h *H) {
+	s.r = r.Group("/handled")
+	s.h = h
+}
+
+func (s *GroupHandlerSrv) Routes() {
+	s.r.GET("/show", s.h.Show)
+}
+
+type UnknownGroupSrv struct{ r *Missing }
+
+func (s *UnknownGroupSrv) Setup(r *gin.RouterGroup) {
+	s.r = r.Group("/unknown")
+}
+
+func (s *UnknownGroupSrv) Routes() {
+	s.r.GET("/nope", ping)
+	g := s.r
+	g.GET("/aliasnope", ping)
+}
+
+type NonRouterSrv struct{ c *Cache }
+
+func (s *NonRouterSrv) Setup(r *gin.RouterGroup) {
+	s.c = r.Group("/not-router")
+}
+
+func (s *NonRouterSrv) Routes() {
+	s.c.GET("/guess", ping)
+	g := s.c
+	g.GET("/aliasguess", ping)
+}

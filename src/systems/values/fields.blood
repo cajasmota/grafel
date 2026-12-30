@@ -144,12 +144,167 @@ pub fn instfield(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
     alt(mut st.vs, vals.view_of())
 }
 
-fn go_field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    folder: str, typ: str, name: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    if name != "" { let _ = ld.called.insert(name.clone()) }
+/// The field declaration and raw type a Go receiver expression names, following local aliases.
+fn go_field_decl(ix: Index, mut ld: Loaded, si: u32, fi: u32, recv: u32, d: u32) -> Option<(u32, str)>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if recv == NO_KID || d > 8 { return .None }
+    need(mut ld, ix, si)
+    let t = at(mut ld, ix, si).tree
+    let k = tree_kind(t, recv)
+    if k == KIND_MEMBER {
+        let kids = tree_kids(t, recv)
+        if kids.len() == 0 || kids[0] == NO_KID { return .Some((NONE, "")) }
+        let fld = tree_name(t, recv)
+        let base = offer_go_expr_type(ix, mut ld, si, fi, kids[0], d + 1)
+        if base == "" { return .Some((NONE, "")) }
+        let ty = offer_go_strip_ptr(base)
+        let (folder, simple) = match go_struct_folder(ix, mut ld, si, ty) {
+            .Some(x) => x,
+            .None => return .Some((NONE, "")),
+        }
+        for fid in ix.go_dirs.get_cloned(folder) ?? [] {
+            need(mut ld, ix, fid)
+            let ci = match at(mut ld, ix, fid).class_at.get_cloned(simple.clone()) {
+                .Some(v) => v + 0,
+                .None => continue,
+            }
+            need(mut ld, ix, fid)
+            let ft = at(mut ld, ix, fid).classes[ci.to_u64()].types.get_cloned(fld.clone()) ?? ""
+            if ft != "" { return .Some((fid, ft)) }
+        }
+        return .Some((NONE, ""))
+    }
+    if k == KIND_NAME {
+        let nm = tree_name(t, recv)
+        let ai = fi
+        loop {
+            need(mut ld, ix, si)
+            if ai.to_u64() >= at(mut ld, ix, si).fns.len() { break }
+            if at(mut ld, ix, si).fns[ai.to_u64()].locals.contains(nm.clone()) {
+                let defs = at(mut ld, ix, si).fns[ai.to_u64()].locals.get_cloned(nm.clone()) ?? []
+                let loops = at(mut ld, ix, si).loops.clone()
+                let tr = at(mut ld, ix, si).tree
+                let use = defs_in_effect(tr, loops.view_of(), defs, recv, .None, anchor_branch(tr, recv), ai)
+                let j = use.len()
+                while j > 0 {
+                    j -= 1
+                    let def = use[j]
+                    if def.node == NO_KID || def.node == recv { continue }
+                    match go_field_decl(ix, mut ld, si, def.scope, def.node, d + 1) {
+                        .Some(x) => return .Some(x),
+                        .None => {}
+                    }
+                }
+                break
+            }
+            let par = at(mut ld, ix, si).fns[ai.to_u64()].parent
+            if par == NONE { break }
+            ai = par
+        }
+        return .None
+    }
+    .None
+}
+
+fn go_owner(ix: Index, mut ld: Loaded, fid: u32, node: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fid)
+    let t = at(mut ld, ix, fid).tree
+    if node == NO_KID || tree_kind(t, node) != KIND_FUNCTION { return "" }
+    let ty0 = tree_aux(t, node).trim().clone()
+    let ty = if ty0.starts_with("*") || ty0.starts_with("&") { ty0[1..ty0.len()].trim().clone() } else { ty0 }
+    ty
+}
+
+fn go_field_writes(mut st: Eval, ix: Index, mut ld: Loaded, folder: str, typ: str, name: str)
+    -> Vec<(u32, u32, u32, u32, u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let key = (folder.clone(), typ.clone(), name.clone())
-    if st.gofields.contains(key.clone()) { return st.gofields.get_cloned(key) ?? 0 }
-    st.gofields.insert(key.clone(), u(mut st.vs, "field, in a circle"))
+    if st.gofield_writes.contains(key.clone()) { return st.gofield_writes.get_cloned(key) ?? [] }
+    let out: Vec<(u32, u32, u32, u32, u32, u32)> = []
+    for fid in ix.go_dirs.get_cloned(folder.clone()) ?? [] {
+        need(mut ld, ix, fid)
+        let nf = at(mut ld, ix, fid).fns.len()
+        for fi in 1..nf {
+            need(mut ld, ix, fid)
+            let fnnode = at(mut ld, ix, fid).fns[fi].node
+            if go_owner(ix, mut ld, fid, fnnode) != typ { continue }
+            need(mut ld, ix, fid)
+            let recv = at(mut ld, ix, fid).fns[fi].recv.clone()
+            if recv == "" { continue }
+            let na = at(mut ld, ix, fid).assigns.len()
+            for ai in 0..na {
+                need(mut ld, ix, fid)
+                let a = at(mut ld, ix, fid).assigns[ai].clone()
+                if a.0 != recv || a.1 != name || a.3 != fi.to_u32() { continue }
+                need(mut ld, ix, fid)
+                let ln = at(mut ld, ix, fid).tree.nodes[a.2.to_u64()].line
+                out.push((fid, fi.to_u32(), a.2, a.3, ln, a.2))
+            }
+        }
+    }
+    st.gofield_writes.insert(key, out.clone())
+    out
+}
+
+fn go_write_before(ix: Index, w: (u32, u32, u32, u32, u32, u32), upath: str, uline: u32, uuse: u32) -> bool {
+    let wpath = ix.files[w.0.to_u64()].path.clone()
+    let c = wpath.cmp(upath.clone())
+    if c is .Less { return true }
+    if c is .Greater { return false }
+    if w.4 != uline { return w.4 < uline }
+    w.5 < uuse
+}
+
+fn go_write_after(ix: Index, w: (u32, u32, u32, u32, u32, u32), best: (u32, u32, u32, u32, u32, u32)) -> bool {
+    let wp = ix.files[w.0.to_u64()].path.clone()
+    let bp = ix.files[best.0.to_u64()].path.clone()
+    let c = wp.cmp(bp)
+    if c is .Less { return false }
+    if c is .Greater { return true }
+    if w.4 != best.4 { return w.4 > best.4 }
+    w.5 > best.5
+}
+
+fn go_field_at(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    folder: str, typ: str, name: str, fsi: u32, fi: u32, use: u32, d: u32) -> u32
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let writes = go_field_writes(mut st, ix, mut ld, folder.clone(), typ.clone(), name.clone())
+    if writes.len() == 0 { return NO_KID }
+    let upath = ix.files[fsi.to_u64()].path.clone()
+    need(mut ld, ix, fsi)
+    let uline = if use == NO_KID { 0 } else { at(mut ld, ix, fsi).tree.nodes[use.to_u64()].line }
+    let pick: Option<(u32, u32, u32, u32, u32, u32)> = .None
+    for w in writes {
+        if go_write_before(ix, w, upath.clone(), uline, use) {
+            match pick {
+                .Some(b) => if go_write_after(ix, w, b) { pick = .Some(w) },
+                .None => pick = .Some(w),
+            }
+        }
+    }
+    if pick is .None {
+        for w in writes {
+            match pick {
+                .Some(b) => if go_write_after(ix, w, b) { pick = .Some(w) },
+                .None => pick = .Some(w),
+            }
+        }
+    }
+    let .Some(w) = pick else { return NO_KID }
+    need(mut ld, ix, w.0)
+    ev(mut st, ix, mut ld, tails, w.2, w.0, w.3, d + 1)
+}
+
+fn go_field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    folder: str, typ: str, name: str, fsi: u32, fi: u32, use: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if name != "" { let _ = ld.called.insert(name.clone()) }
+    let bkey = (folder.clone(), typ.clone(), name.clone())
+    if st.gofield_busy.contains(bkey.clone()) { return u(mut st.vs, "field, in a circle") }
+    st.gofield_busy.insert(bkey.clone(), true)
+    let written = go_field_at(mut st, ix, mut ld, tails, folder.clone(), typ.clone(), name.clone(), fsi, fi, use, d)
+    if written != NO_KID {
+        let _ = st.gofield_busy.remove(bkey)
+        return written
+    }
     let tname = grafel.text.after_last(typ.clone(), '.')
     let _ = ld.typed.insert(tname.clone())
     let tid = match ix.name_at.get_view(tname.clone()) { .Some(v) => v + 0, .None => NONE };
@@ -190,7 +345,7 @@ fn go_field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
         }
     }
     let r = if vals.len() > 0 { alt(mut st.vs, vals.view_of()) } else { u(mut st.vs, "a field nobody sets") }
-    st.gofields.insert(key, r)
+    let _ = st.gofield_busy.remove(bkey)
     r
 }
 

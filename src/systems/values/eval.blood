@@ -4,7 +4,8 @@ pub struct Eval {
     pub vs: Values,
     pub busy: Map<(u32, u32, str), bool>,
     pub busy_ret: Map<(u32, u32), bool>,
-    pub gofields: Map<(str, str, str), u32>,
+    pub gofield_busy: Map<(str, str, str), bool>,
+    pub gofield_writes: Map<(str, str, str), Vec<(u32, u32, u32, u32, u32, u32)>>,
     pub go_importers: Map<str, Vec<(u32, str)>>,
     pub go_importers_done: bool,
     pub assigns_at: Map<(u32, str), Vec<(str, u32, u32)>>,
@@ -28,7 +29,7 @@ pub struct Eval {
 pub fn new_eval() -> Eval needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let hr = load_http_quiet("rules/needs/http.json")
     let clients = hr.clients.clone()
-    Eval { vs: new(), busy: [], busy_ret: [], gofields: [], go_importers: [], go_importers_done: false,
+    Eval { vs: new(), busy: [], busy_ret: [], gofield_busy: [], gofield_writes: [], go_importers: [], go_importers_done: false,
         assigns_at: [], assign_seen: [], pkgcache: [], pkg_busy: [], java_cls: [], evcache: [], callee_cache: [], lookup_cache: [], argcache: [], unsafe_n: 0, cycle_n: 0,
         qr: load_queues_quiet("rules/needs/queues.json"), qnear: [], field_busy: [], offers: no_offer_table(), clients: clients }
 }
@@ -159,7 +160,7 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
         let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
         let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
         let nm = tree_name(at(mut ld, ix, fsi).tree, n)
-        return ev_member(mut st, ix, mut ld, tails, fsi, fi, d, recv, nm)
+        return ev_member(mut st, ix, mut ld, tails, fsi, fi, d, recv, nm, n)
     }
     if k == KIND_OBJECT {
         let fields: Vec<Field> = []
@@ -328,7 +329,7 @@ fn go_typed_method_value(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32, ty0:
     .None
 }
 pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, fi: u32, d: u32, recv: u32, name: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    fsi: u32, fi: u32, d: u32, recv: u32, name: str, use: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
     if name != "" { let _ = ld.called.insert(name.clone()) }
     if recv != NO_KID && env_is_meta_env_node(at(mut ld, ix, fsi).tree, recv) {
@@ -365,7 +366,7 @@ pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
     if kv == K_GORECV {
         let folder = text_at(st.vs, val_a(st.vs, v))
         let typ = text_at(st.vs, val_b(st.vs, v))
-        return go_field(mut st, ix, mut ld, tails, folder, typ, name, d + 1)
+        return go_field(mut st, ix, mut ld, tails, folder, typ, name, fsi, fi, use, d + 1)
     }
     if kv == K_MOD {
         let target = val_a(st.vs, v)
