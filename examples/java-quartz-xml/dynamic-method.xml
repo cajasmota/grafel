@@ -1,0 +1,17 @@
+<job-scheduling-data>
+  <schedule>
+    <job>
+      <name>dynamic-method</name>
+      <job-class>com.example.jobs.CleanupJob</job-class>
+      <job-data-map>
+        <entry><key>method</key><value>${job.method}</value></entry>
+      </job-data-map>
+    </job>
+    <trigger>
+      <cron>
+        <job-name>dynamic-method</job-name>
+        <cron-expression>0 0 9 * * *</cron-expression>
+      </cron>
+    </trigger>
+  </schedule>
+</job-scheduling-data>

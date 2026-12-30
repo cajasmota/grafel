@@ -1,0 +1,17 @@
+<job-scheduling-data>
+  <schedule>
+    <job>
+      <name>explicit-execute</name>
+      <job-class>com.example.jobs.CleanupJob</job-class>
+      <job-data-map>
+        <entry><key>method</key><value>execute</value></entry>
+      </job-data-map>
+    </job>
+    <trigger>
+      <cron>
+        <job-name>explicit-execute</job-name>
+        <cron-expression>0 0 4 * * *</cron-expression>
+      </cron>
+    </trigger>
+  </schedule>
+</job-scheduling-data>

@@ -4,6 +4,9 @@
     <job>
       <name>cleanup</name>
       <job-class>com.example.jobs.CleanupJob</job-class>
+      <job-data-map>
+        <entry><key>method</key><value>run</value></entry>
+      </job-data-map>
     </job>
     <trigger>
       <cron>

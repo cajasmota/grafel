@@ -8,4 +8,10 @@ public class CleanupJob implements Job {
     @Override
     public void execute(JobExecutionContext context) throws JobExecutionException {
     }
+
+    public void run() {
+    }
+
+    public void run(String tag) {
+    }
 }

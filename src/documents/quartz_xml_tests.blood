@@ -54,6 +54,12 @@ test "placeholder cron, class and property make no guessed job fact" {
     assert jobs[0].cron == "0 0 3 * * *"
     assert jobs[0].interval == "" && jobs[0].properties.len() == 0
 
+    let method_placeholder = "<quartz><job><name>x</name><job-class>com.example.jobs.CleanupJob</job-class><job-data-map><entry><key>method</key><value>$${job.method}</value></entry></job-data-map></job><trigger><cron><job-name>x</job-name><cron-expression>0 0 3 * * *</cron-expression></cron></trigger></quartz>"
+    let dynamic: Vec<QuartzXmlJob> = parse_quartz_xml(std.bytes.of_str(method_placeholder))
+    assert dynamic.len() == 1
+    assert dynamic[0].properties.len() == 1
+    assert dynamic[0].properties[0].0 == "method" && dynamic[0].properties[0].1 == "$${job.method}"
+
     let hash_placeholder = "<quartz><job><name>x</name><job-class>com.example.jobs.CleanupJob</job-class></job><trigger><cron><job-name>x</job-name><cron-expression>#{job.when}</cron-expression></cron></trigger></quartz>"
     assert parse_quartz_xml(std.bytes.of_str(hash_placeholder)).len() == 0
 

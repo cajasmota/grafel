@@ -1,0 +1,13 @@
+$ impact CleanupJob.run
+CleanupJob.run  com/example/jobs/CleanupJob.java:12
+nothing in this repository uses it (static graph only: hooks, routes, reflection and string dispatch are not links; use grep or Read to verify)
+CleanupJob.run  com/example/jobs/CleanupJob.java:15
+nothing in this repository uses it (static graph only: hooks, routes, reflection and string dispatch are not links; use grep or Read to verify)
+$ impact PollJob.execute
+PollJob.execute  com/example/jobs/PollJob.java:8
+  triggered by schedule 30000  interval.xml:0
+  triggered by schedule 0 0 3 * * *  jobs2.xml:0
+reached from: 0 endpoints, 0 queues, 2 schedules; 0 files; 0 tests
+$ find "0 0 7 * * *"
+1 entity named 0 0 7 * * *
+0 0 7 * * *  schedule  unknown.xml:0

@@ -1,27 +1,105 @@
 /// Schedule nodes and job class facts for literal Quartz XML jobs of the run.
 namespace grafel.resolve.jlean
 
-priv fn quartz_schedule_emit(mut t: Texts, mut w: LW, name: str, job_class: str, file: u32) {
+priv fn quartz_schedule_emit(mut t: Texts, mut w: LW, name: str, job_class: str, file: u32) -> u32 {
     let name_id = lw_str(mut t, mut w, name)
-    let _ = lw_node(mut w, 12, 0, NONE, file, name_id, NONE, 0, 0)
+    let node = lw_node(mut w, 12, 0, NONE, file, name_id, NONE, 0, 0)
     let k = lw_str(mut t, mut w, "job-class")
     let v = lw_str(mut t, mut w, job_class)
     w.buf.push_byte('P')
     w.buf.push_byte(0)
     grafel.wire.put_uvarint(mut w.buf, k.to_u64())
     grafel.wire.put_uvarint(mut w.buf, v.to_u64())
+    node
 }
 
-priv fn quartz_schedules(mut t: Texts, mut w: LW, jobs: [QuartzXmlFact], qfiles: Map<str, u32>) {
-    let seen: Map<(str, str), bool> = []
+priv fn quartz_link_emit(mut t: Texts, mut w: LW, from: u32, to: u32, line: u32) fails { grafel.emit.BadEmit } {
+    let rid = lw_rule(mut t, mut w, "quartz-xml-job")?
+    w.buf.push_byte('L')
+    grafel.wire.put_uvarint(mut w.buf, from.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, 18)
+    grafel.wire.put_uvarint(mut w.buf, 16 + rid.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, to.to_u64() * 2)
+    grafel.wire.put_uvarint(mut w.buf, line.to_u64())
+}
+
+/// The project type with exactly this qualified name, or NONE when absent or ambiguous.
+priv fn quartz_type(r: R, fq: str) -> u32 {
+    let ids = fq_ids(r, fq)
+    if ids.len() == 1 { ids[0] } else { NONE }
+}
+
+/// The method of the type with this name, or its nearest project superclass's, or no pair.
+priv fn quartz_method_of(r: R, t: u32, name: str, depth: u32) -> Option<(u32, u32)> {
+    if t == NONE || t == grafel.types.NONE || depth > 32 || name == "" { return .None }
+    let count: u64 = 0
+    let one: u32 = NONE
+    for m in 0..m_count(r, t.to_u64()) {
+        if get(r.texts, m_row(r, t.to_u64(), m).name) != name { continue }
+        count += 1
+        one = m.to_u32()
+    }
+    if count == 1 { return .Some((t, one)) }
+    if count > 1 {
+        // Two methods of this name are ambiguous: NONE as the type stops the default from trying another name.
+        if name != "execute" { return .Some((NONE, 0)) }
+        let pick = NONE
+        let n: u64 = 0
+        for m in 0..m_count(r, t.to_u64()) {
+            let row = m_row(r, t.to_u64(), m)
+            if get(r.texts, row.name) != name || param_type_name(r, t, m.to_u32(), 0) != "JobExecutionContext" { continue }
+            n += 1
+            pick = m.to_u32()
+        }
+        if n == 1 { return .Some((t, pick)) }
+        return .Some((NONE, 0))
+    }
+    let up = superclass_of(r, t)
+    if up == grafel.types.NONE { return .None }
+    quartz_method_of(r, up, name, depth + 1)
+}
+
+priv fn quartz_method_name(job: QuartzXmlFact) -> Option<str> {
+    for p in job.properties {
+        if p.0 == "method" || p.0 == "job-method" { return .Some(p.1.clone()) }
+    }
+    .None
+}
+
+priv fn quartz_target(r: R, plan: LPlan, job: QuartzXmlFact) -> u32 {
+    let t = quartz_type(r, job.job_class.clone())
+    if t == NONE { return NONE }
+    let found: Option<(u32, u32)> = match quartz_method_name(job) {
+        .Some(literal) => if literal == "" { .Some((NONE, 0)) } else { quartz_method_of(r, t, literal, 0) },
+        .None => match quartz_method_of(r, t, "execute", 0) {
+            .Some(v) => .Some(v),
+            .None => quartz_method_of(r, t, "run", 0),
+        },
+    }
+    let .Some(hit) = found else { return NONE }
+    let ti = hit.0.to_u64()
+    if ti >= plan.method.len() || hit.1.to_u64() >= plan.method[ti].len() { return NONE }
+    plan.method[ti][hit.1.to_u64()]
+}
+
+priv fn quartz_schedules(mut r: R, mut w: LW, plan: LPlan, jobs: [QuartzXmlFact], qfiles: Map<str, u32>) fails { grafel.emit.BadEmit } {
+    let seen: Map<(str, str), u32> = []
     for job in jobs {
         let file = qfiles.get_cloned(job.path.clone()) ?? NONE
+        let target = quartz_target(r, plan, job)
         for name in [job.cron.clone(), job.interval.clone()] {
             if name == "" { continue }
             let key = (name.clone(), job.job_class.clone())
-            if !seen.contains(key.clone()) {
-                seen.insert(key, true)
-                quartz_schedule_emit(mut t, mut w, name, job.job_class.clone(), file)
+            let from = match seen.get_cloned(key.clone()) {
+                .Some(n) => n,
+                .None => {
+                    let n = quartz_schedule_emit(mut r.texts, mut w, name.clone(), job.job_class.clone(), file)
+                    seen.insert(key, n)
+                    n
+                },
+            }
+            if target != NONE && from != NONE {
+                quartz_link_emit(mut r.texts, mut w, from, target, 0)?
             }
         }
     }

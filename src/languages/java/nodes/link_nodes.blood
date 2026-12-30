@@ -197,7 +197,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         }
     }
     lw_insert_facts(mut r.texts, mut w, unk)
-    quartz_schedules(mut r.texts, mut w, jobs.view_of(), qfiles)
+    quartz_schedules(mut r, mut w, plan, jobs.view_of(), qfiles)?
     std.sys.Fs.write_all(out, w.buf.view_of())?
     for i in 0..slots.len() {
         st.calls += slots[i].st.calls

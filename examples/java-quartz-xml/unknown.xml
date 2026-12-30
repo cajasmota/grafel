@@ -1,0 +1,14 @@
+<job-scheduling-data>
+  <schedule>
+    <job>
+      <name>unknown</name>
+      <job-class>com.example.jobs.UnknownJob</job-class>
+    </job>
+    <trigger>
+      <cron>
+        <job-name>unknown</job-name>
+        <cron-expression>0 0 7 * * *</cron-expression>
+      </cron>
+    </trigger>
+  </schedule>
+</job-scheduling-data>

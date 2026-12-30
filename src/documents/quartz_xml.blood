@@ -161,7 +161,9 @@ priv fn qx_job(t: grafel.documents.Tree, node: u32) -> Option<QxJob> {
             if grafel.documents.child_key(t, c) != "entry" { continue }
             let key = qx_text(t, c, "key")
             let value = qx_text(t, c, "value")
-            if key == "" || qx_dynamic(key) || qx_dynamic(value) { continue }
+            if key == "" || qx_dynamic(key) { continue }
+            // A dynamic method entry stays as a marker so the linker does not take the default handler.
+            if qx_dynamic(value) && key != "method" && key != "job-method" { continue }
             props.push((key.clone(), value.clone()))
             if key == "cron" && prop_cron == "" { prop_cron = value.clone() }
             if key == "interval" && prop_interval == "" { prop_interval = value.clone() }

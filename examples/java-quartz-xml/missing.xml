@@ -1,0 +1,17 @@
+<job-scheduling-data>
+  <schedule>
+    <job>
+      <name>missing</name>
+      <job-class>com.example.jobs.CleanupJob</job-class>
+      <job-data-map>
+        <entry><key>method</key><value>missing</value></entry>
+      </job-data-map>
+    </job>
+    <trigger>
+      <cron>
+        <job-name>missing</job-name>
+        <cron-expression>0 0 8 * * *</cron-expression>
+      </cron>
+    </trigger>
+  </schedule>
+</job-scheduling-data>
