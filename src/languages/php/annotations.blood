@@ -163,9 +163,100 @@ pub fn annotation_const(e: [u8], is_enum: bool, take: str) -> Option<Vec<str>> {
     .None
 }
 
+priv fn skip_block_comment(src: [u8], at: u64, end: u64) -> u64 {
+    let i = at + 2
+    while i + 1 < end {
+        if src[i] == '*' && src[i + 1] == '/' { return i + 2 }
+        i += 1
+    }
+    end
+}
+
+/// Visibility and whether a docblock directly before a method carries `@test`.
+priv fn method_prefix(t: bloody.treesitter.Tree, src: [u8], decl: u32) -> Option<(str, bool)> {
+    let start = t.start(decl).to_u64()
+    let end = t.end(decl).to_u64()
+    let vis = "public"
+    let i = start
+    let found = false
+    while i < end {
+        let c = src[i]
+        if c == '"' || c == '\'' { i = skip_string(src, i, end); continue }
+        if c == '/' && i + 1 < end && src[i + 1] == '/' {
+            while i < end && src[i] != 10 { i += 1 }
+            continue
+        }
+        if c == '/' && i + 1 < end && src[i + 1] == '*' { i = skip_block_comment(src, i, end); continue }
+        if c == '#' {
+            if i + 1 < end && src[i + 1] == '[' {
+                let depth: u32 = 0
+                i += 2
+                while i < end {
+                    if src[i] == '"' || src[i] == '\'' { i = skip_string(src, i, end); continue }
+                    if src[i] == '/' && i + 1 < end && src[i + 1] == '/' {
+                        while i < end && src[i] != 10 { i += 1 }
+                        continue
+                    }
+                    if src[i] == '/' && i + 1 < end && src[i + 1] == '*' { i = skip_block_comment(src, i, end); continue }
+                    if src[i] == '[' { depth += 1 }
+                    else if src[i] == ']' {
+                        if depth == 0 { i += 1; break }
+                        depth -= 1
+                    }
+                    i += 1
+                }
+                continue
+            }
+            while i < end && src[i] != 10 { i += 1 }
+            continue
+        }
+        if c == '{' || c == ';' { break }
+        if is_name_byte(c) && !(c >= '0' && c <= '9') {
+            let j = i + 1
+            while j < end && is_name_byte(src[j]) { j += 1 }
+            if grafel.extract.common.bytes_eq(src[i..j], b"function") {
+                found = true
+                break
+            }
+            if grafel.extract.common.bytes_eq(src[i..j], b"private") { vis = "private" }
+            else if grafel.extract.common.bytes_eq(src[i..j], b"protected") { vis = "protected" }
+            else if grafel.extract.common.bytes_eq(src[i..j], b"public") { vis = "public" }
+            i = j
+            continue
+        }
+        i += 1
+    }
+    if !found { return .None }
+    let at_test = match docblock_before(src, t.start(decl)) {
+        .Some((ds, de)) => {
+            let has = false
+            let k = ds
+            while k < de {
+                if src[k] == '@' && (k == ds || is_ws(src[k - 1]) || src[k - 1] == '*' || src[k - 1] == '/')
+                    && k + 5 <= de && grafel.extract.common.bytes_eq(src[k + 1..k + 5], b"test")
+                    && (k + 5 == de || !is_name_byte(src[k + 5])) {
+                    has = true
+                    break
+                }
+                k += 1
+            }
+            has
+        },
+        .None => false,
+    }
+    .Some((vis, at_test))
+}
+
 /// Docblock annotations on a declaration, as `D` rows with the declaration's span and the annotation's line.
 pub fn emit_doc_annotations(t: bloody.treesitter.Tree, src: [u8], decl: u32, mut out: Vec<grafel.wire.Row>) {
     emit_doc_annotations_span(t, src, decl, t.start(decl), t.end(decl), mut out)
+    match method_prefix(t, src, decl) {
+        .Some((vis, at_test)) => out.push(grafel.wire.Row {
+            k: 'E', s: t.start(decl), e: t.end(decl), l: t.line(decl), el: t.end_line(decl),
+            a: std.bytes.of_str(vis), b: if at_test { b"test".to_vec() } else { [] }, c: [],
+        }),
+        .None => {},
+    }
 }
 
 /// Docblock annotations on a declaration, with the given span for the rows.
