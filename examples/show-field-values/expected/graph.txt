@@ -1,0 +1,35 @@
+Settings -CALLS-> Settings.buildPattern  :6
+Settings.cs -IMPORTS-> outside ext:System.ComponentModel.DataAnnotations  :1
+field CsSettings.PLAIN: string  :7
+field CsSettings.PREFIX: string  :4
+field CsSettings.RAW: string  :6
+field PhpSettings.PREFIX: -  :3
+field PySettings.PLAIN: -  :1
+field PySettings.PREFIX: -  :1
+field PySettings.RAW: -  :1
+field Settings.ALIAS: String  :1
+field Settings.ANNOTATED: String  :1
+field Settings.CONCAT: String  :1
+field Settings.ENABLED: boolean  :1
+field Settings.LIMIT: int  :1
+field Settings.MULTI: String  :1
+field Settings.NONE: String  :1
+field Settings.NO_VALUE: String  :1
+field Settings.PATTERN: String  :1
+field Settings.PREFIX: String  :1
+field Settings.SEP: char  :1
+field TsSettings.PLAIN: -  :1
+field TsSettings.PREFIX: -  :1
+field TsSettings.TEMPLATE: -  :1
+file Settings.cs  -:0
+file Settings.java  -:0
+file Settings.php  -:0
+file Settings.py  -:0
+file Settings.ts  -:0
+function Settings.buildPattern  Settings.java:20
+function Settings.getFake  Settings.java:16
+type CsSettings  Settings.cs:3
+type PhpSettings  Settings.php:2
+type PySettings  Settings.py:1
+type Settings  Settings.java:1
+type TsSettings  Settings.ts:1

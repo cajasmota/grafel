@@ -1,0 +1,62 @@
+$ show Settings
+Settings  Settings.java:1
+fields:
+  PREFIX: String  Settings.java:2  = "shop-"
+  ANNOTATED: String  Settings.java:3  = "annotated"
+  LIMIT: int  Settings.java:5  = 20
+  PATTERN: String  Settings.java:6
+  ENABLED: boolean  Settings.java:7  = true
+  SEP: char  Settings.java:8  = ';'
+  MULTI: String  Settings.java:9
+  NONE: String  Settings.java:11
+  CONCAT: String  Settings.java:12
+  ALIAS: String  Settings.java:13
+  NO_VALUE: String  Settings.java:14
+functions:
+Settings.getFake  Settings.java:16
+16      public static String getFake() {
+... 3 of 4 lines not shown; read Settings.java:17-19 (sampled body)
+Settings.buildPattern  Settings.java:20
+20      static String buildPattern() { return "x"; }
+$ show Settings.PREFIX
+Settings.PREFIX  Settings.java:1
+1  class Settings {
+2      public static final String PREFIX = "shop-";
+$ show TsSettings
+TsSettings  Settings.ts:1
+fields:
+  PREFIX: -  Settings.ts:2  = 'shop-'
+  TEMPLATE: -  Settings.ts:3  = `shop-`
+  PLAIN: -  Settings.ts:4  = "plain"
+functions:
+  none
+$ show CsSettings
+CsSettings  Settings.cs:3
+fields:
+  PREFIX: string  Settings.cs:4  = "shop-"
+  RAW: string  Settings.cs:6  = @"shop-"
+  PLAIN: string  Settings.cs:7  = "plain"
+functions:
+  none
+$ show PySettings
+PySettings  Settings.py:1
+fields:
+  PREFIX: -  Settings.py:2  = 'shop-'
+  RAW: -  Settings.py:3  = r"shop-"
+  PLAIN: -  Settings.py:4  = "plain"
+functions:
+  none
+$ show PhpSettings
+PhpSettings  Settings.php:2
+fields:
+  PREFIX: -  Settings.php:3  = 'shop-'
+functions:
+  none
+$ show Settings.getFake
+Settings.getFake  Settings.java:16
+called by none
+16      public static String getFake() {
+17          String lookalike = "STRING_FAKE = \"fake\"";
+18          return lookalike;
+19      }
+uses: none

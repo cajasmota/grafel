@@ -11,8 +11,8 @@ Config.DESTINATION_X  Config.php:14
 $ show Config
 Config  Config.php:12
 fields:
-  DESTINATION_X: -  Config.php:14
-  name: string  Config.php:15
+  DESTINATION_X: -  Config.php:14  = 'giving'
+  name: string  Config.php:15  = 'shop'
 functions:
   none
 $ show broken_entry

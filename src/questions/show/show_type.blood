@@ -108,22 +108,240 @@ priv fn show_field_end(dir: str, db: bloody.sqlite.Db, rel: str, name: str, line
     line
 }
 
-/// The line of a field from the facts under its owner's span, not in an inner type, else the field row of graph.db when it carries one.
-priv fn show_owner_field_line(frows: Vec<(str, u32, u32)>, owner_line: u32, owner_len: u32, name: str, rec: u32, nested: [(u32, u32)]) -> u32 {
+/// The line and end line of a field from the facts under its owner's span, not in an inner type, else the field row of
+/// graph.db when it carries one; a row without facts has no known end line.
+priv fn show_owner_field_span(frows: [(str, u32, u32)], owner_line: u32, owner_len: u32, name: str, rec: u32, nested: [(u32, u32)]) -> (u32, u32) {
     let end = if owner_len > 0 { owner_line + owner_len - 1 } else { owner_line }
-    let any: u32 = 0
+    let any_line: u32 = 0
+    let any_end: u32 = 0
     for f in frows {
         if f.0 != name || f.1 < owner_line || f.1 > end { continue }
-        if any == 0 { any = f.1 }
+        if any_line == 0 { any_line = f.1; any_end = f.2 }
         let inner = false
         for sp in nested {
             if f.1 >= sp.0 && f.1 <= sp.1 { inner = true }
         }
-        if !inner { return f.1 }
+        if !inner { return (f.1, f.2) }
     }
-    if any > 0 { return any }
-    if rec > 0 && rec != owner_line { return rec }
+    if any_line > 0 { return (any_line, any_end) }
+    if rec > 0 && rec != owner_line { return (rec, 0) }
+    (0, 0)
+}
+
+priv fn show_lit_space(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+/// The index after the quoted text that starts at `at`, or 0 when it does not close on this line.
+priv fn show_lit_close(b: [u8], at: u64, quote: u8) -> u64 {
+    let i = at + 1
+    while i < b.len() {
+        if b[i] == '\\' && i + 1 < b.len() { i += 2; continue }
+        if b[i] == quote { return i + 1 }
+        i += 1
+    }
     0
+}
+
+/// The index after a quote-doubled text that starts at `at`, or 0 when it does not close on this line.
+priv fn show_lit_close_doubled(b: [u8], at: u64, quote: u8) -> u64 {
+    let i = at + 1
+    while i < b.len() {
+        if b[i] == quote {
+            if i + 1 < b.len() && b[i + 1] == quote { i += 2; continue }
+            return i + 1
+        }
+        i += 1
+    }
+    0
+}
+
+priv fn show_lit_prefix(c: u8) -> bool {
+    c == 'r' || c == 'R' || c == 'b' || c == 'B' || c == 'f' || c == 'F' || c == 'u' || c == 'U'
+}
+
+priv fn show_lit_named(b: [u8], s: u64, e: u64, name: str) -> bool {
+    if e < s || e - s != name.len() { return false }
+    for i in 0..name.len() {
+        if b[s + i] != name.byte(i) { return false }
+    }
+    true
+}
+
+priv fn show_lit_char(b: [u8], s: u64, e: u64) -> bool {
+    if e < s + 3 || b[s] != '\'' || b[e - 1] != '\'' { return false }
+    let at = s + 1
+    let items: u32 = 0
+    while at < e - 1 {
+        if b[at] == '\\' {
+            if at + 1 >= e - 1 { return false }
+            if b[at + 1] == 'u' {
+                if at + 6 > e - 1 { return false }
+                for k in 0..4 {
+                    let h = b[at + 2 + k]
+                    let hex = (h >= '0' && h <= '9') || (h >= 'a' && h <= 'f') || (h >= 'A' && h <= 'F')
+                    if !hex { return false }
+                }
+                at += 6
+            } else { at += 2 }
+        } else { at += 1 }
+        items += 1
+    }
+    items >= 1
+}
+
+priv fn show_lit_int(b: [u8], s: u64, e: u64) -> bool {
+    if e <= s { return false }
+    let at = s
+    let digits: u64 = 0
+    if at + 1 < e && b[at] == '0' && (b[at + 1] == 'x' || b[at + 1] == 'X' || b[at + 1] == 'b' || b[at + 1] == 'B') {
+        let bin = b[at + 1] == 'b' || b[at + 1] == 'B'
+        at += 2
+        while at < e {
+            let c = b[at]
+            let ok = if bin { c == '0' || c == '1' } else { (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') }
+            if ok { digits += 1; at += 1; continue }
+            if c == '_' { at += 1; continue }
+            break
+        }
+        if digits > 0 && at < e && (b[at] == 'l' || b[at] == 'L') { at += 1 }
+        return digits > 0 && at == e
+    }
+    while at < e {
+        let c = b[at]
+        if c >= '0' && c <= '9' { digits += 1; at += 1; continue }
+        if c == '_' { at += 1; continue }
+        break
+    }
+    if digits > 0 && at < e && (b[at] == 'l' || b[at] == 'L') { at += 1 }
+    digits > 0 && at == e
+}
+
+priv fn show_lit_one(b: [u8], s: u64, e: u64) -> bool {
+    if e <= s { return false }
+    let first = b[s]
+    if first == '"' {
+        if e >= s + 6 && b[s + 1] == '"' && b[s + 2] == '"' {
+            let at = e
+            let close: u32 = 0
+            while at > s && b[at - 1] == '"' && close < 3 { at -= 1; close += 1 }
+            return close >= 3 && at >= s + 3
+        }
+        let at = s + 1
+        while at < e {
+            if b[at] == '\\' && at + 1 < e { at += 2; continue }
+            if b[at] == '"' { return at + 1 == e }
+            at += 1
+        }
+        return false
+    }
+    if first == '\'' { return show_lit_char(b, s, e) }
+    if first == '`' { return show_lit_close(b, s, '`') == e }
+    if first == '@' {
+        return s + 1 < e && b[s + 1] == '"' && show_lit_close_doubled(b, s + 1, '"') == e
+    }
+    if show_lit_prefix(first) {
+        let at = s + 1
+        if at < e && show_lit_prefix(b[at]) { at += 1 }
+        if at < e && b[at] == '"' { return show_lit_close(b, at, '"') == e }
+        if at < e && b[at] == '\'' { return show_lit_close(b, at, '\'') == e && at + 2 < e }
+    }
+    if show_lit_named(b, s, e, "true") || show_lit_named(b, s, e, "false") || show_lit_named(b, s, e, "True") || show_lit_named(b, s, e, "False") { return true }
+    show_lit_int(b, s, e)
+}
+
+/// The written literal initializer of field `name` on one declaration line, else "".
+priv fn show_field_literal(line: str, name: str) -> str {
+    let b = std.bytes.of_str(line)
+    let n = b.len()
+    let at: u64 = 0
+    let after_name: u64 = 0
+    while at < n {
+        let c = b[at]
+        if c == '/' && at + 1 < n && b[at + 1] == '/' { return "" }
+        if c == '#' { return "" }
+        if c == '/' && at + 1 < n && b[at + 1] == '*' {
+            at += 2
+            let closed = false
+            while at + 1 < n {
+                if b[at] == '*' && b[at + 1] == '/' { at += 2; closed = true; break }
+                at += 1
+            }
+            if !closed { return "" }
+            continue
+        }
+        if c == '"' || c == '\'' || c == '`' {
+            let after = show_lit_close(b, at, c)
+            if after == 0 { return "" }
+            at = after
+            continue
+        }
+        if show_word_byte(c) {
+            let start = at
+            while at < n && show_word_byte(b[at]) { at += 1 }
+            if show_lit_named(b, start, at, name) { after_name = at; break }
+            continue
+        }
+        at += 1
+    }
+    if after_name == 0 { return "" }
+    at = after_name
+    let depth: u32 = 0
+    let expr: u64 = 0
+    while at < n {
+        let c = b[at]
+        if c == '/' && at + 1 < n && b[at + 1] == '/' { return "" }
+        if c == '#' { return "" }
+        if c == '/' && at + 1 < n && b[at + 1] == '*' {
+            at += 2
+            let closed = false
+            while at + 1 < n {
+                if b[at] == '*' && b[at + 1] == '/' { at += 2; closed = true; break }
+                at += 1
+            }
+            if !closed { return "" }
+            continue
+        }
+        if c == '"' || c == '\'' || c == '`' {
+            let after = show_lit_close(b, at, c)
+            if after == 0 { return "" }
+            at = after
+            continue
+        }
+        if c == '{' { depth += 1; at += 1; continue }
+        if c == '}' { if depth > 0 { depth -= 1 }; at += 1; continue }
+        if depth == 0 && (c == ';' || c == ',') { return "" }
+        if c == '=' {
+            let next = if at + 1 < n { b[at + 1] } else { 0 }
+            let prev = if at > 0 { b[at - 1] } else { 0 }
+            let plain = next != '=' && next != '>' && prev != '=' && prev != '!' && prev != '<' && prev != '>' &&
+                prev != '+' && prev != '-' && prev != '*' && prev != '/' && prev != '%' && prev != '&' && prev != '|' && prev != '^'
+            if plain { expr = at + 1; break }
+        }
+        at += 1
+    }
+    if expr == 0 { return "" }
+    let start = expr
+    while start < n && show_lit_space(b[start]) { start += 1 }
+    let end = start
+    while end < n {
+        let c = b[end]
+        if c == '/' && end + 1 < n && b[end + 1] == '/' { break }
+        if c == '#' { break }
+        if c == '/' && end + 1 < n && b[end + 1] == '*' { break }
+        if c == ';' || c == ',' { break }
+        if c == '"' || c == '\'' || c == '`' {
+            let after = show_lit_close(b, end, c)
+            if after == 0 { return "" }
+            end = after
+            continue
+        }
+        end += 1
+    }
+    while end > start && show_lit_space(b[end - 1]) { end -= 1 }
+    if end <= start { return "" }
+    if !show_lit_one(b, start, end) { return "" }
+    std.text.from_utf8_slice(b[start..end]) ?? ""
 }
 
 priv fn show_child_types(db: bloody.sqlite.Db, owner: i64) -> Vec<(u32, u32)>
@@ -179,6 +397,15 @@ fn show_type(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
         let olen = show_len(db, e.id)?
         let frows = if e.file != "" { show_fact_fields(c.dir.clone(), show_file_lang(db, e.file.clone())?, e.file.clone()) } else { [] }
         let nested = show_child_types(db, e.id)?
+        let field_lines: Vec<str> = []
+        let field_lines_ok = false
+        if e.file != "" {
+            let src = show_get_source(mut c, e.file.clone())
+            if src.state == 0 && !src.changed {
+                field_lines = src.lines.clone()
+                field_lines_ok = true
+            }
+        }
         let i: u64 = 0
         while i < fields.len() {
             let after = fields.len() - i - 1
@@ -188,12 +415,22 @@ fn show_type(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
                 return
             }
             let f = fields[i].clone()
-            let line = if e.file != "" { show_owner_field_line(frows.clone(), e.line, olen, f.0.clone(), f.2, nested.view_of()) } else { 0 }
+            let span: (u32, u32) = if e.file != "" { show_owner_field_span(frows.view_of(), e.line, olen, f.0.clone(), f.2, nested.view_of()) } else { (0, 0) }
+            let line = span.0
+            let end_line = span.1
             let t = if f.1 == "" { "-".clone() } else { f.1.clone() }
             let s = if line > 0 && e.file != "" {
                 "  ${f.0}: $t  ${e.file}:$line"
             } else {
                 "  ${f.0}: $t"
+            }
+            if line > 0 && e.file != "" && field_lines_ok && end_line >= line && end_line.to_u64() <= field_lines.len() {
+                let at = line.to_u64()
+                while at <= end_line.to_u64() {
+                    let val = show_field_literal(field_lines[at - 1].clone(), f.0.clone())
+                    if val != "" { s = "$s  = $val"; break }
+                    at += 1
+                }
             }
             let _ = show_put(mut c, s)
             i += 1
