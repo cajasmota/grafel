@@ -125,13 +125,13 @@ exists in the graph because `.vue` is not extracted.
   tag, `path/element/component/children` keys and `useNavigate`/`Link`/`NavLink`/
   `Navigate` navigation (`to`); `support/typescript/web/nextjs/routes.yaml` gives
   `next.config.`, segment transforms and app/API file routers. Both are tables
-  read by `src/link/routes.blood:read_route_tables/route_of_path`; no Vue Router
+  read by `src/link/rules/routes.blood:read_route_tables/route_of_path`; no Vue Router
   or Nuxt table exists, hence 0 route nodes.
-- Ready to reuse for Vue **as it is**: `src/documents/html.blood:read_html`
+- Ready to reuse for Vue **as it is**: `src/documents/html/html.blood:read_html`
   parses Vue template HTML unchanged (it keeps `@`, `:`, `#` and capitals).
-  `src/documents/template.blood:template_uses` already reads tags, attributes,
+  `src/documents/html/template.blood:template_uses` already reads tags, attributes,
   `{{ ... }}` calls and methods, but only treats `* ( ) [ ]` as bindings, so Vue
-  `@`/`:`/`v-` expressions need a small change. `src/link/routes.blood:route_of_path`
+  `@`/`:`/`v-` expressions need a small change. `src/link/rules/routes.blood:route_of_path`
   is generic enough for a new Nuxt/Vue file-route YAML table. The generic
   `src/systems/templates/unit.blood:tpl_write` cannot serve SFCs unchanged
   because it needs template/selector facts and `.vue` file nodes.
@@ -141,9 +141,9 @@ exists in the graph because `.vue` is not extracted.
 | # | Goal (one sentence) | Folders | Form/count (R/E/V) | Depends |
 |---|---|---|---|---|
 | P1 | Read `.vue` SFCs, split template/script/style and send script blocks to TypeScript extraction. | `src/languages/typescript/`, `src/core/languages.blood` (file routing) | F1–F3: 583 exact setup + 364 reversed + 5 plain; 22/264/701 files | — |
-| P2 | Link Vue template PascalCase/kebab tags and event handlers to components/methods. | `src/documents/template.blood`, `src/systems/templates/unit.blood`, `support/typescript/web/vue/` + `example/` | F6/F7: 40/0, 837/16, 2379/1; F8a-c: 9/231/456 | P1 |
+| P2 | Link Vue template PascalCase/kebab tags and event handlers to components/methods. | `src/documents/html/template.blood`, `src/systems/templates/unit.blood`, `support/typescript/web/vue/` + `example/` | F6/F7: 40/0, 837/16, 2379/1; F8a-c: 9/231/456 | P1 |
 | P3 | Emit and link script macros, composables and provide/inject. | `support/typescript/web/vue/rules.yaml`, `src/languages/typescript/`, `example/` | F9/F10/F11: 7/139/308, 5/25/118, 0/4/3; F12: 39/651/1114; F13: 0/2/10 and 0/1/7 | P1 |
-| P4 | Add Vue Router route arrays, lazy imports, children and navigation links. | `support/typescript/web/vue-router/` (`about.yaml`, `routes.yaml`, `example/`), `src/link/routes.blood` only if arrays need a new reader | F17–F20: 1/0/55 routes, 12/0/118 lazy, 0/0/50 children, 7/13/38 `push`; F21 tags 1/0/1 | P1 |
+| P4 | Add Vue Router route arrays, lazy imports, children and navigation links. | `support/typescript/web/vue-router/` (`about.yaml`, `routes.yaml`, `example/`), `src/link/rules/routes.blood` only if arrays need a new reader | F17–F20: 1/0/55 routes, 12/0/118 lazy, 0/0/50 children, 7/13/38 `push`; F21 tags 1/0/1 | P1 |
 | P5 | Add Pinia options/setup stores and `storeToRefs` links. | `support/typescript/web/pinia/` (`about.yaml`, `rules.yaml`, `example/`), `src/languages/typescript/state.blood` if store-state links are needed | F14: 0/0/4 options, 1/1/11 setup; F15: 6/0/3 | P1 |
 | P6 | Add Nuxt file routes, `definePageMeta`, auto-import resolution and Nuxt request helpers. | `support/typescript/web/nuxt/` (`routes.yaml`, `rules.yaml`, `example/`) | F22: 59 pages/38 meta; F25: 149/153 files; F23c/F23f: `$fetch` 4, `useAsyncData` 5 | P1, P4 |
 | P7 | Recognize axios/requestClient and generated/typed client requests. | `support/typescript/web/axios/`, `support/typescript/web/swagger-typescript-api/` or `masto/`, `rules/needs/http.json` if needed, `example/` | F23a 1/3/6, F23b 14/2 (V), F23e 21/15/74 | — (TS clients already parse) |

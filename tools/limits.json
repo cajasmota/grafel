@@ -8,14 +8,14 @@
  "src/core/packs.blood": {
   "languages named": 5
  },
- "src/facts/extract_syntax.blood": {
+ "src/facts/extract/extract_syntax.blood": {
   "tasks named": 1
  },
  "src/index/index.blood": {
   "languages named": 4,
   "tasks named": 1
  },
- "src/index/steps_parts.blood": {
+ "src/index/steps/steps_parts.blood": {
   "languages named": 1
  },
  "src/languages/typescript/link/link_infer.blood": {
@@ -69,7 +69,7 @@
  "src/systems/values/library.blood": {
   "languages named": 3
  },
- "src/systems/values/needs.blood": {
+ "src/systems/values/needs/needs.blood": {
   "long comments": 1
  },
  "src/systems/values/output.blood": {

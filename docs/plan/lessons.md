@@ -9,7 +9,7 @@ Read this first; every line comes from a mistake below or in the work before.
 3. Say in the example what must NOT be found too: a constant that looks like a function, a type that looks like a name.
 4. Addresses, tables and queues get the normal form that exists already, so that they join with other languages.
 5. The framework goes into a folder under support/. A new word for the tables is allowed only when it serves two of them.
-6. A new language must be entered in the one list of languages, `langs()` and `place_of` in src/link/part.blood: C# was missing in one of two places, and the cross step called its file damaged.
+6. A new language must be entered in the one list of languages, `langs()` and `place_of` in src/link/lean/part.blood: C# was missing in one of two places, and the cross step called its file damaged.
 7. One example that joins two languages is worth more than three of one language.
 8. Afterwards: which rules does no example reach, which example is double, how many seconds were added.
 

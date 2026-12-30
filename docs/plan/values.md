@@ -10,7 +10,7 @@ The complete behaviour is in `tools/reference/values/` (Python, tested on real f
 ## Modules: `src/systems/values/`, namespace `grafel.values`
 | File | Holds | Reference |
 |---|---|---|
-| `value.blood` | values as numbers in one arena, and what is done with them | `engine.py` up to `is_test` |
+| `value/value.blood` | values as numbers in one arena, and what is done with them | `engine.py` up to `is_test` |
 | `tree.blood` | a file's tree from its `Z` row | `trees.py` |
 | `model.blood` | functions, classes, names of one file | `model.py` |
 | `files.blood` | files, imports, exports, which file an import means, callers from graph.db | `index.py` |
@@ -18,7 +18,7 @@ The complete behaviour is in `tools/reference/values/` (Python, tested on real f
 | `call.blood` | the value of a call, arguments, parameters bound to them | `Engine.args`, `evcall`, `callee`, `binder` |
 | `library.blood` | library calls, from `rules/needs/*.json` | `tables.py`, `Engine.library` and what it calls |
 | `wrappers.blood` | made rows, callers, the work list | `Engine.emit` to the end |
-| `offers.blood` | offers made by calls, from `rules/needs/offers.json` | |
+| `needs/offers.blood` | offers made by calls, from `rules/needs/offers.json` | |
 | `run.blood` | the stage: which files start it, what it writes | `run.py` |
 
 `src/systems/calls` (the same for AWS alone, without wrappers) is replaced by it at the end of the milestone and removed.

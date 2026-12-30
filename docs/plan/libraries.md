@@ -15,8 +15,8 @@ A part qualifies when it knows nothing about grafel, solves a whole task that so
 ## Likely: something has to be separated first
 | Name | What | In the way | Checked against |
 |---|---|---|---|
-| bloody-graph | a graph in SQLite: write, change, ask, rank | our kinds of nodes and links are in it (src/store/db_graph.blood, 2,443) | the results of NetworkX on small graphs |
-| bloody-search | search by words over names and paths (BM25) | reads our tables (src/store/db_search.blood) | another BM25 on the same texts |
+| bloody-graph | a graph in SQLite: write, change, ask, rank | our kinds of nodes and links are in it (src/store/write/db_graph.blood, 2,443) | the results of NetworkX on small graphs |
+| bloody-search | search by words over names and paths (BM25) | reads our tables (src/store/search/db_search.blood) | another BM25 on the same texts |
 | bloody-openapi | addresses and operations of an OpenAPI document | writes our facts directly | the examples of the specification |
 
 ## Later, or perhaps never

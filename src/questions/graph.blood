@@ -1,7 +1,7 @@
 /// Reading a finished graph. Every surface (CLI, MCP) asks its questions here.
 namespace grafel.graph
 
-/// A graph of graph.db, held in memory: the questions read its arrays, see store/mem_graph.blood.
+/// A graph of graph.db, held in memory: the questions read its arrays, see store/read/mem_graph.blood.
 pub linear struct Graph {
     priv mem: Mem
 }
