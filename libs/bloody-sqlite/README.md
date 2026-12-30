@@ -30,7 +30,7 @@ the compiler check that everything opened is closed. The two have not been compa
 
 ## Requirements
 
-Blood `0.0.27`.
+Blood `0.0.28`.
 
 The package needs these C files, all inside the package:
 
@@ -50,7 +50,7 @@ Put this package in a folder named `bloody-sqlite` and create `workspace.blood`:
 ```blood
 Workspace {
     members: [".", "bloody-sqlite"]
-    toolchain: "0.0.27"
+    toolchain: "0.0.28"
 }
 ```
 
