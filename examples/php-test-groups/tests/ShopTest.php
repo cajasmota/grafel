@@ -17,6 +17,13 @@ class ShopTest extends TestCase {
     public function helper(): void {
         // public function testCommented(): void {}
         $lookalike = "public function testInString(): void {}";
+        $this->helperOnly();
+    }
+
+    private function helperOnly(): void {
+        $shop = new Shop();
+        $shop->check();
+        $shop->helperOnly();
     }
 
     protected function testProtected(): void {

@@ -22,6 +22,7 @@ priv struct ImpactState {
     schedules: Map<i64, bool>,
     files: Map<str, bool>,
     tests: Map<i64, str>,
+    test_walk: Map<i64, bool>,
     root: i64,
 }
 
@@ -39,7 +40,7 @@ pub struct ImpactFacts { pub endpoints: u64, pub queues: u64, pub schedules: u64
 priv fn impact_state(root: i64) -> ImpactState {
     ImpactState { rows: Map.new(), paths: Map.new(), shown: Map.new(), sorts: Map.new(), qnames: Map.new(),
         ifaces: Map.new(), endpoints: Map.new(), queues: Map.new(), schedules: Map.new(), files: Map.new(),
-        tests: Map.new(), root }
+        tests: Map.new(), test_walk: Map.new(), root }
 }
 
 priv fn impact_nz(s: bloody.sqlite.Stmt, c: u32) -> i64 needs { bloody.sqlite.DbFlat } {
@@ -197,7 +198,58 @@ priv fn impact_sort(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> str
     out
 }
 
-/// True when `id` is a function in test code: it is counted and named, not printed nor walked on.
+priv fn impact_test_entry(db: bloody.sqlite.Db, id: i64) -> bool
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select 1 from fact where subject = ?1 and key = 'test-entry' limit 1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    s.step()?
+}
+
+priv fn impact_file_has_test_entry(db: bloody.sqlite.Db, file: i64) -> bool
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if file <= 0 { return false }
+    let s = db.prepare("select 1 from node n join fact f on f.subject = n.id where n.file = ?1 and n.kind = 4 and f.key = 'test-entry' limit 1")?
+    defer s.finalize()?
+    s.bind_i64(1, file)?
+    s.step()?
+}
+
+/// Walks the callers of a hidden test helper to find the public test entries that reach it.
+priv fn impact_collect_tests(db: bloody.sqlite.Db, mut st: ImpactState, start: i64) -> bool
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let queue: Vec<i64> = [start]
+    let head: u64 = 0
+    let seen: Map<i64, bool> = []
+    let found = false
+    while head < queue.len() {
+        let cur = queue[head]
+        head += 1
+        if seen.contains(cur) { continue }
+        seen.insert(cur, true)
+        for e in impact_in(db, cur, "1,10")? {
+            let src = e.dst
+            if src <= 0 { continue }
+            if impact_test_entry(db, src)? {
+                let sr = impact_row(db, mut st, src)?
+                if sr.kind == 4 && !st.tests.contains(src) {
+                    let nm = impact_shown(db, mut st, src)?
+                    st.tests.insert(src, nm)
+                }
+                found = true
+                continue
+            }
+            let sr = impact_row(db, mut st, src)?
+            if sr.kind != 4 { continue }
+            let p = impact_node_path(db, mut st, src)?
+            if !grafel.files.is_test(p) { continue }
+            queue.push(src)
+        }
+    }
+    found
+}
+
+/// True when `id` is a function in test code: an entry is counted and named, a helper only leads to entries.
 priv fn impact_hidden_test(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> bool
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if id == st.root { return false }
@@ -205,6 +257,13 @@ priv fn impact_hidden_test(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -
     if r.kind != 4 { return false }
     let p = impact_node_path(db, mut st, id)?
     if !grafel.files.is_test(p) { return false }
+    if impact_test_entry(db, id)? {
+        let nm = impact_shown(db, mut st, id)?
+        st.tests.insert(id, nm)
+        return true
+    }
+    if impact_collect_tests(db, mut st, id)? { return true }
+    if impact_file_has_test_entry(db, r.file)? { return true }
     let nm = impact_shown(db, mut st, id)?
     st.tests.insert(id, nm)
     true

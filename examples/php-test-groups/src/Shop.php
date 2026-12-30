@@ -8,4 +8,7 @@ class Shop {
     public function testOutside(): void {
         $this->check();
     }
+
+    public function helperOnly(): void {
+    }
 }

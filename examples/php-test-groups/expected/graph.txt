@@ -1,4 +1,11 @@
 Base -EXTENDS-> outside ext:PHPUnit\Framework\TestCase  :11
+BaseCase -EXTENDS-> outside ext:PHPUnit\Framework\TestCase  :7
+BaseCase.php -IMPORTS-> Shop  :4
+BaseCase.php -IMPORTS-> outside ext:PHPUnit\Framework\TestCase  :5
+BaseCase.sharedHelper -CALLS-> Shop.check  :10
+BaseCase.sharedHelper -CREATES-> Shop  :9
+ChildTest -EXTENDS-> BaseCase  :4
+ChildTest.testChild -CALLS-> BaseCase.sharedHelper  :6
 InheritedTest -EXTENDS-> Base  :14
 PriceCheck -EXTENDS-> outside ext:App\Tests\App\LatestPrice  :6
 PriceCheck.php -IMPORTS-> outside ext:PHPUnit\Framework\TestCase  :4
@@ -6,19 +13,28 @@ Shop.testOutside -CALLS-> Shop.check  :9
 ShopTest -EXTENDS-> outside ext:PHPUnit\Framework\TestCase  :7
 ShopTest.assertOk -CALLS-> Shop.check  :14
 ShopTest.assertOk -CREATES-> Shop  :13
-ShopTest.itChecksShop -CALLS-> ShopTest.assertOk  :30
+ShopTest.helper -CALLS-> ShopTest.helperOnly  :20
+ShopTest.helperOnly -CALLS-> Shop.check  :25
+ShopTest.helperOnly -CALLS-> Shop.helperOnly  :26
+ShopTest.helperOnly -CREATES-> Shop  :24
+ShopTest.itChecksShop -CALLS-> ShopTest.assertOk  :37
 ShopTest.php -IMPORTS-> Shop  :4
 ShopTest.php -IMPORTS-> outside ext:PHPUnit\Framework\TestCase  :5
 ShopTest.testRun -CALLS-> ShopTest.assertOk  :9
+fact BaseCase.sharedHelper return-type = void
+fact ChildTest.testChild return-type = void
+fact ChildTest.testChild test-entry = phpunit
 fact InheritedTest.testInherited return-type = void
 fact InheritedTest.testInherited test-entry = phpunit
 fact PriceCheck.testShouldNotCount return-type = void
 fact Shop.check return-type = void
+fact Shop.helperOnly return-type = void
 fact Shop.testOutside return-type = void
 fact ShopTest.afterLineComment return-type = void
 fact ShopTest.afterPlainComment return-type = void
 fact ShopTest.assertOk return-type = void
 fact ShopTest.helper return-type = void
+fact ShopTest.helperOnly return-type = void
 fact ShopTest.hiddenTest return-type = void
 fact ShopTest.itChecksShop return-type = void
 fact ShopTest.itChecksShop test-entry = phpunit
@@ -26,23 +42,31 @@ fact ShopTest.testPrivate return-type = void
 fact ShopTest.testProtected return-type = void
 fact ShopTest.testRun return-type = void
 fact ShopTest.testRun test-entry = phpunit
+file BaseCase.php  -:0  [App\Tests]
+file ChildTest.php  -:0  [App\Tests]
 file PriceCheck.php  -:0  [App\Tests]
 file Shop.php  -:0  [App]
 file ShopTest.php  -:0  [App\Tests]
+function BaseCase.sharedHelper  tests/BaseCase.php:8
+function ChildTest.testChild  tests/ChildTest.php:5
 function InheritedTest.testInherited  tests/PriceCheck.php:15
 function PriceCheck.testShouldNotCount  tests/PriceCheck.php:7
 function Shop.check  src/Shop.php:5
+function Shop.helperOnly  src/Shop.php:12
 function Shop.testOutside  src/Shop.php:8
-function ShopTest.afterLineComment  tests/ShopTest.php:38
-function ShopTest.afterPlainComment  tests/ShopTest.php:42
+function ShopTest.afterLineComment  tests/ShopTest.php:45
+function ShopTest.afterPlainComment  tests/ShopTest.php:49
 function ShopTest.assertOk  tests/ShopTest.php:12
 function ShopTest.helper  tests/ShopTest.php:17
-function ShopTest.hiddenTest  tests/ShopTest.php:34
-function ShopTest.itChecksShop  tests/ShopTest.php:29
-function ShopTest.testPrivate  tests/ShopTest.php:25
-function ShopTest.testProtected  tests/ShopTest.php:22
+function ShopTest.helperOnly  tests/ShopTest.php:23
+function ShopTest.hiddenTest  tests/ShopTest.php:41
+function ShopTest.itChecksShop  tests/ShopTest.php:36
+function ShopTest.testPrivate  tests/ShopTest.php:32
+function ShopTest.testProtected  tests/ShopTest.php:29
 function ShopTest.testRun  tests/ShopTest.php:8
 type Base  tests/PriceCheck.php:11
+type BaseCase  tests/BaseCase.php:7
+type ChildTest  tests/ChildTest.php:4
 type InheritedTest  tests/PriceCheck.php:14
 type PriceCheck  tests/PriceCheck.php:6
 type Shop  src/Shop.php:4

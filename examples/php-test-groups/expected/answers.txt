@@ -1,0 +1,8 @@
+$ impact Shop.check
+Shop.check  src/Shop.php:5
+  called by Shop.testOutside  src/Shop.php:8
+reached from: 0 endpoints, 0 queues, 0 schedules; 1 file; 3 tests
+tests: ChildTest.testChild, ShopTest.testRun, ShopTest.itChecksShop
+$ impact Shop.helperOnly
+Shop.helperOnly  src/Shop.php:12
+nothing in this repository uses it (static graph only: hooks, routes, reflection and string dispatch are not links; use grep or Read to verify)
