@@ -539,19 +539,22 @@ def edit_one(name):
         if name == "php/drupal":
             plain_info = "sites/all/modules/custom/plain/plain.info"
             shop_info = "sites/all/modules/custom/shop/shop.info"
+            shop_module = "sites/all/modules/custom/shop/shop.module"
             def module_answer(folder):
                 r = run(PROGRAM, "modules", folder, "--depth", "1")
                 return r.returncode, r.stdout, r.stderr
             def info_edit():
                 with open(f"{p}/{plain_info}", encoding="utf-8", newline="") as f: text = f.read()
                 with open(f"{p}/{shop_info}", encoding="utf-8", newline="") as f: shop = f.read()
-                if "name = Plain\n" not in text or "dependencies[] = other_module\n" not in shop: return False
+                with open(f"{p}/{shop_module}", encoding="utf-8", newline="") as f: mod = f.read()
+                if "name = Plain\n" not in text or "dependencies[] = other_module\n" not in shop or "'other_module'" not in mod: return False
                 with open(f"{p}/{plain_info}", "w", encoding="utf-8", newline="") as f: f.write(text.replace("name = Plain", "name = PlainY", 1))
                 with open(f"{p}/{shop_info}", "w", encoding="utf-8", newline="") as f: f.write(shop.replace("dependencies[] = other_module", "dependencies[] = edited_dep", 1))
+                with open(f"{p}/{shop_module}", "w", encoding="utf-8", newline="") as f: f.write(mod.replace("'other_module'", "'other_modulX'", 1))
             def info_delete():
                 os.remove(f"{p}/{plain_info}")
                 os.remove(f"{p}/{shop_info}")
-            info_steps = [("plain.info name and shop.info dependency edited", info_edit, "edited_dep", True),
+            info_steps = [("plain.info name, shop.info dependency and module_exists literal edited", info_edit, "edited_dep", True),
                           ("plain.info and shop.info deleted", info_delete, "edited_dep", False)]
             for k, (label, step, word, present) in enumerate(info_steps, 200):
                 before_modules = module_answer(f"{tmp}/i")

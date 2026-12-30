@@ -49,3 +49,19 @@ function shop_after_page() {}
 function shop_menu_lookalike() {
   $items['shop/lookalike'] = array('page callback' => 'shop_orders_page');
 }
+
+function shop_optional_other() {
+  return module_exists('other_module');
+}
+function shop_optional_unknown() {
+  return module_exists('unknown_module');
+}
+function shop_optional_dynamic($module) {
+  module_exists($module);
+  module_exists('other_' . 'module');
+  my_module_exists('lookalike_module');
+  $helper->module_exists('method_module');
+  // module_exists('commented_module');
+  $text = "module_exists('string_module')";
+  return $text;
+}

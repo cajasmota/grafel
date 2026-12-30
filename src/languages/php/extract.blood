@@ -739,7 +739,7 @@ priv fn emit_function_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u3
     let simple = tail(raw.view_of())
     let none: Vec<u8> = []
     let b = grafel.wire.op('c', [none, simple])
-    out.push(grafel.wire.Row { k: 'C', s: t.start(fn_node), e: t.end(n), l: t.line(fn_node), el: 0, a: raw, b, c: [] })
+    out.push(grafel.wire.Row { k: 'C', s: t.start(fn_node), e: t.end(n), l: t.line(fn_node), el: 0, a: raw, b, c: emit_args(ids, t, src, n) })
 }
 
 priv fn emit_new(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {

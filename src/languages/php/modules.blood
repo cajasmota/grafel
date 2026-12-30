@@ -134,6 +134,46 @@ pub fn emit_module_facts(mut f: grafel.lean.Facts, node: u32, info: ModuleInfo) 
     }
 }
 
+priv fn module_file_path(info: ModuleInfo) -> str {
+    if info.dir == "" { "${info.machine}.module" } else { "${info.dir}/${info.machine}.module" }
+}
+
+/// Writes `.module` node metadata, or a folder-to-machine pair on a source file for a module with no `.module` file.
+pub fn emit_module_file_facts(mut f: grafel.lean.Facts, infos: [ModuleInfo], paths: [str], nodes: [u32]) {
+    if infos.len() == 0 { return }
+    let by_path: Map<str, u32> = []
+    for i in 0..paths.len() { by_path.insert(paths[i].clone(), nodes[i]) }
+    let info_dirs: Set<str> = Set.new()
+    for info in infos {
+        if info.machine == "" { continue }
+        match by_path.get_cloned(module_file_path(info)) {
+            .Some(node) => emit_module_facts(mut f, node, info),
+            .None => { let _ = info_dirs.insert(info.dir.clone()) },
+        }
+    }
+    if info_dirs.len() == 0 { return }
+    let dir_file: Map<str, u32> = []
+    for i in 0..paths.len() {
+        if dir_file.len() == info_dirs.len() { break }
+        let d = grafel.files.parent(paths[i].clone())
+        while true {
+            if info_dirs.contains(d.clone()) && !dir_file.contains(d.clone()) { dir_file.insert(d.clone(), nodes[i]) }
+            if d == "" { break }
+            d = grafel.files.parent(d)
+        }
+    }
+    for info in infos {
+        if info.machine == "" || by_path.contains(module_file_path(info)) { continue }
+        match dir_file.get_cloned(info.dir.clone()) {
+            .Some(node) => {
+                grafel.lean.Facts.node_fact(mut f, node, "module-dir", info.dir.clone())
+                grafel.lean.Facts.node_fact(mut f, node, "module-machine", info.machine.clone())
+            },
+            .None => {},
+        }
+    }
+}
+
 /// Module folder to machine name, from info files and `.module` files.
 pub fn module_map(infos: [ModuleInfo], paths: [str]) -> Map<str, str> {
     let out: Map<str, str> = []
@@ -151,7 +191,7 @@ pub fn module_map(infos: [ModuleInfo], paths: [str]) -> Map<str, str> {
     out
 }
 
-priv fn module_for(path: str, mods: Map<str, str>) -> str {
+pub fn module_for(path: str, mods: Map<str, str>) -> str {
     let dir = grafel.files.parent(path.clone())
     while true {
         if mods.get_cloned(dir.clone()) is .Some(m) { return m }

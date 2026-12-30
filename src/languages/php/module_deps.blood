@@ -1,0 +1,104 @@
+/// Optional Drupal 7 module references from literal module_exists calls.
+namespace grafel.resolve.php
+
+/// Whether this call row is an unqualified call to module_exists.
+priv fn is_module_exists(k: u8, a: [u8], b: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    if k != 'C' { return false }
+    let raw = text(a)
+    if raw != "module_exists" && raw != "\\module_exists" { return false }
+    let p = grafel.wire.split(b)?
+    if p.len() < 2 { return false }
+    let r0 = p.at(0)
+    if b[r0.from..r0.to].len() != 0 { return false }
+    true
+}
+
+priv fn skip_php_space(src: [u8], mut at: u64, end: u64) -> u64 {
+    while at < end {
+        let c = src[at]
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' { at += 1; continue }
+        if c == '#' || (c == '/' && at + 1 < end && src[at + 1] == '/') {
+            at += if c == '#' { 1 } else { 2 }
+            while at < end && src[at] != '\n' { at += 1 }
+            continue
+        }
+        if c == '/' && at + 1 < end && src[at + 1] == '*' {
+            at += 2
+            while at + 1 < end && !(src[at] == '*' && src[at + 1] == '/') { at += 1 }
+            if at + 1 < end { at += 2 } else { at = end }
+            continue
+        }
+        break
+    }
+    at
+}
+
+priv fn php_string(src: [u8], mut at: u64, end: u64) -> Option<(str, u64)> {
+    if at >= end { return .None }
+    let q = src[at]
+    if q != 39 && q != 34 { return .None }
+    at += 1
+    let out = std.bytes.Bytes.new()
+    while at < end {
+        let c = src[at]
+        if c == q { at += 1; return .Some((std.text.from_utf8_lossy(out.view_of()), at)) }
+        if c == '\\' {
+            if at + 1 >= end { return .None }
+            let d = src[at + 1]
+            if d == q || d == '\\' { out.push_byte(d) } else { return .None }
+            at += 2
+            continue
+        }
+        if q == 34 && (c == '$' || c == '{') { return .None }
+        if c == '\n' || c == '\r' { return .None }
+        out.push_byte(c)
+        at += 1
+    }
+    .None
+}
+
+/// The first argument of a call span when it is one plain string literal and nothing is concatenated to it.
+priv fn call_literal(src: [u8], s: u32, e: u32, a: [u8]) -> Option<str> {
+    let end = e.to_u64()
+    if s >= e || end > src.len() { return .None }
+    let raw = text(a)
+    let mut_at = s.to_u64() + raw.len()
+    mut_at = skip_php_space(src, mut mut_at, end)
+    if mut_at >= end || src[mut_at] != '(' { return .None }
+    mut_at += 1
+    mut_at = skip_php_space(src, mut mut_at, end)
+    let (value, after) = match php_string(src, mut mut_at, end) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let rest = skip_php_space(src, mut after, end)
+    if rest >= end || src[rest] != ')' { return .None }
+    if value == "" { return .None }
+    .Some(value)
+}
+
+/// Records each literal module name of a module_exists call as an optional reference fact on its caller.
+pub fn emit_optional_refs(mut f: grafel.lean.Facts, root: str, path: str, rows: [grafel.wire.Row], fns: [FnSpan], fid: u32)
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let any = false
+    for x in rows {
+        if is_module_exists(x.k, x.a, x.b)? { any = true; break }
+    }
+    if !any { return }
+    let raw = try { std.sys.Fs.read("$root/$path")? } catch { std.sys.IoError { .. } => return }
+    let src = raw.view_of()
+    let refs: Map<u32, Vec<str>> = []
+    for x in rows {
+        if !is_module_exists(x.k, x.a, x.b)? { continue }
+        let name = match call_literal(src, x.s, x.e, x.a) { .Some(v) => v, .None => continue }
+        let from = fn_at_pos(fns, x.s, fid)
+        if !refs.modify(from, { v => if !v.contains(name.clone()) { v.push(name.clone()) } }) {
+            refs.insert(from, [name.clone()])
+        }
+    }
+    for k in refs.keys_view() {
+        let vals = refs.get_cloned(k.clone()) ?? []
+        vals.sort()
+        grafel.lean.Facts.node_fact(mut f, k.clone(), "module-optional", std.text.join(vals, ";"))
+    }
+}
