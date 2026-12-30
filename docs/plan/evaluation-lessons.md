@@ -64,7 +64,7 @@ A later live-session catalogue on the Java repository (no new paired A/B arms) a
 - **Config, secrets and ops state are not graph facts.** Appconf/secret values, live scheduled-job rows, runtime cursor/rebuild procedures and pool health stay outside; literal Spring bean refs, non-secret qualifier/key names and code constants can be facts.
 - **Datasource association needs explicit bean/qualifier facts.** Literal `@Bean`/`@Qualifier`/XML bean IDs/property keys can link DAO services to datasource names; runtime selection and credential values stay non-goals. Task T1113.
 
-## Related backlog tasks (evaluation plan: 31 tasks)
+## Related backlog tasks (evaluation plan: 33 tasks)
 
 Generic answers, MCP guidance and output honesty (8): **T1085**, **T1086**, **T1087**, **T1092**, **T1093**, **T1094**, **T1096**, **T1097**.
 - **T1085** — answers and MCP descriptions say what the static graph cannot see.
@@ -76,21 +76,23 @@ Generic answers, MCP guidance and output honesty (8): **T1085**, **T1086**, **T1
 - **T1096** — `modules --folders A,B` inline folder list.
 - **T1097** — `docs/setup.md` multi-repo MCP switching, honest static limits and optional diagrams.
 
-PHP/Drupal 7 capabilities and test evidence (5): **T1088**, **T1119**, **T1120**, **T1090**, **T1095**.
+PHP/Drupal 7 capabilities and test evidence (6): **T1088**, **T1119**, **T1120**, **T1090**, **T1124**, **T1125**.
 - **T1088** — Drupal 7 `hook_menu` literal arrays become endpoints/callbacks.
 - **T1119** — Drupal 7 `.info` module metadata and declared dependencies.
 - **T1120** — Drupal 7 `module_exists` calls record optional module references (after T1119).
 - **T1090** — PHP literal function names and callable arrays link to their targets (after T1120).
-- **T1095** — PHP test entry points through helpers and PHPUnit group tags (after T1093/T1086).
+- **T1124** — PHP `impact` lists public test entry points through helpers (after T1093/T1086).
+- **T1125** — PHP `show` prints PHPUnit group tags from docblocks (after T1124).
 
-Split future capabilities (8): **T1118**, **T1121**, **T1117**, **T1115**, **T1099**, **T1100**, **T1101**, **T1102**.
+Split future capabilities (9): **T1118**, **T1122**, **T1123**, **T1117**, **T1115**, **T1099**, **T1100**, **T1101**, **T1102**.
 - **T1118** — Java: Quartz XML job parser and raw job facts.
-- **T1121** — Java: Quartz XML inputs become schedule nodes and facts (after T1118).
-- **T1117** — Java: Quartz XML schedules trigger their Java handler methods (after T1121).
+- **T1122** — Java: Quartz XML input loader over indexed run files (after T1118).
+- **T1123** — Java: Quartz XML jobs emit schedule nodes and facts (after T1122).
+- **T1117** — Java: Quartz XML schedules trigger their Java handler methods (after T1123).
 - **T1115** — Java: jobreg/properties job entries become schedules (after T1117).
 - **T1099** — Java: `Project_Job_Schedule` SQL seed rows become schedules (after T1115).
 - **T1100** — Java: Spring XML bean refs and literal datasource properties (after T1099).
-- **T1101** — Drupal 7: Features permission-to-role exports become facts (after T1120/T1095).
+- **T1101** — Drupal 7: Features permission-to-role exports become facts (after T1120/T1124/T1125).
 - **T1102** — Drupal 7: `roles` question answers permission-to-role grants (after T1101).
 
 Java live-session delta (5): **T1109**, **T1110**, **T1111**, **T1112**, **T1113**.
@@ -107,7 +109,7 @@ Measurement and memory (5): **T1083**, **T1103**, **T1104**, **T1105**, **T1106*
 - **T1105** — Java `resolve java` first reduction under 180 MB.
 - **T1106** — Java `resolve java` and total index peak stay under 150 MB (after T1105).
 
-T1084 (`PHP memory`) and T1091 (`Java memory`) were split into T1103/T1104 and T1105/T1106 after two 10-minute timeouts and marked dropped. T1098 (combined Quartz XML+jobreg schedules) was split into T1114/T1115 after two 10-minute timeouts and marked dropped. T1114 timed out twice and was split into T1116/T1117; T1116 timed out again and was split into T1118 (parser unit tests) and T1117 (graph integration), then T1117 timed out twice and was split into T1121 (XML inputs and schedule facts) and T1117 (handler `TRIGGERS` links); dropped predecessors are marked dropped. T1089 timed out twice and was split into T1119 (`.info` metadata/dependencies) and T1120 (`module_exists` references) and marked dropped.
+T1084 (`PHP memory`) and T1091 (`Java memory`) were split into T1103/T1104 and T1105/T1106 after two 10-minute timeouts and marked dropped. T1098 (combined Quartz XML+jobreg schedules) was split into T1114/T1115 after two 10-minute timeouts and marked dropped. T1114 timed out twice and was split into T1116/T1117; T1116 timed out again and was split into T1118 (parser unit tests) and T1117 (graph integration), then T1117 timed out twice and was split into T1121 (XML inputs and schedule facts) and T1117 (handler `TRIGGERS` links); T1121 timed out twice and was split into T1122 (XML input loader/unit tests) and T1123 (schedule nodes/facts), with T1117 after T1123; dropped predecessors are marked dropped. T1089 timed out twice and was split into T1119 (`.info` metadata/dependencies) and T1120 (`module_exists` references) and marked dropped. T1095 timed out twice and was split into T1124 (`impact` public test entry points) and T1125 (`show` PHPUnit group tags).
 
 Still explicit non-goals (not tasks): config/secret values, live roles/flags, docs/hotspot catalogs, cross-repo semantics, business-flow counts/rankings, unsound dynamic dispatch, C4 L1/L2/product diagrams as gates. Say “not in graph; use grep/Read/docs”.
 
