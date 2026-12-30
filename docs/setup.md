@@ -68,6 +68,11 @@ Cursor (`~/.cursor/mcp.json`):
 {"mcpServers":{"grafel":{"command":"grafel","args":["serve"]}}}
 ```
 
+In each client config, one serve process belongs to the folder in the client config. After indexing another
+folder, point the client config at it, reconnect or authenticate, then run a smoke `grafel find` for a known symbol. A background
+`grafel serve` does not replace the client session: Not connected still means the client config or connection must
+be fixed. Stopping or killing a serve process likewise needs a reconnect and the same smoke `find`.
+
 ## Local measures
 
 Each index run and each question (command or MCP) adds one JSON line to `metrics.jsonl` in the index folder (`~/.grafel/repos/...` by default, or under `GRAFEL_HOME`). It records timings, memory, counts and unsupported file endings, and never code names or paths. Set `GRAFEL_METRICS=0` to leave the log unwritten. The file keeps its last 500 lines.
@@ -87,6 +92,16 @@ places, how they connect, and the source of the best three functions with line n
 sets the lines of source (default 120, 0 for the list alone). Use `grafel show NAME` instead of
 opening files before you say what a function does or under which condition. Use grep for exact
 text, literals, comments and configuration that the graph does not hold. `search` takes `--limit`
-(default 20, highest 50). An unknown name answers with its nearest matches and an unknown argument
-is ignored with a note on the last line, so a script continues. If grafel says the index is not ready, run
-`grafel check` and follow its `next:` line.
+(default 20, highest 50), and `find` takes it too (default 20, highest 200). An unknown name answers with its
+nearest matches and an unknown argument is ignored with a note on the last line, so a script continues. If grafel
+says the index is not ready, run `grafel check` and follow its `next:` line.
+
+grafel is a static graph of links found in source, not runtime proof. Zero static callers or named schedules do not
+prove code is unused or unscheduled, and a sampled `show` body omits lines, so omitted lines are not the full body.
+`flow` shows possible static calls, not control-flow branches or their order. Table read and write links exist only
+where literal SQL is recognized; dynamic SQL, runtime-selected datasources and row-DTO `getTableName` patterns stay
+unknown. Config or appconf and secret values, runtime cursor/rebuild procedures and live operations state are
+not graph facts. For exact text, literals, config values, prose, documentation or hotspot ids, grep, Read or the
+docs are the right tool; those are not graph facts. For a bounded context pack, choose a few symbols with `search`
+or `find` and a small `--limit`, or one symbol with `impact`, then read only those with `show`; do not request a
+full flow. Draw diagrams only when asked; diagrams are optional views, not a single source of truth.
