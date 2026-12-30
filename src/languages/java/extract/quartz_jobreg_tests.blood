@@ -1,0 +1,52 @@
+/// Unit tests for Quartz job entries in jobreg and Java properties files.
+namespace grafel.extract.java
+
+test "literal jobreg and properties entries give cron and interval jobs" {
+    let cron = parse_quartz_jobreg(std.bytes.of_str("jobs.JobregJob.class = com.example.jobs.ReportJob\njobs.JobregJob.cron = 0 15 * * * *\n"))
+    assert cron.len() == 1
+    assert cron[0].job_class == "com.example.jobs.ReportJob"
+    assert cron[0].cron == "0 15 * * * *" && cron[0].interval == ""
+    let interval = parse_quartz_jobreg(std.bytes.of_str("jobs.IntervalJob.job-class = com.example.jobs.ReportJob\njobs.IntervalJob.interval = 45000\n"))
+    assert interval.len() == 1
+    assert interval[0].job_class == "com.example.jobs.ReportJob"
+    assert interval[0].interval == "45000" && interval[0].cron == ""
+    let prefixed = parse_quartz_jobreg(std.bytes.of_str("quartz.job.jobreg.job-class = com.example.jobs.ReportJob\nquartz.job.jobreg.cron = 0 0 1 ? * MON-FRI\n"))
+    assert prefixed.len() == 1
+    assert prefixed[0].cron == "0 0 1 ? * MON-FRI"
+    let classkey = parse_quartz_jobreg(std.bytes.of_str("com.example.jobs.ReportJob = 0 0 2 * * *\n"))
+    assert classkey.len() == 1 && classkey[0].job_class == "com.example.jobs.ReportJob" && classkey[0].cron == "0 0 2 * * *"
+}
+
+test "everyminute, non-cron text and invalid interval give no job" {
+    let every = parse_quartz_jobreg(std.bytes.of_str("jobs.Bad.class = com.example.jobs.ReportJob\njobs.Bad.interval = everyminute\n"))
+    assert every.len() == 0
+    let noon = parse_quartz_jobreg(std.bytes.of_str("jobs.Noon.class = com.example.jobs.ReportJob\njobs.Noon.cron = every day at noon please\n"))
+    assert noon.len() == 0
+    let bad_interval = parse_quartz_jobreg(std.bytes.of_str("jobs.BadMs.class = com.example.jobs.ReportJob\njobs.BadMs.interval = 45000ms\n"))
+    assert bad_interval.len() == 0
+    let classkey = parse_quartz_jobreg(std.bytes.of_str("com.example.jobs.ReportJob = everyminute\n"))
+    assert classkey.len() == 0
+}
+
+test "job and trigger segments keep keys apart and do not cross-pair" {
+    let cross = parse_quartz_jobreg(std.bytes.of_str("a.job.class = com.example.jobs.ReportJob\na.cron = 0 0 1 * * *\n"))
+    assert cross.len() == 0
+    let trigger_cross = parse_quartz_jobreg(std.bytes.of_str("a.trigger.class = com.example.jobs.ReportJob\na.cron = 0 0 1 * * *\n"))
+    assert trigger_cross.len() == 0
+    let paired = parse_quartz_jobreg(std.bytes.of_str("a.job.class = com.example.jobs.ReportJob\na.job.cron = 0 0 1 * * *\n"))
+    assert paired.len() == 1
+    assert paired[0].cron == "0 0 1 * * *"
+}
+
+test "placeholders, comments and unrelated lookalikes give no job" {
+    let placeholder_cron = parse_quartz_jobreg(std.bytes.of_str("jobs.P.class = com.example.jobs.ReportJob\njobs.P.cron = $${job.when}\n"))
+    assert placeholder_cron.len() == 0
+    let placeholder_class = parse_quartz_jobreg(std.bytes.of_str("jobs.P.class = $${job.class}\njobs.P.cron = 0 0 1 * * *\n"))
+    assert placeholder_class.len() == 0
+    let placeholder_interval = parse_quartz_jobreg(std.bytes.of_str("jobs.P.class = com.example.jobs.ReportJob\njobs.P.interval = $${job.interval}\n"))
+    assert placeholder_interval.len() == 0
+    let comments = parse_quartz_jobreg(std.bytes.of_str("# jobs.C.class = com.example.jobs.ReportJob\n# jobs.C.cron = 0 0 1 * * *\n! jobs.C.class = com.example.jobs.ReportJob\n// jobs.C.class = com.example.jobs.ReportJob\n"))
+    assert comments.len() == 0
+    let unrelated = parse_quartz_jobreg(std.bytes.of_str("jobs.U.cron = 0 0 1 * * *\njobs.V = com.example.jobs.ReportJob\n"))
+    assert unrelated.len() == 0
+}

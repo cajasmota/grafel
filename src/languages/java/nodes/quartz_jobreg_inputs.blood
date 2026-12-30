@@ -1,0 +1,46 @@
+/// Literal Quartz jobs of the run's jobreg and properties inputs, for the Java linker.
+namespace grafel.resolve.jlean
+
+priv fn quartz_jobreg_names(run: str) -> Vec<str> needs { std.sys.Fs } {
+    let names = try {
+        let (n, _, _, _) = grafel.files.get(run)?
+        n
+    } catch {
+        std.sys.IoError { .. } => return [],
+        grafel.wire.Corrupt { .. } => return [],
+    }
+    let out: Vec<str> = []
+    for n in names {
+        let low = grafel.syntax.ascii_lower(n.clone())
+        let base = grafel.text.after_last(low.clone(), '/')
+        let props = low.ends_with(".properties")
+        let jobreg = low.ends_with(".jobreg") || base == "jobreg" || base.starts_with("jobreg.")
+        if !props && !jobreg { continue }
+        if low.starts_with("node_modules/") || low.starts_with("vendor/") || low.contains("/node_modules/") || low.contains("/vendor/") { continue }
+        out.push(n.clone())
+    }
+    out.sort_by { a, b => a.cmp(b) }
+    out
+}
+
+/// Literal jobs of the jobreg and properties files named by files.run, with their run paths.
+pub fn load_quartz_jobreg(dir: str) -> Vec<QuartzXmlFact> needs { std.sys.Fs } {
+    let (root, run) = quartz_paths(dir)
+    let names = quartz_jobreg_names(run)
+    let out: Vec<QuartzXmlFact> = []
+    for rel in names {
+        let full = if root == "" { rel.clone() } else { "$root/$rel" }
+        let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
+        let jobs = grafel.extract.java.parse_quartz_jobreg(raw.view_of())
+        for job in move jobs {
+            out.push(QuartzXmlFact {
+                path: rel.clone(),
+                job_class: job.job_class,
+                cron: job.cron,
+                interval: job.interval,
+                properties: job.properties,
+            })
+        }
+    }
+    out
+}

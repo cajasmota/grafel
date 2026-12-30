@@ -1,6 +1,10 @@
+0 0 1 * * * -TRIGGERS-> ReportJob.run  :0
 0 0 3 * * * -TRIGGERS-> PollJob.execute  :0
 0 0 4 * * * -TRIGGERS-> CleanupJob.execute  :0
+0 15 * * * * -TRIGGERS-> ReportJob.run  :0
+0 20 * * * * -TRIGGERS-> ReportJob.run  :0
 30000 -TRIGGERS-> PollJob.execute  :0
+45000 -TRIGGERS-> ReportJob.run  :0
 CleanupJob -IMPLEMENTS-> outside ext:org.quartz.Job  :7
 CleanupJob.java -IMPORTS-> outside ext:org.quartz.Job  :1
 CleanupJob.java -IMPORTS-> outside ext:org.quartz.JobExecutionContext  :1
@@ -9,18 +13,25 @@ PollJob -IMPLEMENTS-> outside ext:org.quartz.Job  :7
 PollJob.java -IMPORTS-> outside ext:org.quartz.Job  :1
 PollJob.java -IMPORTS-> outside ext:org.quartz.JobExecutionContext  :1
 PollJob.java -IMPORTS-> outside ext:org.quartz.JobExecutionException  :1
+fact 0 0 1 * * * job-class = com.example.jobs.ReportJob
 fact 0 0 3 * * * job-class = com.example.jobs.CleanupJob
 fact 0 0 3 * * * job-class = com.example.jobs.PollJob
 fact 0 0 4 * * * job-class = com.example.jobs.CleanupJob
 fact 0 0 7 * * * job-class = com.example.jobs.UnknownJob
 fact 0 0 8 * * * job-class = com.example.jobs.CleanupJob
 fact 0 0 9 * * * job-class = com.example.jobs.CleanupJob
+fact 0 15 * * * * job-class = com.example.jobs.ReportJob
+fact 0 20 * * * * job-class = com.example.jobs.ReportJob
 fact 30000 job-class = com.example.jobs.PollJob
+fact 45000 job-class = com.example.jobs.ReportJob
 file CleanupJob.java  -:0  [com.example.jobs]
 file PollJob.java  -:0  [com.example.jobs]
+file ReportJob.java  -:0  [com.example.jobs]
+file jobreg.properties  -:0
 file dynamic-method.xml  -:0
 file execute-method.xml  -:0
 file interval.xml  -:0
+file jobs.jobreg  -:0
 file jobs.xml  -:0
 file jobs2.xml  -:0
 file missing.xml  -:0
@@ -29,12 +40,18 @@ function CleanupJob.execute  com/example/jobs/CleanupJob.java:8  [JobExecutionCo
 function CleanupJob.run  com/example/jobs/CleanupJob.java:12
 function CleanupJob.run  com/example/jobs/CleanupJob.java:15  [String]
 function PollJob.execute  com/example/jobs/PollJob.java:8  [JobExecutionContext]
+function ReportJob.run  com/example/jobs/ReportJob.java:4
+schedule 0 0 1 * * *  jobs.jobreg:0
 schedule 0 0 3 * * *  jobs.xml:0
 schedule 0 0 3 * * *  jobs2.xml:0
 schedule 0 0 4 * * *  execute-method.xml:0
 schedule 0 0 7 * * *  unknown.xml:0
 schedule 0 0 8 * * *  missing.xml:0
 schedule 0 0 9 * * *  dynamic-method.xml:0
+schedule 0 15 * * * *  jobreg.properties:0
+schedule 0 20 * * * *  jobs.jobreg:0
 schedule 30000  interval.xml:0
+schedule 45000  jobreg.properties:0
 type CleanupJob  com/example/jobs/CleanupJob.java:7
 type PollJob  com/example/jobs/PollJob.java:7
+type ReportJob  com/example/jobs/ReportJob.java:3

@@ -1,0 +1,9 @@
+# Literal Quartz jobs in an jobreg file.
+jobs.FileJobregJob.class = com.example.jobs.ReportJob
+jobs.FileJobregJob.cron = 0 20 * * * *
+# Placeholder interval makes no schedule.
+jobs.DynamicIntervalJobregJob.class = com.example.jobs.ReportJob
+jobs.DynamicIntervalJobregJob.interval = ${job.interval}
+# A job segment inside the key pairs within that prefix.
+quartz.job.jobreg.job-class = com.example.jobs.ReportJob
+quartz.job.jobreg.cron = 0 0 1 * * *

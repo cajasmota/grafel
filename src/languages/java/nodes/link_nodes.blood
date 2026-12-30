@@ -166,6 +166,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let unk = grafel.lean.unknowns_new()
     let counts: Map<str, u64> = []
     let jobs = load_quartz_xml(dir)
+    for job in move load_quartz_jobreg(dir) { jobs.push(move job) }
     let (plan, qfiles) = lean_declare(mut r, mut w, file_form, rules, mut sw, mut unk, mut counts, jobs.view_of())?
     let ctx = table_ctx(dir, r)
     let picked = choose_fallbacks(mut ctx, rules, r.files.len())

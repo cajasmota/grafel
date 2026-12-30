@@ -1,0 +1,202 @@
+/// Literal Quartz jobs declared in jobreg and Java properties files.
+namespace grafel.extract.java
+
+pub struct QuartzJobregJob {
+    job_class: str,
+    cron: str,
+    interval: str,
+    properties: Vec<(str, str)>,
+}
+
+priv struct QaEntry {
+    job_class: str,
+    cron: str,
+    interval: str,
+    method: str,
+    has_method: bool,
+}
+
+priv fn qa_sep(line: str) -> u64 {
+    for i in 0..line.len() {
+        let c = line.byte(i)
+        if c == '=' || c == ':' { return i }
+    }
+    line.len()
+}
+
+priv fn qa_norm_seg(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '-' || c == '_' { continue }
+        if c >= 'A' && c <= 'Z' { b.push_byte(c + 32) } else { b.push_byte(c) }
+    }
+    b.into_str_lossy()
+}
+
+priv fn qa_field(seg: str) -> u8 {
+    match seg {
+        "class" | "jobclass" | "classname" | "jobclassname" | "type" | "jobtype" | "job" | "impl" | "jobimpl" | "handlerclass" => 1,
+        "cron" | "cronexpression" | "cronpattern" | "schedulecron" | "triggercron" | "schedule" => 2,
+        "interval" | "repeatinterval" | "intervalms" | "repeatintervalms" | "period" | "periodms" | "every" => 3,
+        "method" | "jobmethod" | "methodname" | "handlermethod" | "handlername" | "executemethod" | "runmethod" => 4,
+        _ => 0,
+    }
+}
+
+/// The job key of a property prefix: lower-case segments, keeping job and trigger apart.
+priv fn qa_owner(prefix: str) -> str {
+    if prefix == "" { return "" }
+    let out: Vec<str> = []
+    for part in prefix.split(".") {
+        let seg = qa_norm_seg(part)
+        if seg == "" { continue }
+        out.push(seg)
+    }
+    std.text.join(out, ".")
+}
+
+priv fn qa_split_key(key: str) -> (str, str) {
+    let found: Option<u64> = .None
+    for i in 0..key.len() {
+        if key.byte(i) == '.' { found = .Some(i) }
+    }
+    match found {
+        .Some(i) => (key[0..i].clone(), key[i + 1..key.len()].clone()),
+        .None => ("".clone(), key.clone()),
+    }
+}
+
+priv fn qa_count_fields(s: str) -> u64 {
+    let count: u64 = 0
+    let inside = false
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let blank = c == ' ' || c == '\t' || c == '\r'
+        if blank {
+            inside = false
+        } else if !inside {
+            inside = true
+            count += 1
+        }
+    }
+    count
+}
+
+priv fn qa_cron_text(s: str) -> bool {
+    if !qx_literal_cron(s) { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || c == '*' || c == '?' || c == '/' || c == ',' || c == '-' || c == '#' || c == ' ' || c == '\t'
+        if !ok { return false }
+    }
+    let n = qa_count_fields(s)
+    n >= 5 && n <= 7
+}
+
+priv fn qa_interval_text(s: str) -> bool {
+    if s == "" || qx_dynamic(s) { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return false }
+    }
+    true
+}
+
+priv fn qa_class_key(s: str) -> bool {
+    if !qx_literal_class(s) { return false }
+    let last = grafel.text.after_last(s.clone(), '.')
+    if last == "" { return false }
+    let c = last.byte(0)
+    c >= 'A' && c <= 'Z'
+}
+
+priv fn qa_set(mut e: QaEntry, field: u8, value: str) {
+    match field {
+        1 => e.job_class = value.clone(),
+        2 => e.cron = value.clone(),
+        3 => e.interval = value.clone(),
+        4 => {
+            e.method = value.clone()
+            e.has_method = true
+        },
+        _ => {},
+    }
+}
+
+priv fn qa_new(field: u8, value: str) -> QaEntry {
+    let e = QaEntry { job_class: "", cron: "", interval: "", method: "", has_method: false }
+    qa_set(mut e, field, value)
+    e
+}
+
+priv fn qa_put(mut m: Map<str, QaEntry>, owner: str, field: u8, value: str) {
+    if !m.modify(owner.clone(), { e => qa_set(mut e, field, value.clone()) }) {
+        let e = qa_new(field, value)
+        m.insert(owner.clone(), move e)
+    }
+}
+
+priv fn qa_line(key: str, value: str, mut m: Map<str, QaEntry>) {
+    let (prefix, segment) = qa_split_key(key.clone())
+    let field = qa_field(qa_norm_seg(segment))
+    if field != 0 {
+        qa_put(mut m, qa_owner(prefix), field, value)
+        return
+    }
+    // An entry can name its class as the key and its written schedule as the value.
+    if qa_class_key(key.clone()) {
+        if qa_cron_text(value.clone()) {
+            qa_put(mut m, qa_owner(key.clone()), 1, key.clone())
+            qa_put(mut m, qa_owner(key.clone()), 2, value)
+            return
+        }
+        if qa_interval_text(value.clone()) {
+            qa_put(mut m, qa_owner(key.clone()), 1, key.clone())
+            qa_put(mut m, qa_owner(key.clone()), 3, value)
+            return
+        }
+    }
+    if qa_class_key(value.clone()) {
+        qa_put(mut m, qa_owner(key.clone()), 1, value)
+    }
+}
+
+/// Literal jobs of an jobreg or Java properties file; comments, placeholders and unrelated entries give none.
+pub fn parse_quartz_jobreg(bytes: [u8]) -> Vec<QuartzJobregJob> {
+    let text = std.text.from_utf8_lossy(bytes)
+    let entries: Map<str, QaEntry> = []
+    for raw in text.split("\n") {
+        let line = raw.trim()
+        if line == "" || line.starts_with("#") || line.starts_with("!") || line.starts_with("//") { continue }
+        let sep = qa_sep(line)
+        if sep == line.len() { continue }
+        let key = line[0..sep].trim()
+        let raw = line[sep + 1..line.len()].trim()
+        let value = if raw.len() >= 2 && (raw.byte(0) == '"' || raw.byte(0) == '\'') && raw.byte(raw.len() - 1) == raw.byte(0) {
+            raw[1..raw.len() - 1].clone()
+        } else {
+            raw.clone()
+        }
+        if key == "" || value == "" { continue }
+        qa_line(key, value, mut entries)
+    }
+    let out: Vec<QuartzJobregJob> = []
+    for k in entries.keys_view() {
+        let found = entries.get_cloned(k.clone())
+        let .Some(e) = found else { continue }
+        if !qx_literal_class(e.job_class.clone()) { continue }
+        let cron = if qa_cron_text(e.cron.clone()) { e.cron.clone() } else { "" }
+        let interval = if qa_interval_text(e.interval.clone()) { e.interval.clone() } else { "" }
+        if cron == "" && interval == "" { continue }
+        let properties: Vec<(str, str)> = []
+        if e.has_method { properties.push(("method".clone(), e.method.clone())) }
+        out.push(QuartzJobregJob {
+            job_class: e.job_class.clone(),
+            cron,
+            interval,
+            properties,
+        })
+    }
+    out
+}
