@@ -10,17 +10,17 @@ InheritedTest -EXTENDS-> Base  :14
 PriceCheck -EXTENDS-> outside ext:App\Tests\App\LatestPrice  :6
 PriceCheck.php -IMPORTS-> outside ext:PHPUnit\Framework\TestCase  :4
 Shop.testOutside -CALLS-> Shop.check  :9
-ShopTest -EXTENDS-> outside ext:PHPUnit\Framework\TestCase  :7
-ShopTest.assertOk -CALLS-> Shop.check  :14
-ShopTest.assertOk -CREATES-> Shop  :13
-ShopTest.helper -CALLS-> ShopTest.helperOnly  :20
-ShopTest.helperOnly -CALLS-> Shop.check  :25
-ShopTest.helperOnly -CALLS-> Shop.helperOnly  :26
-ShopTest.helperOnly -CREATES-> Shop  :24
-ShopTest.itChecksShop -CALLS-> ShopTest.assertOk  :37
+ShopTest -EXTENDS-> outside ext:PHPUnit\Framework\TestCase  :8
+ShopTest.assertOk -CALLS-> Shop.check  :16
+ShopTest.assertOk -CREATES-> Shop  :15
+ShopTest.helper -CALLS-> ShopTest.helperOnly  :23
+ShopTest.helperOnly -CALLS-> Shop.check  :28
+ShopTest.helperOnly -CALLS-> Shop.helperOnly  :29
+ShopTest.helperOnly -CREATES-> Shop  :27
+ShopTest.itChecksShop -CALLS-> ShopTest.assertOk  :40
 ShopTest.php -IMPORTS-> Shop  :4
 ShopTest.php -IMPORTS-> outside ext:PHPUnit\Framework\TestCase  :5
-ShopTest.testRun -CALLS-> ShopTest.assertOk  :9
+ShopTest.testRun -CALLS-> ShopTest.assertOk  :11
 fact BaseCase.sharedHelper return-type = void
 fact ChildTest.testChild return-type = void
 fact ChildTest.testChild test-entry = phpunit
@@ -30,6 +30,7 @@ fact PriceCheck.testShouldNotCount return-type = void
 fact Shop.check return-type = void
 fact Shop.helperOnly return-type = void
 fact Shop.testOutside return-type = void
+fact ShopTest attribute = group(web-libraries)
 fact ShopTest.afterLineComment return-type = void
 fact ShopTest.afterPlainComment return-type = void
 fact ShopTest.assertOk return-type = void
@@ -40,6 +41,7 @@ fact ShopTest.itChecksShop return-type = void
 fact ShopTest.itChecksShop test-entry = phpunit
 fact ShopTest.testPrivate return-type = void
 fact ShopTest.testProtected return-type = void
+fact ShopTest.testRun attribute = group(web-libraries)
 fact ShopTest.testRun return-type = void
 fact ShopTest.testRun test-entry = phpunit
 file BaseCase.php  -:0  [App\Tests]
@@ -54,20 +56,20 @@ function PriceCheck.testShouldNotCount  tests/PriceCheck.php:7
 function Shop.check  src/Shop.php:5
 function Shop.helperOnly  src/Shop.php:12
 function Shop.testOutside  src/Shop.php:8
-function ShopTest.afterLineComment  tests/ShopTest.php:45
-function ShopTest.afterPlainComment  tests/ShopTest.php:49
-function ShopTest.assertOk  tests/ShopTest.php:12
-function ShopTest.helper  tests/ShopTest.php:17
-function ShopTest.helperOnly  tests/ShopTest.php:23
-function ShopTest.hiddenTest  tests/ShopTest.php:41
-function ShopTest.itChecksShop  tests/ShopTest.php:36
-function ShopTest.testPrivate  tests/ShopTest.php:32
-function ShopTest.testProtected  tests/ShopTest.php:29
-function ShopTest.testRun  tests/ShopTest.php:8
+function ShopTest.afterLineComment  tests/ShopTest.php:48
+function ShopTest.afterPlainComment  tests/ShopTest.php:52
+function ShopTest.assertOk  tests/ShopTest.php:14
+function ShopTest.helper  tests/ShopTest.php:19
+function ShopTest.helperOnly  tests/ShopTest.php:26
+function ShopTest.hiddenTest  tests/ShopTest.php:44
+function ShopTest.itChecksShop  tests/ShopTest.php:39
+function ShopTest.testPrivate  tests/ShopTest.php:35
+function ShopTest.testProtected  tests/ShopTest.php:32
+function ShopTest.testRun  tests/ShopTest.php:10
 type Base  tests/PriceCheck.php:11
 type BaseCase  tests/BaseCase.php:7
 type ChildTest  tests/ChildTest.php:4
 type InheritedTest  tests/PriceCheck.php:14
 type PriceCheck  tests/PriceCheck.php:6
 type Shop  src/Shop.php:4
-type ShopTest  tests/ShopTest.php:7
+type ShopTest  tests/ShopTest.php:8

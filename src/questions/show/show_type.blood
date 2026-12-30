@@ -389,6 +389,10 @@ priv fn show_file_functions(db: bloody.sqlite.Db, file: i64) -> Vec<ShowCal>
 fn show_type(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let _ = show_put(mut c, show_place(e.clone()))
+    let groups = show_groups(db, e.id)?
+    if groups.len() > 0 && c.left > 0 {
+        let _ = show_put(mut c, "groups: ${std.text.join(groups, ", ")}")
+    }
     let fields = show_fields(db, e.id)?
     if c.left > 0 { let _ = show_put(mut c, "fields:".clone()) }
     if fields.len() == 0 {

@@ -6,3 +6,54 @@ tests: ChildTest.testChild, ShopTest.testRun, ShopTest.itChecksShop
 $ impact Shop.helperOnly
 Shop.helperOnly  src/Shop.php:12
 nothing in this repository uses it (static graph only: hooks, routes, reflection and string dispatch are not links; use grep or Read to verify)
+$ show ShopTest
+ShopTest  tests/ShopTest.php:8
+groups: web-libraries
+fields:
+  none
+functions:
+ShopTest.testRun  tests/ShopTest.php:10
+10      public function testRun(): void {
+... 2 of 3 lines not shown; read tests/ShopTest.php:11-12 (sampled body)
+ShopTest.assertOk  tests/ShopTest.php:14
+14      private function assertOk(): void {
+... 3 of 4 lines not shown; read tests/ShopTest.php:15-17 (sampled body)
+ShopTest.helper  tests/ShopTest.php:19
+19      public function helper(): void {
+... 5 of 6 lines not shown; read tests/ShopTest.php:20-24 (sampled body)
+ShopTest.helperOnly  tests/ShopTest.php:26
+26      private function helperOnly(): void {
+... 4 of 5 lines not shown; read tests/ShopTest.php:27-30 (sampled body)
+ShopTest.testProtected  tests/ShopTest.php:32
+32      protected function testProtected(): void {
+... 1 of 2 lines not shown; read tests/ShopTest.php:33-33 (sampled body)
+ShopTest.testPrivate  tests/ShopTest.php:35
+35      private function testPrivate(): void {
+... 1 of 2 lines not shown; read tests/ShopTest.php:36-36 (sampled body)
+ShopTest.itChecksShop  tests/ShopTest.php:39
+39      public function itChecksShop(): void {
+... 2 of 3 lines not shown; read tests/ShopTest.php:40-41 (sampled body)
+ShopTest.hiddenTest  tests/ShopTest.php:44
+44      private function hiddenTest(): void {
+... 1 of 2 lines not shown; read tests/ShopTest.php:45-45 (sampled body)
+ShopTest.afterLineComment  tests/ShopTest.php:48
+48      public function afterLineComment(): void {
+... 1 of 2 lines not shown; read tests/ShopTest.php:49-49 (sampled body)
+ShopTest.afterPlainComment  tests/ShopTest.php:52
+52      public function afterPlainComment(): void {
+... 1 of 2 lines not shown; read tests/ShopTest.php:53-53 (sampled body)
+$ show ShopTest.testRun
+ShopTest.testRun  tests/ShopTest.php:10
+groups: web-libraries
+called by none
+10      public function testRun(): void {
+11          $this->assertOk();
+12      }
+uses:
+ShopTest.assertOk  tests/ShopTest.php:14
+14      private function assertOk(): void {
+15          $shop = new Shop();
+16          $shop->check();
+17      }
+$ show HS-1042
+no entity named HS-1042; grafel indexes symbols, routes, tables and queues, not business processes or prose.

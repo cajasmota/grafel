@@ -247,9 +247,49 @@ priv fn method_prefix(t: bloody.treesitter.Tree, src: [u8], decl: u32) -> Option
     .Some((vis, at_test))
 }
 
+/// PHPUnit `@group` tags in the docblock directly before a declaration, as one `group(...)` attribute fact.
+priv fn emit_group_tags(t: bloody.treesitter.Tree, src: [u8], decl: u32, mut out: Vec<grafel.wire.Row>) {
+    let .Some((start, end)) = docblock_before(src, t.start(decl)) else { return }
+    let tags: Vec<Vec<u8>> = []
+    let i = start
+    while i < end {
+        let ls = i
+        while i < end && src[i] != 10 { i += 1 }
+        let le = i
+        if i < end { i += 1 }
+        let p = ls
+        while p < le && (src[p] == ' ' || src[p] == '\t' || src[p] == 13) { p += 1 }
+        while p < le && src[p] == '*' { p += 1 }
+        while p < le && (src[p] == ' ' || src[p] == '\t' || src[p] == 13) { p += 1 }
+        if p + 6 > le || !grafel.extract.common.bytes_eq(src[p..p + 6], b"@group") { continue }
+        let q = p + 6
+        if q < le && src[q] != ' ' && src[q] != '\t' && src[q] != 13 { continue }
+        while q < le && (src[q] == ' ' || src[q] == '\t' || src[q] == 13) { q += 1 }
+        let a = q
+        while q < le {
+            let c = src[q]
+            if is_ws(c) || c == '*' || c == '/' || c == ',' || c == ';' || c == '(' || c == ')' { break }
+            q += 1
+        }
+        if q == a { continue }
+        let tag = src[a..q].to_vec()
+        let dup = false
+        for x in tags { if grafel.extract.common.bytes_eq(x.view_of(), tag.view_of()) { dup = true; break } }
+        if !dup { tags.push(tag) }
+    }
+    if tags.len() == 0 { return }
+    let args = std.bytes.Bytes.new()
+    for i in 0..tags.len() {
+        grafel.wire.put_str(mut args, b"value")
+        grafel.wire.put_str(mut args, tags[i].view_of())
+    }
+    out.push(grafel.wire.Row { k: 'A', s: t.start(decl), e: t.end(decl), l: t.line(decl), el: t.end_line(decl), a: b"group".to_vec(), b: args.into_vec(), c: [] })
+}
+
 /// Docblock annotations on a declaration, as `D` rows with the declaration's span and the annotation's line.
 pub fn emit_doc_annotations(t: bloody.treesitter.Tree, src: [u8], decl: u32, mut out: Vec<grafel.wire.Row>) {
     emit_doc_annotations_span(t, src, decl, t.start(decl), t.end(decl), mut out)
+    emit_group_tags(t, src, decl, mut out)
     match method_prefix(t, src, decl) {
         .Some((vis, at_test)) => out.push(grafel.wire.Row {
             k: 'E', s: t.start(decl), e: t.end(decl), l: t.line(decl), el: t.end_line(decl),

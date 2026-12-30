@@ -4,7 +4,9 @@ namespace App\Tests;
 use App\Shop;
 use PHPUnit\Framework\TestCase;
 
+/** @group web-libraries */
 class ShopTest extends TestCase {
+    /** @group web-libraries */
     public function testRun(): void {
         $this->assertOk();
     }
@@ -17,6 +19,7 @@ class ShopTest extends TestCase {
     public function helper(): void {
         // public function testCommented(): void {}
         $lookalike = "public function testInString(): void {}";
+        $groupLookalike = "@group string-noise";
         $this->helperOnly();
     }
 
@@ -41,11 +44,11 @@ class ShopTest extends TestCase {
     private function hiddenTest(): void {
     }
 
-    // @test
+    // @test @group line-noise
     public function afterLineComment(): void {
     }
 
-    /* @test */
+    /* @test @group plain-noise */
     public function afterPlainComment(): void {
     }
 }

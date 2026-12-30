@@ -1,0 +1,22 @@
+/// PHPUnit group tags of a node, from the `group(...)` part of its attribute fact.
+namespace grafel.questions
+
+priv fn show_groups(db: bloody.sqlite.Db, id: i64) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select value from fact where subject = ?1 and key = 'attribute' order by seq")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let out: Vec<str> = []
+    while s.step()? {
+        let val = s.column_text(0)?.clone()
+        for part in val.split(";") {
+            let p = std.text.trim(part.clone())
+            if !p.starts_with("group(") || !p.ends_with(")") || p.len() < 7 { continue }
+            let inner = p[6..p.len() - 1].clone()
+            for tag in inner.split(",") {
+                let t = std.text.trim(tag.clone())
+                if t != "" && !out.contains(t.clone()) { out.push(t) }
+            }
+        }
+    }
+    out
+}
