@@ -27,6 +27,7 @@ priv struct Decl {
     static_props: Map<(u32, str), str>
     returns: ReturnTable
     method_static: Map<u32, bool>, method_self: Map<u32, bool>
+    iface_targets: Map<str, Vec<u32>>
     order: Vec<u32>
     node_path: NodePaths
 }
@@ -149,6 +150,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let type_lines: Map<u32, u32> = []
     let type_kinds: Map<u32, str> = []
     let type_bases: Map<u32, Vec<str>> = []
+    let type_impls: Map<u32, Vec<str>> = []
     let trait_users: Map<u32, Vec<u32>> = []
     let pending_uses: Vec<(u32, str)> = []
     let type_traits: Map<u32, Vec<str>> = []
@@ -160,6 +162,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let return_groups: Map<str, Vec<u32>> = []
     let method_static: Map<u32, bool> = []
     let method_self: Map<u32, bool> = []
+    let iface_declared: Map<str, Vec<(u32, u32)>> = []
     let type_order: Vec<u32> = []
     let node_path = NodePaths.new()
     let entities: Map<str, EntityTable> = []
@@ -264,6 +267,11 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 method_spans.push((x.s, x.e, node))
                 if in_type {
                     methods.add(owner, simple.clone(), node)
+                    if type_kind(types.view_of(), owner) == "interface" {
+                        let list = iface_declared.get_cloned(simple.clone()) ?? []
+                        list.push((owner, node))
+                        iface_declared.insert(simple.clone(), list)
+                    }
                     let m = process_marks.get_cloned((x.s, x.e)); if m is .Some(mk) && mk.0 == "public" && (simple.starts_with("test") || mk.1) && grafel.files.is_test(path.clone()) && test_class(types.view_of(), type_bases, by_full, owner) { add_fact(mut facts, node, "test-entry", "phpunit") }
                 } else {
                     let ns = namespace_at(spans.view_of(), x.s)
@@ -340,6 +348,9 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                         if x.k == 'X' {
                             let list = type_bases.get_cloned(owner) ?? []
                             if !list.contains(full_name.clone()) { list.push(full_name.clone()); type_bases.insert(owner, list) }
+                        } else {
+                            let list = type_impls.get_cloned(owner) ?? []
+                            if !list.contains(full_name.clone()) { list.push(full_name.clone()); type_impls.insert(owner, list) }
                         }
                         rels.push(Rel { owner, full: full_name, line: x.l, kind })
                     }
@@ -484,9 +495,10 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     }
     let returns = ReturnTable { entries: return_entries, texts: return_texts }
     returns.finish()
+    let iface_targets = grafel.resolve.php.build_iface_targets(iface_declared, type_bases, type_impls, by_full, type_kinds)
     (Decl { by_full, methods, fns, type_at, fn_nodes, names: type_names, lines: type_lines, kinds: type_kinds,
         bases: type_bases, trait_users, traits: type_traits, trait_rules, trait_aliases,
-        props: prop_values, prop_types, static_props, returns, method_static, method_self, order: type_order, node_path }, entities)
+        props: prop_values, prop_types, static_props, returns, method_static, method_self, iface_targets, order: type_order, node_path }, entities)
 }
 priv fn test_class(types: [Ty], bases: Map<u32, Vec<str>>, by_full: Map<str, u32>, owner: u32) -> bool {
     if type_kind(types, owner) != "class" { return false }; let cur = owner; for _ in 0..8 {
@@ -564,9 +576,13 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
         }
         return
     }
-    let ctype: u32 = match receiver_type(recv, x.s, types, vars, imports, fn_imports, ns, decl)? {
-        .Some(t) => t,
-        .None => NONE,
+    let ctype: u32 = NONE
+    let dynamic = false
+    match receiver_recv(recv, x.s, types, vars, imports, fn_imports, ns, decl)? {
+        .Project(t) => ctype = t,
+        .Dynamic => dynamic = true,
+        .Unknown => {},
+        .NoProject => {},
     }
     let from_service = false
     if recv.len() > 0 && recv[0] == 'K' {
@@ -589,6 +605,8 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
             .Missing => unresolved_call(mut f, from, x.l, called, mut unk, mut st),
             .None => unresolved_call(mut f, from, x.l, called, mut unk, mut st),
         }
+    } else if dynamic {
+        grafel.resolve.php.link_dynamic_call(mut f, from, x.l, called, decl, mut unk, mut st)
     } else {
         unresolved_call(mut f, from, x.l, called, mut unk, mut st)
     }

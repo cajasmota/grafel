@@ -1,0 +1,42 @@
+FirstJob -IMPLEMENTS-> FirstAction  :20
+RunJob -IMPLEMENTS-> ShopCommand  :8
+Runner.ambiguous -CALLS-> outside ?run  :17
+Runner.handle -MAY_CALL-> ShopCommand.execute  :7
+Runner.literal -CALLS-> RunJob.execute  :12
+Runner.literal -CREATES-> RunJob  :11
+Runner.plain -CALLS-> outside ?work  :22
+SecondJob -IMPLEMENTS-> SecondAction  :24
+fact FirstAction.run return-type = void
+fact FirstJob.run return-type = void
+fact PlainWorker.work return-type = void
+fact RunJob.execute return-type = void
+fact Runner.ambiguous return-type = void
+fact Runner.dynamicMethod return-type = void
+fact Runner.handle return-type = void
+fact Runner.literal return-type = void
+fact Runner.plain return-type = void
+fact SecondAction.run return-type = void
+fact SecondJob.run return-type = void
+fact ShopCommand.execute return-type = void
+file Commands.php  -:0  [App\Shop]
+file Runner.php  -:0  [App\Shop]
+function FirstAction.run  src/Commands.php:13
+function FirstJob.run  src/Commands.php:21
+function PlainWorker.work  src/Commands.php:29
+function RunJob.execute  src/Commands.php:9
+function Runner.ambiguous  src/Runner.php:15  [array]
+function Runner.dynamicMethod  src/Runner.php:25  [array;string]
+function Runner.handle  src/Runner.php:5  [array]
+function Runner.literal  src/Runner.php:10
+function Runner.plain  src/Runner.php:20  [array]
+function SecondAction.run  src/Commands.php:17
+function SecondJob.run  src/Commands.php:25
+function ShopCommand.execute  src/Commands.php:5
+type FirstAction  src/Commands.php:12
+type FirstJob  src/Commands.php:20
+type PlainWorker  src/Commands.php:28
+type RunJob  src/Commands.php:8
+type Runner  src/Runner.php:4
+type SecondAction  src/Commands.php:16
+type SecondJob  src/Commands.php:24
+type ShopCommand  src/Commands.php:4

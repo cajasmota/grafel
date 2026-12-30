@@ -30,7 +30,7 @@ pub fn function_node(raw_name: str, imports: Map<str, str>, fn_imports: Map<str,
 
 priv enum CoalesceSide { Unknown, Invalid, Known(u32) }
 
-priv enum Recv { Unknown, NoProject, Project(u32) }
+priv enum Recv { Unknown, Dynamic, NoProject, Project(u32) }
 
 /// The newest variable row visible at pos: before it for an expression on a right side, at it for a call.
 priv fn var_row(vars: [Local], name: str, pos: u32, before: bool) -> Option<u64> {
@@ -115,16 +115,23 @@ priv fn method_return_type(decl: Decl, cls: u32, method: str) -> Recv {
 
 priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl)
     -> Option<u32> fails { grafel.wire.Corrupt } {
-    match receiver_type_at(recv, pos, types, vars, imports, fn_imports, ns, decl, 0, 0)? {
+    match receiver_recv(recv, pos, types, vars, imports, fn_imports, ns, decl)? {
         .Project(t) => .Some(t),
+        .Dynamic => .None,
         .Unknown => .None,
         .NoProject => .None,
     }
 }
 
+priv fn receiver_recv(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl)
+    -> Recv fails { grafel.wire.Corrupt } {
+    receiver_type_at(recv, pos, types, vars, imports, fn_imports, ns, decl, 0, 0)?
+}
+
 priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64, match_depth: u64)
     -> Recv fails { grafel.wire.Corrupt } {
     if recv.len() == 0 || match_depth > 16 { return .Unknown }
+    if recv[0] == 'D' { return .Dynamic }
     if recv[0] == 'L' {
         if depth > 16 { return .Unknown }
         let lp = grafel.wire.split(recv)?
@@ -170,6 +177,7 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
         if expr.len() == 0 { return .Unknown }
         let epos = if v.s > 0 { v.s - 1 } else { 0 }
         let tag = expr[0]
+        if tag == 'D' { return .Dynamic }
         if tag == 'j' {
             return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)?
         }
@@ -201,6 +209,7 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
                 },
                 .NoProject => return .NoProject,
                 .Unknown => return .Unknown,
+                .Dynamic => return .Dynamic,
             }
         }
         match found {
@@ -231,9 +240,11 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
                 .Project(b) => if a == b { return .Project(a) } else { return .NoProject },
                 .Unknown => return .Project(a),
                 .NoProject => return .Project(a),
+                .Dynamic => return .NoProject,
             },
             .NoProject => return .NoProject,
             .Unknown => return rt,
+            .Dynamic => return .NoProject,
         }
     }
     if recv[0] == 'M' {
@@ -245,6 +256,7 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
             .Project(t) => t,
             .NoProject => return .NoProject,
             .Unknown => return .Unknown,
+            .Dynamic => return .Unknown,
         }
         match find_method(decl, owner, method) {
             .One(method_node) => return method_return(decl, method_node, owner),
@@ -330,6 +342,7 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
             .Project(t) => t,
             .NoProject => return .NoProject,
             .Unknown => return .Unknown,
+            .Dynamic => return .Unknown,
         }
         let full = match prop_type_of(decl, owner, prop) {
             .Some(f) => f,
@@ -364,11 +377,13 @@ priv fn expr_class_type(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: 
             .Project(t) => t,
             .Unknown => return .NoProject,
             .NoProject => return .NoProject,
+            .Dynamic => return .NoProject,
         }
         let right = match expr_class_type(alt, pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)? {
             .Project(t) => t,
             .Unknown => return .NoProject,
             .NoProject => return .NoProject,
+            .Dynamic => return .NoProject,
         }
         if left == right { return .Project(left) }
         return .NoProject
@@ -441,6 +456,7 @@ priv fn coalesce_side(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: Ma
         .Project(t) => .Known(t),
         .Unknown => .Unknown,
         .NoProject => .Invalid,
+        .Dynamic => .Unknown,
     }
 }
 

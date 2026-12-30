@@ -30,9 +30,12 @@ pub fn emit_assign_vars(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out:
         let expr: Vec<u8> = if k == ids.assignment_expression {
             if t.kind(right) == ids.object_creation_expression {
                 let cls = new_class_node(ids, t, right)
-                if cls == NONE { continue }
-                typ = names_text(t, src, cls)
-                if typ.len() == 0 { continue }
+                if cls == NONE {
+                    if !is_dynamic_new(ids, t, right) { continue }
+                } else {
+                    typ = names_text(t, src, cls)
+                    if typ.len() == 0 { continue }
+                }
             }
             assign_expr(ids, t, src, right)
         } else {

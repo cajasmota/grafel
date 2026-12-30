@@ -92,7 +92,10 @@ pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8
     }
     if k == ids.object_creation_expression {
         let cls = new_class_node(ids, t, n)
-        if cls == NONE { return grafel.wire.op('?', []) }
+        if cls == NONE {
+            if is_dynamic_new(ids, t, n) { return grafel.wire.op('D', []) }
+            return grafel.wire.op('?', [])
+        }
         let raw = names_text(t, src, cls)
         if raw.len() == 0 { return grafel.wire.op('?', []) }
         return grafel.wire.op('N', [raw])
@@ -108,4 +111,15 @@ pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8
         return grafel.wire.op('C', [ce, expr_of(ids, t, src, body), ae])
     }
     grafel.wire.op('?', [])
+}
+
+/// True when `new` has a dynamic class expression, not a literal name or an anonymous class.
+pub fn is_dynamic_new(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> bool {
+    if new_class_node(ids, t, n) != NONE { return false }
+    for c in t.named(n) {
+        let k = t.kind(c)
+        if k == ids.arguments || k == ids.anonymous_class { continue }
+        return true
+    }
+    false
 }

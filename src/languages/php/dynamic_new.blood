@@ -1,0 +1,58 @@
+/// PHP calls on objects created by `new` with a dynamic class expression: a unique implemented interface method is a MAY_CALL.
+namespace grafel.resolve.php
+
+/// For each method name, the project interface methods declaring it whose interface has a project implementation.
+pub fn build_iface_targets(iface_declared: Map<str, Vec<(u32, u32)>>, bases: Map<u32, Vec<str>>, impls: Map<u32, Vec<str>>, by_full: Map<str, u32>, kinds: Map<u32, str>) -> Map<str, Vec<u32>> {
+    let implemented: Map<u32, bool> = []
+    for cur in kinds.keys_view() {
+        let k = kinds.get_cloned(cur.clone()) ?? ""
+        if k == "interface" { continue }
+        let seen: Map<u32, bool> = []
+        let todo: Vec<u32> = [cur.clone()]
+        let head: u64 = 0
+        while head < todo.len() {
+            let t = todo[head]
+            head += 1
+            if seen.contains(t) { continue }
+            seen.insert(t, true)
+            let next: Vec<str> = []
+            for b in bases.get_cloned(t) ?? [] { next.push(b.clone()) }
+            for b in impls.get_cloned(t) ?? [] { next.push(b.clone()) }
+            for b in next {
+                match by_full.get_cloned(b) {
+                    .Some(n) => {
+                        match kinds.get_cloned(n) {
+                            .Some(bk) => if bk == "interface" { implemented.insert(n, true) },
+                            .None => {},
+                        }
+                        if !seen.contains(n) { todo.push(n) }
+                    },
+                    .None => {},
+                }
+            }
+        }
+    }
+    let out: Map<str, Vec<u32>> = []
+    for name in iface_declared.keys_view() {
+        let picked: Vec<u32> = []
+        for it in iface_declared.get_cloned(name.clone()) ?? [] {
+            if implemented.contains(it.0) && !picked.contains(it.1) { picked.push(it.1) }
+        }
+        if picked.len() > 0 { out.insert(name.clone(), picked) }
+    }
+    out
+}
+
+/// A call on a dynamic `new` receiver: one implemented interface method gives MAY_CALL, zero or several are unresolved.
+pub fn link_dynamic_call(mut f: grafel.lean.Facts, from: u32, line: u32, called: str, decl: Decl,
+    mut unk: grafel.lean.Unknowns, mut st: Stats) {
+    match decl.iface_targets.get_cloned(called.clone()) {
+        .Some(targets) => if targets.len() == 1 {
+            st.project += 1
+            grafel.extract.common.link_node(mut f, from, targets[0], 10, 2, line)
+            return
+        },
+        .None => {},
+    }
+    unresolved_call(mut f, from, line, called, mut unk, mut st)
+}
