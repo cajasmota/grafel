@@ -1,0 +1,84 @@
+/// The `--grep` and `--from`/`--to` views of `grafel show`.
+namespace grafel.questions
+
+priv fn show_range_lines(src: ShowSrc, lo: u32, hi: u32, room: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    if room == 0 { return lines }
+    let last = if hi.to_u64() > src.lines.len() { src.lines.len().to_u32() } else { hi }
+    if lo > last { return lines }
+    let want = (last - lo + 1).to_u64()
+    let take = if want <= room { want } else { room - 1 }
+    let i = lo
+    while (i - lo).to_u64() < take { lines.push("${i}  ${src.lines[(i - 1).to_u64()].clone()}"); i += 1 }
+    if want > take { lines.push("... ${want - take} lines not shown") }
+    lines
+}
+
+priv fn show_grep_lines(src: ShowSrc, start: u32, end: u32, grep: str, room: u64, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if room == 0 { return out }
+    let last = if end.to_u64() > src.lines.len() { src.lines.len().to_u32() } else { end }
+    let matches: Vec<u32> = []
+    let i = start
+    while i <= last {
+        if src.lines[(i - 1).to_u64()].contains(grep.clone()) { matches.push(i) }
+        i += 1
+    }
+    let total = matches.len()
+    if total == 0 {
+        let span = if last >= start { (last - start + 1).to_u64() } else { 0 }
+        out.push("no line of $name contains $grep ($span lines; use grep or Read for exact text)")
+        return out
+    }
+    let blocks: Vec<(u32, u32)> = []
+    let used: u64 = 0
+    let shown: u64 = 0
+    for m in matches {
+        let lo = if m > start && m - start > 2 { m - 2 } else { start }
+        let hi = if last > m && last - m > 2 { m + 2 } else { last }
+        let merge = blocks.len() > 0 && lo <= blocks[blocks.len() - 1].1 + 1
+        let prev_hi = if merge { blocks[blocks.len() - 1].1 } else { 0 }
+        let add: u64 = if merge {
+            if hi > prev_hi { (hi - prev_hi).to_u64() } else { 0 }
+        } else {
+            (hi - lo + 1).to_u64() + (if blocks.len() > 0 { 1 } else { 0 })
+        }
+        if used + add + (if shown + 1 < total { 1 } else { 0 }) > room { break }
+        if merge {
+            let j = blocks.len() - 1
+            if hi > prev_hi { blocks[j] = (blocks[j].0, hi) }
+        } else {
+            blocks.push((lo, hi))
+        }
+        used += add
+        shown += 1
+    }
+    let bi: u64 = 0
+    while bi < blocks.len() {
+        let b = blocks[bi]
+        if bi > 0 { out.push("...".clone()) }
+        let ln = b.0
+        while ln <= b.1 { out.push("${ln}  ${src.lines[(ln - 1).to_u64()].clone()}"); ln += 1 }
+        bi += 1
+    }
+    if shown < total {
+        let left = total - shown
+        let sh = if shown == 1 { "1 match".clone() } else { "$shown matches".clone() }
+        let rest = if left == 1 { "1 match not shown".clone() } else { "$left matches not shown".clone() }
+        out.push("... $sh, $rest")
+    }
+    out
+}
+
+priv fn show_window(c: ShowCtx, src: ShowSrc, start: u32, end: u32, room: u64, name: str) -> Option<ShowSnippet> {
+    if c.has_grep {
+        return .Some(ShowSnippet { lines: show_grep_lines(src, start, end, c.grep.clone(), room, name), changed: src.changed })
+    }
+    if c.from_line > 0 || c.to_line > 0 {
+        let lo = if c.from_line > start { c.from_line } else { start }
+        let hi = if c.to_line > 0 && c.to_line < end { c.to_line } else { end }
+        let lines: Vec<str> = if lo <= hi { show_range_lines(src, lo, hi, room) } else { [] }
+        return .Some(ShowSnippet { lines, changed: src.changed })
+    }
+    .None
+}

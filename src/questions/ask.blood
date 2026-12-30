@@ -51,6 +51,9 @@ pub fn all() -> Vec<Question> {
         args: [
             name.clone(),
             Arg { name: "lines", required: false, number: true, about: "how many lines of code in all: default 200, highest 600" },
+            Arg { name: "grep", required: false, number: false, about: "only show body lines containing this text, with two lines of context" },
+            Arg { name: "from", required: false, number: true, about: "first body line to show" },
+            Arg { name: "to", required: false, number: true, about: "last body line to show" },
         ],
     })
     out.push(Question {
@@ -551,7 +554,26 @@ priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answe
             .None => 200,
         }
         if n < 1 || n > 600 { return grafel.answers.Text { text: "lines must be an integer from 1 to 600", bad: true } }
-        return grafel.questions.show_answer(dir, raw, n)?
+        let grep = args.get_cloned("grep") ?? ""
+        let has_grep = args.contains("grep")
+        if has_grep && grep == "" { return grafel.answers.Text { text: "grep must be text that is not empty", bad: true } }
+        let from_arg: Option<u64> = try { number_arg(q.clone(), args.clone(), "from")? } catch {
+            BadNumber { text } => return grafel.answers.Text { text, bad: true },
+        }
+        let to_arg: Option<u64> = try { number_arg(q.clone(), args.clone(), "to")? } catch {
+            BadNumber { text } => return grafel.answers.Text { text, bad: true },
+        }
+        let from_line: u32 = 0
+        let to_line: u32 = 0
+        if from_arg is .Some(v) {
+            if v < 1 || v > 4294967295 { return grafel.answers.Text { text: "from must be a line number from 1 to 4294967295", bad: true } }
+            from_line = v.to_u32()
+        }
+        if to_arg is .Some(v) {
+            if v < 1 || v > 4294967295 { return grafel.answers.Text { text: "to must be a line number from 1 to 4294967295", bad: true } }
+            to_line = v.to_u32()
+        }
+        return grafel.questions.show_answer(dir, raw, n, grep, has_grep, from_line, to_line)?
     }
     if q.name == "flow" {
         let name = resolved_name(dir, args.get_cloned("name") ?? "")?

@@ -10,7 +10,7 @@ examples/<name>/expected/graph.txt     nodes and links of the graph, sorted
 examples/<name>/expected/answers.txt   questions, each line `$ callers Orders.place` followed by the exact answer; optional
 examples/<name>/expected/open.txt      what is wrong or missing and not built yet; such an example is counted and not run
 Everything beside expected/ is the project. Each is copied into a folder of its own and is a git repository there."""
-import collections, concurrent.futures, difflib, json, os, pathlib, re, shutil, sqlite3, subprocess, sys, tempfile, time
+import collections, concurrent.futures, difflib, json, os, pathlib, re, shlex, shutil, sqlite3, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROGRAM = os.path.abspath(os.environ.get("GRAFEL_PROGRAM") or (f"{ROOT}/grafel.exe" if os.path.exists(f"{ROOT}/grafel.exe") else f"{ROOT}/grafel"))
 GRAMMARS = os.path.abspath(os.environ.get("GRAFEL_GRAMMARS") or f"{ROOT}/grammars/built")
@@ -684,7 +684,7 @@ def one(name, write):
         if os.path.exists(f"{want}/answers.txt"):
             a = ""
             for l in open(f"{want}/answers.txt", encoding="utf-8"):
-                if l.startswith("$ "): w = l[2:].split(); r = run(PROGRAM, w[0], f"{tmp}/i", *w[1:]); a += l + r.stdout + r.stderr
+                if l.startswith("$ "): w = shlex.split(l[2:]); r = run(PROGRAM, w[0], f"{tmp}/i", *w[1:]); a += l + r.stdout + r.stderr
             got["answers.txt"] = a
         if os.path.exists(f"{want}/counts.txt"):
             names = [l.split()[0] for l in open(f"{want}/counts.txt", encoding="utf-8") if l.split()]

@@ -1,0 +1,73 @@
+$ show long_menu
+long_menu  Menu.php:3
+called by none
+3  function long_menu() {
+... 101 of 104 lines not shown; read Menu.php:4-104 (sampled body)
+105    return $items;
+106  }
+uses: none
+$ show long_menu --grep orders-page
+long_menu  Menu.php:3
+called by none
+17    $value_13 = 13;
+18    $value_14 = 14;
+19    $items['shop/orders-page'] = array(
+20      'title' => t('Orders'),
+21      'access callback' => '_shop_access',
+...
+63    $value_51 = 51;
+64    $value_52 = 52;
+65    $items['shop/orders-page'] = array(
+66      'title' => t('Orders again'),
+67      'access callback' => '_shop_access',
+...
+88    $value_71 = 71;
+89    $value_72 = 72;
+90    $items['shop/orders-page'] = array(
+91      'title' => t('Orders final'),
+92      'access callback' => '_shop_access',
+uses: none
+$ show long_menu --grep orders-page --lines 14
+long_menu  Menu.php:3
+called by none
+17    $value_13 = 13;
+18    $value_14 = 14;
+19    $items['shop/orders-page'] = array(
+20      'title' => t('Orders'),
+21      'access callback' => '_shop_access',
+...
+63    $value_51 = 51;
+64    $value_52 = 52;
+65    $items['shop/orders-page'] = array(
+66      'title' => t('Orders again'),
+67      'access callback' => '_shop_access',
+... 2 matches, 1 match not shown
+$ show long_menu --from 19 --to 23
+long_menu  Menu.php:3
+called by none
+19    $items['shop/orders-page'] = array(
+20      'title' => t('Orders'),
+21      'access callback' => '_shop_access',
+22      'access arguments' => array('manage orders'),
+23    );
+uses: none
+$ show long_menu --from 19 --to 27 --lines 8
+long_menu  Menu.php:3
+called by none
+19    $items['shop/orders-page'] = array(
+20      'title' => t('Orders'),
+21      'access callback' => '_shop_access',
+22      'access arguments' => array('manage orders'),
+23    );
+... 4 lines not shown
+$ show long_menu --grep nowhere
+long_menu  Menu.php:3
+called by none
+no line of long_menu contains nowhere (104 lines; use grep or Read for exact text)
+uses: none
+$ show long_menu --from 0
+from must be a line number from 1 to 4294967295
+$ show long_menu --to 0
+to must be a line number from 1 to 4294967295
+$ show long_menu --grep ""
+grep must be text that is not empty

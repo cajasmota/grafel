@@ -1,7 +1,7 @@
 /// `grafel show`: the source of a thing, and of the project functions it calls, with real line numbers.
 namespace grafel.questions
 
-struct ShowCtx { dir: str, root: str, budget: u64, left: u64, lines: Vec<str>, sources: Map<str, ShowSrc>, hashes: Map<str, Vec<u8>>, bad: Map<str, bool> = Map.new(), shown: Map<str, bool> = Map.new() }
+struct ShowCtx { dir: str, root: str, budget: u64, left: u64, lines: Vec<str>, sources: Map<str, ShowSrc>, hashes: Map<str, Vec<u8>>, bad: Map<str, bool> = Map.new(), shown: Map<str, bool> = Map.new(), grep: str = "", has_grep: bool = false, from_line: u32 = 0, to_line: u32 = 0 }
 
 /// A source file as it is now: state 0 read, 1 not available, 2 generated, 3 root unknown, 4 outside the repository.
 struct ShowSrc { state: u8, lines: Vec<str>, sum: [u8; 32], changed: bool }
@@ -476,9 +476,9 @@ priv fn show_function(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.En
             let len = show_len(db, e.id)?
             let end = if len > 0 { e.line + len - 1 } else { e.line }
             let calls = show_call_lines(db, e.id)?
-            let sn = show_snippet(src, e.line, end, half, calls, e.file.clone())
+            let use_room = if src.changed && room > 0 { room - 1 } else { room }
+            let sn = match show_window(c, src.clone(), e.line, end, use_room, e.name.clone()) { .Some(x) => x, .None => show_snippet(src, e.line, end, half, calls, e.file.clone()) }
             if sn.changed { let _ = show_put(mut c, "the file has changed since the index".clone()) }
-            let use_room = if sn.changed && room > 0 { room - 1 } else { room }
             if show_put_lines(mut c, sn.lines, use_room) { show_mark_shown(mut c, db, e.file.clone()) }
         } else if c.left > 0 {
             let _ = show_put(mut c, show_problem_text(src, e.file.clone()))
@@ -657,7 +657,8 @@ priv fn show_other(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     } else if len > 0 { e.line + len - 1 } else { e.line }
     let calls: Vec<u32> = []
     let half = if e.field { c.budget } else { c.budget / 2 }
-    let sn = show_snippet(src, e.line, end, half, calls, e.file.clone())
+    let win_room = if src.changed && c.left > 0 { c.left - 1 } else { c.left }
+    let sn = match show_window(c, src.clone(), e.line, end, win_room, e.name.clone()) { .Some(x) => x, .None => show_snippet(src, e.line, end, half, calls, e.file.clone()) }
     if sn.changed { let _ = show_put(mut c, "the file has changed since the index".clone()) }
     if show_put_lines(mut c, sn.lines, c.left) { show_mark_shown(mut c, db, e.file.clone()) }
 }
@@ -736,13 +737,13 @@ priv fn show_hashes(db: bloody.sqlite.Db) -> Map<str, Vec<u8>> needs { bloody.sq
     out
 }
 
-pub fn show_answer(dir: str, raw: str, budget: u64) -> grafel.answers.Text
+pub fn show_answer(dir: str, raw: str, budget: u64, grep: str, has_grep: bool, from_line: u32, to_line: u32) -> grafel.answers.Text
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let root = show_root(dir)
     let text = clean_name(raw.clone())
-    let c = ShowCtx { dir: dir.clone(), root, budget, left: budget, lines: [], sources: Map.new(), hashes: show_hashes(db), shown: Map.new() }
+    let c = ShowCtx { dir: dir.clone(), root, budget, left: budget, lines: [], sources: Map.new(), hashes: show_hashes(db), shown: Map.new(), grep: grep.clone(), has_grep, from_line, to_line }
     if text == "" { return grafel.db_read.missing(dir, raw) }
     let placed: Option<i64> = match parse_file_line(text.clone()) {
         .Some(p) => node_at_line(db, p.0, p.1)?,
