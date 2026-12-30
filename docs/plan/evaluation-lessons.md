@@ -54,7 +54,17 @@ A later pass (new questions on the same PHP/Drupal 7 repository plus a second Ja
 - **Declarative schedule tables are the next registration form.** Spring/Quarkus annotation schedules work, while Quartz XML/jobreg job tables and `Project_Job_Schedule` SQL seed rows do not produce schedule edges or cron literal links. This is the Java analogue of Drupal `hook_menu`/`.info`; it needs a split task because it spans XML/SQL extraction and Java handler linking.
 - **Diagrams and prose are not graph facts.** C4 context/containers need product/reverse-engineering docs; grafel is strongest at L3 module coupling and flow evidence. Prefer pasteable implementation packs/fences over Mermaid; diagrams are optional, never gates.
 
-## Related backlog tasks (evaluation plan: 22 tasks)
+## A third Java live-session delta added these lessons
+
+A later live-session catalogue on the Java repository (no new paired A/B arms) added data-access and config asks:
+
+- **SQL table inventory is a graph-model feature.** Table `READS`/`WRITES` links work only where literal SQL is recognized. Raw JDBC calls, project query helpers, SQL constants built through helper methods, row-DTO `getTableName` patterns and datasource selection are separate extraction/model gaps; parse literal SQL arguments and statically resolvable constants, keep unknown pieces as placeholders, and never claim a complete inventory. Tasks T1110–T1113.
+- **Type field lists need literal initializer values.** `show TYPE` printed field names/types/lines but omitted formula IDs, prefixes, codes, cursor names and retry defaults; T1109 extends T1086 from single-field display to the type listing.
+- **`flow` is possible static calls, not control flow or order.** Failure paths, fail-open/retry outcomes and runtime conditions need source/Read/docs; state this honestly in MCP/instructions.
+- **Config, secrets and ops state are not graph facts.** Appconf/secret values, live scheduled-job rows, runtime cursor/rebuild procedures and pool health stay outside; literal Spring bean refs, non-secret qualifier/key names and code constants can be facts.
+- **Datasource association needs explicit bean/qualifier facts.** Literal `@Bean`/`@Qualifier`/XML bean IDs/property keys can link DAO services to datasource names; runtime selection and credential values stay non-goals. Task T1113.
+
+## Related backlog tasks (evaluation plan: 27 tasks)
 
 Generic answers, MCP guidance and output honesty (8): **T1085**, **T1086**, **T1087**, **T1092**, **T1093**, **T1094**, **T1096**, **T1097**.
 - **T1085** — answers and MCP descriptions say what the static graph cannot see.
@@ -78,6 +88,13 @@ Split future capabilities (5): **T1098**, **T1099**, **T1100**, **T1101**, **T11
 - **T1100** — Java: Spring XML bean refs and literal datasource properties (after T1099).
 - **T1101** — Drupal 7: Features permission-to-role exports become facts.
 - **T1102** — Drupal 7: `roles` question answers permission-to-role grants (after T1101).
+
+Java live-session delta (5): **T1109**, **T1110**, **T1111**, **T1112**, **T1113**.
+- **T1109** — `show TYPE` field lists show literal initializer values (after T1086).
+- **T1110** — Java: literal SQL arguments to any call link table reads/writes without a library rule (after T1100).
+- **T1111** — Java: SQL constant fields built with project helper calls resolve tables (after T1110).
+- **T1112** — Java: row DTO literal `getTableName` and project base DAO CRUD link table writes (after T1111).
+- **T1113** — Java: literal datasource `@Bean`/`@Qualifier`/XML bean/key facts associate DAO services without secret values (after T1112).
 
 Measurement and memory (5): **T1083**, **T1103**, **T1104**, **T1105**, **T1106**.
 - **T1083** — expose measures through a CLI command and MCP tool.
