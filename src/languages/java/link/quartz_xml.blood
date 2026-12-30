@@ -1,0 +1,64 @@
+/// Literal Quartz XML jobs of the run's XML inputs, for the Java linker.
+namespace grafel.resolve.jlean
+
+/// A raw Quartz XML job with the run path of the file it came from.
+pub struct QuartzXmlFact {
+    pub path: str
+    pub job_class: str
+    pub cron: str
+    pub interval: str
+    pub properties: Vec<(str, str)>
+}
+
+priv fn quartz_paths(dir: str) -> (str, str) needs { std.sys.Fs } {
+    let at = "$dir/src.path"
+    let has_src = try { std.sys.Fs.exists(at.clone())? } catch { std.sys.IoError { .. } => false }
+    if !has_src { return (dir.clone(), "$dir/${grafel.files.run_name()}") }
+    let raw = try { std.sys.Fs.read(at)? } catch {
+        std.sys.IoError { .. } => return (dir.clone(), "$dir/${grafel.files.run_name()}"),
+    }
+    let root = std.text.from_utf8_lossy(raw.view_of()).trim().clone()
+    (root, "$dir/../${grafel.files.run_name()}")
+}
+
+priv fn quartz_names(run: str) -> Vec<str> needs { std.sys.Fs } {
+    let names = try {
+        let (n, _, _, _) = grafel.files.get(run)?
+        n
+    } catch {
+        std.sys.IoError { .. } => return [],
+        grafel.wire.Corrupt { .. } => return [],
+    }
+    let out: Vec<str> = []
+    for n in names {
+        let low = grafel.syntax.ascii_lower(n.clone())
+        if !n.ends_with(".xml") { continue }
+        if low.starts_with("node_modules/") || low.starts_with("vendor/") || low.contains("/node_modules/") || low.contains("/vendor/") { continue }
+        out.push(n.clone())
+    }
+    out.sort_by { a, b => a.cmp(b) }
+    out
+}
+
+/// Literal jobs of the XML files named by files.run, with their run paths; malformed, placeholder,
+/// non-Quartz and non-listed files give none.
+pub fn load_quartz_xml(dir: str) -> Vec<QuartzXmlFact> needs { std.sys.Fs } {
+    let (root, run) = quartz_paths(dir)
+    let names = quartz_names(run)
+    let out: Vec<QuartzXmlFact> = []
+    for rel in names {
+        let full = if root == "" { rel.clone() } else { "$root/$rel" }
+        let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
+        let jobs = grafel.extract.java.parse_quartz_xml(raw.view_of())
+        for job in move jobs {
+            out.push(QuartzXmlFact {
+                path: rel.clone(),
+                job_class: job.job_class,
+                cron: job.cron,
+                interval: job.interval,
+                properties: job.properties,
+            })
+        }
+    }
+    out
+}

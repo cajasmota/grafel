@@ -1,0 +1,102 @@
+/// Unit tests for the Java linker's literal Quartz XML input loader.
+namespace grafel.resolve.jlean
+
+priv fn qx_write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(grafel.files.parent(path.clone()))?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+priv fn qx_put(repo: str, names: Vec<str>) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    grafel.files.put("$repo/files.run", names, grafel.facts.no_git(), false, 0)?
+}
+
+test "literal Quartz XML files in files.run give class, cron, interval and properties with source path" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("qx1")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let repo = std.test.TempDir.path(tmp)
+        let jobs = "<?xml version=\"1.0\"?>\n<job-scheduling-data version=\"2.0\">\n  <schedule>\n    <job>\n      <name>cleanup</name>\n      <job-class>com.example.jobs.CleanupJob</job-class>\n      <job-data-map>\n        <entry><key>owner</key><value>ops</value></entry>\n      </job-data-map>\n    </job>\n    <trigger>\n      <cron>\n        <name>cleanup-cron</name>\n        <job-name>cleanup</job-name>\n        <cron-expression>0 0 3 * * *</cron-expression>\n      </cron>\n    </trigger>\n  </schedule>\n</job-scheduling-data>\n"
+        let poll = "<job-scheduling-data><schedule><job><name>poll</name><job-class>com.example.jobs.PollJob</job-class></job><trigger><simple><job-name>poll</job-name><repeat-interval>30000</repeat-interval></simple></trigger></schedule></job-scheduling-data>"
+        qx_write("$repo/jobs.xml", jobs)?
+        qx_write("$repo/conf/poll.xml", poll)?
+        qx_write("$repo/ignored.xml", "<quartz><job><job-class>com.fake.IgnoredJob</job-class></job><trigger><cron><cron-expression>0 0 3 * * *</cron-expression></cron></trigger></quartz>")?
+        let names: Vec<str> = ["jobs.xml", "conf/poll.xml"]
+        qx_put(repo.clone(), names)?
+        let direct: Vec<grafel.extract.java.QuartzXmlJob> = grafel.extract.java.parse_quartz_xml(std.bytes.of_str(jobs))
+        assert direct.len() == 1 && direct[0].job_class == "com.example.jobs.CleanupJob"
+        let facts = load_quartz_xml(repo.clone())
+        assert facts.len() == 2
+        assert facts[0].path == "conf/poll.xml"
+        assert facts[0].job_class == "com.example.jobs.PollJob"
+        assert facts[0].cron == "" && facts[0].interval == "30000"
+        assert facts[1].path == "jobs.xml"
+        assert facts[1].job_class == "com.example.jobs.CleanupJob"
+        assert facts[1].cron == "0 0 3 * * *" && facts[1].interval == ""
+        assert facts[1].properties.len() == 1
+        assert facts[1].properties[0].0 == "owner" && facts[1].properties[0].1 == "ops"
+    }
+}
+
+test "placeholder, dynamic and malformed XML files give no job fact" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("qx2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let repo = std.test.TempDir.path(tmp)
+        let cron_placeholder = "<quartz><job><name>x</name><job-class>com.example.jobs.CleanupJob</job-class></job><trigger><cron><job-name>x</job-name><cron-expression>$${job.when}</cron-expression></cron></trigger></quartz>"
+        let class_placeholder = "<quartz><job><name>x</name><job-class>$${job.class}</job-class></job><trigger><cron><job-name>x</job-name><cron-expression>0 0 3 * * *</cron-expression></cron></trigger></quartz>"
+        let hash_placeholder = "<quartz><job><name>x</name><job-class>com.example.jobs.CleanupJob</job-class></job><trigger><cron><job-name>x</job-name><cron-expression>#{job.when}</cron-expression></cron></trigger></quartz>"
+        let broken = "<quartz><job><job-class>com.example.jobs.CleanupJob</job-class></job>"
+        qx_write("$repo/cron.xml", cron_placeholder)?
+        qx_write("$repo/class.xml", class_placeholder)?
+        qx_write("$repo/hash.xml", hash_placeholder)?
+        qx_write("$repo/broken.xml", broken)?
+        let names: Vec<str> = ["cron.xml", "class.xml", "hash.xml", "broken.xml"]
+        qx_put(repo.clone(), names)?
+        assert load_quartz_xml(repo.clone()).len() == 0
+    }
+}
+
+test "non-Quartz, comment and lookalike XML elements give no job fact" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("qx3")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let repo = std.test.TempDir.path(tmp)
+        let other = "<workflow><job><job-class>com.fake.WorkflowJob</job-class></job><trigger><cron><cron-expression>0 0 3 * * *</cron-expression></cron></trigger></workflow>"
+        let lookalike = "<quartz>\n  <!-- <job><job-class>com.fake.CommentJob</job-class></job> -->\n  <metadata>\n    <job><job-class>com.fake.MetadataJob</job-class></job>\n  </metadata>\n  <job>\n    <name>real</name>\n    <!-- <job-class>com.fake.InnerJob</job-class> -->\n    <description><job-class>com.fake.DescriptionJob</job-class></description>\n    <job-class>com.example.jobs.RealJob</job-class>\n  </job>\n  <trigger>\n    <cron>\n      <job-name>real</job-name>\n      <cron-expression>0 0 3 * * *</cron-expression>\n    </cron>\n  </trigger>\n</quartz>\n"
+        qx_write("$repo/other.xml", other)?
+        qx_write("$repo/lookalike.xml", lookalike)?
+        let names: Vec<str> = ["other.xml", "lookalike.xml"]
+        qx_put(repo.clone(), names)?
+        let facts = load_quartz_xml(repo.clone())
+        assert facts.len() == 1
+        assert facts[0].path == "lookalike.xml"
+        assert facts[0].job_class == "com.example.jobs.RealJob"
+        assert facts[0].cron == "0 0 3 * * *"
+    }
+}
+
+test "an XML file absent from files.run gives no job fact" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("qx4")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let repo = std.test.TempDir.path(tmp)
+        let job = "<quartz><job><name>cleanup</name><job-class>com.example.jobs.CleanupJob</job-class></job><trigger><cron><job-name>cleanup</job-name><cron-expression>0 0 3 * * *</cron-expression></cron></trigger></quartz>"
+        qx_write("$repo/not-listed.xml", job)?
+        let names: Vec<str> = ["missing.xml"]
+        qx_put(repo.clone(), names)?
+        assert load_quartz_xml(repo.clone()).len() == 0
+        let empty: Vec<str> = []
+        qx_put(repo.clone(), empty)?
+        assert load_quartz_xml(repo.clone()).len() == 0
+        qx_write("$repo/jobs.xml", job)?
+        qx_write("$repo/vendor/v.xml", job)?
+        qx_write("$repo/node_modules/x.xml", job)?
+        qx_write("$repo/upper.XML", job)?
+        let mixed: Vec<str> = ["vendor/v.xml", "node_modules/x.xml", "upper.XML", "jobs.xml"]
+        qx_put(repo.clone(), mixed)?
+        let facts = load_quartz_xml(repo.clone())
+        assert facts.len() == 1
+        assert facts[0].path == "jobs.xml"
+        assert facts[0].job_class == "com.example.jobs.CleanupJob"
+    }
+}
