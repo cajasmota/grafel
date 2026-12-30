@@ -26,3 +26,12 @@ const shielded = express.Router();
 shielded.get('/shielded', list);
 cache.use(shielded);
 cache.use(chain);
+const direct = require('express').Router();
+direct.get('/direct', (q, s) => { s.send(4); });
+app.use(direct);
+const db = require('./db');
+class Controller {
+  handler(req, res) {
+    db.get('/dropped-class', (q, s) => {});
+  }
+}

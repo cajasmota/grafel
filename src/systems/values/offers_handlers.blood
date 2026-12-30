@@ -1,0 +1,552 @@
+namespace grafel.values
+
+fn graph_handler_gid(ix: Index, mut ld: Loaded, si: u32, fi: u32, name: str) -> Option<i64>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    if name == "" { return .None }
+    need(mut ld, ix, si)
+    let .Some(src) = at(mut ld, ix, si).fns[fi.to_u64()].gid else { return .None }
+    if src <= 0 { return .None }
+    let s = ix.db.prepare("select distinct n.id from link l join node n on n.id = l.dst where l.src = ?1 and l.kind in (1, 10) and n.kind = 4 and n.name = ?2 order by n.id")?
+    defer s.finalize()?
+    s.bind_i64(1, src)?
+    s.bind_text(2, name.clone())?
+    let ids: Vec<i64> = []
+    while s.step()? { ids.push(s.column_i64(0)) }
+    if ids.len() == 1 { .Some(ids[0]) } else { .None }
+}
+
+fn offer_go_fn_return_type(ix: Index, mut ld: Loaded, fid: u32, fname: str, d: u32) -> str
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 6 || fname == "" { return "".clone() }
+    need(mut ld, ix, fid)
+    let nf = at(mut ld, ix, fid).fns.len()
+    for i in 1..nf {
+        need(mut ld, ix, fid)
+        let nm = at(mut ld, ix, fid).fns[i].name.clone()
+        if nm != fname { continue }
+        let node = at(mut ld, ix, fid).fns[i].node
+        if tree_aux(at(mut ld, ix, fid).tree, node) != "" { continue }
+        if at(mut ld, ix, fid).fns[i].returns.len() == 0 { continue }
+        need(mut ld, ix, fid)
+        let rn = at(mut ld, ix, fid).fns[i].returns[0]
+        return offer_go_expr_type(ix, mut ld, fid, i.to_u32(), rn, d + 1)
+    }
+    "".clone()
+}
+
+fn offer_go_expr_type(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32, d: u32) -> str
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if node == NO_KID || d > 6 { return "".clone() }
+    need(mut ld, ix, fsi)
+    let t = at(mut ld, ix, fsi).tree
+    let k = tree_kind(t, node)
+    if k == KIND_OBJECT || k == KIND_NEW { return tree_name(t, node) }
+    if k == KIND_OTHER {
+        if tree_aux(t, node) == "assert" {
+            let ty = tree_name(t, node)
+            if ty != "" { return ty }
+        }
+        for c in tree_kids(t, node) {
+            if c == NO_KID { continue }
+            let ty = offer_go_expr_type(ix, mut ld, fsi, fi, c, d + 1)
+            if ty != "" { return ty }
+        }
+        return "".clone()
+    }
+    if k == KIND_INDEX {
+        let kids = tree_kids(t, node)
+        if kids.len() == 0 || kids[0] == NO_KID { return "".clone() }
+        let base = offer_go_expr_type(ix, mut ld, fsi, fi, kids[0], d + 1)
+        if base != "" && base != "map" { return base }
+        return "".clone()
+    }
+    if k == KIND_NAME {
+        let nm = tree_name(t, node)
+        need(mut ld, ix, fsi)
+        if at(mut ld, ix, fsi).class_at.contains(nm.clone()) { return nm.clone() }
+        match expr_type_name(ix, mut ld, fsi, fi, node) {
+            .Some(ty) => if ty != "" { return ty },
+            .None => {}
+        }
+        let ai = fi
+        loop {
+            need(mut ld, ix, fsi)
+            let has_loc = at(mut ld, ix, fsi).fns[ai.to_u64()].locals.contains(nm.clone())
+            if has_loc {
+                let defs = at(mut ld, ix, fsi).fns[ai.to_u64()].locals.get_cloned(nm.clone()) ?? []
+                let loops = at(mut ld, ix, fsi).loops.clone()
+                let tr = at(mut ld, ix, fsi).tree
+                let use = defs_in_effect(tr, loops.view_of(), defs, node, .None, anchor_branch(tr, node), ai)
+                let j = use.len()
+                while j > 0 {
+                    j -= 1
+                    let def = use[j]
+                    if def.node == NO_KID { continue }
+                    let ty = offer_go_expr_type(ix, mut ld, fsi, def.scope, def.node, d + 1)
+                    if ty != "" { return ty }
+                }
+            }
+            let par = at(mut ld, ix, fsi).fns[ai.to_u64()].parent
+            if par == NONE { break }
+            ai = par
+        }
+        need(mut ld, ix, fsi)
+        let folder = folder_of(at(mut ld, ix, fsi).path.clone())
+        for fid in ix.go_dirs.get_cloned(folder) ?? [] {
+            if fid == fsi { continue }
+            need(mut ld, ix, fid)
+            let wt = at(mut ld, ix, fid).fns[0].writes_type.get_cloned(nm.clone())
+            match wt {
+                .Some(ty) => if ty != "" { return ty },
+                .None => {}
+            }
+            need(mut ld, ix, fid)
+            let pdefs = at(mut ld, ix, fid).fns[0].locals.get_cloned(nm.clone()) ?? []
+            for def in pdefs {
+                if def.node == NO_KID { continue }
+                let ty = offer_go_expr_type(ix, mut ld, fid, 0, def.node, d + 1)
+                if ty != "" { return ty }
+            }
+        }
+        return "".clone()
+    }
+    if k == KIND_MEMBER {
+        let kids = tree_kids(t, node)
+        if kids.len() == 0 || kids[0] == NO_KID { return "".clone() }
+        let fld = tree_name(t, node)
+        let base = offer_go_expr_type(ix, mut ld, fsi, fi, kids[0], d + 1)
+        if base != "" {
+            let ty_clean = base.trim().clone()
+            let ty_clean2 = if ty_clean.starts_with("*") { ty_clean[1..ty_clean.len()].clone() } else { ty_clean }
+            match go_struct_folder(ix, mut ld, fsi, ty_clean2) {
+                .Some((folder, simple)) => {
+                    for fid in ix.go_dirs.get_cloned(folder) ?? [] {
+                        need(mut ld, ix, fid)
+                        let tr = at(mut ld, ix, fid)
+                        match tr.class_at.get_view(simple.clone()) {
+                            .Some(ci) => {
+                                let ft = tr.classes[ci.to_u64()].types.get_cloned(fld.clone()) ?? ""
+                                if ft != "" {
+                                    let clean = ft.trim().clone()
+                                    if clean.starts_with("*") { return clean[1..clean.len()].clone() }
+                                    return clean
+                                }
+                            },
+                            .None => {}
+                        }
+                    }
+                },
+                .None => {}
+            }
+        }
+        match expr_type_name(ix, mut ld, fsi, fi, node) {
+            .Some(ty) => if ty != "" { return ty },
+            .None => {}
+        }
+        return "".clone()
+    }
+    if k == KIND_CALL {
+        let nm = tree_name(t, node)
+        let kids = tree_kids(t, node)
+        if nm == "new" {
+            if kids.len() > 1 {
+                let arg = kids[1]
+                let ak = tree_kind(t, arg)
+                if ak == KIND_OBJECT || ak == KIND_NEW || ak == KIND_NAME { return tree_name(t, arg) }
+            }
+        }
+        let recv = if kids.len() > 0 { kids[0] } else { NO_KID }
+        if recv != NO_KID && tree_kind(t, recv) == KIND_NAME {
+            let alias = tree_name(t, recv)
+            need(mut ld, ix, fsi)
+            if at(mut ld, ix, fsi).imports.contains(alias.clone())
+                && !at(mut ld, ix, fsi).fns[fi.to_u64()].locals.contains(alias.clone()) {
+                let (modn, _) = at(mut ld, ix, fsi).imports.get_cloned(alias) ?? ("", "")
+                if go_folder_of(ix, modn) is .Some(folder) {
+                    for fid in ix.go_dirs.get_cloned(folder) ?? [] {
+                        let ty = offer_go_fn_return_type(ix, mut ld, fid, nm.clone(), d + 1)
+                        if ty != "" {
+                            if ty.contains(".") { return ty }
+                            return "$alias.$ty"
+                        }
+                    }
+                }
+                return "".clone()
+            }
+        }
+        if recv != NO_KID {
+            let ty_m = offer_go_method_call_ret(ix, mut ld, fsi, fi, recv, nm.clone(), d + 1)
+            if ty_m != "" { return ty_m }
+        }
+        let ty = offer_go_fn_return_type(ix, mut ld, fsi, nm.clone(), d + 1)
+        if ty != "" { return ty }
+        need(mut ld, ix, fsi)
+        let folder = folder_of(at(mut ld, ix, fsi).path.clone())
+        if ix.go_dirs.get_view(folder) is .Some(list) {
+            for fid in 0..list.len() {
+                let f2 = list[fid]
+                if f2 == fsi { continue }
+                let ty2 = offer_go_fn_return_type(ix, mut ld, f2, nm.clone(), d + 1)
+                if ty2 != "" { return ty2 }
+            }
+        }
+        return "".clone()
+    }
+    "".clone()
+}
+
+fn offer_go_strip_ptr(ty0: str) -> str {
+    let ty = ty0.trim().clone()
+    while ty.starts_with("*") || ty.starts_with("&") { ty = ty[1..ty.len()].trim().clone() }
+    ty
+}
+
+fn offer_go_first_type(raw: str) -> str {
+    let s = raw.trim().clone()
+    if s == "" { return "" }
+    if s.starts_with("(") {
+        let depth: u64 = 0
+        let close: u64 = s.len()
+        for i in 0..s.len() {
+            let c = s.byte(i)
+            if c == '(' { depth += 1 }
+            else if c == ')' && depth > 0 {
+                depth -= 1
+                if depth == 0 { close = i; break }
+            }
+        }
+        if close == s.len() || close == 0 { return "" }
+        let inner = s[1..close].trim().clone()
+        let part = inner.clone()
+        let d2: u64 = 0
+        for i in 0..inner.len() {
+            let c = inner.byte(i)
+            if c == '(' || c == '[' || c == '{' { d2 += 1 }
+            else if c == ')' || c == ']' || c == '}' { if d2 > 0 { d2 -= 1 } }
+            else if c == ',' && d2 == 0 { part = inner[0..i].trim().clone(); break }
+        }
+        if part.contains(" ") {
+            let sp: u64 = 0
+            for i in 0..part.len() { if part.byte(i) == ' ' { sp = i } }
+            if sp > 0 { part = part[sp + 1..part.len()].trim().clone() }
+        }
+        return offer_go_strip_ptr(part)
+    }
+    let cut: u64 = s.len()
+    for i in 0..s.len() { if s.byte(i) == ';' { cut = i; break } }
+    offer_go_strip_ptr(s[0..cut].trim().clone())
+}
+
+fn offer_go_interface_result(sig: str) -> str {
+    let s = sig.trim().clone()
+    if !s.starts_with("func") { return "" }
+    let open: u64 = 0
+    let has_open = false
+    for i in 0..s.len() { if s.byte(i) == '(' { open = i; has_open = true; break } }
+    if !has_open { return "" }
+    let depth: u64 = 0
+    let close: u64 = s.len()
+    for i in open..s.len() {
+        let c = s.byte(i)
+        if c == '(' { depth += 1 }
+        else if c == ')' && depth > 0 {
+            depth -= 1
+            if depth == 0 { close = i; break }
+        }
+    }
+    if close + 1 >= s.len() { return "" }
+    offer_go_first_type(s[close + 1..s.len()].trim().clone())
+}
+
+fn offer_go_type_target(ix: Index, mut ld: Loaded, fsi: u32, ty0: str) -> Option<(str, str)>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let ty = offer_go_strip_ptr(ty0)
+    if ty == "" { return .None }
+    let (folder, simple0) = match go_struct_folder(ix, mut ld, fsi, ty) {
+        .Some(x) => x,
+        .None => return .None,
+    }
+    let simple = simple0
+    let alias_step: u64 = 0
+    loop {
+        if alias_step >= 8 { break }
+        match ix.go_aliases.get_cloned((folder.clone(), simple.clone())) {
+            .Some(t) => {
+                let target = offer_go_strip_ptr(t.clone())
+                if target == "" || target == simple || target.contains(".") { break }
+                simple = target
+            },
+            .None => break,
+        }
+        alias_step += 1
+    }
+    .Some((folder, simple))
+}
+
+fn offer_go_method_result(ix: Index, mut ld: Loaded, caller: u32, decl: u32, folder: str, raw: str) -> str
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let ret = offer_go_first_type(raw.clone())
+    if ret == "" { return "" }
+    let caller_folder = folder_of(ix.files[caller.to_u64()].path.clone())
+    let dot: u64 = 0
+    let has_dot = false
+    for i in 0..ret.len() {
+        if ret.byte(i) == '.' { dot = i; has_dot = true; break }
+    }
+    if has_dot {
+        let qual = ret[0..dot].clone()
+        let rest = ret[dot + 1..ret.len()].clone()
+        need(mut ld, ix, decl)
+        if at(mut ld, ix, decl).imports.contains(qual.clone()) {
+            let (modn, _) = at(mut ld, ix, decl).imports.get_cloned(qual.clone()) ?? ("", "")
+            if go_folder_of(ix, modn) is .Some(f2) {
+                if f2 == caller_folder { return rest }
+                return "@${f2}/${rest}"
+            }
+        }
+        return ret
+    }
+    if folder == caller_folder { return ret }
+    "@${folder}/${ret}".clone()
+}
+
+fn offer_go_method_ret(ix: Index, mut ld: Loaded, caller: u32, fsi: u32, ty0: str, method: str,
+    seen: Vec<str>, d: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 6 || method == "" { return "" }
+    let target = match offer_go_type_target(ix, mut ld, fsi, ty0) {
+        .Some(x) => x,
+        .None => return "",
+    }
+    let folder = target.0
+    let simple = target.1
+    let key = "$simple.$method"
+    let marker = "$folder:$key"
+    if seen.contains(marker.clone()) { return "" }
+    let next_seen: Vec<str> = []
+    for s in seen { next_seen.push(s.clone()) }
+    next_seen.push(marker)
+    match ix.go_method_rets.get_cloned((folder.clone(), key)) {
+        .Some(x) => {
+            need(mut ld, ix, x.1)
+            return offer_go_method_result(ix, mut ld, caller, x.1, folder.clone(), x.0.clone())
+        },
+        .None => {}
+    }
+    for fid in ix.go_dirs.get_cloned(folder.clone()) ?? [] {
+        need(mut ld, ix, fid)
+        let ci = match at(mut ld, ix, fid).class_at.get_cloned(simple.clone()) {
+            .Some(v) => v + 0,
+            .None => continue,
+        }
+        need(mut ld, ix, fid)
+        let cnode = at(mut ld, ix, fid).classes[ci.to_u64()].node
+        let types = at(mut ld, ix, fid).classes[ci.to_u64()].types.clone()
+        let tr = at(mut ld, ix, fid).tree.clone()
+        for c in tree_kids(tr, cnode) {
+            if c == NO_KID || tree_kind(tr, c) != KIND_FIELD { continue }
+            let fname = tree_name(tr, c)
+            if !fname.starts_with("^") { continue }
+            let fty = types.get_cloned(fname.clone()) ?? tree_aux(tr, c)
+            if fty == "" { continue }
+            let ret = offer_go_method_ret(ix, mut ld, caller, fid, fty, method.clone(), next_seen.clone(), d + 1)
+            if ret != "" { return ret }
+        }
+    }
+    "".clone()
+}
+
+fn offer_go_method_call_ret(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, recv: u32, method: str, d: u32) -> str
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 6 || method == "" || recv == NO_KID { return "" }
+    let ty = offer_go_expr_type(ix, mut ld, fsi, fi, recv, d + 1)
+    if ty == "" { return "" }
+    offer_go_method_ret(ix, mut ld, fsi, fsi, ty, method, [], d + 1)
+}
+
+fn go_class_gid(folder: str, ix: Index, simple: str) -> Option<i64>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    for fid in ix.go_dirs.get_cloned(folder) ?? [] {
+        match class_gid(ix, fid, simple.clone())? {
+            .Some(g) => return .Some(g),
+            .None => {}
+        }
+    }
+    .None
+}
+
+fn graph_go_method(ix: Index, owner: i64, method: str) -> Option<i64>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let s = ix.db.prepare("select id from node where kind = 4 and owner = ?1 and name = ?2 order by id")?
+    defer s.finalize()?
+    s.bind_i64(1, owner)?
+    s.bind_text(2, method.clone())?
+    let ids: Vec<i64> = []
+    while s.step()? { ids.push(s.column_i64(0)) }
+    if ids.len() == 1 { .Some(ids[0]) } else { .None }
+}
+
+fn graph_go_extends(ix: Index, gid: i64) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let out: Vec<i64> = []
+    let s = ix.db.prepare("select l.dst from link l join node n on n.id = l.dst where l.src = ?1 and l.kind in (3,4) and n.kind = 3 order by l.dst")?
+    defer s.finalize()?
+    s.bind_i64(1, gid)?
+    while s.step()? { out.push(s.column_i64(0)) }
+    out
+}
+
+fn go_class_method(ix: Index, mut ld: Loaded, gid: i64, method: str, seen: Vec<i64>, d: u32) -> Option<i64>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    if d > 8 || seen.contains(gid.clone()) { return .None }
+    let mut_seen: Vec<i64> = []
+    for x in seen { mut_seen.push(x.clone()) }
+    mut_seen.push(gid.clone())
+    let _ = ld.asked.insert(gid)
+    match graph_go_method(ix, gid, method.clone())? {
+        .Some(g) => return .Some(g),
+        .None => {}
+    }
+    for e in graph_go_extends(ix, gid)? {
+        match go_class_method(ix, mut ld, e, method.clone(), mut_seen.clone(), d + 1)? {
+            .Some(g) => return .Some(g),
+            .None => {}
+        }
+    }
+    .None
+}
+
+fn offer_go_method_from(ix: Index, mut ld: Loaded, si: u32, fi: u32, recv: u32, method: str) -> Option<i64>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    if recv == NO_KID || method == "" { return .None }
+    let ty = offer_go_expr_type(ix, mut ld, si, fi, recv, 0)
+    if ty == "" { return .None }
+    let (folder, simple) = match offer_go_type_target(ix, mut ld, si, ty) {
+        .Some(x) => x,
+        .None => return .None,
+    }
+    match go_class_gid(folder.clone(), ix, simple.clone())? {
+        .Some(g) => {
+            let seen: Vec<i64> = []
+            match go_class_method(ix, mut ld, g, method.clone(), seen, 0)? {
+                .Some(x) => return .Some(x),
+                .None => {}
+            }
+        },
+        .None => {}
+    }
+    for f2 in ix.go_dirs.get_cloned(folder) ?? [] {
+        need(mut ld, ix, f2)
+        let nf = at(mut ld, ix, f2).fns.len()
+        for i in 1..nf {
+            need(mut ld, ix, f2)
+            if at(mut ld, ix, f2).fns[i].name != method { continue }
+            let node = at(mut ld, ix, f2).fns[i].node
+            if tree_aux(at(mut ld, ix, f2).tree, node) != simple { continue }
+            match at(mut ld, ix, f2).fns[i].gid {
+                .Some(g) => if g > 0 { return .Some(g) },
+                .None => {}
+            }
+        }
+    }
+    .None
+}
+
+fn offer_go_method_gid(ix: Index, mut ld: Loaded, si: u32, fi: u32, hnode: u32) -> Option<i64>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    if hnode == NO_KID { return .None }
+    need(mut ld, ix, si)
+    let tr = at(mut ld, ix, si).tree
+    if tree_kind(tr, hnode) != KIND_MEMBER { return .None }
+    let kids = tree_kids(tr, hnode)
+    if kids.len() == 0 || kids[0] == NO_KID { return .None }
+    offer_go_method_from(ix, mut ld, si, fi, kids[0], tree_name(tr, hnode))?
+}
+
+/// The handlers a value argument names, following all local definitions in effect at the use.
+fn offer_handler_node_gids(ix: Index, mut ld: Loaded, si: u32, fi: u32, hnode: u32, d: u32) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let out: Vec<i64> = []
+    if hnode == NO_KID || d > 8 { return out }
+    need(mut ld, ix, si)
+    let k = tree_kind(at(mut ld, ix, si).tree, hnode)
+    if k == KIND_MEMBER && grafel.languages.types_are_receivers(ix.files[si.to_u64()].lang.clone()) {
+        match offer_go_method_gid(ix, mut ld, si, fi, hnode)? {
+            .Some(g) => { out.push(g); return out },
+            .None => {}
+        }
+    }
+    if k == KIND_NAME {
+        let name = tree_name(at(mut ld, ix, si).tree, hnode)
+        let ai = fi
+        loop {
+            need(mut ld, ix, si)
+            let nloc = at(mut ld, ix, si).fns.len()
+            if ai.to_u64() >= nloc { break }
+            let has = at(mut ld, ix, si).fns[ai.to_u64()].locals.contains(name.clone())
+            if has {
+                let defs = at(mut ld, ix, si).fns[ai.to_u64()].locals.get_cloned(name.clone()) ?? []
+                let loops = at(mut ld, ix, si).loops.clone()
+                let tr = at(mut ld, ix, si).tree
+                let use = defs_in_effect(tr, loops.view_of(), defs, hnode, .None, anchor_branch(tr, hnode), ai)
+                for j in 0..use.len() {
+                    let def = use[j]
+                    if def.node == NO_KID || def.node == hnode { continue }
+                    let sub = offer_handler_node_gids(ix, mut ld, si, fi, def.node, d + 1)?
+                    for g in sub { if !out.contains(g) { out.push(g) } }
+                }
+                break
+            }
+            let par = at(mut ld, ix, si).fns[ai.to_u64()].parent
+            if par == NONE { break }
+            ai = par
+        }
+    }
+    if k != KIND_CALL {
+        need(mut ld, ix, si)
+        let name = tree_name(at(mut ld, ix, si).tree, hnode)
+        match graph_handler_gid(ix, mut ld, si, fi, name)? {
+            .Some(g) => if !out.contains(g) { out.push(g) },
+            .None => {}
+        }
+    }
+    out
+}
+
+fn offer_value_gids(ix: Index, mut ld: Loaded, vs: Values, v: u32) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let out: Vec<i64> = []
+    let stack: Vec<u32> = [v]
+    let head: u64 = 0
+    while head < stack.len() && head < 64 {
+        let x = stack[head]
+        head += 1
+        let k = val_kind(vs, x)
+        if k == K_ALT {
+            for j in 0..val_len(vs, x) { stack.push(val_child(vs, x, j)) }
+            continue
+        }
+        if k == K_FN || k == K_BOUND {
+            let pair = fn_at(vs, val_a(vs, x))
+            need(mut ld, ix, pair.0)
+            let f = at(mut ld, ix, pair.0)
+            if pair.1.to_u64() < f.fns.len() && !f.fns[pair.1.to_u64()].borrowed {
+                match f.fns[pair.1.to_u64()].gid {
+                    .Some(g) => if g > 0 && !out.contains(g) { out.push(g) },
+                    .None => {}
+                }
+            }
+        }
+    }
+    out
+}
+
+fn offer_handler_gid(mut ld: Loaded, ix: Index, vs: Values, v: u32, si: u32, fi: u32, hnode: u32) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let out = offer_value_gids(ix, mut ld, vs, v)?
+    if hnode != NO_KID {
+        let more = offer_handler_node_gids(ix, mut ld, si, fi, hnode, 0)?
+        for g in more { if !out.contains(g) { out.push(g) } }
+    }
+    out.sort_by { a, b => a.cmp(b) }
+    out
+}

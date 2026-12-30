@@ -332,7 +332,7 @@ fn needs_http_facts(root: str, dir: str, manifests: ManifestFolders, out: str, c
     let aws = load_aws("rules/calls/aws.json")?
     let hr = load_http("rules/needs/http.json")?
     let qr = load_queues("rules/needs/queues.json")?
-    let of = load_offers("rules/needs/offers.json")?
+    let of = load_offer_table("rules/needs/offers.json")?
     let ld = new_loaded(ix)
     let (seed, offer_seed) = seed_files(ix, mut ld, aws, hr, tails, qr.clone(), of.clone())
     let base_called = ld.called.clone()
@@ -558,7 +558,12 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
             .Some(g) => {
                 let old = ""
                 match grafel.steps.node_row(ask, g)? {
-                    .Some(r) => if r.name.starts_with("handler of ") { old = "handler of ${o.verb} ${o.route_path}" },
+                    .Some(r) => if r.name.starts_with("handler of ") {
+                        let local = "handler of ${o.verb} ${o.route_path}"
+                        old = if grafel.languages.handler_line_in_name(o.language.clone()) {
+                            grafel.values.offer_handler_temp(local, r.line)
+                        } else { local }
+                    },
                     .None => {}
                 }
                 match grafel.steps.identity_as(ask, g, old)? {

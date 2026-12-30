@@ -437,8 +437,11 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
             lv = unwrap_expr(ids, t, elems[elems.len() - 1])
         }
         if lv == bloody.treesitter.NONE || !is_fn(ids, t, lv) { continue }
+        let hpath = key_text(t, src, items[0])
+        if hpath.len() == 0 { continue }
+        let hpack: Vec<Vec<u8>> = [hpath, txt(t, src, obj)]
         out.push(grafel.wire.Row { k: 'K', s: t.start(lv), e: t.end(lv), l: line_of(t, lv), el: 0,
-            a: b"handler".to_vec(), b: key_text(t, src, prop), c: key_text(t, src, items[0]) })
+            a: b"handler".to_vec(), b: key_text(t, src, prop), c: pack_strs(hpack) })
         out.push(fn_row(ids, t, src, lv, lv, b"grafel:handler".to_vec()))
     }
     extra_exports(ids, t, src, mut out)

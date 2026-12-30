@@ -183,6 +183,7 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         }
     }
     if k == KIND_CALL {
+        if offer_group_call(mut st, ix, mut ld, tails, n, fsi, fi, d) is .Some(v) { return v }
         if offer_ctor(mut st, ix, mut ld, tails, n, fsi, fi, d) is .Some(v) { return v }
     }
     if k == KIND_NEW {
@@ -526,8 +527,14 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     if ck == K_METH {
         let recvval = val_a(st.vs, cv)
         let mname = text_at(st.vs, val_b(st.vs, cv))
-        if mname != "" && mname == st.offers.mount_method && offer_inst(st.vs, recvval) is .Some(_inst) {
-            return recvval
+        if mname != "" {
+            match offer_inst(st.vs, recvval) {
+                .Some(inst) => {
+                    if inst.3.to_u64() < st.offers.rules.len()
+                        && st.offers.rules[inst.3.to_u64()].mount_method == mname { return recvval }
+                },
+                .None => {}
+            }
         }
         if mname == "create" && val_kind(st.vs, recvval) == K_INST {
             let tag = val_child(st.vs, recvval, 0)

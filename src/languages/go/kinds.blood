@@ -87,6 +87,10 @@ priv struct Kinds {
     types: Vec<u32>
     scopes: Vec<u32>
     functions: Vec<u32>
+    block: u32
+    statement_list: u32
+    var_declaration: u32
+    var_spec_list: u32
 }
 
 priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoSuchName } {
@@ -165,6 +169,10 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         kw_nil: p.kind_id("nil")?,
         go_statement: p.kind_id("go_statement")?,
         defer_statement: p.kind_id("defer_statement")?,
+        block: p.kind_id("block")?,
+        statement_list: p.kind_id("statement_list")?,
+        var_declaration: p.kind_id("var_declaration")?,
+        var_spec_list: p.kind_id("var_spec_list")?,
         f_name: p.field_id("name")?,
         f_package: p.field_id("package")?,
         f_type: p.field_id("type")?,

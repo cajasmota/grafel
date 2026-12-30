@@ -1,0 +1,14 @@
+endpoint http:GET:/samepkg  routes.go:4
+file handlers.go  -:0  [example.com/samepkg]
+file main.go  -:0  [example.com/samepkg]
+file routes.go  -:0  [example.com/samepkg]
+function handleX  handlers.go:5
+function main  main.go:7
+function registerRoutes  routes.go:3
+handleX -IMPLEMENTS-> http:GET:/samepkg  :4
+handlers.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
+main -CALLS-> outside ext:?.Run  :9
+main -CALLS-> registerRoutes  :8
+main.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
+registerRoutes -CALLS-> outside ext:?.GET  :4
+registerRoutes -MAY_CALL-> handleX  :4

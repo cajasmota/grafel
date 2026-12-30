@@ -10,6 +10,7 @@
 (var_spec) @decl
 (const_spec) @decl
 (short_var_declaration) @decl
+(assignment_statement) @decl
 (range_clause) @decl
 (receive_statement) @decl
 (type_switch_statement) @decl

@@ -4,15 +4,16 @@ namespace grafel.extract.go
 pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { bloody.treesitter.NoSuchName } {
     let ids = kinds(p)?
     let out: Vec<grafel.wire.Row> = []
+    let vars = literal_vars(ids, t, src)
     for cap in t.captures() {
-        emit(ids, t, src, cap.node, mut out)
+        emit(ids, t, src, cap.node, vars, mut out)
     }
     let loops: Vec<u32> = [p.kind_id("for_statement")?]
     grafel.extract.common.add_loops(loops, t, mut out)
     out
 }
 
-priv fn emit(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, vars: Map<str, bool>, mut out: Vec<grafel.wire.Row>) {
     let kind = t.kind(n)
     if kind == ids.package_clause {
         package_of(ids, t, src, n, mut out)
@@ -47,7 +48,7 @@ priv fn emit(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: 
     } else if kind == ids.return_statement {
         returns(ids, t, src, n, mut out)
     } else if kind == ids.call_expression {
-        call_fact(ids, t, src, n, mut out)
+        call_fact(ids, t, src, n, vars, mut out)
     } else if kind == ids.type_conversion_expression {
         generic_call(ids, t, src, n, mut out)
     } else if kind == ids.composite_literal {

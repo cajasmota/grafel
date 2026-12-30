@@ -1,16 +1,298 @@
 namespace grafel.extract.go
 
-priv fn call_fact(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn call_fact(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, vars: Map<str, bool>, mut out: Vec<grafel.wire.Row>) {
     let flag = call_flag(ids, t, n)
     let callee = grafel.extract.common.field_child(t, n, ids.f_function)
     let nm = call_name(ids, t, src, callee)
     let at = if nm == bloody.treesitter.NONE { n } else { nm }
     let name = txt(t, src, nm)
+    handler_candidate(ids, t, src, n, name.view_of(), vars, mut out)
     out.push(grafel.wire.Row { k: 'C', s: t.start(at), e: t.end(n), l: t.line(at), el: 0, a: name, b: expr(ids, t, src, n, 0), c: flag })
     let core = core_callee(ids, t, src, callee)
     if core != bloody.treesitter.NONE && t.kind(core) == ids.identifier && grafel.extract.common.bytes_eq(txt(t, src, core), b"new") {
         let args = call_args(ids, t, n)
         if args.len() == 1 { out.push(grafel.extract.common.mk('N', t, n, type_text(t, src, args[0]), b"", b"")) }
+    }
+}
+
+/// The names of locals whose first value is a function literal, so a call with a name can be a handler.
+priv fn literal_vars(ids: Kinds, t: bloody.treesitter.Tree, src: [u8]) -> Map<str, bool> {
+    let out: Map<str, bool> = []
+    for cap in t.captures() {
+        let n = cap.node
+        let kd = t.kind(n)
+        if kd == ids.short_var_declaration || kd == ids.assignment_statement {
+            add_decl_vars(ids, t, src, items(ids, t, grafel.extract.common.field_child(t, n, ids.f_left)),
+                items(ids, t, grafel.extract.common.field_child(t, n, ids.f_right)), mut out)
+        } else if kd == ids.var_spec {
+            add_decl_vars(ids, t, src, fchs(t, n, ids.f_name),
+                items(ids, t, grafel.extract.common.field_child(t, n, ids.f_value)), mut out)
+        }
+    }
+    out
+}
+
+priv fn add_decl_vars(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], names: Vec<u32>, vals: Vec<u32>, mut out: Map<str, bool>) {
+    if vals.len() != names.len() { return }
+    for i in 0..names.len() {
+        if t.kind(names[i]) != ids.identifier { continue }
+        if t.kind(vals[i]) != ids.func_literal { continue }
+        out.insert(std.text.from_utf8_lossy(txt(t, src, names[i])), true)
+    }
+}
+
+priv fn block_kids(ids: Kinds, t: bloody.treesitter.Tree, block: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in t.named(block) {
+        if t.kind(c) == ids.statement_list {
+            for d in t.named(c) { out.push(d) }
+        } else { out.push(c) }
+    }
+    out
+}
+
+priv fn decl_value(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], names: Vec<u32>, vals: Vec<u32>, name: str) -> Option<u32> {
+    if vals.len() != names.len() { return .None }
+    for i in 0..names.len() {
+        if t.kind(names[i]) != ids.identifier || std.text.from_utf8_lossy(txt(t, src, names[i])) != name { continue }
+        return .Some(vals[i])
+    }
+    .None
+}
+
+priv fn spec_value(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], spec: u32, name: str) -> Option<u32> {
+    let kd = t.kind(spec)
+    if kd == ids.var_spec {
+        return decl_value(ids, t, src, fchs(t, spec, ids.f_name),
+            items(ids, t, grafel.extract.common.field_child(t, spec, ids.f_value)), name.clone())
+    }
+    if kd == ids.var_spec_list {
+        for c in t.named(spec) {
+            if t.kind(c) == ids.var_spec {
+                match spec_value(ids, t, src, c, name.clone()) {
+                    .Some(x) => return .Some(x),
+                    .None => {}
+                }
+            }
+        }
+    }
+    .None
+}
+
+priv fn stmt_value(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], stmt: u32, name: str) -> Option<u32> {
+    let kd = t.kind(stmt)
+    if kd == ids.short_var_declaration || kd == ids.assignment_statement {
+        return decl_value(ids, t, src, items(ids, t, grafel.extract.common.field_child(t, stmt, ids.f_left)),
+            items(ids, t, grafel.extract.common.field_child(t, stmt, ids.f_right)), name)
+    }
+    if kd == ids.var_spec || kd == ids.const_spec { return spec_value(ids, t, src, stmt, name.clone()) }
+    if kd == ids.var_declaration || kd == ids.const_declaration {
+        for c in t.named(stmt) {
+            let ck = t.kind(c)
+            if ck == ids.var_spec || ck == ids.var_spec_list {
+                match spec_value(ids, t, src, c, name.clone()) {
+                    .Some(x) => return .Some(x),
+                    .None => {}
+                }
+            }
+            if ck == ids.const_spec {
+                return decl_value(ids, t, src, fchs(t, c, ids.f_name),
+                    items(ids, t, grafel.extract.common.field_child(t, c, ids.f_value)), name)
+            }
+        }
+    }
+    .None
+}
+
+priv fn branch_value(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], node: u32, use_start: u32, name: str) -> (bool, Vec<u32>) {
+    let seen = false
+    let out: Vec<u32> = []
+    if node == bloody.treesitter.NONE || t.start(node) >= use_start { return (seen, out) }
+    let kd = t.kind(node)
+    if kd == ids.func_literal || kd == ids.function_declaration || kd == ids.method_declaration { return (seen, out) }
+    match stmt_value(ids, t, src, node, name.clone()) {
+        .Some(x) => {
+            seen = true
+            if x != bloody.treesitter.NONE { out.push(x) }
+            return (seen, out)
+        },
+        .None => {}
+    }
+    for c in t.named(node) {
+        let (cs, cl) = branch_value(ids, t, src, c, use_start, name.clone())
+        if cs { seen = true }
+        for x in cl { if !out.contains(x) { out.push(x) } }
+    }
+    (seen, out)
+}
+
+priv fn block_values(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], block: u32, use: u32, name: str) -> (bool, Vec<u32>) {
+    let start_use = t.start(use)
+    let found: Vec<u32> = []
+    let seen = false
+    for stmt in block_kids(ids, t, block) {
+        let ks = t.start(stmt)
+        if ks >= start_use { break }
+        match stmt_value(ids, t, src, stmt, name.clone()) {
+            .Some(x) => {
+                seen = true
+                found.clear()
+                if x != bloody.treesitter.NONE { found.push(x) }
+            },
+            .None => {
+                let (cs, cl) = branch_value(ids, t, src, stmt, start_use, name.clone())
+                if cs { seen = true }
+                for x in cl { if !found.contains(x) { found.push(x) } }
+            },
+        }
+    }
+    (seen, found)
+}
+
+priv fn local_values(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], use: u32, name: str) -> (bool, Vec<u32>) {
+    let cur = t.parent(use)
+    loop {
+        if cur == bloody.treesitter.NONE { break }
+        if t.kind(cur) == ids.block {
+            let (seen, found) = block_values(ids, t, src, cur, use, name.clone())
+            if seen { return (seen, found) }
+            let gp = t.parent(cur)
+            if gp != bloody.treesitter.NONE && is_in(t.kind(gp), ids.functions) { break }
+        }
+        cur = t.parent(cur)
+    }
+    (false, [])
+}
+
+priv fn package_literal(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], call: u32, name: str) -> u32 {
+    let cur = call
+    loop {
+        let par = t.parent(cur)
+        if par == bloody.treesitter.NONE { break }
+        cur = par
+    }
+    for stmt in t.named(cur) {
+        match stmt_value(ids, t, src, stmt, name.clone()) {
+            .Some(x) => if x != bloody.treesitter.NONE && t.kind(x) == ids.func_literal { return x },
+            .None => {}
+        }
+    }
+    bloody.treesitter.NONE
+}
+
+priv fn local_literals(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], call: u32, name: str) -> Vec<u32> {
+    let (seen, found) = local_values(ids, t, src, call, name.clone())
+    let out: Vec<u32> = []
+    if seen {
+        for x in found { if t.kind(x) == ids.func_literal { out.push(x) } }
+        return out
+    }
+    let x = package_literal(ids, t, src, call, name)
+    if x != bloody.treesitter.NONE { out.push(x) }
+    out
+}
+
+priv fn local_alias(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], use: u32, name: str) -> Option<u32> {
+    let (seen, found) = local_values(ids, t, src, use, name)
+    if !seen { return .None }
+    for x in found {
+        if t.kind(x) == ids.identifier { return .Some(x) }
+    }
+    .Some(bloody.treesitter.NONE)
+}
+
+priv fn param_index(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], call: u32, name: str) -> Option<u32> {
+    param_index_at(ids, t, src, call, name, 0)
+}
+
+priv fn param_index_at(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], use: u32, name: str, d: u32) -> Option<u32> {
+    if d > 8 { return .None }
+    match local_alias(ids, t, src, use, name.clone()) {
+        .Some(x) => {
+            if x == bloody.treesitter.NONE { return .None }
+            return param_index_at(ids, t, src, x, std.text.from_utf8_lossy(txt(t, src, x)), d + 1)
+        },
+        .None => {}
+    }
+    let cur = t.parent(use)
+    loop {
+        if cur == bloody.treesitter.NONE { break }
+        let kd = t.kind(cur)
+        if kd == ids.function_declaration || kd == ids.method_declaration || kd == ids.func_literal {
+            let ps = grafel.extract.common.field_child(t, cur, ids.f_parameters)
+            if ps != bloody.treesitter.NONE {
+                let idx: u32 = 0
+                for pd in t.named(ps) {
+                    let names = fchs(t, pd, ids.f_name)
+                    if names.len() == 0 {
+                        idx += 1
+                    } else {
+                        for nm in names {
+                            if std.text.from_utf8_lossy(txt(t, src, nm)) == name { return .Some(idx) }
+                            idx += 1
+                        }
+                    }
+                }
+            }
+        }
+        cur = t.parent(cur)
+    }
+    .None
+}
+
+priv fn handler_candidate(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, method: [u8], vars: Map<str, bool>,
+    mut out: Vec<grafel.wire.Row>) {
+    if method.len() == 0 { return }
+    let args = call_args(ids, t, n)
+    if args.len() < 2 { return }
+    let first = args[0]
+    let callee = grafel.extract.common.field_child(t, n, ids.f_function)
+    let core = core_callee(ids, t, src, callee)
+    let recv_e = if core != bloody.treesitter.NONE && t.kind(core) == ids.selector_expression {
+        expr(ids, t, src, grafel.extract.common.field_child(t, core, ids.f_operand), 0)
+    } else { [] }
+    let path_e = expr(ids, t, src, first, 0)
+    let total = grafel.wire.dec(args.len())
+    for ai in 1..args.len() {
+        let last = args[ai]
+        let is_lit = t.kind(last) == ids.func_literal
+        let lits: Vec<u32> = []
+        let pidx: Option<u32> = .None
+        if is_lit {
+            lits.push(last)
+        } else {
+            if t.kind(last) != ids.identifier { continue }
+            let nm = std.text.from_utf8_lossy(txt(t, src, last))
+            if vars.contains(nm.clone()) {
+                let found = local_literals(ids, t, src, n, nm.clone())
+                for x in found { lits.push(x) }
+            } else if recv_e.len() > 0 && method.len() > 0 && method[0] >= 'A' && method[0] <= 'Z' {
+                match param_index(ids, t, src, n, nm.clone()) {
+                    .Some(pi) => { pidx = .Some(pi); lits.push(last) },
+                    .None => {}
+                }
+            }
+        }
+        for lit in lits {
+            let is_param = match pidx { .Some(_) => true, .None => false }
+            let pair = match pidx {
+                .Some(pi) => grafel.wire.op('[', [recv_e.clone(), path_e.clone(), expr(ids, t, src, last, 0), std.bytes.of_str("param:$pi")]),
+                .None => if is_lit { grafel.wire.op('[', [recv_e.clone(), path_e.clone()])
+                    } else { grafel.wire.op('[', [recv_e.clone(), path_e.clone(), expr(ids, t, src, last, 0)]) },
+            }
+            let params: Vec<Vec<u8>> = if is_param { [] } else {
+                param_types(ids, t, src, grafel.extract.common.field_child(t, lit, ids.f_parameters))
+            }
+            let ret: Vec<u8> = if is_param { [] } else {
+                result_types(ids, t, src, grafel.extract.common.field_child(t, lit, ids.f_result))
+            }
+            let cell = grafel.extract.common.concat(grafel.extract.common.concat(b" ", grafel.wire.dec(ai)),
+                grafel.extract.common.concat(b" ", grafel.extract.common.concat(total.clone(),
+                    grafel.extract.common.concat(b" ", grafel.extract.common.join_semi(params)))))
+            let body = grafel.extract.common.concat(ret, grafel.extract.common.concat(b"\n", cell))
+            out.push(grafel.wire.Row { k: 'H', s: t.start(lit), e: t.end(lit), l: t.line(lit), el: t.end_line(lit),
+                a: method.to_vec(), b: pair.clone(), c: body })
+        }
     }
 }
 

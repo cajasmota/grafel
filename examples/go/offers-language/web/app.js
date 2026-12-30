@@ -1,0 +1,6 @@
+const express = require('express')
+const app = express()
+const api = app.Group('/not')
+api.get('/x', (req, res) => {})
+app.get('/real', (req, res) => {})
+app.get('', (req, res) => {})

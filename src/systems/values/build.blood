@@ -41,7 +41,18 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
         let (a, b, c) = ix_export_at(ix, si, e)
         m.exports.insert(a, (b, c))
     }
-    m.has_offer = model_has_offer(m, ix.offers)
+    let rids: Vec<u32> = []
+    if grafel.languages.package_level_names(m.lang.clone()) {
+        let folder = folder_of(m.path.clone())
+        let key = (m.lang.clone(), folder)
+        if ix.offer_dir_rules.contains(key.clone()) {
+            rids = ix.offer_dir_rules.get_cloned(key) ?? []
+            m.has_offer = true
+        }
+    } else {
+        rids = ix.offer_file_rules[si.to_u64()].clone()
+    }
+    if !m.has_offer { m.has_offer = model_has_offer(m, ix.offers) }
     build_tree_model(mut m)
     let top = ix.default_top[si.to_u64()]
     m.default_expr = top_expr_at(m, top.0, top.1)
@@ -52,7 +63,7 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
     add_enum_fields(mut m, ix, si)
     m.fns[0].gid = src.node
     let graph = graph_funcs(ix.db, src.node)?
-    associate(mut m, graph, ix.offers)
+    associate(mut m, graph, ix.offers, rids)
     m
 }
 
@@ -60,7 +71,7 @@ fn tree_add_text(mut t: Tree, s: str) -> u32 {
     let id = t.nodes.len().to_u32()
     let name = t.names.len().to_u32()
     t.names.push(s.clone())
-    t.nodes.push(TreeNode { k: KIND_TEXT, name: name, aux: 0, line: 0, first: t.kids.len().to_u32(), n: 0, x: 0 })
+    t.nodes.push(TreeNode { k: KIND_TEXT, name: name, aux: 0, line: 0, first: t.kids.len().to_u32(), n: 0, x: 0, parent: NO_KID })
     id
 }
 
@@ -210,7 +221,7 @@ fn func(mut m: FileModel, node: u32, parent: u32, name: str, cls: u32) -> u32 {
         } else if ck == KIND_ANNOT {
             m.fns[fi.to_u64()].annots.push(c)
         } else {
-            walk(mut m, c, fi, "", NONE)
+            walk(mut m, c, fi, "", NONE, NO_KID)
         }
     }
     fi
@@ -250,7 +261,7 @@ fn klass(mut m: FileModel, node: u32, scope: u32, name: str) -> u32 {
                     put_method(mut m, ci, fname, mi, true)
                 } else {
                     put_class_field(mut m, ci, fname, FieldDef { is_param: false, param: 0, node: first, scope: scope })
-                    walk(mut m, first, scope, "", ci)
+                    walk(mut m, first, scope, "", ci, NO_KID)
                 }
             } else if grafel.languages.declares_unset_fields(m.lang.clone()) {
                 put_class_field(mut m, ci, fname, FieldDef { is_param: false, param: 0, node: NO_KID, scope: scope })
@@ -263,7 +274,7 @@ fn klass(mut m: FileModel, node: u32, scope: u32, name: str) -> u32 {
                 m.classes[ci.to_u64()].ctor = mi
             }
         } else {
-            walk(mut m, c, scope, "", ci)
+            walk(mut m, c, scope, "", ci, NO_KID)
         }
     }
     ci
@@ -303,23 +314,74 @@ fn loop_node_parts(m: FileModel, n: u32) -> Option<(u32, u32, str)> {
     .None
 }
 
+fn is_decl_wrapper(t: Tree, n: u32) -> bool {
+    if tree_kind(t, n) != KIND_OTHER || tree_aux(t, n) != "" { return false }
+    let kids = tree_kids(t, n)
+    if kids.len() == 0 { return false }
+    for c in kids {
+        if c == NO_KID { continue }
+        let k = tree_kind(t, c)
+        if k != KIND_VAR && k != KIND_ASSIGN { return false }
+        if t.nodes[c.to_u64()].line != t.nodes[n.to_u64()].line { return false }
+    }
+    true
+}
+
+fn enclosing_block(t: Tree, n: u32) -> u32 {
+    if n == NO_KID || n.to_u64() >= t.nodes.len() { return NO_KID }
+    let p = t.nodes[n.to_u64()].parent
+    loop {
+        if p == NO_KID || p.to_u64() >= t.nodes.len() { return NO_KID }
+        let k = tree_kind(t, p)
+        if k == KIND_FILE { return NO_KID }
+        if k == KIND_CLASS || k == KIND_FUNCTION { return p }
+        if k == KIND_OTHER {
+            let aux = tree_aux(t, p)
+            if aux == "body" || aux == "case" || aux.starts_with("if ") { return p }
+            if aux == "" && !is_decl_wrapper(t, p) { return p }
+        }
+        p = t.nodes[p.to_u64()].parent
+    }
+}
+
 fn starts_loop(m: FileModel, n: u32) -> bool {
     let line = m.tree.nodes[n.to_u64()].line
     for span in m.loops { if span.0 == line { return true } }
     false
 }
 
-fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
+/// A multi-name declaration gives each name the member `i` of the list on its right.
+fn list_item(t: Tree, n: u32) -> u32 {
+    if tree_kind(t, n) != KIND_MEMBER { return n }
+    let name = tree_name(t, n)
+    if name.len() == 0 { return n }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c < '0' || c > '9' { return n }
+    }
+    let kids = tree_kids(t, n)
+    if kids.len() != 1 || kids[0] == NO_KID || tree_kind(t, kids[0]) != KIND_LIST { return n }
+    let idx: i64 = try { std.text.parse_i64(name)? } catch { _ => -1 }
+    let items = tree_kids(t, kids[0])
+    if idx < 0 || idx.to_u64() >= items.len() { return n }
+    items[idx.to_u64()]
+}
+
+fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32, branch: u32) {
     if n == NO_KID { return }
     let k = tree_kind(m.tree, n)
+    // A name node keeps its branch in x (branch + 1, 0 none), so a lookup skips sibling branches.
+    if k == KIND_NAME && branch != NO_KID { m.tree.nodes[n.to_u64()].x = (branch + 1).to_i32() }
+    let body_branch: u32 = NO_KID
     // What is a loop, the grammar says (B rows); the tree only shows which of its parts is the list and the body.
     if k == KIND_OTHER && starts_loop(m, n) {
         match loop_node_parts(m, n) {
             .Some(parts) => {
+                body_branch = parts.1
                 let mut_nm = parts.2.clone()
                 if mut_nm == "" { mut_nm = loop_var(m, m.tree.nodes[n.to_u64()].line) }
                 if mut_nm != "" {
-                    put_local(mut m, f, mut_nm, LocalDef { node: parts.0, path: [], scope: f, body: parts.1 })
+                    put_local(mut m, f, mut_nm, LocalDef { node: parts.0, path: [], scope: f, body: parts.1, branch: parts.1, block: NO_KID })
                 }
             },
             .None => {}
@@ -330,7 +392,7 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
         let name = if holder != "" { holder.clone() } else { nname.clone() }
         let _ = func(mut m, n, f, name.clone(), cls)
         if nname != "" || holder != "" {
-            put_local(mut m, f, name, LocalDef { node: n, path: [], scope: f, body: NO_KID })
+            put_local(mut m, f, name, LocalDef { node: n, path: [], scope: f, body: NO_KID, branch: branch, block: NO_KID })
         }
         return
     }
@@ -345,23 +407,25 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
                 let cname = tree_name(m.tree, c)
                 let _ = func(mut m, c, f, cname, cls)
             } else {
-                walk(mut m, c, f, "", cls)
+                walk(mut m, c, f, "", cls, branch)
             }
         }
         return
     }
     if k == KIND_VAR {
         let vkids = tree_kids(m.tree, n)
-        let v: u32 = if vkids.len() > 0 { vkids[0] } else { NO_KID }
+        let vk0: u32 = if vkids.len() > 0 { vkids[0] } else { NO_KID }
+        let v = if vk0 != NO_KID { list_item(m.tree, vk0) } else { vk0 }
         let nname = tree_name(m.tree, n)
+        let blk = if grafel.languages.block_scoped_declarations(m.lang.clone()) { enclosing_block(m.tree, n) } else { NO_KID }
         if nname.starts_with("{") || nname.starts_with("[") {
             let pats = pattern_names(nname.clone())
             for pat in move pats {
                 let (nm, path, pat_dflt) = pat
-                put_local(mut m, f, nm, LocalDef { node: v, path: path, scope: f, body: NO_KID })
+                put_local(mut m, f, nm, LocalDef { node: v, path: path, scope: f, body: NO_KID, branch: branch, block: blk })
             }
         } else {
-            put_local(mut m, f, nname.clone(), LocalDef { node: v, path: [], scope: f, body: NO_KID })
+            put_local(mut m, f, nname.clone(), LocalDef { node: v, path: [], scope: f, body: NO_KID, branch: branch, block: blk })
         }
         if m.fns[f.to_u64()].parent == NONE && v != NO_KID && !nname.starts_with("{") && !nname.starts_with("[") {
             put_assign(mut m, "", nname.clone(), v, f)
@@ -396,7 +460,7 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
                     tree_set_name(mut m.tree, first_fn, nname.clone())
                 }
             }
-            walk(mut m, v, f, nname, cls)
+            walk(mut m, v, f, nname, cls, branch)
         }
         return
     }
@@ -415,7 +479,7 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
         let kids = tree_kids(m.tree, n)
         if kids.len() == 2 {
             let l = kids[0]
-            let r = kids[1]
+            let r = if kids[1] != NO_KID { list_item(m.tree, kids[1]) } else { kids[1] }
             if l != NO_KID && tree_kind(m.tree, l) == KIND_NAME {
                 let lname = tree_name(m.tree, l)
                 let a = f
@@ -429,9 +493,9 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
                     a = m.fns[a.to_u64()].parent
                 }
                 if target != NONE {
-                    put_local(mut m, target, lname.clone(), LocalDef { node: r, path: [], scope: f, body: NO_KID })
+                    put_local(mut m, target, lname.clone(), LocalDef { node: r, path: [], scope: f, body: NO_KID, branch: branch, block: NO_KID })
                 } else {
-                    put_local(mut m, f, lname.clone(), LocalDef { node: r, path: [], scope: f, body: NO_KID })
+                    put_local(mut m, f, lname.clone(), LocalDef { node: r, path: [], scope: f, body: NO_KID, branch: branch, block: NO_KID })
                 }
                 if target == 0 || (target == NONE && f == 0) {
                     put_assign(mut m, "", lname, r, f)
@@ -466,8 +530,8 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
                 let _ = func(mut m, r, f, nm, cls)
                 return
             }
-            walk(mut m, l, f, "", cls)
-            walk(mut m, r, f, "", cls)
+            walk(mut m, l, f, "", cls, branch)
+            walk(mut m, r, f, "", cls, branch)
             return
         }
     }
@@ -487,8 +551,15 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
         m.fns[f.to_u64()].calls.push(n)
     }
     let child_holder = if k == KIND_EITHER || k == KIND_OTHER || k == KIND_OBJECT { holder.clone() } else { "" }
-    for c in tree_kids(m.tree, n) {
-        if c != NO_KID { walk(mut m, c, f, child_holder.clone(), cls) }
+    let kids = tree_kids(m.tree, n)
+    let is_if = k == KIND_OTHER && tree_aux(m.tree, n).starts_with("if ")
+    let if_cond = if is_if && kids.len() > 0 { kids[0] } else { NO_KID }
+    let is_switch = k == KIND_OTHER && !is_if && has_case_child(m.tree, n)
+    for c in kids {
+        if c == NO_KID { continue }
+        let cb = if is_if && c != if_cond { c } else if is_switch && tree_kind(m.tree, c) == KIND_OTHER && tree_aux(m.tree, c) == "case" { c }
+            else if c == body_branch { c } else { branch }
+        walk(mut m, c, f, child_holder.clone(), cls, cb)
     }
 }
 
@@ -508,11 +579,18 @@ fn top_expr_at(m: FileModel, line: u32, ord: u32) -> u32 {
     NO_KID
 }
 
+fn has_case_child(t: Tree, n: u32) -> bool {
+    for c in tree_kids(t, n) {
+        if c != NO_KID && tree_kind(t, c) == KIND_OTHER && tree_aux(t, c) == "case" { return true }
+    }
+    false
+}
+
 fn build_tree_model(mut m: FileModel) {
     let top = new_fn(mut m, NO_KID, NONE, "", NONE)
     let kids = tree_kids(m.tree, 0)
     for c in kids {
-        if c != NO_KID { walk(mut m, c, top, "", NONE) }
+        if c != NO_KID { walk(mut m, c, top, "", NONE, NO_KID) }
     }
 }
 

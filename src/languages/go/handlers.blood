@@ -1,0 +1,452 @@
+namespace grafel.resolve.go
+
+fn add_handler_fn(mut r: R, fi: u32, pkg: u32, b: [u8], x: grafel.wire.Lent, offers: [grafel.values.OfferRule]) fails { grafel.wire.Corrupt } {
+    let method = span(b, x.a)
+    let known = false
+    for o in offers {
+        if grafel.values.offer_verb(o, method.clone()) is .Some(_) { known = true; break }
+    }
+    let pair = b[x.b.from..x.b.to]
+    let bp = grafel.wire.split(pair)?
+    if bp.len() < 2 { return }
+    let marker = ""
+    if bp.len() > 3 {
+        let ms = bp.at(3)
+        let mk = text(b[x.b.from + ms.from..x.b.from + ms.to])
+        if mk.starts_with("param:") { marker = mk.clone() }
+    }
+    if marker != "" && !known { return }
+    let rs = bp.at(0)
+    let ps = bp.at(1)
+    let recv_expr = b[x.b.from + rs.from..x.b.from + rs.to].to_vec()
+    let path_expr = b[x.b.from + ps.from..x.b.from + ps.to].to_vec()
+    let handler_name = if marker != "" { marker.clone() } else {
+        let out = ""
+        if bp.len() > 2 {
+            let hs = bp.at(2)
+            let he = b[x.b.from + hs.from..x.b.from + hs.to]
+            if he.len() > 0 && he[0] == 'v' {
+                let hp = grafel.wire.split(he)?
+                if hp.len() >= 1 {
+                    let s = hp.at(0)
+                    out = text(he[s.from..s.to])
+                }
+            }
+        }
+        out
+    }
+    let body = span(b, x.c)
+    let nl: u64 = body.len()
+    for i in 0..body.len() { if body.byte(i) == 10 { nl = i; break } }
+    let ret = body[0..nl].clone()
+    let cell = body[nl + 1..body.len()].clone()
+    let words = cell.split(" ")
+    let arg: u32 = 0
+    let total: u32 = 0
+    let rest_at: u64 = cell.len()
+    if words.len() > 2 {
+        arg = grafel.values.offer_parse_u32(words[1].clone())
+        total = grafel.values.offer_parse_u32(words[2].clone())
+        rest_at = words[0].len() + words[1].len() + words[2].len() + 3
+    }
+    let params: Vec<str> = if rest_at <= cell.len() {
+        let rest = cell[rest_at..cell.len()].clone()
+        if rest != "" { split_go(rest, ';') } else { [] }
+    } else { [] }
+    r.pending.push(PendingHandler {
+        fi, pkg, name: handler_name, method, path_expr, recv_expr, ret, params, arg, total, s: x.s, e: x.e, l: x.l, el: x.el,
+    })
+}
+
+/// A package variable that holds a function literal is a named function node where it is written.
+fn add_package_fn(mut r: R, mut f: Fi, fi: u32, name: str, x: grafel.wire.Lent) {
+    let id = r.fns.len().to_u32()
+    f.fns.push(id)
+    r.fns.push(Fn { name: name.clone(), recv_name: "", pkg: f.pkg, file: fi, params: [], ret: "", s: x.s, e: x.e, l: x.l, el: x.el })
+}
+
+fn add_folder_rule(mut m: Map<str, Vec<u32>>, folder: str, ri: u32) {
+    if m.contains(folder.clone()) {
+        let list = m.get_cloned(folder.clone()) ?? []
+        if !list.contains(ri) { let _ = m.modify(folder, { l => l.push(ri) }) }
+    } else {
+        let one: Vec<u32> = [ri]
+        m.insert(folder.clone(), one)
+    }
+}
+
+fn go_router_type_at(r: R, fi: u32, ty0: str, rule: grafel.values.OfferRule, d: u32) -> bool {
+    if d > 8 || rule.params.len() == 0 { return false }
+    let ty = ty0.trim().clone()
+    while ty.starts_with("*") { ty = ty[1..ty.len()].trim().clone() }
+    if ty == "" { return false }
+    for p in rule.params { if ty == p { return true } }
+    let pkg = r.files[fi.to_u64()].pkg
+    let tid = pick_type(r, pkg, ty.clone(), fi)
+    if tid != grafel.types.NONE {
+        let kind = r.types[tid.to_u64()].kind.clone()
+        let af = r.types[tid.to_u64()].file
+        if kind == "alias" {
+            let target = r.types[tid.to_u64()].text.trim().clone()
+            if target != "" && target != ty {
+                if go_router_type_at(r, af, target, rule.clone(), d + 1) { return true }
+            }
+        }
+        if kind == "struct" {
+            let nf = r.types[tid.to_u64()].fields.len()
+            for i in 0..nf {
+                let f = r.types[tid.to_u64()].fields[i]
+                if !f.embedded || f.typ == "" || f.typ == ty { continue }
+                if go_router_type_at(r, af, f.typ.clone(), rule.clone(), d + 1) { return true }
+            }
+        }
+    }
+    let dot: u64 = 0
+    let found = false
+    for i in 0..ty.len() {
+        if ty.byte(i) == '.' { dot = i; found = true; break }
+    }
+    if !found { return false }
+    let alias = ty[0..dot].clone()
+    let rest = ty[dot + 1..ty.len()].clone()
+    let path = r.files[fi.to_u64()].imports.get_cloned(alias) ?? ""
+    if path == "" { return false }
+    let full = "$path.$rest"
+    for p in rule.params { if full == p { return true } }
+    false
+}
+
+fn go_router_type(r: R, fi: u32, ty0: str, rule: grafel.values.OfferRule) -> bool {
+    go_router_type_at(r, fi, ty0, rule, 0)
+}
+
+fn go_router_row(mut r: R, fi: u32, pos: u32, row: u32, rule: grafel.values.OfferRule, d: u32) -> bool
+    fails { grafel.wire.Corrupt } {
+    let x = r.rows[row.to_u64()]
+    if x.k != 'V' { return false }
+    let ty = text_of(r, x.b)
+    if ty != "" && go_router_type(r, fi, ty.clone(), rule.clone()) { return true }
+    if x.c.to > x.c.from {
+        let init = bytes_of(r, x.c)
+        if init.len() > 0 && !(init.len() == 1 && init[0] == '?') {
+            if go_router_receiver(mut r, fi, pos, init.view_of(), rule.clone(), d + 1)? { return true }
+        }
+    }
+    false
+}
+
+fn go_router_receiver(mut r: R, fi: u32, pos: u32, e: [u8], rule: grafel.values.OfferRule, d: u32) -> bool
+    fails { grafel.wire.Corrupt } {
+    if d > 8 || e.len() == 0 || (e.len() == 1 && e[0] == '?') || e[0] == '?' { return false }
+    let parts = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == '&' || tag == '*' {
+        if parts.len() < 1 { return false }
+        let s = parts.at(0)
+        return go_router_receiver(mut r, fi, pos, e[s.from..s.to], rule, d + 1)?
+    }
+    if tag == 'v' {
+        if parts.len() < 1 { return false }
+        let s = parts.at(0)
+        let nm = text(e[s.from..s.to])
+        if pos != grafel.types.NONE && fi == r.fi {
+            if visible(r, nm.clone(), pos) is .Some(row) {
+                return go_router_row(mut r, fi, pos, row, rule.clone(), d)?
+            }
+            // A handler literal at package level stands before the route call, where a local router is not visible yet.
+            let head = r.locals.get_cloned(nm.clone()) ?? grafel.types.NONE
+            let i = head
+            while i != grafel.types.NONE {
+                if go_router_row(mut r, fi, pos, i, rule.clone(), d)? { return true }
+                i = r.next[i.to_u64()]
+            }
+        }
+        let pkg = r.files[fi.to_u64()].pkg
+        match package_value(r, pkg.to_u64(), fi, nm.clone(), true) {
+            .Some(v) => {
+                let vf = v.1
+                let typ = ""
+                if r.pkgs[pkg.to_u64()].vars.get_view(nm.clone()) is .Some(vs) {
+                    for k in 0..vs.len() {
+                        if vs[k].file == vf { typ = vs[k].typ.clone() }
+                    }
+                }
+                if typ != "" && go_router_type(r, vf, typ.clone(), rule.clone()) { return true }
+                if v.0.len() > 0 && !(v.0.len() == 1 && v.0[0] == '?') {
+                    if go_router_receiver(mut r, vf, grafel.types.NONE, v.0.view_of(), rule.clone(), d + 1)? { return true }
+                }
+            },
+            .None => {
+                if r.pkgs[pkg.to_u64()].vars.get_view(nm.clone()) is .Some(vs) {
+                    for k in 0..vs.len() {
+                        let vf = vs[k].file.to_u64()
+                        if foreign_file(r.files[vf].path) { continue }
+                        if r.files[vf].is_test && !r.files[fi.to_u64()].is_test { continue }
+                        let typ = vs[k].typ.clone()
+                        if typ != "" && go_router_type(r, vs[k].file, typ, rule.clone()) { return true }
+                    }
+                }
+            }
+        }
+        return false
+    }
+    if tag == 'k' {
+        if parts.len() < 1 { return false }
+        let s = parts.at(0)
+        return go_router_type(r, fi, text(e[s.from..s.to]), rule)
+    }
+    if tag == 'c' {
+        if parts.len() < 2 { return false }
+        let rs = parts.at(0)
+        let ns = parts.at(1)
+        let method = text(e[ns.from..ns.to])
+        let recv_e = e[rs.from..rs.to]
+        if rule.group_method != "" && method == rule.group_method && recv_e.len() > 0 {
+            if go_router_receiver(mut r, fi, pos, recv_e, rule.clone(), d + 1)? { return true }
+        }
+        if recv_e.len() > 0 && recv_e[0] == 'v' {
+            let rp = grafel.wire.split(recv_e)?
+            if rp.len() >= 1 {
+                let as = rp.at(0)
+                let alias = text(recv_e[as.from..as.to])
+                let shadowed = pos != grafel.types.NONE && fi == r.fi && visible(r, alias.clone(), pos).is_some()
+                if !shadowed {
+                    let path = r.files[fi.to_u64()].imports.get_cloned(alias) ?? ""
+                    if path != "" {
+                        let full = "$path.$method"
+                        for a in rule.apps { if full == a { return true } }
+                    }
+                }
+            }
+        }
+        let tg = target(mut r, e, parts, fi, pos)?
+        if tg.kind == 1 && tg.f != grafel.types.NONE {
+            let ffile = r.fns[tg.f.to_u64()].file
+            let ret = r.fns[tg.f.to_u64()].ret.clone()
+            if ret != "" {
+                for ty in split_go(ret, ';') {
+                    if go_router_type(r, ffile, ty, rule.clone()) { return true }
+                }
+            }
+        }
+        return false
+    }
+    false
+}
+
+fn pending_label(mut r: R, offers: [grafel.values.OfferRule], pids: Vec<u32>, pfi: u32, method: str,
+    path_expr: [u8], recv_expr: [u8], ps: u32, arg: u32, total: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if pids.len() == 0 { return .None }
+    let .Some(vs) = const_strings(r, path_expr, pfi, ps, 0)? else { return .None }
+    if vs.len() != 1 { return .None }
+    let raw = vs[0].clone()
+    for ri in pids {
+        let rule = offers[ri.to_u64()]
+        if grafel.values.offer_verb(rule, method.clone()) is .None { continue }
+        if rule.handler_last {
+            if arg + 1 != total { continue }
+        } else if arg != rule.handler_arg {
+            continue
+        }
+        if !go_router_receiver(mut r, pfi, ps, recv_expr, rule.clone(), 0)? { continue }
+        match grafel.values.offer_handler_name(rule, method.clone(), raw.clone()) {
+            .Some(l) => return .Some(l),
+            .None => {}
+        }
+    }
+    .None
+}
+
+fn pending_callee_pkg(r: R, fi: u32, recv: [u8]) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if recv.len() == 0 || recv[0] != 'v' { return .None }
+    let parts = grafel.wire.split(recv)?
+    if parts.len() < 1 { return .None }
+    let s = parts.at(0)
+    let alias = text(recv[s.from..s.to])
+    let path = r.files[fi.to_u64()].imports.get_cloned(alias) ?? ""
+    if path == "" { return .None }
+    let p = internal(r, fi, path)
+    if p == grafel.types.NONE { return .None }
+    .Some(p)
+}
+
+/// Rules reach a folder when its imports or those of its internal dependencies need them.
+fn go_folder_rules(r: R, offers: [grafel.values.OfferRule]) -> Map<str, Vec<u32>> {
+    let direct: Map<str, Vec<u32>> = []
+    let importers: Map<str, Vec<str>> = []
+    let edges: Map<(str, str), bool> = []
+    for folder in r.folder_files.keys_view() {
+        for fi in r.folder_files.get_cloned(folder.clone()) ?? [] {
+            let nall = r.files[fi.to_u64()].all.len()
+            for j in 0..nall {
+                let path = r.files[fi.to_u64()].all[j].clone()
+                for ri in 0..offers.len() {
+                    let rule = offers[ri]
+                    for m in rule.modules {
+                        if path == m || path.starts_with("$m/") {
+                            add_folder_rule(mut direct, folder.clone(), ri.to_u32())
+                        }
+                    }
+                }
+                let p = internal(r, fi, path)
+                if p != grafel.types.NONE {
+                    let dep = r.pkgs[p.to_u64()].dir.clone()
+                    if dep != folder {
+                        let key = (dep.clone(), folder.clone())
+                        if !edges.contains(key.clone()) {
+                            edges.insert(key, true)
+                            if importers.contains(dep.clone()) {
+                                let _ = importers.modify(dep, { l => l.push(folder.clone()) })
+                            } else {
+                                let one: Vec<str> = [folder.clone()]
+                                importers.insert(dep, one)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let out: Map<str, Vec<u32>> = []
+    for ri in 0..offers.len() {
+        let queue: Vec<str> = []
+        let seen: Map<str, bool> = []
+        for folder in direct.keys_view() {
+            let list = direct.get_cloned(folder.clone()) ?? []
+            if list.contains(ri.to_u32()) {
+                add_folder_rule(mut out, folder.clone(), ri.to_u32())
+                seen.insert(folder.clone(), true)
+                queue.push(folder.clone())
+            }
+        }
+        let head: u64 = 0
+        while head < queue.len() {
+            let d = queue[head].clone()
+            head += 1
+            for src in importers.get_cloned(d.clone()) ?? [] {
+                if seen.contains(src.clone()) { continue }
+                seen.insert(src.clone(), true)
+                add_folder_rule(mut out, src.clone(), ri.to_u32())
+                queue.push(src.clone())
+            }
+        }
+    }
+    out
+}
+
+fn flush_handlers(mut r: R, offers: Vec<grafel.values.OfferRule>, fd: std.os.Fd) needs { std.sys.Fs } fails { grafel.wire.Corrupt, std.sys.IoError } {
+    if r.pending.len() == 0 || offers.len() == 0 { return }
+    let folder_rules = go_folder_rules(r, offers.view_of())
+    let route_params: Map<str, str> = []
+    let cur_fi: u32 = 4294967295
+    for k in 0..r.pending.len() {
+        let pname = r.pending[k].name.clone()
+        if !pname.starts_with("param:") { continue }
+        let param = grafel.values.offer_parse_u32(pname[6..pname.len()].clone())
+        let pfi = r.pending[k].fi
+        if pfi != cur_fi {
+            cur_fi = pfi
+            if !r.pending_frames.contains(pfi) { continue }
+            let loc: (u64, u64) = r.pending_frames.get_cloned(pfi) ?? (0, 0)
+            r.frame.clear()
+            let got = std.sys.Fs.read_at(fd, loc.0, loc.1, mut r.frame)?
+            if got != loc.1 { fail grafel.wire.Corrupt { at: loc.0 } }
+            r.fi = pfi
+            let _ = frame_rows(r.frame.view_of(), b"VWDLNC", mut r.rows)?
+            open_file(mut r)
+        }
+        let pkg = r.pending[k].pkg
+        let folder = r.pkgs[pkg.to_u64()].dir.clone()
+        let pids = folder_rules.get_cloned(folder) ?? []
+        if pids.len() == 0 { continue }
+        let method = r.pending[k].method.clone()
+        let path_expr = r.pending[k].path_expr.clone()
+        let recv_expr = r.pending[k].recv_expr.clone()
+        let ps = r.pending[k].s
+        let arg = r.pending[k].arg
+        let total = r.pending[k].total
+        match pending_label(mut r, offers.view_of(), pids, pfi, method, path_expr.view_of(), recv_expr.view_of(), ps, arg, total)? {
+            .Some(label) => {
+                let fname = ""
+                for j in 0..r.files[pfi.to_u64()].fns.len() {
+                    let id = r.files[pfi.to_u64()].fns[j].to_u64()
+                    if r.fns[id].s <= ps && ps < r.fns[id].e {
+                        fname = r.fns[id].name.clone()
+                        break
+                    }
+                }
+                let key = "${pkg}|$fname|$param"
+                route_params.insert(key, label)
+            },
+            .None => {}
+        }
+    }
+    cur_fi = 4294967295
+    let fn_keys: Map<str, bool> = []
+    for j in 0..r.fns.len() {
+        let f = r.fns[j]
+        fn_keys.insert("${f.file}|${f.name}|${f.l}", true)
+    }
+    for k in 0..r.pending.len() {
+        if r.pending[k].name.starts_with("param:") { continue }
+        let pfi = r.pending[k].fi
+        let pkg = r.pending[k].pkg
+        let method = r.pending[k].method.clone()
+        let arg = r.pending[k].arg
+        let route_method = false
+        for o in offers.view_of() {
+            if grafel.values.offer_verb(o, method.clone()) is .Some(_) { route_method = true; break }
+        }
+        let callee_pkg = if r.pending[k].name != "" {
+            pkg
+        } else {
+            match pending_callee_pkg(r, pfi, r.pending[k].recv_expr.view_of())? {
+                .Some(p) => p,
+                .None => pkg,
+            }
+        }
+        let key = "${callee_pkg}|${method}|$arg"
+        let nonroute_label = route_params.get_cloned(key.clone()) ?? ""
+        if !route_method && nonroute_label == "" { continue }
+        if pfi != cur_fi {
+            cur_fi = pfi
+            if !r.pending_frames.contains(pfi) { continue }
+            let loc: (u64, u64) = r.pending_frames.get_cloned(pfi) ?? (0, 0)
+            r.frame.clear()
+            let got = std.sys.Fs.read_at(fd, loc.0, loc.1, mut r.frame)?
+            if got != loc.1 { fail grafel.wire.Corrupt { at: loc.0 } }
+            r.fi = pfi
+            let _ = frame_rows(r.frame.view_of(), b"VWDLNC", mut r.rows)?
+            open_file(mut r)
+        }
+        let ps = r.pending[k].s
+        let label = if route_method {
+            let folder = r.pkgs[pkg.to_u64()].dir.clone()
+            let pids = folder_rules.get_cloned(folder) ?? []
+            let path_expr = r.pending[k].path_expr.clone()
+            let recv_expr = r.pending[k].recv_expr.clone()
+            let total = r.pending[k].total
+            match pending_label(mut r, offers.view_of(), pids, pfi, method.clone(), path_expr.view_of(), recv_expr.view_of(), ps, arg, total)? {
+                .Some(l) => l,
+                .None => continue,
+            }
+        } else { nonroute_label }
+        let fi = pfi
+        let ret = r.pending[k].ret.clone()
+        let params = r.pending[k].params.clone()
+        let name = r.pending[k].name.clone()
+        let fn_name = if name != "" { name.clone() } else { grafel.values.offer_handler_temp(label.clone(), r.pending[k].l) }
+        let fn_key = "${fi}|${fn_name}|${r.pending[k].l}"
+        let dup = name != "" && fn_keys.contains(fn_key.clone())
+        if !dup {
+            fn_keys.insert(fn_key, true)
+            let id = r.fns.len().to_u32()
+            r.files[fi.to_u64()].fns.push(id)
+            r.fns.push(Fn {
+                name: fn_name, recv_name: "", pkg, file: fi, params, ret,
+                s: ps, e: r.pending[k].e, l: r.pending[k].l, el: r.pending[k].el,
+            })
+        }
+    }
+    r.fi = 0
+}

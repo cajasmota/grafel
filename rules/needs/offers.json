@@ -1,15 +1,66 @@
-{
- "modules": ["express"],
- "apps": ["express"],
- "routers": ["express.Router"],
- "methods": {
-  "get": "GET",
-  "post": "POST",
-  "put": "PUT",
-  "patch": "PATCH",
-  "delete": "DELETE",
-  "all": "ANY"
+[
+ {
+  "language": "typescript",
+  "modules": ["express"],
+  "apps": ["express"],
+  "routers": ["express.Router"],
+  "methods": {
+   "get": "GET",
+   "post": "POST",
+   "put": "PUT",
+   "patch": "PATCH",
+   "delete": "DELETE",
+   "all": "ANY"
+  },
+  "route": {"path": 0, "handler": -1},
+  "mount": {"method": "use", "prefix": 0, "router": 1}
  },
- "route": {"path": 0, "handler": 1},
- "mount": {"method": "use", "prefix": 0, "router": 1}
-}
+ {
+  "language": "go",
+  "modules": ["github.com/gin-gonic/gin"],
+  "apps": ["github.com/gin-gonic/gin.Default", "github.com/gin-gonic/gin.New"],
+  "routers": [],
+  "methods": {
+   "GET": "GET",
+   "POST": "POST",
+   "PUT": "PUT",
+   "PATCH": "PATCH",
+   "DELETE": "DELETE",
+   "HEAD": "HEAD",
+   "OPTIONS": "OPTIONS",
+   "Any": "ANY"
+  },
+  "route": {"path": 0, "handler": -1},
+  "group": {"method": "Group", "prefix": 0},
+  "params": [
+   "github.com/gin-gonic/gin.RouterGroup",
+   "github.com/gin-gonic/gin.IRouter",
+   "github.com/gin-gonic/gin.IRoutes",
+   "github.com/gin-gonic/gin.Engine"
+  ]
+ },
+ {
+  "language": "go",
+  "modules": ["github.com/labstack/echo/v4"],
+  "apps": ["github.com/labstack/echo/v4.New"],
+  "routers": [],
+  "methods": {
+   "GET": "GET",
+   "POST": "POST",
+   "PUT": "PUT",
+   "PATCH": "PATCH",
+   "DELETE": "DELETE",
+   "HEAD": "HEAD",
+   "OPTIONS": "OPTIONS",
+   "CONNECT": "CONNECT",
+   "TRACE": "TRACE",
+   "Any": "ANY"
+  },
+  "route": {"path": 0, "handler": 1},
+  "group": {"method": "Group", "prefix": 0},
+  "params": [
+   "github.com/labstack/echo/v4.Group",
+   "github.com/labstack/echo/v4.Echo"
+  ]
+ }
+]

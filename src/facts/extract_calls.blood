@@ -284,6 +284,15 @@ priv fn bare_type(s: str) -> str {
     s[a..b].clone()
 }
 
+/// The short type a node names; a map, slice or array gives its element.
+priv fn bare_type_node(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> str {
+    if n == NIL { return "" }
+    let kd = kind_of(g, t, n)
+    let sub = if kd == "map_type" { by_field(g, t, n, ["value"]) } else if kd == "slice_type" || kd == "array_type" { by_field(g, t, n, ["element"]) } else { NIL }
+    if sub != NIL { return bare_type_node(g, t, src, sub) }
+    bare_type(text_of(t, src, n))
+}
+
 /// The text with each run of spaces, tabs and line breaks made one space, and none at the ends.
 priv fn fold_spaces(s: str) -> str {
     let out = std.bytes.Bytes.new()
@@ -319,6 +328,11 @@ priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree
             mk(mut ir, g, NAME, s, "", line, [])
         }
         "interpreted_string_literal" | "raw_string_literal" | "string_literal" | "string" | "template_string" => lower_text(mut ir, g, t, src, n),
+        "type_assertion_expression" => {
+            let arg = lower(mut ir, g, t, src, by_field(g, t, n, ["operand"]))
+            let ks: Vec<u32> = if arg == NIL { [] } else { [arg] }
+            mk(mut ir, g, OTHER, bare_type_node(g, t, src, by_field(g, t, n, ["type"])), "assert", line, ks)
+        }
         "selector_expression" | "member_expression" | "attribute" | "field_access" | "method_reference" => {
             let o = by_field(g, t, n, ["operand", "object"])
             let f = by_field(g, t, n, ["field", "property", "attribute"])
@@ -336,13 +350,13 @@ priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree
         }
         "call_expression" | "call" | "method_invocation" => lower_call(mut ir, g, t, src, n),
         "new_expression" | "object_creation_expression" => {
-            let ty = bare_type(text_of(t, src, by_field(g, t, n, ["constructor", "type"])))
+            let ty = bare_type_node(g, t, src, by_field(g, t, n, ["constructor", "type"]))
             let args = by_field(g, t, n, ["arguments"])
             let ks = each(mut ir, g, t, src, named_of(g, t, args))
             mk(mut ir, g, NEW, ty, "", line, ks)
         }
         "composite_literal" => {
-            let ty = bare_type(text_of(t, src, by_field(g, t, n, ["type"])))
+            let ty = bare_type_node(g, t, src, by_field(g, t, n, ["type"]))
             let body = by_field(g, t, n, ["body"])
             let ks = each(mut ir, g, t, src, named_of(g, t, body))
             mk(mut ir, g, OBJ, ty, "", line, ks)
@@ -354,6 +368,11 @@ priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree
             if words.len() > 60 { words = "a condition" }
             let ks = each(mut ir, g, t, src, named_of(g, t, n))
             mk(mut ir, g, OTHER, "", "if $words", line, ks)
+        }
+        "expression_case" | "type_case" | "communication_case" | "default_case" => {
+            let ks = each(mut ir, g, t, src, named_of(g, t, n))
+            let label = if kd == "default_case" { "default" } else { "" }
+            mk(mut ir, g, OTHER, label, "case", line, ks)
         }
         "keyed_element" => {
             let c = named_of(g, t, n)
@@ -439,7 +458,7 @@ priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree
             if kd == "record_declaration" {
                 for c in named_of(g, t, by_field(g, t, n, ["parameters"])) {
                     let part = text_of(t, src, by_field(g, t, c, ["name"]))
-                    let ty = bare_type(text_of(t, src, by_field(g, t, c, ["type"])))
+                    let ty = bare_type_node(g, t, src, by_field(g, t, c, ["type"]))
                     let an = annotations(mut ir, g, t, src, c)
                     ks.push(mk(mut ir, g, FIELD, part, ty, t.line(c), an))
                 }
@@ -456,20 +475,27 @@ priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree
             let ks: Vec<u32> = []
             for list in named_of(g, t, ty) {
                 for f in named_of(g, t, list) {
-                    let fty = bare_type(text_of(t, src, by_field(g, t, f, ["type"])))
+                    let fty = bare_type_node(g, t, src, by_field(g, t, f, ["type"]))
                     let tag = by_field(g, t, f, ["tag"])
                     let tags = if tag == NIL { "" } else { unquote(text_of(t, src, tag)) }
-                    for nm in all_by_field(g, t, f, "name") {
+                    let names = all_by_field(g, t, f, "name")
+                    if names.len() == 0 {
+                        // An embedded field has no name of its own; its short type name stands in, marked `^`.
+                        let short = grafel.text.after_last(fty.clone(), '.')
+                        let a = if tags == "" { NIL } else { mk(mut ir, g, STR, tags, "tag", t.line(f), []) }
+                        ks.push(mk(mut ir, g, FIELD, "^$short", fty, t.line(f), [a]))
+                    }
+                    for nm in names {
                         let s = text_of(t, src, nm)
                         let a = if tags == "" { NIL } else { mk(mut ir, g, STR, tags, "tag", t.line(f), []) }
-                        ks.push(mk(mut ir, g, FIELD, s, fty, t.line(f), [a]))
+                        ks.push(mk(mut ir, g, FIELD, s, fty.clone(), t.line(f), [a]))
                     }
                 }
             }
             mk(mut ir, g, CLASS, name, "", line, ks)
         }
         "field_declaration" | "public_field_definition" => {
-            let ty = bare_type(text_of(t, src, by_field(g, t, n, ["type"])))
+            let ty = bare_type_node(g, t, src, by_field(g, t, n, ["type"]))
             let decl = by_field(g, t, n, ["declarator"])
             let d = if decl == NIL { n } else { decl }
             let name = text_of(t, src, by_field(g, t, d, ["name"]))
@@ -484,7 +510,7 @@ priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree
             let v = lower(mut ir, g, t, src, val)
             let tn = by_field(g, t, n, ["type"])
             let up = t.parent(n)
-            let ty = if tn != NIL { bare_type(text_of(t, src, tn)) } else { bare_type(text_of(t, src, by_field(g, t, up, ["type"]))) }
+            let ty = if tn != NIL { bare_type_node(g, t, src, tn) } else { bare_type_node(g, t, src, by_field(g, t, up, ["type"])) }
             mk(mut ir, g, VAR, name, ty, line, [v])
         }
         "short_var_declaration" | "assignment_statement" | "assignment_expression" | "assignment" => {
@@ -497,7 +523,7 @@ priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree
             // Go: `a, b := f()` takes result a from the call and b from its second result.
             if names.len() > 1 && (kd == "short_var_declaration" || kd == "assignment_statement") {
                 let ks: Vec<u32> = []
-                let ty = bare_type(text_of(t, src, by_field(g, t, n, ["type"])))
+                let ty = bare_type_node(g, t, src, by_field(g, t, n, ["type"]))
                 for i in 0..names.len() {
                     let nm = text_of(t, src, names[i])
                     if nm == "_" { continue }
@@ -515,7 +541,7 @@ priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree
             let fk = kind_of(g, t, first)
             if fk == "identifier" && (kd == "short_var_declaration" || kd == "assignment") {
                 let name = text_of(t, src, first)
-                let ty = bare_type(text_of(t, src, by_field(g, t, n, ["type"])))
+                let ty = bare_type_node(g, t, src, by_field(g, t, n, ["type"]))
                 return mk(mut ir, g, VAR, name, ty, line, [v])
             }
             let a = lower(mut ir, g, t, src, first)
@@ -705,7 +731,7 @@ priv fn lower_func(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter
     let owner = ""
     let recv = by_field(g, t, n, ["receiver"])
     for d in named_of(g, t, recv) {
-        owner = bare_type(text_of(t, src, by_field(g, t, d, ["type"])))
+        owner = bare_type_node(g, t, src, by_field(g, t, d, ["type"]))
         let rn = text_of(t, src, by_field(g, t, d, ["name"]))
         ks.push(mk(mut ir, g, PARAM, rn, owner, line, []))
     }
@@ -723,7 +749,7 @@ priv fn lower_func(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter
         if pk == "assignment_pattern" {
             let s = text_of(t, src, by_field(g, t, p, ["left"]))
             let v = lower(mut ir, g, t, src, by_field(g, t, p, ["right"]))
-            let ty = bare_type(text_of(t, src, by_field(g, t, p, ["type"])))
+            let ty = bare_type_node(g, t, src, by_field(g, t, p, ["type"]))
             ks.push(mk(mut ir, g, PARAM, s, ty, t.line(p), [v]))
             continue
         }
@@ -732,7 +758,7 @@ priv fn lower_func(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter
             ks.push(mk(mut ir, g, PARAM, s, "", t.line(p), []))
             continue
         }
-        let ty = bare_type(text_of(t, src, by_field(g, t, p, ["type"])))
+        let ty = bare_type_node(g, t, src, by_field(g, t, p, ["type"]))
         if ty.starts_with(":") { ty = bare_type(ty[1..ty.len()].trim()) }
         let dv = lower(mut ir, g, t, src, by_field(g, t, p, ["value"]))
         let an = annotations(mut ir, g, t, src, p)

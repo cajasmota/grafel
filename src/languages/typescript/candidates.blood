@@ -1,0 +1,421 @@
+/// Which local names of a file hold an app, router or group of the offers table, for candidate handlers.
+namespace grafel.resolve.typescript
+
+fn cand_has(xs: [str], x: str) -> bool {
+    for a in xs { if a == x { return true } }
+    false
+}
+
+fn cand_imports(rows: [grafel.wire.Row]) -> Map<str, (str, str)> {
+    let out: Map<str, (str, str)> = []
+    for r in rows {
+        if r.k != 'I' { continue }
+        let local = std.text.from_utf8_lossy(r.a)
+        if local == "" { continue }
+        out.insert(local, (std.text.from_utf8_lossy(r.b), std.text.from_utf8_lossy(r.c)))
+    }
+    out
+}
+
+fn cand_inits(rows: [grafel.wire.Row]) -> Map<str, Vec<Vec<u8>>> {
+    let out: Map<str, Vec<Vec<u8>>> = []
+    for r in rows {
+        if r.k != 'F' && r.k != 'V' { continue }
+        let name = std.text.from_utf8_lossy(r.a)
+        if name == "" || r.c.len() == 0 || (r.c.len() == 1 && r.c[0] == '?') { continue }
+        if out.modify(name.clone(), { v => v.push(r.c.clone()) }) {
+        } else {
+            let one: Vec<Vec<u8>> = [r.c.clone()]
+            out.insert(name, one)
+        }
+    }
+    out
+}
+
+fn cand_call_name(name: str, imports: Map<str, (str, str)>) -> str {
+    if !imports.contains(name.clone()) { return name.clone() }
+    let (modn, imp) = imports.get_cloned(name.clone()) ?? ("", "")
+    if imp == "*" || imp == "default" || imp == "" { return modn }
+    "$modn.$imp"
+}
+
+fn cand_entry(of: grafel.values.OfferRule, spec: str, prop: str) -> bool {
+    let full = "$spec.$prop"
+    cand_has(of.routers, full.clone()) || cand_has(of.apps, full)
+}
+
+fn cand_route_method(of: grafel.values.OfferRule, name: str) -> bool {
+    for m in of.methods { if m.0 == name { return true } }
+    if of.mount_method != "" && of.mount_method == name { return true }
+    if of.group_method != "" && of.group_method == name { return true }
+    false
+}
+
+/// A call on a known app or router value whose method is no route, mount or group method of the entry.
+fn cand_other_call(e: [u8], imports: Map<str, (str, str)>, inits: Map<str, Vec<Vec<u8>>>,
+    of: grafel.values.OfferRule, seen: Vec<str>, d: u32) -> bool fails { grafel.wire.Corrupt } {
+    if d > 6 || e.len() == 0 || e[0] != 'c' { return false }
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return false }
+    let rv = p.at(0)
+    let nv = p.at(1)
+    if rv.from == rv.to { return false }
+    let recv = e[rv.from..rv.to]
+    let name = std.text.from_utf8_lossy(e[nv.from..nv.to])
+    if cand_route_method(of, name.clone()) { return false }
+    cand_router_expr(recv, imports, inits, of, seen, d + 1)?
+}
+
+/// True when every value a receiver can have is a call on an app or router with an unknown method.
+pub fn candidate_known_other(rows: [grafel.wire.Row], recv: str, of: grafel.values.OfferRule) -> bool
+    fails { grafel.wire.Corrupt } {
+    let imports = cand_imports(rows)
+    let inits = cand_inits(rows)
+    let vals = inits.get_cloned(recv) ?? []
+    if vals.len() == 0 { return false }
+    for v in vals {
+        if !cand_other_call(v.view_of(), imports, inits, of.clone(), [], 0)? { return false }
+    }
+    true
+}
+
+fn cand_router_expr(e: [u8], imports: Map<str, (str, str)>, inits: Map<str, Vec<Vec<u8>>>,
+    of: grafel.values.OfferRule, seen: Vec<str>, d: u32) -> bool fails { grafel.wire.Corrupt } {
+    if d > 6 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return false }
+    let tag = e[0]
+    if tag == 'w' || tag == 'g' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return false }
+        let x = if tag == 'w' { p.at(0) } else { if p.len() < 2 { return false }; p.at(1) }
+        return cand_router_expr(e[x.from..x.to], imports, inits, of, seen, d + 1)?
+    }
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return false }
+        let x = p.at(0)
+        let name = std.text.from_utf8_lossy(e[x.from..x.to])
+        if imports.contains(name.clone()) || seen.contains(name.clone()) { return false }
+        let next_seen: Vec<str> = []
+        for s in seen { next_seen.push(s.clone()) }
+        next_seen.push(name.clone())
+        let vals = inits.get_cloned(name) ?? []
+        for v in vals {
+            if cand_router_expr(v.view_of(), imports, inits, of, next_seen.clone(), d + 1)? { return true }
+        }
+        return false
+    }
+    if tag == 'c' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return false }
+        let rv = p.at(0)
+        let nv = p.at(1)
+        let name = std.text.from_utf8_lossy(e[nv.from..nv.to])
+        if rv.from == rv.to {
+            let full = cand_call_name(name, imports)
+            return cand_has(of.apps, full.clone()) || cand_has(of.routers, full)
+        }
+        let recv = e[rv.from..rv.to]
+        if recv.len() > 0 && recv[0] == 'v' {
+            let rp = grafel.wire.split(recv)?
+            if rp.len() < 1 { return false }
+            let rs = rp.at(0)
+            let on = std.text.from_utf8_lossy(recv[rs.from..rs.to])
+            if of.group_method != "" && name == of.group_method {
+                return cand_router_expr(recv, imports, inits, of, seen, d + 1)?
+            }
+            if imports.contains(on.clone()) {
+                let (modn, imp) = imports.get_cloned(on) ?? ("", "")
+                if imp == "*" || imp == "default" || imp == "" {
+                    let full = "$modn.$name"
+                    return cand_has(of.routers, full.clone()) || cand_has(of.apps, full)
+                }
+            }
+        }
+        return false
+    }
+    false
+}
+
+/// The receiver names of candidate handler calls that stand on an app or router value of the offers table.
+pub fn candidate_router_names(rows: [grafel.wire.Row], of: grafel.values.OfferRule) -> Map<str, bool>
+    fails { grafel.wire.Corrupt } {
+    let out: Map<str, bool> = []
+    let imports = cand_imports(rows)
+    let inits = cand_inits(rows)
+    for r in rows {
+        if r.k != 'K' { continue }
+        if std.text.from_utf8_lossy(r.a) != "handler" { continue }
+        let hat: u64 = 0
+        let hp = grafel.wire.get_str(r.c, mut hat)?
+        let hr = grafel.wire.get_str(r.c, mut hat)?
+        let _ = hp
+        let recv = std.text.from_utf8_lossy(r.c[hr.from..hr.to])
+        if recv == "" { continue }
+        let vals = inits.get_cloned(recv.clone()) ?? []
+        let ok = false
+        for v in vals {
+            if cand_router_expr(v.view_of(), imports, inits, of, [], 0)? { ok = true; break }
+        }
+        if ok { out.insert(recv, true) }
+    }
+    out
+}
+
+/// True when a receiver name may come from another module: an import binding or a local value made with `require`.
+pub fn candidate_may_import(rows: [grafel.wire.Row], recv: str) -> bool {
+    let req = b"require".to_vec()
+    for r in rows {
+        if r.k == 'I' && std.text.from_utf8_lossy(r.a) == recv { return true }
+        if (r.k == 'F' || r.k == 'V') && std.text.from_utf8_lossy(r.a) == recv
+            && grafel.wire.contains_bytes(r.c, req.view_of()) { return true }
+    }
+    false
+}
+
+fn cand_call_name_r(r: R, fi: u32, name: str) -> str {
+    if fi >= r.p.files.len().to_u32() { return name.clone() }
+    match r.p.files[fi.to_u64()].imports.get_view(name.clone()) {
+        .Some(x) => {
+            if x.name == "*" || x.name == "default" || x.name == "" { x.module.clone() }
+            else { "${x.module}.${x.name}" }
+        },
+        .None => name.clone(),
+    }
+}
+
+fn cand_string_lit(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'S' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return .None }
+    let x = p.at(0)
+    .Some(std.text.from_utf8_lossy(e[x.from..x.to]))
+}
+
+fn cand_require_member(e: [u8]) -> Option<(str, str)> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'f' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return .None }
+    let m = p.at(1)
+    let prop = std.text.from_utf8_lossy(e[m.from..m.to])
+    let o = p.at(0)
+    let obj = e[o.from..o.to]
+    if obj.len() == 0 || obj[0] != 'c' { return .None }
+    let cp = grafel.wire.split(obj)?
+    if cp.len() < 3 { return .None }
+    let rv = cp.at(0)
+    if rv.from != rv.to { return .None }
+    let cv = cp.at(1)
+    if std.text.from_utf8_lossy(obj[cv.from..cv.to]) != "require" { return .None }
+    let av = cp.at(2)
+    let .Some(spec) = cand_string_lit(obj[av.from..av.to])? else { return .None }
+    .Some((spec, prop))
+}
+
+fn cand_export_router(mut r: R, fi: u32, name: str, seen: Vec<str>, d: u32, of: grafel.values.OfferRule) -> bool
+    fails { grafel.wire.Corrupt } {
+    if d > 12 || fi >= r.p.files.len().to_u32() || name == "" { return false }
+    let key = "$fi:$name"
+    if seen.contains(key.clone()) { return false }
+    let next_seen: Vec<str> = []
+    for s in seen { next_seen.push(s.clone()) }
+    next_seen.push(key)
+    if ref_of(r.p.files[fi.to_u64()].exports, name.clone()) is .Some(ex) {
+        let (from, orig) = ex
+        if from != "" {
+            let m = module_file(r, fi, from)
+            if m != grafel.types.NONE { return cand_export_router(mut r, m, orig, next_seen, d + 1, of)? }
+            return false
+        }
+        return cand_local_router(mut r, fi, orig, next_seen, d + 1, of)?
+    }
+    let stars = r.p.files[fi.to_u64()].stars.clone()
+    for spec in stars {
+        let m = module_file(r, fi, spec)
+        if m != grafel.types.NONE {
+            if cand_export_router(mut r, m, name.clone(), next_seen.clone(), d + 1, of.clone())? { return true }
+        }
+    }
+    if fi < r.meta.len().to_u32() {
+        let evs = r.meta[fi.to_u64()].export_values.clone()
+        for x in evs {
+            if x.0 == name { return cand_expr_router(mut r, fi, x.1.view_of(), 0, next_seen.clone(), d + 1, of.clone())? }
+        }
+    }
+    false
+}
+
+fn cand_local_router(mut r: R, fi: u32, name: str, seen: Vec<str>, d: u32, of: grafel.values.OfferRule) -> bool
+    fails { grafel.wire.Corrupt } {
+    if d > 12 || fi >= r.p.files.len().to_u32() { return false }
+    let key = "L:$fi:$name"
+    if seen.contains(key.clone()) { return false }
+    let next_seen: Vec<str> = []
+    for s in seen { next_seen.push(s.clone()) }
+    next_seen.push(key)
+    if ref_of(r.p.files[fi.to_u64()].imports, name.clone()) is .Some(im) {
+        let (spec, iname) = im
+        let m = module_file(r, fi, spec)
+        if m == grafel.types.NONE { return false }
+        if iname == "*" { return cand_export_router(mut r, m, "default", next_seen, d + 1, of)? }
+        return cand_export_router(mut r, m, iname, next_seen, d + 1, of)?
+    }
+    if r.p.files[fi.to_u64()].types.len() > 0 {
+        let mo = r.p.files[fi.to_u64()].types[0].to_u64()
+        if mo < r.p.types.len() {
+            let fs = r.p.types[mo].fields.clone()
+            for i in 0..fs.len() {
+                if fs[i].name == name && fs[i].init.len() > 0 {
+                    return cand_expr_router(mut r, fi, fs[i].init.view_of(), fs[i].s, next_seen.clone(), d + 1, of.clone())?
+                }
+            }
+        }
+    }
+    if fi < r.meta.len().to_u32() {
+        let als = r.meta[fi.to_u64()].aliases.clone()
+        for x in als {
+            if x.0 == name { return cand_expr_router(mut r, fi, x.1.view_of(), 0, next_seen.clone(), d + 1, of.clone())? }
+        }
+        let vals = r.meta[fi.to_u64()].values.clone()
+        for x in vals {
+            if x.0 == name { return cand_expr_router(mut r, fi, x.2.view_of(), x.1, next_seen.clone(), d + 1, of.clone())? }
+        }
+    }
+    false
+}
+
+fn cand_expr_router(mut r: R, fi: u32, e: [u8], pos: u32, seen: Vec<str>, d: u32, of: grafel.values.OfferRule) -> bool
+    fails { grafel.wire.Corrupt } {
+    let _ = pos
+    if d > 12 || e.len() == 0 || (e.len() == 1 && e[0] == '?') || fi >= r.p.files.len().to_u32() { return false }
+    let tag = e[0]
+    if tag == 'w' || tag == 'g' || tag == 'A' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return false }
+        let x = if tag == 'w' { p.at(0) } else if tag == 'g' { if p.len() < 2 { return false }; p.at(1) } else { p.at(0) }
+        return cand_expr_router(mut r, fi, e[x.from..x.to], pos, seen, d + 1, of)?
+    }
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return false }
+        let x = p.at(0)
+        let name = std.text.from_utf8_lossy(e[x.from..x.to])
+        if r.p.files[fi.to_u64()].imports.contains(name.clone()) {
+            let .Some((spec, iname)) = ref_of(r.p.files[fi.to_u64()].imports, name) else { return false }
+            let m = module_file(r, fi, spec)
+            if m == grafel.types.NONE { return false }
+            if iname == "*" { return cand_export_router(mut r, m, "default", seen, d + 1, of)? }
+            return cand_export_router(mut r, m, iname, seen, d + 1, of)?
+        }
+        return cand_local_router(mut r, fi, name, seen, d + 1, of)?
+    }
+    if tag == 'f' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return false }
+        match cand_require_member(e)? {
+            .Some(x) => {
+                let m = module_file(r, fi, x.0.clone())
+                if m == grafel.types.NONE { return cand_entry(of, x.0, x.1) }
+                return cand_export_router(mut r, m, x.1, seen, d + 1, of)?
+            },
+            .None => {}
+        }
+        return false
+    }
+    if tag == 'c' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return false }
+        let rv = p.at(0)
+        let nv = p.at(1)
+        let name = std.text.from_utf8_lossy(e[nv.from..nv.to])
+        if rv.from == rv.to {
+            if name == "require" && p.len() >= 3 {
+                let av = p.at(2)
+                match cand_string_lit(e[av.from..av.to])? {
+                    .Some(spec) => {
+                        let m = module_file(r, fi, spec)
+                        if m != grafel.types.NONE { return cand_export_router(mut r, m, "default", seen, d + 1, of)? }
+                        return false
+                    },
+                    .None => {}
+                }
+            }
+            let full = cand_call_name_r(r, fi, name)
+            return cand_has(of.apps, full.clone()) || cand_has(of.routers, full)
+        }
+        let recv = e[rv.from..rv.to]
+        if recv.len() > 0 && recv[0] == 'c' {
+            let rp = grafel.wire.split(recv)?
+            if rp.len() >= 3 {
+                let rrv = rp.at(0)
+                let rnv = rp.at(1)
+                if rrv.from == rrv.to && std.text.from_utf8_lossy(recv[rnv.from..rnv.to]) == "require" {
+                    let av = rp.at(2)
+                    match cand_string_lit(recv[av.from..av.to])? {
+                        .Some(spec) => {
+                            let m = module_file(r, fi, spec.clone())
+                            if m == grafel.types.NONE { return cand_entry(of, spec, name) }
+                            return cand_export_router(mut r, m, name, seen, d + 1, of)?
+                        },
+                        .None => {}
+                    }
+                }
+            }
+        }
+        if recv.len() > 0 && recv[0] == 'v' {
+            let rp = grafel.wire.split(recv)?
+            if rp.len() < 1 { return false }
+            let rs = rp.at(0)
+            let on = std.text.from_utf8_lossy(recv[rs.from..rs.to])
+            if of.group_method != "" && name == of.group_method {
+                return cand_expr_router(mut r, fi, recv, pos, seen, d + 1, of)?
+            }
+            match ref_of(r.p.files[fi.to_u64()].imports, on.clone()) {
+                .Some((modn, imp)) => {
+                    let m = module_file(r, fi, modn.clone())
+                    if m == grafel.types.NONE && (imp == "*" || imp == "default" || imp == "") {
+                        let full = "$modn.$name"
+                        return cand_has(of.routers, full.clone()) || cand_has(of.apps, full)
+                    }
+                },
+                .None => {}
+            }
+        }
+        return false
+    }
+    false
+}
+
+pub fn candidate_imported_router(mut r: R, fi: u32, recv: str, of: grafel.values.OfferRule) -> bool
+    fails { grafel.wire.Corrupt } {
+    let e = grafel.wire.op('v', [std.bytes.of_str(recv.clone())])
+    cand_expr_router(mut r, fi, e.view_of(), 0, [], 0, of)?
+}
+
+pub fn candidate_drop_deferred(mut r: R, of: grafel.values.OfferRule) fails { grafel.wire.Corrupt } {
+    for fi in 0..r.meta.len() {
+        let ds = r.meta[fi].defer.clone()
+        for d in ds {
+            let (s, e, recv, label) = d
+            if candidate_imported_router(mut r, fi.to_u32(), recv, of.clone())? { continue }
+            if fi < r.p.files.len() && r.p.files[fi].types.len() > 0 {
+                let types = r.p.files[fi].types.clone()
+                let mo = types[0].to_u64()
+                let i = types.len()
+                while i > 1 {
+                    i -= 1
+                    let t = types[i].to_u64()
+                    if r.p.types[t].s <= s && e <= r.p.types[t].e { mo = t; break }
+                }
+                if mo < r.p.types.len() {
+                    let ms = r.p.types[mo].methods.clone()
+                    let keep: Vec<grafel.types.Method> = []
+                    for m in ms {
+                        if m.name == label && m.s == s && m.e == e { continue }
+                        keep.push(m.clone())
+                    }
+                    r.p.types[mo].methods = keep
+                }
+            }
+        }
+    }
+}

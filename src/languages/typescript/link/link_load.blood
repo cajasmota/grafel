@@ -20,7 +20,7 @@ struct FileMeta {
     members: Vec<(str, str)>
     statics: Vec<(str, str, Vec<u8>)>
     lazies: Vec<(str, str)>
-    handlers: Vec<(u32, u32, str, str)>
+    handlers: Vec<(u32, u32, str, str, str)>
     cjs: Vec<(str, str)>
     /// Exported values that are no name: the name and the value expression.
     export_values: Vec<(str, Vec<u8>)>
@@ -28,6 +28,8 @@ struct FileMeta {
     values: Vec<(str, u32, Vec<u8>)>
     /// Names the file exports, with the line of the export or declaration.
     exported: Vec<(str, u32)>
+    /// Candidate handlers kept until all modules are read, with their receiver.
+    defer: Vec<(u32, u32, str, str)>
 }
 
 /// Everything the resolver keeps. The declarations stay for the whole run. Which file is being looked at
@@ -101,6 +103,7 @@ fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys
     let spare: Vec<grafel.wire.Row> = []
     while at < r.facts.len() { load_frame(mut r, offers, mut at, mut rows, mut spare)? }
     r.tsconfigs = grafel.resolve.typescript.load_tsconfigs(r.root.clone(), r.p.by_path)
+    grafel.resolve.typescript.candidate_drop_deferred(mut r, offers)?
     load_nest(mut r, r.world)?
     r
 }
@@ -119,7 +122,7 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, mut at: u64, mut rows: Vec<
     let off = at
     let path = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
     rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
-    let fm = FileMeta { aliases: [], members: [], statics: [], lazies: [], handlers: [], cjs: [], export_values: [], values: [], exported: [] }
+    let fm = FileMeta { aliases: [], members: [], statics: [], lazies: [], handlers: [], cjs: [], export_values: [], values: [], exported: [], defer: [] }
     for i in 0..rows.len() {
         if rows[i].k == 'K' {
             parse_meta(mut fm, rows[i].s, rows[i].e, rows[i].a, rows[i].b, rows[i].c, rows[i].l)?
@@ -127,6 +130,10 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, mut at: u64, mut rows: Vec<
     }
     for i in 0..rows.len() { if rows[i].k == 'E' { fm.exported.push((std.text.from_utf8_lossy(rows[i].a), rows[i].l)) } }
     let has_offer = rows_import_offer(rows.view_of(), of)
+    let router_names: Map<str, bool> = []
+    if has_offer && fm.handlers.len() > 0 {
+        router_names = grafel.resolve.typescript.candidate_router_names(rows.view_of(), of)?
+    }
     let kept: Vec<grafel.wire.Row> = []
     for i in 0..rows.len() {
         let x = rows[i].clone()
@@ -134,11 +141,17 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, mut at: u64, mut rows: Vec<
             if !has_offer { continue }
             let method = ""
             let raw = ""
+            let recv = ""
             for h in fm.handlers {
-                if h.0 == x.s && h.1 == x.e { method = h.2.clone(); raw = h.3.clone(); break }
+                if h.0 == x.s && h.1 == x.e { method = h.2.clone(); raw = h.3.clone(); recv = h.4.clone(); break }
             }
+            let allowed = router_names.contains(recv.clone())
+            let deferred = !allowed && grafel.resolve.typescript.candidate_may_import(rows.view_of(), recv.clone())
+            let other = !allowed && !deferred && grafel.resolve.typescript.candidate_known_other(rows.view_of(), recv.clone(), of.clone())?
+            if raw == "" || (!allowed && !deferred && other) { continue }
             match grafel.values.offer_handler_name(of, method, raw) {
                 .Some(label) => {
+                    if deferred { fm.defer.push((x.s, x.e, recv, label.clone())) }
                     let y = x
                     y.a = std.bytes.of_str(label)
                     kept.push(y)
@@ -181,7 +194,10 @@ fn parse_meta(mut fm: FileMeta, s: u32, e: u32, action: [u8], b: [u8], c: [u8], 
         let t = grafel.wire.get_str(c, mut at)?
         fm.statics.push((std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c[p.from..p.to]), c[t.from..t.to].to_vec()))
     } else if a == "handler" {
-        fm.handlers.push((s, e, std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c)))
+        let hat: u64 = 0
+        let hp = grafel.wire.get_str(c, mut hat)?
+        let hr = grafel.wire.get_str(c, mut hat)?
+        fm.handlers.push((s, e, std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c[hp.from..hp.to]), std.text.from_utf8_lossy(c[hr.from..hr.to])))
     } else if a == "cjs" {
         fm.cjs.push((std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c)))
     } else if a == "export_value" {

@@ -41,6 +41,9 @@ pub struct Index {
     pub go_types: Map<(str, u32), Vec<u32>>,
     pub go_lits: Map<(str, u32), Vec<u32>>,
     pub go_dirs: Map<str, Vec<u32>>,
+    pub go_aliases: Map<(str, str), str>,
+    /// A Go method's first result type as written, by folder and `Receiver.Method`, with its file.
+    pub go_method_rets: Map<(str, str), (str, u32)>,
     pub java_files: Map<str, Vec<u32>>,
     pub node_map: Map<i64, u32>,
     pub rev: Map<u32, Vec<u32>>,
@@ -56,7 +59,10 @@ pub struct Index {
     pub scoped_vars: Vec<Vec<FnFact>>,
     pub scoped_loops: Vec<Vec<LoopFact>>,
     pub enum_texts: Vec<Map<str, Vec<(str, str)>>>,
-    pub offers: OfferRule,
+    pub offers: OfferTable,
+    pub offer_seed: Vec<u32>,
+    pub offer_file_rules: Vec<Vec<u32>>,
+    pub offer_dir_rules: Map<(str, str), Vec<u32>>,
 }
 
 pub struct Param {
@@ -71,6 +77,8 @@ pub struct LocalDef {
     pub path: Vec<str>,
     pub scope: u32,
     pub body: u32,
+    pub branch: u32,
+    pub block: u32,
 }
 
 pub struct WSet {

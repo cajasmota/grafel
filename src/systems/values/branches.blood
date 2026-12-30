@@ -1,0 +1,212 @@
+namespace grafel.values
+
+fn tree_line(t: Tree, n: u32) -> u32 {
+    if n == NO_KID { return 0 }
+    t.nodes[n.to_u64()].line
+}
+
+fn same_loop(t: Tree, loops: [(u32, u32)], a: u32, b: u32) -> bool {
+    let la = tree_line(t, a)
+    let lb = tree_line(t, b)
+    if la == 0 || lb == 0 { return false }
+    for span in loops {
+        if la >= span.0 && la <= span.1 && lb >= span.0 && lb <= span.1 { return true }
+    }
+    false
+}
+
+fn before_or_loop(t: Tree, loops: [(u32, u32)], def_node: u32, anchor: u32) -> bool {
+    if def_node == NO_KID || anchor == NO_KID { return true }
+    let al = tree_line(t, anchor)
+    if al == 0 { return true }
+    let dl = tree_line(t, def_node)
+    if dl == 0 || dl <= al { return true }
+    same_loop(t, loops, def_node, anchor)
+}
+
+fn self_ref_def(t: Tree, e: u32, name: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let k = tree_kind(t, e)
+    if k == KIND_FUNCTION || k == KIND_CLASS { return false }
+    uses_node(t, e, name)
+}
+
+/// A definition whose expression contains the use is not a prior value of that use.
+fn def_has_anchor(t: Tree, e: u32, anchor: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let k = tree_kind(t, e)
+    if k == KIND_FUNCTION || k == KIND_CLASS || anchor == NO_KID { return false }
+    tree_has_node(t, e, anchor)
+}
+
+fn anchor_branch(t: Tree, anchor: u32) -> u32 {
+    if anchor == NO_KID || anchor.to_u64() >= t.nodes.len() { return NO_KID }
+    let x = t.nodes[anchor.to_u64()].x
+    if x > 0 { (x - 1).to_u32() } else { NO_KID }
+}
+
+fn branch_allows(t: Tree, branch: u32, limit: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if branch == NO_KID || limit == NO_KID || branch == limit { return true }
+    if branch.to_u64() >= t.nodes.len() || limit.to_u64() >= t.nodes.len() { return true }
+    let x = branch
+    loop {
+        let y = limit
+        loop {
+            if same_group_other_arm(t, x, y) { return false }
+            let py = t.nodes[y.to_u64()].parent
+            if py == NO_KID || py.to_u64() >= t.nodes.len() { break }
+            if tree_kind(t, py) == KIND_FUNCTION || tree_kind(t, py) == KIND_CLASS { break }
+            y = py
+        }
+        let px = t.nodes[x.to_u64()].parent
+        if px == NO_KID || px.to_u64() >= t.nodes.len() { break }
+        if tree_kind(t, px) == KIND_FUNCTION || tree_kind(t, px) == KIND_CLASS { break }
+        x = px
+    }
+    true
+}
+
+/// A declaration in a block is visible only inside that block.
+fn block_allows(t: Tree, block: u32, anchor: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if block == NO_KID || anchor == NO_KID { return true }
+    tree_has_node(t, block, anchor)
+}
+
+fn same_group_other_arm(t: Tree, a: u32, b: u32) -> bool {
+    if a == b || a == NO_KID || b == NO_KID { return false }
+    if a.to_u64() >= t.nodes.len() || b.to_u64() >= t.nodes.len() { return false }
+    let pa = t.nodes[a.to_u64()].parent
+    let pb = t.nodes[b.to_u64()].parent
+    if pa == NO_KID || pa != pb { return false }
+    if is_if_node(t, pa) {
+        let fa = false
+        let fb = false
+        let kids = tree_kids(t, pa)
+        for i in 1..kids.len() {
+            if kids[i] == a { fa = true }
+            if kids[i] == b { fb = true }
+        }
+        return fa && fb
+    }
+    if is_switch_group(t, pa) {
+        return is_case_node(t, a) && is_case_node(t, b)
+    }
+    false
+}
+
+fn is_if_node(t: Tree, n: u32) -> bool {
+    if n == NO_KID || n.to_u64() >= t.nodes.len() { return false }
+    tree_kind(t, n) == KIND_OTHER && tree_aux(t, n).starts_with("if ")
+}
+
+fn is_case_node(t: Tree, n: u32) -> bool {
+    if n == NO_KID || n.to_u64() >= t.nodes.len() { return false }
+    tree_kind(t, n) == KIND_OTHER && tree_aux(t, n) == "case"
+}
+
+fn is_switch_group(t: Tree, n: u32) -> bool {
+    if n == NO_KID || n.to_u64() >= t.nodes.len() { return false }
+    if tree_kind(t, n) != KIND_OTHER || tree_aux(t, n).starts_with("if ") { return false }
+    for c in tree_kids(t, n) {
+        if is_case_node(t, c) { return true }
+    }
+    false
+}
+
+fn node_loop_start(t: Tree, loops: [(u32, u32)], n: u32) -> bool {
+    let line = tree_line(t, n)
+    if line == 0 { return false }
+    for span in loops {
+        if span.0 == line { return true }
+    }
+    false
+}
+
+fn node_assigns(t: Tree, loops: [(u32, u32)], defs: Vec<LocalDef>, node: u32, scope: u32, anchor: u32) -> bool
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if node == NO_KID { return false }
+    if is_if_node(t, node) || is_switch_group(t, node) {
+        return group_assigns(t, loops, defs, node, scope, anchor)
+    }
+    let k = tree_kind(t, node)
+    if k == KIND_FUNCTION || k == KIND_CLASS { return false }
+    if node_loop_start(t, loops, node) { return false }
+    for c in tree_kids(t, node) {
+        if c == NO_KID { continue }
+        if node_assigns(t, loops, defs.clone(), c, scope, anchor) { return true }
+    }
+    false
+}
+
+fn group_assigns(t: Tree, loops: [(u32, u32)], defs: Vec<LocalDef>, group: u32, scope: u32, anchor: u32) -> bool
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let kids = tree_kids(t, group)
+    if is_if_node(t, group) {
+        let arms: u64 = 0
+        for i in 1..kids.len() {
+            if kids[i] == NO_KID { continue }
+            arms += 1
+            if !arm_assigns(t, loops, defs.clone(), kids[i], scope, anchor) { return false }
+        }
+        return arms >= 2
+    }
+    if is_switch_group(t, group) {
+        let cases: u64 = 0
+        let has_default = false
+        for c in kids {
+            if !is_case_node(t, c) { continue }
+            cases += 1
+            if tree_name(t, c) == "default" { has_default = true }
+            if !arm_assigns(t, loops, defs.clone(), c, scope, anchor) { return false }
+        }
+        return has_default && cases > 0
+    }
+    false
+}
+
+/// Whether this arm of an if/else group always assigns the name before the use.
+fn arm_assigns(t: Tree, loops: [(u32, u32)], defs: Vec<LocalDef>, arm: u32, scope: u32, anchor: u32)
+    -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if arm == NO_KID { return false }
+    for j in 0..defs.len() {
+        let def = defs[j].clone()
+        if def.node == NO_KID || def.scope != scope || def.branch != arm { continue }
+        if !before_or_loop(t, loops, def.node, anchor) { continue }
+        return true
+    }
+    node_assigns(t, loops, defs, arm, scope, anchor)
+}
+
+fn group_covered(t: Tree, loops: [(u32, u32)], defs: Vec<LocalDef>, group: u32, scope: u32, anchor: u32) -> bool
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if !group_assigns(t, loops, defs.clone(), group, scope, anchor) { return false }
+    let cur = group
+    loop {
+        let par = t.nodes[cur.to_u64()].parent
+        if par == NO_KID || par.to_u64() >= t.nodes.len() { break }
+        let pk = tree_kind(t, par)
+        if pk == KIND_FUNCTION || pk == KIND_CLASS { break }
+        let encloses = false
+        if is_if_node(t, par) {
+            let kids = tree_kids(t, par)
+            for i in 1..kids.len() {
+                if kids[i] == cur { encloses = true; break }
+            }
+        } else if is_switch_group(t, par) {
+            if is_case_node(t, cur) { encloses = true }
+        }
+        if encloses {
+            if !group_assigns(t, loops, defs.clone(), par, scope, anchor) { return false }
+        }
+        cur = par
+    }
+    true
+}
+
+/// An if/else or switch group whose every arm assigns leaves no outer value.
+fn group_all_assigns(t: Tree, loops: [(u32, u32)], defs: Vec<LocalDef>, branch: u32, scope: u32, anchor: u32)
+    -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if branch == NO_KID || branch.to_u64() >= t.nodes.len() { return false }
+    let group = t.nodes[branch.to_u64()].parent
+    if group == NO_KID || group.to_u64() >= t.nodes.len() { return false }
+    if !is_if_node(t, group) && !is_switch_group(t, group) { return false }
+    group_covered(t, loops, defs, group, scope, anchor)
+}

@@ -1,0 +1,15 @@
+endpoint http:GET:/v1/admin/users  main.go:13
+endpoint http:GET:/v1/items  main.go:11
+file main.go  -:0  [example.com/app]
+function listItems  main.go:5
+function listUsers  main.go:6
+function main  main.go:8
+listItems -IMPLEMENTS-> http:GET:/v1/items  :11
+listUsers -IMPLEMENTS-> http:GET:/v1/admin/users  :13
+main -CALLS-> outside ext:?.GET  :11
+main -CALLS-> outside ext:?.Group  :10
+main -CALLS-> outside ext:?.Run  :14
+main -CALLS-> outside ext:github.com/gin-gonic/gin.Default  :9
+main -MAY_CALL-> listItems  :11
+main -MAY_CALL-> listUsers  :13
+main.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1

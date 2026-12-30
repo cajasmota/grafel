@@ -33,6 +33,7 @@ pub struct TreeNode {
     pub first: u32,
     pub n: u32,
     pub x: i32,
+    pub parent: u32,
 }
 pub struct Tree {
     pub nodes: Vec<TreeNode>,
@@ -49,7 +50,7 @@ pub struct RowPlace {
 }
 pub fn empty_tree() -> Tree {
     Tree {
-        nodes: [TreeNode { k: KIND_FILE, name: 0, aux: 0, line: 1, first: 0, n: 0, x: 0 }],
+        nodes: [TreeNode { k: KIND_FILE, name: 0, aux: 0, line: 1, first: 0, n: 0, x: 0, parent: NO_KID }],
         kids: [],
         names: [""],
     }
@@ -190,7 +191,7 @@ fn decode_node(b: [u8], mut at: u64, mut tree: Tree, mut line: u32, keep: bool, 
     }
     let me = tree.nodes.len().to_u32()
     let k0 = tree_kind_of(h & 31)
-    tree.nodes.push(TreeNode { k: k0, name: name, aux: aux, line: line, first: 0, n: 0, x: x })
+    tree.nodes.push(TreeNode { k: k0, name: name, aux: aux, line: line, first: 0, n: 0, x: x, parent: NO_KID })
     out.push(me)
     if n > 0 {
         let kids: Vec<u32> = []
@@ -202,7 +203,10 @@ fn decode_node(b: [u8], mut at: u64, mut tree: Tree, mut line: u32, keep: bool, 
         }
         tree.nodes[me.to_u64()].first = tree.kids.len().to_u32()
         tree.nodes[me.to_u64()].n = kids.len().to_u32()
-        for c in kids { tree.kids.push(c) }
+        for c in kids {
+            tree.kids.push(c)
+            if c != NO_KID { tree.nodes[c.to_u64()].parent = me }
+        }
     }
     if x == 47 || (k0 == KIND_OTHER && tree.names[aux.to_u64()] == "spread") {
         tree.nodes[me.to_u64()].k = KIND_SPREAD

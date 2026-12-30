@@ -1,5 +1,33 @@
 namespace grafel.values
 
+/// The temporary name of an unnamed handler before mounts are known: its local path and line, unique in its file.
+pub fn offer_handler_temp(local: str, line: u32) -> str {
+    "$local@$line"
+}
+
+pub fn offer_handler_temp_local(name: str) -> Option<str> {
+    let at: u64 = 0
+    let found = false
+    for i in 0..name.len() {
+        if name.byte(i) == '@' { at = i; found = true }
+    }
+    if !found || at + 1 >= name.len() { return .None }
+    for i in at + 1..name.len() {
+        let c = name.byte(i)
+        if c < '0' || c > '9' { return .None }
+    }
+    .Some(name[0..at].clone())
+}
+
+/// Whether a graph handler name stands for the handler `local`: its temporary name, its local name or its mounted address.
+pub fn offer_handler_matches(name: str, local: str) -> bool {
+    if name == local || offer_same_handler(name.clone(), local.clone()) { return true }
+    match offer_handler_temp_local(name) {
+        .Some(base) => base == local,
+        .None => false,
+    }
+}
+
 fn graph_funcs(db: bloody.sqlite.Db, node: Option<i64>) -> Vec<(i64, str, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let out: Vec<(i64, str, u32)> = []
     let s = db.prepare("select id, name, line, len from node where kind = 4 and file = ?1 order by ord")?
@@ -17,17 +45,21 @@ fn graph_funcs(db: bloody.sqlite.Db, node: Option<i64>) -> Vec<(i64, str, u32)> 
     out
 }
 
-pub fn model_has_offer(m: FileModel, of: OfferRule) -> bool {
+pub fn model_has_offer(m: FileModel, of: OfferTable) -> bool {
     for k in m.imports.keys_view() {
         let (modn, _) = m.imports.get_cloned(k) ?? ("", "")
-        for om in of.modules {
-            if modn == om || modn.starts_with("$om/") { return true }
+        for r in of.rules {
+            if r.language != m.lang { continue }
+            for om in r.modules {
+                if modn == om || modn.starts_with("$om/") { return true }
+            }
         }
     }
     false
 }
 
-fn associate(mut m: FileModel, graph: [(i64, str, u32)], of: OfferRule) {
+fn associate(mut m: FileModel, graph: [(i64, str, u32)], of: OfferTable, rids: Vec<u32>)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let byname: Map<str, Vec<(u32, i64)>> = []
     let byline: Map<u32, Vec<(i64, str)>> = []
     for g in graph {
@@ -49,7 +81,7 @@ fn associate(mut m: FileModel, graph: [(i64, str, u32)], of: OfferRule) {
             }
         }
     }
-    let labels = handler_labels(m, of)
+    let labels = handler_labels(m, of, rids)
     let used: Map<i64, bool> = []
     let idx: u64 = 1
     while idx < m.fns.len() {
@@ -85,17 +117,32 @@ fn associate(mut m: FileModel, graph: [(i64, str, u32)], of: OfferRule) {
             match labels.get_view(idx.to_u32()) {
                 .Some(label) => {
                     let lab = "${label}".clone()
-                    match byline.get_cloned(fline) {
-                        .Some(list) => {
-                            for j in 0..list.len() {
-                                let gid = list[j].0
-                                if used.contains(gid) { continue }
-                                if list[j].1 == lab { best_g = .Some(gid); break }
-                                // A graph.db that was edited still has the name with the mount's prefix.
-                                if best_g is .None && offer_same_handler(list[j].1.clone(), lab.clone()) { best_g = .Some(gid) }
-                            }
-                        },
-                        .None => {}
+                    if lab == "" {
+                        match byline.get_cloned(fline) {
+                            .Some(list) => {
+                                let pick: Option<i64> = .None
+                                let many = false
+                                for j in 0..list.len() {
+                                    let gid = list[j].0
+                                    if used.contains(gid) || !list[j].1.starts_with("handler of ") { continue }
+                                    if pick is .Some(p) && p != gid { many = true; break }
+                                    pick = .Some(gid)
+                                }
+                                if !many { best_g = pick }
+                            },
+                            .None => {}
+                        }
+                    } else {
+                        match byline.get_cloned(fline) {
+                            .Some(list) => {
+                                for j in 0..list.len() {
+                                    let gid = list[j].0
+                                    if used.contains(gid) { continue }
+                                    if offer_handler_matches(list[j].1.clone(), lab.clone()) { best_g = .Some(gid); break }
+                                }
+                            },
+                            .None => {}
+                        }
                     }
                 },
                 .None => {}
@@ -139,30 +186,94 @@ fn associate(mut m: FileModel, graph: [(i64, str, u32)], of: OfferRule) {
     }
 }
 
+fn model_path_text(m: FileModel, n: u32, fi: u32, d: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if n == NO_KID || d > 8 || fi.to_u64() >= m.fns.len() { return "" }
+    let k = tree_kind(m.tree, n)
+    if k == KIND_TEXT { return tree_name(m.tree, n) }
+    if k == KIND_CONCAT {
+        let out = ""
+        for c in tree_kids(m.tree, n) {
+            let p = model_path_text(m, c, fi, d + 1)
+            if p == "" { return "" }
+            out = "$out$p"
+        }
+        return out
+    }
+    if k == KIND_NAME {
+        let nm = tree_name(m.tree, n)
+        let limit = anchor_branch(m.tree, n)
+        let ai = fi
+        loop {
+            let defs = m.fns[ai.to_u64()].locals.get_cloned(nm.clone()) ?? []
+            let use = defs_in_effect(m.tree, m.loops.view_of(), defs, n, .None, limit, ai)
+            let j = use.len()
+            while j > 0 {
+                j -= 1
+                if use[j].node != NO_KID {
+                    let v = model_path_text(m, use[j].node, use[j].scope, d + 1)
+                    if v != "" { return v }
+                }
+            }
+            let par = m.fns[ai.to_u64()].parent
+            if par == NONE || par.to_u64() >= m.fns.len() { break }
+            ai = par
+        }
+        return ""
+    }
+    ""
+}
+
 /// The name the linker gave each unnamed handler; which calls register a route is in the offers table.
-fn handler_labels(m: FileModel, of: OfferRule) -> Map<u32, str> {
+fn handler_labels(m: FileModel, of: OfferTable, rids: Vec<u32>) -> Map<u32, str>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Map<u32, str> = []
     if !m.has_offer { return out }
-    for j in 0..m.tree.nodes.len() {
-        let n = j.to_u32()
-        if tree_kind(m.tree, n) != KIND_CALL { continue }
-        let method = tree_name(m.tree, n)
-        if method == "" || offer_verb(of, method) is .None { continue }
-        let kids = tree_kids(m.tree, n)
-        if kids.len() < 3 { continue }
-        let a1 = kids[1]
-        if tree_kind(m.tree, a1) != KIND_TEXT { continue }
-        let last = kids[kids.len() - 1]
-        if tree_kind(m.tree, last) == KIND_LIST {
-            let items = tree_kids(m.tree, last)
-            if items.len() == 0 { continue }
-            last = items[items.len() - 1]
+    for fn_i in 0..m.fns.len() {
+        let calls = m.fns[fn_i].calls.clone()
+        for n in calls {
+            if tree_kind(m.tree, n) != KIND_CALL { continue }
+            let method = tree_name(m.tree, n)
+            if method == "" { continue }
+            let kids = tree_kids(m.tree, n)
+            if kids.len() < 3 { continue }
+            let a1 = kids[1]
+            let raw = ""
+            let raw_ready = false
+            let route_verb = false
+            for ri in rids.clone() {
+                let rule = of.rules[ri.to_u64()]
+                if offer_verb(rule, method.clone()) is .None { continue }
+                route_verb = true
+                let last = offer_handler_arg_node(m.tree, n, rule)
+                if last == NO_KID || tree_kind(m.tree, last) != KIND_FUNCTION { continue }
+                if m.tree.nodes[last.to_u64()].x >= 0 { continue }
+                let fi = (0 - m.tree.nodes[last.to_u64()].x.to_i64() - 1).to_u32()
+                if fi.to_u64() >= m.fns.len() || m.fns[fi.to_u64()].name != "" { continue }
+                if !raw_ready {
+                    raw = model_path_text(m, a1, fn_i.to_u32(), 0)
+                    raw_ready = true
+                }
+                if raw == "" {
+                    out.insert(fi, "");
+                    break
+                }
+                if offer_handler_name(rule, method.clone(), raw.clone()) is .Some(label) {
+                    out.insert(fi, label)
+                    break
+                }
+            }
+            if grafel.languages.package_level_names(m.lang.clone()) && !route_verb {
+                for ai in 2..kids.len() {
+                    let arg = kids[ai]
+                    if tree_kind(m.tree, arg) != KIND_FUNCTION { continue }
+                    let x = m.tree.nodes[arg.to_u64()].x
+                    if x >= 0 { continue }
+                    let fi = (0 - x.to_i64() - 1).to_u32()
+                    if fi.to_u64() >= m.fns.len() || m.fns[fi.to_u64()].name != "" { continue }
+                    if !out.contains(fi) { out.insert(fi, "") }
+                }
+            }
         }
-        if tree_kind(m.tree, last) != KIND_FUNCTION { continue }
-        if m.tree.nodes[last.to_u64()].x >= 0 { continue }
-        let fi = (0 - m.tree.nodes[last.to_u64()].x.to_i64() - 1).to_u32()
-        if fi.to_u64() >= m.fns.len() || m.fns[fi.to_u64()].name != "" { continue }
-        if offer_handler_name(of, method, tree_name(m.tree, a1)) is .Some(label) { out.insert(fi, label) }
     }
     out
 }

@@ -60,7 +60,7 @@ fn snake_of(s: str) -> str {
     out.into_str_lossy()
 }
 /// The call names that the rules look for in every file when the files to scan are chosen.
-fn rule_called_names(aws: AwsRules, hr: HttpRules, qr: QueueRules, of: OfferRule, mut ld: Loaded) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+fn rule_called_names(aws: AwsRules, hr: HttpRules, qr: QueueRules, of: OfferTable, mut ld: Loaded) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     for x in hr.kinds { note_called(mut ld, x.clone()) }
     for x in hr.types { note_called(mut ld, x.0.clone()) }
     for k in hr.new_types.keys_view() { note_called(mut ld, k.clone()) }
@@ -99,11 +99,14 @@ fn rule_called_names(aws: AwsRules, hr: HttpRules, qr: QueueRules, of: OfferRule
         for m in t.1 { note_called(mut ld, m.clone()) }
     }
     for l in aws.listeners { note_called(mut ld, l.0.clone()) }
-    for x in of.modules { note_called(mut ld, x.clone()) }
-    for x in of.apps { note_called(mut ld, x.clone()) }
-    for x in of.routers { note_called(mut ld, x.clone()) }
-    for m in of.methods { note_called(mut ld, m.0.clone()) }
-    note_called(mut ld, of.mount_method.clone())
+    for r in of.rules {
+        for x in r.modules { note_called(mut ld, x.clone()) }
+        for x in r.apps { note_called(mut ld, x.clone()) }
+        for x in r.routers { note_called(mut ld, x.clone()) }
+        for m in r.methods { note_called(mut ld, m.0.clone()) }
+        note_called(mut ld, r.mount_method.clone())
+        note_called(mut ld, r.group_method.clone())
+    }
     note_called(mut ld, "WebSocket".clone())
     note_called(mut ld, "ReconnectingWebSocket".clone())
 }
@@ -128,11 +131,10 @@ fn ts_client_seed(ix: Index, mut ld: Loaded, fid: u32, hr: HttpRules, tails: Map
     }
     false
 }
-fn seed_files(ix: Index, mut ld: Loaded, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Vec<Tail>>, qr: QueueRules, of: OfferRule) -> (Vec<u32>, Vec<u32>)
-    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+fn seed_files(ix: Index, mut ld: Loaded, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Vec<Tail>>, qr: QueueRules, of: OfferTable) -> (Vec<u32>, Vec<u32>)    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     rule_called_names(aws.clone(), hr.clone(), qr.clone(), of.clone(), mut ld)
     let out: Vec<u32> = []
-    let offer_seed: Vec<u32> = []
+    let offer_seed: Vec<u32> = if of.rules.len() > 0 { ix.offer_seed.clone() } else { [] }
     let fetch_name = if hr.kinds.len() > 2 { hr.kinds[2].clone() } else { "".clone() }
     for si in 0..ix.files.len() {
         let lang = ix.files[si].lang.clone()
@@ -142,16 +144,12 @@ fn seed_files(ix: Index, mut ld: Loaded, aws: AwsRules, hr: HttpRules, tails: Ma
             if lang == "java" { mods.push(item.0) } else { mods.push(item.1) }
         }
         let hit = lib_is_http_file(ix, si.to_u32(), hr, tails)
-        let ohit = false
         for m in mods {
             for g in aws.gates {
                 if m.contains(g.clone()) { hit = true }
             }
             for qm in qr.modules.keys_view() {
                 if q_mod_match(m.clone(), qm.clone()) { hit = true }
-            }
-            for om in of.modules {
-                if m == om || m.starts_with("$om/") { ohit = true }
             }
         }
         if lang == "typescript" {
@@ -160,7 +158,6 @@ fn seed_files(ix: Index, mut ld: Loaded, aws: AwsRules, hr: HttpRules, tails: Ma
         }
         if lib_websocket_file(ix, mut ld, si.to_u32()) { hit = true }
         if hit { out.push(si.to_u32()) }
-        if ohit { offer_seed.push(si.to_u32()) }
     }
     (out, offer_seed)
 }
@@ -174,7 +171,7 @@ pub fn values_run(dir: str, lost_flag: bool) -> str
     let qr = load_queues("rules/needs/queues.json")?
     let ld = new_loaded(ix)
     let e = new_engine()
-    let (seed, _) = seed_files(ix, mut ld, aws, hr, tails, qr.clone(), no_offers())
+    let (seed, _) = seed_files(ix, mut ld, aws, hr, tails, qr.clone(), no_offer_table())
     run_engine(mut e, ix, mut ld, tails, aws, hr, qr, ix.rev, seed)?
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }

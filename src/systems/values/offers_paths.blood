@@ -1,0 +1,55 @@
+namespace grafel.values
+
+fn offer_raw_paths(mut vs: Values, v: u32, empty_root: bool) -> Vec<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<str> = []
+    let exps = expand(mut vs, v)
+    for item in exps {
+        let toks = item
+        let ok = true
+        let raw_len: u64 = 0
+        for t in toks {
+            if t.kind != TOK_TEXT { ok = false; break }
+            raw_len += t.text.len()
+        }
+        if !ok { continue }
+        if raw_len == 0 {
+            if !empty_root { continue }
+            let root = "/".clone()
+            if !out.contains(root.clone()) { out.push(root) }
+            continue
+        }
+        let (p, _) = path_of(toks.view_of())
+        if !out.contains(p.clone()) { out.push(p) }
+    }
+    out
+}
+fn offer_var_seg(raw: str) -> str {
+    let n = raw.len()
+    if n >= 2 && raw.byte(0) == ':' {
+        let end: u64 = 1
+        while end < n {
+            let c = raw.byte(end)
+            let word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+            if !word { break }
+            end += 1
+        }
+        if end > 1 { return "{${raw[1..end]}}" }
+        return "{}".clone()
+    }
+    if n >= 1 && raw.byte(0) == '*' { return "{}".clone() }
+    raw.clone()
+}
+fn offer_segs(p0: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let p = p0.clone()
+    for raw in p.split("/") {
+        if raw != "" { out.push(offer_var_seg(raw.clone())) }
+    }
+    out
+}
+fn offer_join_paths(prefix: str, path: str) -> str {
+    let segs = offer_segs(prefix)
+    for s in offer_segs(path.clone()) { segs.push(s.clone()) }
+    if segs.len() == 0 { return "/".clone() }
+    "/${std.text.join(segs, "/")}"
+}

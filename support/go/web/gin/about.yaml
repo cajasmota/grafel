@@ -1,0 +1,5 @@
+name: gin
+language: go
+type: web
+packages: [github.com/gin-gonic/gin]
+uses: []

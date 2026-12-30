@@ -60,6 +60,19 @@ fn enclosing_cls(ix: Index, mut ld: Loaded, fsi: u32, fi: u32) -> u32 needs { bl
 
 fn go_struct_folder(ix: Index, mut ld: Loaded, fsi: u32, typ: str) -> Option<(str, str)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if typ == "" { return .None }
+    if typ.starts_with("@") {
+        let rest = typ[1..typ.len()].clone()
+        let slash: u64 = rest.len()
+        let found = false
+        for i in 0..rest.len() {
+            if rest.byte(i) == '/' {
+                slash = i
+                found = true
+            }
+        }
+        if !found || slash + 1 >= rest.len() { return .None }
+        return .Some((rest[0..slash].clone(), rest[slash + 1..rest.len()].clone()))
+    }
     let dot: u64 = 0
     for i in 0..typ.len() {
         if typ.byte(i) == '.' { dot = i; break }
@@ -77,6 +90,41 @@ fn go_struct_folder(ix: Index, mut ld: Loaded, fsi: u32, typ: str) -> Option<(st
     need(mut ld, ix, fsi)
     let folder = folder_of(ld.ms[ld.slot[fsi.to_u64()].to_u64()].path.clone())
     .Some((folder, typ.clone()))
+}
+
+fn go_struct_fields(ix: Index, mut ld: Loaded, fsi: u32, typ: str) -> Vec<(str, str, bool)>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<(str, str, bool)> = []
+    let mut_ty = typ.trim().clone()
+    while mut_ty.starts_with("*") { mut_ty = mut_ty[1..mut_ty.len()].trim().clone() }
+    if mut_ty == "" { return out }
+    let (folder, simple) = match go_struct_folder(ix, mut ld, fsi, mut_ty) {
+        .Some(x) => x,
+        .None => return out,
+    }
+    for fid in ix.go_dirs.get_cloned(folder) ?? [] {
+        need(mut ld, ix, fid)
+        let ci = match at(mut ld, ix, fid).class_at.get_cloned(simple.clone()) {
+            .Some(v) => v + 0,
+            .None => continue,
+        }
+        need(mut ld, ix, fid)
+        let cnode = at(mut ld, ix, fid).classes[ci.to_u64()].node
+        let types = at(mut ld, ix, fid).classes[ci.to_u64()].types.clone()
+        let tr = at(mut ld, ix, fid).tree
+        for c in tree_kids(tr, cnode) {
+            if c == NO_KID || tree_kind(tr, c) != KIND_FIELD { continue }
+            let fname = tree_name(tr, c)
+            let actual = if fname.starts_with("^") { fname[1..fname.len()].clone() } else { fname.clone() }
+            let fty = match types.get_cloned(fname.clone()) {
+                .Some(t) => t,
+                .None => tree_aux(tr, c),
+            }
+            out.push((actual, fty, fname.starts_with("^")))
+        }
+        break
+    }
+    out
 }
 
 fn go_typed_value(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32, typ: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {

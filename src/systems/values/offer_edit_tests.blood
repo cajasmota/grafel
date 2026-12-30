@@ -1,0 +1,29 @@
+/// Edit test for the mount prefix of a gin router passed as a parameter.
+namespace grafel.values
+
+test "an edit of a gin mount prefix in the calling file gives a fresh graph" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("offer-edit")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("offer-edit", tmp)?
+        lab.write("go.mod", "module example.com/app\n\ngo 1.22\n\nrequire github.com/gin-gonic/gin v1.9.0\n")?
+        let main1 = "package main\n\nimport \"github.com/gin-gonic/gin\"\n\ntype H struct{}\n\nfunc main() {\n\tr := gin.Default()\n\tmount(r.Group(\"/api\"), &H{})\n}\n"
+        lab.write("main.go", main1)?
+        lab.write("routes.go", "package main\n\nimport \"github.com/gin-gonic/gin\"\n\nfunc (h *H) Show(c *gin.Context) {}\n\nfunc mount(g *gin.RouterGroup, h *H) {\n\tg.GET(\"/show\", h.Show)\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("endpoint http:GET:/api/show")
+        assert before.contains("H.Show -IMPLEMENTS-> http:GET:/api/show")
+        let main2 = "package main\n\nimport \"github.com/gin-gonic/gin\"\n\ntype H struct{}\n\nfunc main() {\n\tr := gin.Default()\n\tmount(r.Group(\"/v2\"), &H{})\n}\n"
+        lab.write("main.go", main2)?
+        lab.save("edit")?
+        let log = lab.index()?
+        assert log.contains("needs: run")
+        let after = lab.dump()?
+        assert after.contains("endpoint http:GET:/v2/show")
+        assert !after.contains("http:GET:/api/show")
+        assert after.contains("H.Show -IMPLEMENTS-> http:GET:/v2/show")
+        lab.same_as_fresh()?
+    }
+}

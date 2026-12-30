@@ -12,15 +12,13 @@ fn gopkg(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tai
     fsi: u32, name: str, d: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fsi)
     let folder = folder_of(ld.ms[ld.slot[fsi.to_u64()].to_u64()].path.clone())
-    let self_fid = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fid
     match ix.go_dirs.get_view(folder) {
         .Some(list) => {
             for i in 0..list.len() {
                 let s2 = list[i]
+                if s2 == fsi { continue }
                 need(mut ld, ix, s2)
-                let sfid = ld.ms[ld.slot[s2.to_u64()].to_u64()].fid
-                if sfid == self_fid { continue }
-                if !graph_node_named(ix, mut ld, sfid, name.clone()) { continue }
+                if !graph_node_named(ix, mut ld, s2, name.clone()) { continue }
                 need(mut ld, ix, s2)
                 let has_loc = ld.ms[ld.slot[s2.to_u64()].to_u64()].fns[0].locals.contains(name.clone())
                 if !has_loc { continue }
@@ -96,6 +94,31 @@ pub fn imported(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
 }
 
 pub fn export_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fid: u32, name: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
+    if grafel.languages.package_level_names(ix.files[fid.to_u64()].lang.clone()) {
+        let folder = folder_of(ix.files[fid.to_u64()].path.clone())
+        match ix.go_dirs.get_view(folder) {
+            .Some(list) => {
+                for i in 0..list.len() {
+                    let s2 = list[i]
+                    need(mut ld, ix, s2)
+                    let tr = at(mut ld, ix, s2)
+                    let has = tr.exports.contains(name.clone())
+                        || tr.fns[0].locals.contains(name.clone())
+                        || tr.imports.contains(name.clone())
+                        || tr.class_at.contains(name.clone())
+                    if !has { continue }
+                    return export_val_file(mut st, ix, mut ld, tails, s2, name, d)
+                }
+            },
+            .None => {}
+        }
+    }
+    export_val_file(mut st, ix, mut ld, tails, fid, name, d)
+}
+
+fn export_val_file(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     fid: u32, name: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
     if name != "" { let _ = ld.called.insert(name.clone()) }

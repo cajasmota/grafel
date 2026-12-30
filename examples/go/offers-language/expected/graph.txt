@@ -1,0 +1,22 @@
+app.js -CALLS-> outside ext:express  :2
+app.js -IMPORTS-> outside ext:express  :1
+endpoint http:GET:/real  go/main.go:12
+endpoint http:GET:/real  web/app.js:5
+endpoint http:GET:/x  go/main.go:11
+fact app.js calls left out = 4
+field app.js.api: -  :0
+field app.js.app: -  :0
+field app.js.express: -  :0
+file app.js  -:0
+file main.go  -:0  [example.com/offerlang]
+function handler of GET /real  web/app.js:5
+function main  go/main.go:7
+function ping  go/main.go:5
+handler of GET /real -IMPLEMENTS-> http:GET:/real  :5
+main -CALLS-> outside ext:?.GET  :11
+main -CALLS-> outside ext:?.use  :10
+main -CALLS-> outside ext:github.com/gin-gonic/gin.Default  :8
+main -MAY_CALL-> ping  :11
+main.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
+ping -IMPLEMENTS-> http:GET:/real  :12
+ping -IMPLEMENTS-> http:GET:/x  :11

@@ -35,11 +35,19 @@ fn carried_model(t: grafel.types.Typ) -> grafel.types.Typ {
 
 fn fn_at(r: R, p: u32) -> u32 {
     let f = r.fi.to_u64()
+    let best = grafel.types.NONE
+    let best_len: u32 = 4294967295
     for i in 0..r.files[f].fns.len() {
         let m = r.files[f].fns[i].to_u64()
-        if r.fns[m].s <= p && p < r.fns[m].e { return r.files[f].fns[i] }
+        if r.fns[m].s <= p && p < r.fns[m].e {
+            let len = r.fns[m].e - r.fns[m].s
+            if len < best_len {
+                best_len = len
+                best = r.files[f].fns[i]
+            }
+        }
     }
-    grafel.types.NONE
+    best
 }
 
 fn fn_scope(r: R, f: u32) -> Scope {

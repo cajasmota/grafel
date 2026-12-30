@@ -21,7 +21,7 @@ pub struct Eval {
     pub field_busy: Map<(u32, u32, str), bool>,
     pub qr: QueueRules,
     pub qnear: Map<u32, bool>,
-    pub offers: OfferRule,
+    pub offers: OfferTable,
     pub clients: Vec<ClientRule>,
 }
 
@@ -30,7 +30,7 @@ pub fn new_eval() -> Eval needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let clients = hr.clients.clone()
     Eval { vs: new(), busy: [], busy_ret: [], gofields: [], go_importers: [], go_importers_done: false,
         assigns_at: [], assign_seen: [], pkgcache: [], pkg_busy: [], java_cls: [], evcache: [], callee_cache: [], lookup_cache: [], argcache: [], unsafe_n: 0, cycle_n: 0,
-        qr: load_queues_quiet("rules/needs/queues.json"), qnear: [], field_busy: [], offers: no_offers(), clients: clients }
+        qr: load_queues_quiet("rules/needs/queues.json"), qnear: [], field_busy: [], offers: no_offer_table(), clients: clients }
 }
 
 pub fn ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>, n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
@@ -90,16 +90,21 @@ pub fn lookup(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     r
 }
 
-fn graph_node_named(ix: Index, mut ld: Loaded, fid: u32, name: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    match ix.node_map.get_cloned(fid.to_i64()) {
-        .Some(si) => {
-            let nf = at(mut ld, ix, si).fns.len()
-            for fi in 0..nf {
-                if at(mut ld, ix, si).fns[fi].name == name { return true }
+fn graph_node_named(ix: Index, mut ld: Loaded, si: u32, name: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let loaded: Option<u32> = match ix.files[si.to_u64()].node {
+        .Some(nd) => ix.node_map.get_cloned(nd),
+        .None => Option.None,
+    }
+    match loaded {
+        .Some(fi) => {
+            need(mut ld, ix, fi)
+            let nf = at(mut ld, ix, fi).fns.len()
+            for k in 0..nf {
+                if at(mut ld, ix, fi).fns[k].name == name { return true }
             }
-            let nc = at(mut ld, ix, si).classes.len()
+            let nc = at(mut ld, ix, fi).classes.len()
             for ci in 0..nc {
-                if at(mut ld, ix, si).classes[ci].name == name { return true }
+                if at(mut ld, ix, fi).classes[ci].name == name { return true }
             }
             false
         },
@@ -158,6 +163,12 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     }
     if k == KIND_OBJECT {
         let fields: Vec<Field> = []
+        let go_fields: Vec<(str, str, bool)> = []
+        let oname = tree_name(at(mut ld, ix, fsi).tree, n)
+        if oname != "" && grafel.languages.types_are_receivers(at(mut ld, ix, fsi).lang.clone()) {
+            go_fields = go_struct_fields(ix, mut ld, fsi, oname)
+        }
+        let go_pos: u64 = 0
         for c in tree_kids(at(mut ld, ix, fsi).tree, n) {
             if c == NO_KID { continue }
             let ck = tree_kind(at(mut ld, ix, fsi).tree, c)
@@ -175,6 +186,10 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
                     u(mut st.vs, "spread")
                 }
                 fields.push(spread(val))
+            } else if go_fields.len() > 0 && go_pos < go_fields.len() {
+                let val = ev(mut st, ix, mut ld, tails, c, fsi, fi, d + 1)
+                fields.push(key(go_fields[go_pos].0.clone(), val))
+                go_pos += 1
             } else if ck == KIND_FUNCTION && at(mut ld, ix, fsi).tree.nodes[c.to_u64()].x < 0 {
                 let xi = 0 - at(mut ld, ix, fsi).tree.nodes[c.to_u64()].x.to_i64() - 1
                 let fv = fnv(mut st.vs, fsi, xi.to_u32())
@@ -391,28 +406,58 @@ pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
     member(mut st.vs, v, name)
 }
 
-fn tree_line(t: Tree, n: u32) -> u32 {
-    if n == NO_KID { return 0 }
-    t.nodes[n.to_u64()].line
-}
-
-fn same_loop(t: Tree, loops: [(u32, u32)], a: u32, b: u32) -> bool {
-    let la = tree_line(t, a)
-    let lb = tree_line(t, b)
-    if la == 0 || lb == 0 { return false }
-    for span in loops {
-        if la >= span.0 && la <= span.1 && lb >= span.0 && lb <= span.1 { return true }
+/// The definitions of a name that can hold at the use: the last one in each scope and branch.
+fn defs_in_effect(t: Tree, loops: [(u32, u32)], defs: Vec<LocalDef>, anchor: u32, seed: Option<LocalDef>, limit: u32, owner: u32) -> Vec<LocalDef>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<LocalDef> = []
+    match seed {
+        .Some(s) => out.push(s.clone()),
+        .None => {}
     }
-    false
+    for j in 0..defs.len() {
+        let def = defs[j].clone()
+        if def.node == NO_KID { continue }
+        if !block_allows(t, def.block, anchor) { continue }
+        if !branch_allows(t, def.branch, limit) { continue }
+        let ek = tree_kind(t, def.node)
+        if ek != KIND_FUNCTION && ek != KIND_CLASS && !before_or_loop(t, loops, def.node, anchor) { continue }
+        if def_has_anchor(t, def.node, anchor) { continue }
+        let keep: Vec<LocalDef> = []
+        for k in 0..out.len() {
+            let old = out[k].clone()
+            if old.scope != def.scope && old.scope != owner { keep.push(old); continue }
+            let gone = if def.block != NO_KID {
+                true
+            } else if def.branch == NO_KID {
+                true
+            } else if old.branch == NO_KID {
+                group_all_assigns(t, loops, defs, def.branch, def.scope, anchor)
+            } else if old.branch == def.branch {
+                true
+            } else {
+                tree_has_node(t, def.branch, old.branch)
+            }
+            if !gone { keep.push(old) }
+        }
+        out.clear()
+        for x in move keep { out.push(x) }
+        out.push(def)
+    }
+    out
 }
 
-fn before_or_loop(t: Tree, loops: [(u32, u32)], def_node: u32, anchor: u32) -> bool {
-    if def_node == NO_KID || anchor == NO_KID { return true }
-    let al = tree_line(t, anchor)
-    if al == 0 { return true }
-    let dl = tree_line(t, def_node)
-    if dl == 0 || dl <= al { return true }
-    same_loop(t, loops, def_node, anchor)
+fn ev_def(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    node: u32, fsi: u32, sc: u32, ai: u32, fi: u32, name: str, is_self: bool, d: u32) -> u32
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if !is_self { return ev(mut st, ix, mut ld, tails, node, fsi, sc, d + 1) }
+    let had_fi = st.busy.contains((fsi, fi, name.clone()))
+    let had_ai = ai != fi && st.busy.contains((fsi, ai, name.clone()))
+    let _ = st.busy.remove((fsi, fi, name.clone()))
+    if ai != fi { let _ = st.busy.remove((fsi, ai, name.clone())) }
+    let v = ev(mut st, ix, mut ld, tails, node, fsi, sc, d + 1)
+    if had_fi { st.busy.insert((fsi, fi, name.clone()), true) }
+    if had_ai { st.busy.insert((fsi, ai, name.clone()), true) }
+    v
 }
 
 fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
@@ -431,18 +476,38 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                     need(mut ld, ix, fsi)
                     let has_loc = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.contains(name)
                     if has_loc {
-                        let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.get_cloned(name) ?? []
-                        let vals: Vec<u32> = [v0]
-                        for j in 0..defs.len() {
-                            let def = defs[j]
-                            if def.node == NO_KID { continue }
-                            need(mut ld, ix, fsi)
-                            let tr = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
-                            let loops = ld.ms[ld.slot[fsi.to_u64()].to_u64()].loops.view_of()
-                            let dk = tree_kind(tr, def.node)
-                            if dk != KIND_FUNCTION && dk != KIND_CLASS && !before_or_loop(tr, loops, def.node, anchor) { continue }
-                            if uses_node(tr, def.node, name) { continue }
-                            vals.push(ev(mut st, ix, mut ld, tails, def.node, fsi, def.scope, d + 1))
+                        if !grafel.languages.assignments_overwrite(ix.files[fsi.to_u64()].lang.clone()) {
+                            let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.get_cloned(name) ?? []
+                            let vals: Vec<u32> = [v0]
+                            for j in 0..defs.len() {
+                                let def = defs[j]
+                                if def.node == NO_KID { continue }
+                                need(mut ld, ix, fsi)
+                                let tr = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
+                                let loops = ld.ms[ld.slot[fsi.to_u64()].to_u64()].loops.view_of()
+                                let dk = tree_kind(tr, def.node)
+                                if dk != KIND_FUNCTION && dk != KIND_CLASS && !before_or_loop(tr, loops, def.node, anchor) { continue }
+                                if uses_node(tr, def.node, name) { continue }
+                                vals.push(ev(mut st, ix, mut ld, tails, def.node, fsi, def.scope, d + 1))
+                            }
+                            return alt(mut st.vs, vals.view_of())
+                        }
+                        let all = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.get_cloned(name) ?? []
+                        need(mut ld, ix, fsi)
+                        let tr = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
+                        let loops = ld.ms[ld.slot[fsi.to_u64()].to_u64()].loops.view_of()
+                        let seed = LocalDef { node: NO_KID, path: [], scope: ai, body: NO_KID, branch: NO_KID, block: NO_KID }
+                        let use = defs_in_effect(tr, loops, all, anchor, .Some(seed), anchor_branch(tr, anchor), ai)
+                        let selfs: Vec<bool> = []
+                        for j in 0..use.len() {
+                            let def = use[j].clone()
+                            selfs.push(def.node != NO_KID && self_ref_def(tr, def.node, name))
+                        }
+                        let vals: Vec<u32> = []
+                        for j in 0..use.len() {
+                            let def = use[j].clone()
+                            if def.node == NO_KID { vals.push(v0); continue }
+                            vals.push(ev_def(mut st, ix, mut ld, tails, def.node, fsi, def.scope, ai, fi, name.clone(), selfs[j], d))
                         }
                         return alt(mut st.vs, vals.view_of())
                     }
@@ -498,42 +563,93 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 if !outer { defs.push(def) }
             }
             let vals: Vec<u32> = []
-            for j in 0..defs.len() {
-                let def = defs[j].clone()
-                if def.node == NO_KID { continue }
-                let e = def.node
-                let sc = def.scope
-                let path = def.path.clone()
-                let v = 0
-                need(mut ld, ix, fsi)
-                let tr = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
-                let loops = ld.ms[ld.slot[fsi.to_u64()].to_u64()].loops.view_of()
-                let ek = tree_kind(tr, e)
-                let is_b = is_builder_new(tr, e)
-                if ek != KIND_FUNCTION && ek != KIND_CLASS && !before_or_loop(tr, loops, e, anchor) { continue }
-                if ek == KIND_FUNCTION && ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree.nodes[e.to_u64()].x < 0 {
-                    let xi = 0 - ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree.nodes[e.to_u64()].x.to_i64() - 1
-                    v = fnv(mut st.vs, fsi, xi.to_u32())
-                } else if ek == KIND_CLASS {
-                    v = cls(mut st.vs, fsi, name)
-                } else {
-                    v = ev(mut st, ix, mut ld, tails, e, fsi, sc, d + 1)
-                    if is_b {
-                        v = builder_with_appends(mut st, ix, mut ld, tails, fsi, ai, d, name.clone(), v, e, anchor)
-                    }
-                }
-                for qi in 0..path.len() {
-                    let q = path[qi].clone()
-                    if q == "" { continue }
-                    if val_kind(st.vs, v) == K_MOD {
-                        v = export_val(mut st, ix, mut ld, tails, val_a(st.vs, v), q, d + 1)
-                    } else if val_kind(st.vs, v) == K_EXT {
-                        v = ext(mut st.vs, "${text_at(st.vs, val_a(st.vs, v))}.$q")
+            if !grafel.languages.assignments_overwrite(ix.files[fsi.to_u64()].lang.clone()) {
+                for j in 0..defs.len() {
+                    let def = defs[j].clone()
+                    if def.node == NO_KID { continue }
+                    let e = def.node
+                    let sc = def.scope
+                    let path = def.path.clone()
+                    let v = 0
+                    need(mut ld, ix, fsi)
+                    let tr = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
+                    let loops = ld.ms[ld.slot[fsi.to_u64()].to_u64()].loops.view_of()
+                    let ek = tree_kind(tr, e)
+                    let is_b = is_builder_new(tr, e)
+                    if ek != KIND_FUNCTION && ek != KIND_CLASS && !before_or_loop(tr, loops, e, anchor) { continue }
+                    if ek == KIND_FUNCTION && ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree.nodes[e.to_u64()].x < 0 {
+                        let xi = 0 - ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree.nodes[e.to_u64()].x.to_i64() - 1
+                        v = fnv(mut st.vs, fsi, xi.to_u32())
+                    } else if ek == KIND_CLASS {
+                        v = cls(mut st.vs, fsi, name)
                     } else {
-                        v = member(mut st.vs, v, q)
+                        v = ev(mut st, ix, mut ld, tails, e, fsi, sc, d + 1)
+                        if is_b {
+                            v = builder_with_appends(mut st, ix, mut ld, tails, fsi, ai, d, name.clone(), v, e, anchor)
+                        }
                     }
+                    for qi in 0..path.len() {
+                        let q = path[qi].clone()
+                        if q == "" { continue }
+                        if val_kind(st.vs, v) == K_MOD {
+                            v = export_val(mut st, ix, mut ld, tails, val_a(st.vs, v), q, d + 1)
+                        } else if val_kind(st.vs, v) == K_EXT {
+                            v = ext(mut st.vs, "${text_at(st.vs, val_a(st.vs, v))}.$q")
+                        } else {
+                            v = member(mut st.vs, v, q)
+                        }
+                    }
+                    vals.push(v)
                 }
-                vals.push(v)
+            } else {
+                need(mut ld, ix, fsi)
+                let tr0 = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
+                let loops0 = ld.ms[ld.slot[fsi.to_u64()].to_u64()].loops.view_of()
+                let use = defs_in_effect(tr0, loops0, defs, anchor, .None, anchor_branch(tr0, anchor), ai)
+                let kinds: Vec<u8> = []
+                let builders: Vec<bool> = []
+                let selfs: Vec<bool> = []
+                let fns: Vec<(u32, i32)> = []
+                for j in 0..use.len() {
+                    let e = use[j].node
+                    kinds.push(tree_kind(tr0, e))
+                    builders.push(is_builder_new(tr0, e))
+                    selfs.push(self_ref_def(tr0, e, name))
+                    fns.push((e, tr0.nodes[e.to_u64()].x))
+                }
+                for j in 0..use.len() {
+                    let def = use[j].clone()
+                    let e = def.node
+                    let sc = def.scope
+                    let path = def.path.clone()
+                    let v = 0
+                    let ek = kinds[j]
+                    let is_b = builders[j]
+                    let is_self = selfs[j]
+                    if ek == KIND_FUNCTION && fns[j].1 < 0 {
+                        let xi = 0 - fns[j].1.to_i64() - 1
+                        v = fnv(mut st.vs, fsi, xi.to_u32())
+                    } else if ek == KIND_CLASS {
+                        v = cls(mut st.vs, fsi, name)
+                    } else {
+                        v = ev_def(mut st, ix, mut ld, tails, e, fsi, sc, ai, fi, name.clone(), is_self, d)
+                        if is_b {
+                            v = builder_with_appends(mut st, ix, mut ld, tails, fsi, ai, d, name.clone(), v, e, anchor)
+                        }
+                    }
+                    for qi in 0..path.len() {
+                        let q = path[qi].clone()
+                        if q == "" { continue }
+                        if val_kind(st.vs, v) == K_MOD {
+                            v = export_val(mut st, ix, mut ld, tails, val_a(st.vs, v), q, d + 1)
+                        } else if val_kind(st.vs, v) == K_EXT {
+                            v = ext(mut st.vs, "${text_at(st.vs, val_a(st.vs, v))}.$q")
+                        } else {
+                            v = member(mut st.vs, v, q)
+                        }
+                    }
+                    vals.push(v)
+                }
             }
             if vals.len() == 0 {
                 if ai == 0 || ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].node == NO_KID {

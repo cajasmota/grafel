@@ -1,0 +1,5 @@
+name: echo
+language: go
+type: web
+packages: [github.com/labstack/echo/v4]
+uses: []

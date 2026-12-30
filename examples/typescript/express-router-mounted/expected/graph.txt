@@ -1,3 +1,4 @@
+Controller.handler -CALLS-> outside ext:./db.get  :35
 arr.js -CALLS-> outside ext:express.Router  :2
 arr.js -IMPORTS-> outside ext:express  :1
 arr.js -MAY_CALL-> first  :5
@@ -17,6 +18,7 @@ endpoint http:GET:/a/multi  arr.js:6
 endpoint http:GET:/a/wild/{name}/{}  arr.js:7
 endpoint http:GET:/api/users/{id}  routes/users.js:4
 endpoint http:GET:/api/{id}  routes/users.js:4
+endpoint http:GET:/direct  server.js:30
 endpoint http:GET:/f/y  factory.js:4
 endpoint http:GET:/list  server.js:20
 endpoint http:GET:/m/x  mk.js:5
@@ -32,6 +34,7 @@ fact chain.js calls left out = 3
 fact claims.js calls left out = 1
 fact getUser calls left out = 1
 fact handler of GET /a/arrows calls left out = 1
+fact handler of GET /direct calls left out = 1
 fact handler of GET /f/y calls left out = 1
 fact handler of GET /from-caller calls left out = 1
 fact handler of GET /never calls left out = 1
@@ -45,7 +48,7 @@ fact mk.js calls left out = 2
 fact param.js calls left out = 2
 fact ping calls left out = 1
 fact register calls left out = 1
-fact server.js calls left out = 17
+fact server.js calls left out = 20
 fact tests.js calls left out = 4
 fact users.js calls left out = 1
 factory.js -IMPORTS-> outside ext:express  :1
@@ -67,6 +70,8 @@ field server.js.bare: -  :0
 field server.js.cache: -  :0
 field server.js.chain: -  :0
 field server.js.claims: -  :0
+field server.js.db: -  :0
+field server.js.direct: -  :0
 field server.js.express: -  :0
 field server.js.factory: -  :0
 field server.js.make: -  :0
@@ -86,9 +91,11 @@ file param.js  -:0
 file server.js  -:0
 file tests.js  -:0
 file users.js  -:0
+function Controller.handler  server.js:34
 function first  arr.js:3
 function getUser  routes/users.js:3
 function handler of GET /a/arrows  arr.js:8
+function handler of GET /direct  server.js:30
 function handler of GET /f/y  factory.js:4
 function handler of GET /from-caller  param.js:4
 function handler of GET /key  server.js:24
@@ -105,6 +112,7 @@ function register  param.js:3
 getUser -IMPLEMENTS-> http:GET:/api/users/{id}  :4
 getUser -IMPLEMENTS-> http:GET:/api/{id}  :4
 handler of GET /a/arrows -IMPLEMENTS-> http:GET:/a/arrows  :8
+handler of GET /direct -IMPLEMENTS-> http:GET:/direct  :30
 handler of GET /f/y -IMPLEMENTS-> http:GET:/f/y  :4
 handler of GET /one -IMPLEMENTS-> http:GET:/one  :7
 handler of GET /two -IMPLEMENTS-> http:GET:/two  :19
@@ -131,9 +139,11 @@ server.js -IMPORTS-> claims.js  :1
 server.js -IMPORTS-> factory.js  :1
 server.js -IMPORTS-> handlers.js  :1
 server.js -IMPORTS-> mk.js  :1
+server.js -IMPORTS-> outside ext:./db  :1
 server.js -IMPORTS-> outside ext:express  :1
 server.js -IMPORTS-> users.js  :1
 server.js -MAY_CALL-> list  :20
+type Controller  server.js:33
 type cache  server.js:23
 users.js -CALLS-> outside ext:express.Router  :2
 users.js -IMPORTS-> outside ext:express  :1

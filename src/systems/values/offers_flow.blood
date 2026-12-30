@@ -1,0 +1,654 @@
+namespace grafel.values
+
+fn offer_param_named_ok(ix: Index, mut ld: Loaded, fid: u32, ty: str, of: OfferRule) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    for k in of.params { if ty == k { return true } }
+    let dot: u64 = 0
+    let found = false
+    for i in 0..ty.len() {
+        if ty.byte(i) == '.' {
+            dot = i
+            found = true
+            break
+        }
+    }
+    if !found {
+        need(mut ld, ix, fid)
+        let imn = ix.imports[fid.to_u64()].len()
+        for i in 0..imn {
+            let (local, modn, _) = ix_import_at(ix, fid, i)
+            if local != "." { continue }
+            let full = "$modn.$ty"
+            for k in of.params { if full == k { return true } }
+        }
+        return false
+    }
+    let alias = ty[0..dot].clone()
+    let rest = ty[dot + 1..ty.len()].clone()
+    need(mut ld, ix, fid)
+    if !at(mut ld, ix, fid).imports.contains(alias.clone()) { return false }
+    let (modn, _) = at(mut ld, ix, fid).imports.get_cloned(alias) ?? ("", "")
+    let full = "$modn.$rest"
+    for k in of.params { if full == k { return true } }
+    false
+}
+
+fn offer_param_alias_ok(ix: Index, mut ld: Loaded, fsi: u32, ty0: str, of: OfferRule) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let folder = folder_of(ix.files[fsi.to_u64()].path.clone())
+    let cur = ty0.clone()
+    if cur.contains(".") {
+        let dot: u64 = 0
+        for i in 0..cur.len() { if cur.byte(i) == '.' { dot = i; break } }
+        let qual = cur[0..dot].clone()
+        let rest = cur[dot + 1..cur.len()].clone()
+        need(mut ld, ix, fsi)
+        if !at(mut ld, ix, fsi).imports.contains(qual.clone()) { return false }
+        let (modn, _) = at(mut ld, ix, fsi).imports.get_cloned(qual) ?? ("", "")
+        match go_folder_of(ix, modn) {
+            .Some(f) => {
+                folder = f
+                cur = rest
+            },
+            .None => return false,
+        }
+    }
+    let seen: Vec<str> = []
+    let step: u64 = 0
+    while step < 8 && !seen.contains(cur.clone()) {
+        seen.push(cur.clone())
+        match ix.go_aliases.get_cloned((folder.clone(), cur.clone())) {
+            .Some(t) => {
+                let target0 = t.trim().clone()
+                let target = if target0.starts_with("*") || target0.starts_with("&") { target0[1..target0.len()].trim().clone() } else { target0 }
+                if target == "" || target == cur { break }
+                if !target.contains(".") {
+                    if offer_param_named_ok(ix, mut ld, fsi, target.clone(), of.clone()) { return true }
+                    cur = target
+                    step += 1
+                    continue
+                }
+                let dot: u64 = 0
+                for i in 0..target.len() { if target.byte(i) == '.' { dot = i; break } }
+                let qual = target[0..dot].clone()
+                let rest = target[dot + 1..target.len()].clone()
+                for fid in ix.go_dirs.get_cloned(folder.clone()) ?? [] {
+                    need(mut ld, ix, fid)
+                    if !at(mut ld, ix, fid).imports.contains(qual.clone()) { continue }
+                    let (modn, _) = at(mut ld, ix, fid).imports.get_cloned(qual.clone()) ?? ("", "")
+                    let full = "$modn.$rest"
+                    for k in of.params { if full == k { return true } }
+                }
+                break
+            },
+            .None => break,
+        }
+    }
+    false
+}
+
+fn offer_param_type_direct(ix: Index, mut ld: Loaded, fsi: u32, ty0: str, of: OfferRule) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if ty0 == "" || of.params.len() == 0 { return false }
+    let ty = ty0.trim().clone()
+    let ty = if ty.starts_with("*") || ty.starts_with("&") { ty[1..ty.len()].trim().clone() } else { ty }
+    if offer_param_named_ok(ix, mut ld, fsi, ty.clone(), of.clone()) { return true }
+    offer_param_alias_ok(ix, mut ld, fsi, ty, of)
+}
+
+fn offer_param_type_ok(ix: Index, mut ld: Loaded, fsi: u32, ty0: str, of: OfferRule) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if ty0 == "" || of.params.len() == 0 { return false }
+    let ty = ty0.trim().clone()
+    let ty = if ty.starts_with("*") || ty.starts_with("&") { ty[1..ty.len()].trim().clone() } else { ty }
+    if offer_param_type_direct(ix, mut ld, fsi, ty.clone(), of.clone()) { return true }
+    if !grafel.languages.types_are_receivers(ix.files[fsi.to_u64()].lang.clone()) { return false }
+    offer_go_embeds_param(ix, mut ld, fsi, ty, of, [], 0)
+}
+
+fn offer_param_ty(vs: Values, ix: Index, mut ld: Loaded, v: u32) -> Option<(u32, u32, u32, str)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if val_kind(vs, v) != K_P { return .None }
+    if val_len(vs, v) > 0 { return .None }
+    let pair = fn_at(vs, val_a(vs, v))
+    let pfid = pair.0
+    let pfi = pair.1
+    let pi = val_b(vs, v)
+    need(mut ld, ix, pfid)
+    let plen = at(mut ld, ix, pfid).fns[pfi.to_u64()].params.len()
+    if pi >= plen { return .None }
+    let ty = at(mut ld, ix, pfid).fns[pfi.to_u64()].params[pi.to_u64()].ty.clone()
+    .Some((pfid, pfi, pi, ty))
+}
+
+fn offer_param_id(ix: Index, fid: u32, fi: u32, pi: u32) -> str {
+    let p = ix.files[fid.to_u64()].path.clone()
+    "param:$p:$fi:$pi"
+}
+
+fn offer_handler_param(ix: Index, mut ld: Loaded, vs: Values, v: u32) -> Option<(str, (u32, u32, u32))>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let stack: Vec<u32> = [v]
+    let head: u64 = 0
+    while head < stack.len() && head < 64 {
+        let x = stack[head]
+        head += 1
+        if val_kind(vs, x) == K_ALT {
+            for j in 0..val_len(vs, x) { stack.push(val_child(vs, x, j)) }
+            continue
+        }
+        match offer_param_ty(vs, ix, mut ld, x) {
+            .Some(p) => return .Some((offer_param_id(ix, p.0, p.1, p.2), (p.0, p.1, p.2))),
+            .None => {}
+        }
+    }
+    .None
+}
+
+fn offer_add_ref(mut out: Vec<(str, str)>, pair: (str, str)) {
+    if !out.contains(pair.clone()) { out.push(pair.clone()) }
+}
+
+fn offer_ref_plain(vs: Values, ix: Index, mut ld: Loaded, of: OfferRule, ri: u32, v: u32, mut out: Vec<(str, str)>)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if offer_inst(vs, v) is .Some(x) {
+        if x.3 == ri { offer_add_ref(mut out, (x.0, x.1)) }
+        return
+    }
+    match offer_param_ty(vs, ix, mut ld, v) {
+        .Some(p) => {
+            if offer_param_type_ok(ix, mut ld, p.0, p.3.clone(), of) {
+                offer_add_ref(mut out, ("param".clone(), offer_param_id(ix, p.0, p.1, p.2)))
+            }
+        },
+        .None => {}
+    }
+}
+
+fn offer_refs_in(vs: Values, ix: Index, mut ld: Loaded, of: OfferRule, ri: u32, v: u32) -> Vec<(str, str)>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<(str, str)> = []
+    let stack: Vec<u32> = [v]
+    let head: u64 = 0
+    while head < stack.len() && head < 64 {
+        let x = stack[head]
+        head += 1
+        if val_kind(vs, x) == K_ALT {
+            for j in 0..val_len(vs, x) { stack.push(val_child(vs, x, j)) }
+            continue
+        }
+        offer_ref_plain(vs, ix, mut ld, of, ri, x, mut out)
+    }
+    out
+}
+
+fn offer_ref_any(vs: Values, ix: Index, mut ld: Loaded, table: OfferTable, lang: str, v: u32) -> Option<(u32, str, str)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let stack: Vec<u32> = [v]
+    let head: u64 = 0
+    while head < stack.len() && head < 64 {
+        let x = stack[head]
+        head += 1
+        if val_kind(vs, x) == K_ALT {
+            for j in 0..val_len(vs, x) { stack.push(val_child(vs, x, j)) }
+            continue
+        }
+        if offer_inst(vs, x) is .Some(inst) { return .Some((inst.3, inst.0, inst.1)) }
+        match offer_param_ty(vs, ix, mut ld, x) {
+            .Some(p) => {
+                for ri in offer_rule_ids(table, lang) {
+                    let of = table.rules[ri.to_u64()]
+                    if offer_param_type_ok(ix, mut ld, p.0, p.3.clone(), of) {
+                        return .Some((ri, "param".clone(), offer_param_id(ix, p.0, p.1, p.2)))
+                    }
+                }
+            },
+            .None => {}
+        }
+    }
+    .None
+}
+
+pub fn offer_group_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32, d: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if tree_kind(at(mut ld, ix, fsi).tree, n) != KIND_CALL { return .None }
+    let method = tree_name(at(mut ld, ix, fsi).tree, n)
+    let lang = ix.files[fsi.to_u64()].lang.clone()
+    let rids = offer_rule_ids(st.offers, lang.clone())
+    let group_rids: Vec<u32> = []
+    for ri in rids {
+        if st.offers.rules[ri.to_u64()].group_method == method { group_rids.push(ri) }
+    }
+    if group_rids.len() == 0 { return .None }
+    let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
+    if kids.len() == 0 { return .None }
+    let recv_node = kids[0]
+    if recv_node == NO_KID { return .None }
+    let rv = ev(mut st, ix, mut ld, tails, recv_node, fsi, fi, d + 1)
+    let ri: u32 = 0
+    let found = false
+    match offer_ref_any(st.vs, ix, mut ld, st.offers, lang.clone(), rv) {
+        .Some(refr) => {
+            let of = st.offers.rules[refr.0.to_u64()]
+            if of.group_method == "" || method != of.group_method { return .None }
+            ri = refr.0
+            found = true
+        },
+        .None => {
+            if grafel.languages.types_are_receivers(ix.files[fsi.to_u64()].lang.clone()) {
+                let rty = offer_go_expr_type(ix, mut ld, fsi, fi, recv_node, 0)
+                if rty != "" {
+                    for gri in group_rids.clone() {
+                        let refs: Vec<(str, str)> = []
+                        offer_go_embedded_refs(ix, mut ld, st.vs, st.offers.rules[gri.to_u64()], gri, fsi, rty.clone(), rv, [], 0, mut refs)
+                        if refs.len() > 0 { ri = gri; found = true; break }
+                    }
+                    if !found {
+                        for gri in group_rids.clone() {
+                            if offer_go_embeds_param(ix, mut ld, fsi, rty.clone(), st.offers.rules[gri.to_u64()], [], 0) { ri = gri; found = true; break }
+                        }
+                    }
+                }
+            }
+        },
+    }
+    if !found { return .None }
+    let path = ix.files[fsi.to_u64()].path.clone()
+    let line = at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line
+    let id = "$path:$line:$n"
+    .Some(offer_inst_make(mut st, "router", id, "", ri))
+}
+
+fn offer_group(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    of: OfferRule, ri: u32, si: u32, fi: u32, n: u32, mut state: OfferState)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let kids = tree_kids(at(mut ld, ix, si).tree, n)
+    if kids.len() == 0 { return }
+    let recv_node = kids[0]
+    if recv_node == NO_KID { return }
+    let rv = ev(mut e.st, ix, mut ld, tails, recv_node, si, fi, 0)
+    let refs = offer_refs_in(e.st.vs, ix, mut ld, of.clone(), ri, rv)
+    let path = ix.files[si.to_u64()].path.clone()
+    let line = at(mut ld, ix, si).tree.nodes[n.to_u64()].line
+    let child_id = "$path:$line:$n"
+    if refs.len() == 0 && grafel.languages.types_are_receivers(ix.files[si.to_u64()].lang.clone()) {
+        let rty = offer_go_expr_type(ix, mut ld, si, fi, recv_node, 0)
+        if rty != "" {
+            offer_go_embedded_refs(ix, mut ld, e.st.vs, of.clone(), ri, si, rty.clone(), rv, [], 0, mut refs)
+            if refs.len() == 0 && offer_go_embeds_param(ix, mut ld, si, rty, of.clone(), [], 0) {
+                refs.push(("app".clone(), "embedded:$child_id".clone()))
+            }
+        }
+    }
+    if refs.len() == 0 { return }
+    for pi in 0..refs.len() { offer_note_kind(mut state, refs[pi].1.clone(), refs[pi].0.clone()) }
+    offer_note_kind(mut state, child_id.clone(), "router".clone())
+    state.attempted.insert(child_id.clone(), true)
+    let (pos, _) = args(mut e.st, ix, mut ld, tails, n, si, fi, 0)
+    let prefixes: Vec<str> = []
+    if of.group_prefix_arg.to_u64() < pos.len() {
+        prefixes = offer_raw_paths(mut e.st.vs, pos[of.group_prefix_arg.to_u64()], grafel.languages.package_level_names(of.language.clone()))
+    }
+    if prefixes.len() == 0 {
+        lost_inc(mut e, "a prefix cannot be followed")
+        return
+    }
+    for pre in prefixes {
+        let full = offer_join_paths("", pre)
+        for pi in 0..refs.len() {
+            let pref = refs[pi]
+            state.mounts.push(OfferMount {
+                parent: pref.1.clone(), child: child_id.clone(), prefix: full.clone(), cross: false,
+            })
+        }
+    }
+}
+
+fn offer_obj_field(vs: Values, v: u32, name: str, mut out: Vec<u32>) {
+    let k = val_kind(vs, v)
+    if k == K_ALT || k == K_CO || k == K_CH {
+        for j in 0..val_len(vs, v) {
+            offer_obj_field(vs, val_child(vs, v, j), name.clone(), mut out)
+        }
+        return
+    }
+    if k != K_O { return }
+    let n = val_len(vs, v) / 2
+    for j in 0..n {
+        let key = val_child(vs, v, j * 2)
+        if val_kind(vs, key) != K_S { continue }
+        let kn = text_at(vs, val_a(vs, key))
+        if kn == name || kn == "^$name" {
+            out.push(val_child(vs, v, j * 2 + 1))
+            break
+        }
+    }
+}
+
+fn offer_go_embedded_refs(ix: Index, mut ld: Loaded, vs: Values, of: OfferRule, ri: u32, fsi: u32,
+    ty: str, v: u32, seen: Vec<str>, d: u32, mut out: Vec<(str, str)>)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 8 { return }
+    let mut_ty = ty.trim().clone()
+    while mut_ty.starts_with("*") { mut_ty = mut_ty[1..mut_ty.len()].trim().clone() }
+    if mut_ty == "" || seen.contains(mut_ty.clone()) { return }
+    let next_seen: Vec<str> = []
+    for s in seen { next_seen.push(s.clone()) }
+    next_seen.push(mut_ty.clone())
+    let fields = go_struct_fields(ix, mut ld, fsi, mut_ty)
+    for f in fields {
+        if !f.2 { continue }
+        let vals: Vec<u32> = []
+        offer_obj_field(vs, v, f.0.clone(), mut vals)
+        for val in vals {
+            let before = out.len()
+            let more = offer_refs_in(vs, ix, mut ld, of.clone(), ri, val)
+            for r in more { offer_add_ref(mut out, r) }
+            if out.len() == before {
+                offer_go_embedded_refs(ix, mut ld, vs, of.clone(), ri, fsi, f.1.clone(), val, next_seen.clone(), d + 1, mut out)
+            }
+        }
+    }
+}
+
+fn offer_go_embeds_param(ix: Index, mut ld: Loaded, fsi: u32, ty: str, of: OfferRule, seen: Vec<str>, d: u32) -> bool
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 8 { return false }
+    let mut_ty = ty.trim().clone()
+    while mut_ty.starts_with("*") { mut_ty = mut_ty[1..mut_ty.len()].trim().clone() }
+    if mut_ty == "" { return false }
+    let (folder, simple) = match go_struct_folder(ix, mut ld, fsi, mut_ty.clone()) {
+        .Some(x) => x,
+        .None => return false,
+    }
+    let key = "$folder.$simple"
+    if seen.contains(key.clone()) { return false }
+    let next_seen: Vec<str> = []
+    for s in seen { next_seen.push(s.clone()) }
+    next_seen.push(key)
+    for fid in ix.go_dirs.get_cloned(folder) ?? [] {
+        need(mut ld, ix, fid)
+        let ci = match at(mut ld, ix, fid).class_at.get_cloned(simple.clone()) {
+            .Some(v) => v + 0,
+            .None => continue,
+        }
+        need(mut ld, ix, fid)
+        let fields = at(mut ld, ix, fid).classes[ci.to_u64()].types.clone()
+        for k in fields.keys_view() {
+            if !k.starts_with("^") { continue }
+            let ft = fields.get_cloned(k) ?? ""
+            if ft == "" { continue }
+            if offer_param_type_direct(ix, mut ld, fid, ft.clone(), of.clone()) { return true }
+            if offer_go_embeds_param(ix, mut ld, fid, ft.clone(), of.clone(), next_seen.clone(), d + 1) { return true }
+        }
+    }
+    false
+}
+
+fn offer_router_params(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, of: OfferRule) -> Vec<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<u32> = []
+    need(mut ld, ix, fsi)
+    let pn = at(mut ld, ix, fsi).fns[fi.to_u64()].params.len()
+    for pi in 0..pn {
+        let ty = at(mut ld, ix, fsi).fns[fi.to_u64()].params[pi].ty.clone()
+        if offer_param_type_ok(ix, mut ld, fsi, ty, of.clone()) { out.push(pi.to_u32()) }
+    }
+    out
+}
+
+fn offer_find_calls(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, fi: u32, line: u32, name: str, tsi: u32, tfi: u32) -> Vec<u32>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let out: Vec<u32> = []
+    need(mut ld, ix, fsi)
+    let calls = at(mut ld, ix, fsi).fns[fi.to_u64()].calls.clone()
+    need(mut ld, ix, tsi)
+    let target_go_method = false
+    let target_gid: i64 = 0
+    let tnode = at(mut ld, ix, tsi).fns[tfi.to_u64()].node
+    if grafel.languages.types_are_receivers(ix.files[tsi.to_u64()].lang.clone()) && tnode != NO_KID {
+        let ttr = at(mut ld, ix, tsi).tree
+        if tree_aux(ttr, tnode) != "" { target_go_method = true }
+    }
+    match at(mut ld, ix, tsi).fns[tfi.to_u64()].gid {
+        .Some(g) => target_gid = g,
+        .None => {}
+    }
+    for n in calls {
+        need(mut ld, ix, fsi)
+        let tr = at(mut ld, ix, fsi).tree
+        if tree_kind(tr, n) != KIND_CALL { continue }
+        if tree_name(tr, n) != name && tr.nodes[n.to_u64()].line != line { continue }
+        let (found, _) = refs(mut e, ix, mut ld, tails, fsi, fi, n, tsi, tfi)?
+        let matched = found
+        if !matched && target_go_method && target_gid > 0 {
+            need(mut ld, ix, fsi)
+            let trc = at(mut ld, ix, fsi).tree
+            let kids = tree_kids(trc, n)
+            if kids.len() > 0 && kids[0] != NO_KID {
+                let cname = tree_name(trc, n)
+                match offer_go_method_from(ix, mut ld, fsi, fi, kids[0], cname)? {
+                    .Some(g) => if g == target_gid { matched = true },
+                    .None => {}
+                }
+            }
+        }
+        if matched && !out.contains(n) { out.push(n) }
+    }
+    out
+}
+
+fn offer_call_arg_node(t: Tree, n: u32, at: u32) -> u32 {
+    let kids = tree_kids(t, n)
+    let start: u64 = if tree_kind(t, n) == KIND_NEW { 0 } else { 1 }
+    let idx: u32 = 0
+    let i = start
+    while i < kids.len() {
+        let c = kids[i]
+        i += 1
+        if c == NO_KID || tree_kind(t, c) == KIND_KW { continue }
+        if idx == at { return c }
+        idx += 1
+    }
+    NO_KID
+}
+
+fn offer_propagate_handlers(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    mut state: OfferState) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let round: u32 = 0
+    let changed = true
+    while changed && round < 32 {
+        changed = false
+        let keys: Vec<str> = []
+        for k in state.handler_params.keys_view() { keys.push(k.clone()) }
+        keys.sort_by { a, b => a.cmp(b) }
+        for ki in 0..keys.len() {
+            let pid = keys[ki].clone()
+            let item = state.handler_params.get_cloned(pid.clone()) ?? (0, 0, 0)
+            let fsi = item.0
+            let fi = item.1
+            let pi = item.2
+            need(mut ld, ix, fsi)
+            if fi.to_u64() >= at(mut ld, ix, fsi).fns.len() { continue }
+            let gid_opt = at(mut ld, ix, fsi).fns[fi.to_u64()].gid
+            let .Some(gid) = gid_opt else { continue }
+            if gid <= 0 { continue }
+            let name = at(mut ld, ix, fsi).fns[fi.to_u64()].name.clone()
+            let callers: Vec<(i64, i64, i64)> = graph_callers(ix, mut ld.asked, gid)?
+            let gids: Vec<i64> = []
+            for row in callers {
+                let src = row.0
+                let abs_line = row.1.to_u32()
+                let copt = node_file_si(ix, mut ld, src)?
+                let .Some(cfsi) = copt else { continue }
+                need(mut ld, ix, cfsi)
+                let fs = at(mut ld, ix, cfsi).bygid.get_cloned(src) ?? []
+                for F in fs {
+                    let ns = offer_find_calls(mut e, ix, mut ld, tails, cfsi, F, abs_line, name.clone(), fsi, fi)?
+                    for n in ns {
+                        let (pos, _) = args(mut e.st, ix, mut ld, tails, n, cfsi, F, 0)
+                        if pi.to_u64() >= pos.len() { continue }
+                        need(mut ld, ix, cfsi)
+                        let arg = offer_call_arg_node(at(mut ld, ix, cfsi).tree, n, pi)
+                        let sub = offer_handler_gid(mut ld, ix, e.st.vs, pos[pi.to_u64()], cfsi, F, arg)?
+                        for g in sub { if !gids.contains(g) { gids.push(g) } }
+                        match offer_handler_param(ix, mut ld, e.st.vs, pos[pi.to_u64()]) {
+                            .Some(x) => {
+                                if x.0 != pid {
+                                    if !state.handler_params.contains(x.0.clone()) {
+                                        state.handler_params.insert(x.0.clone(), x.1)
+                                        changed = true
+                                    }
+                                    let more = state.handlers.get_cloned(x.0.clone()) ?? []
+                                    for g in more { if !gids.contains(g) { gids.push(g) } }
+                                }
+                            },
+                            .None => {}
+                        }
+                    }
+                }
+            }
+            if gids.len() > 0 {
+                gids.sort_by { a, b => a.cmp(b) }
+                let old = state.handlers.get_cloned(pid.clone()) ?? []
+                if old != gids {
+                    state.handlers.insert(pid, gids.clone())
+                    changed = true
+                }
+            }
+        }
+        round += 1
+    }
+}
+
+fn offer_pair_handlers(ix: Index, mut ld: Loaded, vs: Values, mut state: OfferState,
+    fsi: u32, fi: u32, cfsi: u32, cfi: u32, n: u32, pos: [u32], parent: str)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let keys: Vec<str> = []
+    for k in state.handler_params.keys_view() {
+        let item = state.handler_params.get_cloned(k.clone()) ?? (0, 0, 0)
+        if item.0 == fsi && item.1 == fi { keys.push(k.clone()) }
+    }
+    keys.sort_by { a, b => a.cmp(b) }
+    for hp in keys {
+        let item = state.handler_params.get_cloned(hp.clone()) ?? (0, 0, 0)
+        let pi = item.2
+        if pi.to_u64() >= pos.len() { continue }
+        need(mut ld, ix, cfsi)
+        let arg = offer_call_arg_node(at(mut ld, ix, cfsi).tree, n, pi)
+        let gids = offer_handler_gid(mut ld, ix, vs, pos[pi.to_u64()], cfsi, cfi, arg)?
+        let more: Vec<i64> = []
+        match offer_handler_param(ix, mut ld, vs, pos[pi.to_u64()]) {
+            .Some(x) => {
+                if x.0 != hp {
+                    let pids = state.handlers.get_cloned(x.0.clone()) ?? []
+                    for g in pids { if !gids.contains(g) && !more.contains(g) { more.push(g) } }
+                }
+            },
+            .None => {}
+        }
+        let key = "$hp\0$parent"
+        if gids.len() > 0 {
+            let cur = state.handler_pairs.get_cloned(key.clone()) ?? []
+            for g in gids { if !cur.contains(g) { cur.push(g) } }
+            cur.sort_by { a, b => a.cmp(b) }
+            state.handler_pairs.insert(key.clone(), cur)
+        }
+        match offer_handler_param(ix, mut ld, vs, pos[pi.to_u64()]) {
+            .Some(x) => {
+                if x.0 != hp {
+                    if !state.handler_params.contains(x.0.clone()) {
+                        state.handler_params.insert(x.0.clone(), x.1)
+                    }
+                    if !state.handler_from.contains(key.clone()) {
+                        state.handler_from.insert(key, x.0.clone())
+                    }
+                }
+            },
+            .None => {}
+        }
+    }
+}
+
+fn offer_propagate_params(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    table: OfferTable, order: Vec<u32>, mut state: OfferState)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    for fsi in order {
+        let lang = ix.files[fsi.to_u64()].lang.clone()
+        let rids = offer_rule_ids(table, lang)
+        if rids.len() == 0 { continue }
+        need(mut ld, ix, fsi)
+        let nf = at(mut ld, ix, fsi).fns.len()
+        for fi in 1..nf {
+            for ri in rids.clone() {
+                let of = table.rules[ri.to_u64()]
+                if of.params.len() == 0 { continue }
+                let pidx = offer_router_params(ix, mut ld, fsi, fi.to_u32(), of.clone())
+                if pidx.len() == 0 { continue }
+                need(mut ld, ix, fsi)
+                let gid_opt = at(mut ld, ix, fsi).fns[fi].gid
+                let .Some(gid) = gid_opt else { continue }
+                if gid <= 0 { continue }
+                let name = at(mut ld, ix, fsi).fns[fi].name.clone()
+                let callers: Vec<(i64, i64, i64)> = graph_callers(ix, mut ld.asked, gid)?
+                for row in callers {
+                    let src = row.0
+                    let abs_line = row.1.to_u32()
+                    let copt = node_file_si(ix, mut ld, src)?
+                    let .Some(cfsi) = copt else { continue }
+                    need(mut ld, ix, cfsi)
+                    let fs = at(mut ld, ix, cfsi).bygid.get_cloned(src) ?? []
+                    for F in fs {
+                        let ns = offer_find_calls(mut e, ix, mut ld, tails, cfsi, F, abs_line, name.clone(), fsi, fi.to_u32())?
+                        for n in ns {
+                            let (pos, _) = args(mut e.st, ix, mut ld, tails, n, cfsi, F, 0)
+                            for pi in pidx.clone() {
+                                if pi.to_u64() >= pos.len() { continue }
+                                let arg = pos[pi.to_u64()]
+                                need(mut ld, ix, cfsi)
+                                let argnode = offer_call_arg_node(at(mut ld, ix, cfsi).tree, n, pi)
+                                let refs = offer_refs_in(e.st.vs, ix, mut ld, of.clone(), ri, arg)
+                                if refs.len() == 0 && grafel.languages.types_are_receivers(ix.files[cfsi.to_u64()].lang.clone()) {
+                                    let argty = offer_go_expr_type(ix, mut ld, cfsi, F, argnode, 0)
+                                    if argty != "" {
+                                        offer_go_embedded_refs(ix, mut ld, e.st.vs, of.clone(), ri, cfsi, argty, arg, [], 0, mut refs)
+                                    }
+                                }
+                                let pid = offer_param_id(ix, fsi, fi.to_u32(), pi)
+                                need(mut ld, ix, cfsi)
+                                let cpath = ix.files[cfsi.to_u64()].path.clone()
+                                let cline = at(mut ld, ix, cfsi).tree.nodes[n.to_u64()].line
+                                let caller = "$cpath:$cline:$n"
+                                for pref in refs {
+                                    if pref.1 != pid {
+                                        offer_note_kind(mut state, pref.1.clone(), pref.0.clone())
+                                        state.mounts.push(OfferMount { parent: pref.1.clone(), child: pid.clone(), prefix: "/".clone(), cross: true, caller: caller.clone() })
+                                        offer_pair_handlers(ix, mut ld, e.st.vs, mut state, fsi, fi.to_u32(), cfsi, F, n, pos.view_of(), caller.clone())?
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn offer_origin_handlers(state: OfferState, hp: str, parts: [str], depth: u64, hops: u64) -> Vec<i64> {
+    if hops >= 64 || depth >= parts.len() { return [] }
+    let key = "$hp\0${parts[depth]}"
+    let out = state.handler_pairs.get_cloned(key.clone()) ?? []
+    match state.handler_from.get_cloned(key) {
+        .Some(src) => {
+            if src != hp {
+                let more = offer_origin_handlers(state, src, parts, depth + 1, hops + 1)
+                for g in more { if !out.contains(g) { out.push(g) } }
+            }
+        },
+        .None => {}
+    }
+    if out.len() > 1 { out.sort_by { a, b => a.cmp(b) } }
+    out
+}
+
+/// The handlers of a route's handler parameter at an origin chain, by call context and forwarded parameters.
+fn offer_route_handlers(state: OfferState, hp: str, origin: str) -> Vec<i64> {
+    if origin == "" { return state.handlers.get_cloned(hp) ?? [] }
+    let parts = origin.split("|")
+    offer_origin_handlers(state, hp, parts.view_of(), 0, 0)
+}

@@ -57,8 +57,32 @@ pub fn batch_event_entry_line(lang: str) -> bool {
     }
 }
 
+/// Whether a later assignment in a scope replaces earlier values, a self-reference chaining to them.
+pub fn assignments_overwrite(lang: str) -> bool {
+    match lang {
+        "go" => true,
+        _ => false,
+    }
+}
+
+/// Whether a declaration inside a block is hidden outside that block.
+pub fn block_scoped_declarations(lang: str) -> bool {
+    match lang {
+        "go" => true,
+        _ => false,
+    }
+}
+
 /// Whether a method's receiver is a name in scope in its body.
 pub fn methods_have_receivers(lang: str) -> bool {
+    match lang {
+        "go" => true,
+        _ => false,
+    }
+}
+
+/// Whether syntax facts give each receiver method's result types and interface method signatures.
+pub fn method_result_rows(lang: str) -> bool {
     match lang {
         "go" => true,
         _ => false,
@@ -142,5 +166,13 @@ pub fn declares_unset_fields(lang: str) -> bool {
     match lang {
         "python" => false,
         _ => true,
+    }
+}
+
+/// Whether an unnamed handler's name before mounts holds its line, so two handlers of one file stay apart.
+pub fn handler_line_in_name(lang: str) -> bool {
+    match lang {
+        "go" => true,
+        _ => false,
     }
 }
