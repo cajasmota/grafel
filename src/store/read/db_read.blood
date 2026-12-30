@@ -56,6 +56,63 @@ priv fn near_queries(name: str) -> Vec<str> {
     uniq
 }
 
+/// Whether two name parts differ by at most `max` letters. Keeps one row and walks it left to right.
+priv fn edit_at_most(a: str, b: str, max: u64) -> bool {
+    if a == b { return true }
+    let al = a.len()
+    let bl = b.len()
+    let diff = if al > bl { al - bl } else { bl - al }
+    if diff > max { return false }
+    if al == 0 || bl == 0 { return al + bl <= max }
+    let row = std.Vec.filled<u32>(bl + 1, 0)
+    for j in 0..bl + 1 { row[j] = j.to_u32() }
+    for i in 1..al + 1 {
+        let diag = row[0]
+        row[0] = i.to_u32()
+        let ca = a.byte(i - 1)
+        for j in 1..bl + 1 {
+            let old = row[j]
+            let cost: u32 = if ca == b.byte(j - 1) { 0 } else { 1 }
+            let del = old + 1
+            let ins = row[j - 1] + 1
+            let sub = diag + cost
+            let best = del
+            if ins < best { best = ins }
+            if sub < best { best = sub }
+            row[j] = best
+            diag = old
+        }
+    }
+    row[bl].to_u64() <= max
+}
+
+/// A word matches itself or a small spelling error; short words only match exactly.
+priv fn token_close(a: str, b: str) -> bool {
+    if a == b { return true }
+    let small = if a.len() < b.len() { a.len() } else { b.len() }
+    if small < 3 { return false }
+    let max = if a.len() >= 8 && b.len() >= 8 { 2 } else { 1 }
+    edit_at_most(a, b, max)
+}
+
+/// Whether a search line's entity name has every meaningful word of `query`, allowing a spelling error.
+/// One shared word of a longer concept phrase is not a close match.
+priv fn close_to(query: str, line: str) -> bool {
+    let q = grafel.search.question_terms(query)
+    if q.len() == 0 { return false }
+    let name = line.split("  ")[0].clone()
+    let n = grafel.search.question_terms(name)
+    if n.len() == 0 { return false }
+    for i in 0..q.len() {
+        let found = false
+        for j in 0..n.len() {
+            if token_close(q[i], n[j]) { found = true; break }
+        }
+        if !found { return false }
+    }
+    true
+}
+
 /// The one answer for a name no entity has: its nearest search results, from the search tables of graph.db.
 pub fn missing(dir: str, name: str) -> grafel.answers.Text
     needs { std.sys.Fs, bloody.sqlite.DbFlat } {
@@ -66,7 +123,13 @@ pub fn missing(dir: str, name: str) -> grafel.answers.Text
         let seen: Map<str, bool> = []
         for q in near_queries(name.clone()) {
             if lines.len() >= 5 { break }
-            for l in grafel.search.DbSearcher.show(s, grafel.search.Mode.Words, q)? {
+            let found = grafel.search.DbSearcher.show(s, grafel.search.Mode.Words, q.clone())?
+            let close = false
+            for i in 0..found.len() {
+                if close_to(q.clone(), found[i].clone()) { close = true; break }
+            }
+            if !close { continue }
+            for l in found {
                 if lines.len() >= 5 { break }
                 if !seen.contains(l.clone()) {
                     seen.insert(l.clone(), true)
@@ -82,7 +145,7 @@ pub fn missing(dir: str, name: str) -> grafel.answers.Text
     }
     let head = "no entity named $name".clone()
     if lines.len() == 0 {
-        let text = if searched { "$head, and nothing like it" } else { head.clone() }
+        let text = if searched { "$head; grafel indexes symbols, routes, tables and queues, not business processes or prose." } else { head.clone() }
         return grafel.answers.Text { text, bad: true, soft: true }
     }
     let out: Vec<str> = ["$head; nearest:"]

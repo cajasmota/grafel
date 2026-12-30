@@ -1,0 +1,1 @@
+{ "name": "stages-scope", "dependencies": { "aws-cdk-lib": "2.0.0" } }

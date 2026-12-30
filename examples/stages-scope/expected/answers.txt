@@ -1,0 +1,11 @@
+$ stages --kind process_flow
+no staged infrastructure resource of kind process_flow
+stages compares infrastructure stages only; business flows and schedules are not counted. Use search for code chains or read repository docs for process counts.
+$ find process_flow
+no entity named process_flow; grafel indexes symbols, routes, tables and queues, not business processes or prose.
+$ stages --in Dev --kind queue
+in Dev:
+  queue  Orders  app.ts:8
+$ find processOrdre
+no entity named processOrdre; nearest:
+processOrder  function  app.ts:14

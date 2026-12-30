@@ -96,3 +96,6 @@ Fan.spread  java/src/main/java/com/acme/Fan.java:4
   Fan.f78  java/src/main/java/com/acme/Fan.java:311
   Fan.f79  java/src/main/java/com/acme/Fan.java:313
   ... 11 more
+$ stages
+no infrastructure app in this graph
+stages compares infrastructure stages only; business flows and schedules are not counted. Use search for code chains or read repository docs for process counts.

@@ -79,6 +79,8 @@ priv fn staged(g: grafel.graph.Graph) -> Vec<Staged> fails { grafel.wire.Corrupt
     out
 }
 
+priv const STAGES_SCOPE: str = "stages compares infrastructure stages only; business flows and schedules are not counted. Use search for code chains or read repository docs for process counts."
+
 /// `grafel stages`: the apps with their stages; with `into` and `not_in`, the resources surely in the one and surely not
 /// in the other, then those that cannot be decided; with `differ`, those in both that are not the same.
 pub fn stages(g: grafel.graph.Graph, into: str, not_in: str, kind: str, differ: bool) -> Text {
@@ -104,9 +106,20 @@ priv fn stages_checked(g: grafel.graph.Graph, into: str, not_in: str, kind: str,
         }
         apps.insert(r.app.clone(), all)
     }
+    if apps.len() == 0 {
+        return Text { text: "no infrastructure app in this graph\n${STAGES_SCOPE}", bad: false }
+    }
+    if kind != "" {
+        let found_kind = false
+        for r in list {
+            if r.kind == kind { found_kind = true; break }
+        }
+        if !found_kind {
+            return Text { text: "no staged infrastructure resource of kind $kind\n${STAGES_SCOPE}", bad: true, soft: true }
+        }
+    }
     let lines: Vec<str> = []
     if into == "" {
-        if apps.len() == 0 { lines.push("no infrastructure app in this graph") }
         for app in apps.keys_view() {
             let all = apps.get_cloned(app) ?? "-"
             let text = if all == "-" { "no stages" } else { shown(all, tags.get_cloned(app) ?? "") }

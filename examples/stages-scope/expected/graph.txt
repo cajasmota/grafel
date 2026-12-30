@@ -1,0 +1,16 @@
+Deploy -EXTENDS-> outside ext:Stage  :5
+app.ts -CREATES-> Deploy  :12
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+app.ts -IMPORTS-> outside ext:constructs  :1
+fact Orders app = app.ts
+fact Orders app_stages = Dev,Prod
+fact Orders path = Service/Orders
+fact Orders qname = cdk:app.ts:~app.ts#Deploy:Service/Orders
+field app.ts.app: -  :0
+file app.ts  -:0
+function Deploy.constructor  app.ts:6
+function flowStep  app.ts:18
+function processOrder  app.ts:14
+topic Orders  app.ts:8
+type Deploy  app.ts:5
