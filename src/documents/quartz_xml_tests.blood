@@ -1,0 +1,79 @@
+/// Parser tests for literal Quartz XML job definitions.
+namespace grafel.extract.java
+
+test "literal Quartz XML job gives its class, cron and properties" {
+    let xml = "<?xml version=\"1.0\"?>\n<job-scheduling-data version=\"2.0\">\n  <schedule>\n    <job>\n      <name>cleanup</name>\n      <job-class>com.example.jobs.CleanupJob</job-class>\n      <job-data-map>\n        <entry><key>owner</key><value>ops</value></entry>\n      </job-data-map>\n    </job>\n    <trigger>\n      <cron>\n        <name>cleanup-cron</name>\n        <job-name>cleanup</job-name>\n        <cron-expression>0 0 3 * * *</cron-expression>\n      </cron>\n    </trigger>\n  </schedule>\n</job-scheduling-data>\n"
+    let jobs: Vec<QuartzXmlJob> = parse_quartz_xml(std.bytes.of_str(xml))
+    assert jobs.len() == 1
+    assert jobs[0].job_class == "com.example.jobs.CleanupJob"
+    assert jobs[0].cron == "0 0 3 * * *"
+    assert jobs[0].interval == ""
+    assert jobs[0].properties.len() == 1
+    assert jobs[0].properties[0].0 == "owner"
+    assert jobs[0].properties[0].1 == "ops"
+
+    let lit_xml = "<quartz><job><name>inner</name><job-class>com.example.Outer$$Inner</job-class><job-data-map><entry><key>email</key><value>ops@localhost</value></entry><entry><key>percent</key><value>50%</value></entry><entry><key>price</key><value>$$5</value></entry></job-data-map></job><trigger><cron><job-name>inner</job-name><cron-expression>0 0 3 * * *</cron-expression></cron></trigger></quartz>"
+    let lit: Vec<QuartzXmlJob> = parse_quartz_xml(std.bytes.of_str(lit_xml))
+    assert lit.len() == 1
+    assert lit[0].job_class == "com.example.Outer$$Inner"
+    assert lit[0].properties.len() == 3
+    assert lit[0].properties[0].0 == "email" && lit[0].properties[0].1 == "ops@localhost"
+    assert lit[0].properties[1].0 == "percent" && lit[0].properties[1].1 == "50%"
+    assert lit[0].properties[2].0 == "price" && lit[0].properties[2].1 == "$$5"
+}
+
+test "literal interval property and simple repeat interval give written intervals" {
+    let prop_xml = "<quartz>\n  <job>\n    <job-class>com.example.jobs.PollJob</job-class>\n    <job-data-map>\n      <entry><key>interval</key><value>60000</value></entry>\n      <entry><key>note</key><value>nightly</value></entry>\n    </job-data-map>\n  </job>\n</quartz>\n"
+    let a: Vec<QuartzXmlJob> = parse_quartz_xml(std.bytes.of_str(prop_xml))
+    assert a.len() == 1
+    assert a[0].job_class == "com.example.jobs.PollJob"
+    assert a[0].interval == "60000"
+    assert a[0].cron == ""
+    assert a[0].properties.len() == 2
+    assert a[0].properties[0].0 == "interval" && a[0].properties[0].1 == "60000"
+    assert a[0].properties[1].0 == "note" && a[0].properties[1].1 == "nightly"
+
+    let simple_xml = "<job-scheduling-data><schedule><job><name>poll</name><job-class>com.example.jobs.PollJob</job-class></job><trigger><simple><job-name>poll</job-name><repeat-interval>30000</repeat-interval></simple></trigger></schedule></job-scheduling-data>"
+    let b: Vec<QuartzXmlJob> = parse_quartz_xml(std.bytes.of_str(simple_xml))
+    assert b.len() == 1
+    assert b[0].job_class == "com.example.jobs.PollJob"
+    assert b[0].interval == "30000"
+    assert b[0].cron == ""
+}
+
+test "placeholder cron, class and property make no guessed job fact" {
+    let cron_placeholder = "<quartz><job><name>x</name><job-class>com.example.jobs.CleanupJob</job-class></job><trigger><cron><job-name>x</job-name><cron-expression>$${job.when}</cron-expression></cron></trigger></quartz>"
+    assert parse_quartz_xml(std.bytes.of_str(cron_placeholder)).len() == 0
+
+    let class_placeholder = "<quartz><job><name>x</name><job-class>$${job.class}</job-class></job><trigger><cron><job-name>x</job-name><cron-expression>0 0 3 * * *</cron-expression></cron></trigger></quartz>"
+    assert parse_quartz_xml(std.bytes.of_str(class_placeholder)).len() == 0
+
+    let property_placeholder = "<quartz><job><name>x</name><job-class>com.example.jobs.CleanupJob</job-class><job-data-map><entry><key>interval</key><value>$${job.every}</value></entry></job-data-map></job><trigger><cron><job-name>x</job-name><cron-expression>0 0 3 * * *</cron-expression></cron></trigger></quartz>"
+    let jobs: Vec<QuartzXmlJob> = parse_quartz_xml(std.bytes.of_str(property_placeholder))
+    assert jobs.len() == 1
+    assert jobs[0].cron == "0 0 3 * * *"
+    assert jobs[0].interval == "" && jobs[0].properties.len() == 0
+
+    let hash_placeholder = "<quartz><job><name>x</name><job-class>com.example.jobs.CleanupJob</job-class></job><trigger><cron><job-name>x</job-name><cron-expression>#{job.when}</cron-expression></cron></trigger></quartz>"
+    assert parse_quartz_xml(std.bytes.of_str(hash_placeholder)).len() == 0
+
+    let dollar_placeholder = "<quartz><job><name>x</name><job-class>com.example.jobs.CleanupJob</job-class></job><trigger><cron><job-name>x</job-name><cron-expression>$$when</cron-expression></cron></trigger></quartz>"
+    assert parse_quartz_xml(std.bytes.of_str(dollar_placeholder)).len() == 0
+
+    let unowned = "<quartz><job><name>cleanup</name><job-class>com.example.jobs.CleanupJob</job-class></job><trigger><cron><cron-expression>0 0 3 * * *</cron-expression></cron></trigger></quartz>"
+    assert parse_quartz_xml(std.bytes.of_str(unowned)).len() == 0
+}
+
+test "comments and lookalike elements outside the job definition give no extra facts" {
+    let quartz = "<quartz>\n  <!-- <job><job-class>com.fake.CommentJob</job-class></job> -->\n  <metadata>\n    <job><job-class>com.fake.MetadataJob</job-class></job>\n  </metadata>\n  <job>\n    <name>real</name>\n    <!-- <job-class>com.fake.InnerJob</job-class> -->\n    <description><job-class>com.fake.DescriptionJob</job-class></description>\n    <job-class>com.example.jobs.RealJob</job-class>\n  </job>\n  <trigger>\n    <cron>\n      <job-name>real</job-name>\n      <cron-expression>0 0 3 * * *</cron-expression>\n    </cron>\n  </trigger>\n</quartz>\n"
+    let jobs: Vec<QuartzXmlJob> = parse_quartz_xml(std.bytes.of_str(quartz))
+    assert jobs.len() == 1
+    assert jobs[0].job_class == "com.example.jobs.RealJob"
+    assert jobs[0].cron == "0 0 3 * * *"
+
+    let other = "<workflow><job><job-class>com.fake.WorkflowJob</job-class></job><trigger><cron><cron-expression>0 0 3 * * *</cron-expression></cron></trigger></workflow>"
+    assert parse_quartz_xml(std.bytes.of_str(other)).len() == 0
+
+    let schedule = "<schedule><job><name>x</name><job-class>com.example.jobs.GenericJob</job-class></job><trigger><cron><job-name>x</job-name><cron-expression>0 0 3 * * *</cron-expression></cron></trigger></schedule>"
+    assert parse_quartz_xml(std.bytes.of_str(schedule)).len() == 0
+}

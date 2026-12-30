@@ -1,0 +1,236 @@
+/// Literal Quartz XML job definitions, kept as raw values for later linking.
+namespace grafel.extract.java
+
+pub struct QuartzXmlJob {
+    job_class: str,
+    cron: str,
+    interval: str,
+    properties: Vec<(str, str)>,
+}
+
+priv struct QxJob {
+    name: str,
+    group: str,
+    job_class: str,
+    prop_cron: str,
+    prop_interval: str,
+    properties: Vec<(str, str)>,
+}
+
+priv struct QxTrigger {
+    job_name: str,
+    job_group: str,
+    cron: str,
+    interval: str,
+}
+
+priv struct QxXml {
+    jobs: Vec<u32>,
+    triggers: Vec<u32>,
+}
+
+/// Parse raw bytes as Quartz XML; malformed or non-Quartz XML gives no jobs.
+pub fn parse_quartz_xml(bytes: [u8]) -> Vec<QuartzXmlJob> {
+    let tree: Option<grafel.documents.Tree> = try {
+        .Some(grafel.documents.read_xml(bytes)?)
+    } catch {
+        grafel.documents.Bad { .. } => .None,
+    }
+    let t = match tree {
+        .Some(v) => v,
+        .None => return [],
+    }
+    let tops = grafel.documents.children(t, 0)
+    if tops.len() != 1 { return [] }
+    let root = tops[0]
+    if grafel.documents.kind_at(t, root) != grafel.documents.MAP { return [] }
+    let root_key = grafel.documents.child_key(t, root)
+    if root_key != "job-scheduling-data" && root_key != "quartz" {
+        return []
+    }
+    let found = QxXml { jobs: [], triggers: [] }
+    qx_scan(t, root, mut found)
+    let defs = qx_jobs(t, found.jobs.view_of())
+    let triggers = qx_triggers(t, found.triggers.view_of())
+    let owners = qx_owners(defs.view_of(), triggers.view_of())
+    qx_facts(move defs, triggers, owners)
+}
+
+priv fn qx_scan(t: grafel.documents.Tree, parent: u32, mut out: QxXml) {
+    for c in grafel.documents.children(t, parent) {
+        if grafel.documents.kind_at(t, c) != grafel.documents.MAP { continue }
+        let key = grafel.documents.child_key(t, c)
+        if key == "job" {
+            out.jobs.push(c)
+        } else if key == "trigger" {
+            out.triggers.push(c)
+        } else if key == "schedule" {
+            qx_scan(t, c, mut out)
+        }
+    }
+}
+
+priv fn qx_jobs(t: grafel.documents.Tree, nodes: [u32]) -> Vec<QxJob> {
+    let out: Vec<QxJob> = []
+    for node in nodes {
+        if qx_job(t, node) is .Some(job) { out.push(job) }
+    }
+    out
+}
+
+priv fn qx_job(t: grafel.documents.Tree, node: u32) -> Option<QxJob> {
+    let cls = qx_text(t, node, "job-class")
+    if !qx_literal_class(cls) { return .None }
+    let props: Vec<(str, str)> = []
+    let prop_cron = ""
+    let prop_interval = ""
+    let data = grafel.documents.get(t, node, "job-data-map")
+    if data != grafel.documents.NONE && grafel.documents.kind_at(t, data) == grafel.documents.MAP {
+        for c in grafel.documents.children(t, data) {
+            if grafel.documents.kind_at(t, c) != grafel.documents.MAP { continue }
+            if grafel.documents.child_key(t, c) != "entry" { continue }
+            let key = qx_text(t, c, "key")
+            let value = qx_text(t, c, "value")
+            if key == "" || qx_dynamic(key) || qx_dynamic(value) { continue }
+            props.push((key.clone(), value.clone()))
+            if key == "cron" && prop_cron == "" { prop_cron = value.clone() }
+            if key == "interval" && prop_interval == "" { prop_interval = value.clone() }
+        }
+    }
+    .Some(QxJob {
+        name: qx_text(t, node, "name"),
+        group: qx_text(t, node, "group"),
+        job_class: cls,
+        prop_cron,
+        prop_interval,
+        properties: props,
+    })
+}
+
+priv fn qx_triggers(t: grafel.documents.Tree, nodes: [u32]) -> Vec<QxTrigger> {
+    let out: Vec<QxTrigger> = []
+    for node in nodes {
+        for c in grafel.documents.children(t, node) {
+            if grafel.documents.kind_at(t, c) != grafel.documents.MAP { continue }
+            let kind = grafel.documents.child_key(t, c)
+            if kind != "cron" && kind != "simple" { continue }
+            let name = qx_text(t, c, "job-name")
+            if name == "" { name = qx_text(t, node, "job-name") }
+            let group = qx_text(t, c, "job-group")
+            if group == "" { group = qx_text(t, node, "job-group") }
+            if kind == "cron" {
+                let expr = qx_text(t, c, "cron-expression")
+                if qx_literal_cron(expr) {
+                    out.push(QxTrigger { job_name: name, job_group: group, cron: expr, interval: "" })
+                }
+            } else {
+                let every = qx_text(t, c, "repeat-interval")
+                if every == "" { every = qx_text(t, c, "interval") }
+                if qx_literal_interval(every) {
+                    out.push(QxTrigger { job_name: name, job_group: group, cron: "", interval: every })
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn qx_owners(jobs: [QxJob], triggers: [QxTrigger]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for tr in triggers { out.push(qx_owner(jobs, tr)) }
+    out
+}
+
+priv fn qx_owner(jobs: [QxJob], tr: QxTrigger) -> u32 {
+    if tr.job_name == "" { return grafel.documents.NONE }
+    let found: u32 = grafel.documents.NONE
+    let count: u64 = 0
+    for i in 0..jobs.len() {
+        if jobs[i].name == tr.job_name && (tr.job_group == "" || tr.job_group == jobs[i].group) {
+            found = i.to_u32()
+            count += 1
+        }
+    }
+    if count == 1 { found } else { grafel.documents.NONE }
+}
+
+priv fn qx_facts(move jobs: Vec<QxJob>, triggers: [QxTrigger], owners: [u32]) -> Vec<QuartzXmlJob> {
+    let out: Vec<QuartzXmlJob> = []
+    let index: u32 = 0
+    for job in move jobs {
+        let chosen_cron = job.prop_cron
+        let chosen_interval = job.prop_interval
+        if chosen_cron == "" || chosen_interval == "" {
+            for i in 0..triggers.len() {
+                if owners[i] != index { continue }
+                if chosen_cron == "" && triggers[i].cron != "" { chosen_cron = triggers[i].cron.clone() }
+                if chosen_interval == "" && triggers[i].interval != "" { chosen_interval = triggers[i].interval.clone() }
+            }
+        }
+        if chosen_cron != "" || chosen_interval != "" {
+            out.push(QuartzXmlJob {
+                job_class: job.job_class,
+                cron: chosen_cron,
+                interval: chosen_interval,
+                properties: job.properties,
+            })
+        }
+        index += 1
+    }
+    out
+}
+
+priv fn qx_text(t: grafel.documents.Tree, node: u32, key: str) -> str {
+    let child = grafel.documents.get(t, node, key)
+    if child == grafel.documents.NONE { return "" }
+    let text = grafel.documents.get(t, child, "#text")
+    if text == grafel.documents.NONE { return "" }
+    std.text.trim(grafel.documents.text(t, text))
+}
+
+priv fn qx_dynamic(s: str) -> bool {
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '{' || c == '}' { return true }
+        if c == '$' && i + 1 < s.len() {
+            let n = s.byte(i + 1)
+            let free = i == 0 || !qx_ident_part(s.byte(i - 1))
+            if n == '{' || n == '(' || (free && qx_ident_start(n)) { return true }
+        }
+    }
+    false
+}
+
+priv fn qx_literal_cron(s: str) -> bool {
+    s != "" && !qx_dynamic(s)
+}
+
+priv fn qx_literal_interval(s: str) -> bool {
+    s != "" && !qx_dynamic(s)
+}
+
+priv fn qx_literal_class(s: str) -> bool {
+    if s == "" || qx_dynamic(s) { return false }
+    let start = true
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '.' {
+            if start { return false }
+            start = true
+        } else if start {
+            if !qx_ident_start(c) { return false }
+            start = false
+        } else if !qx_ident_part(c) {
+            return false
+        }
+    }
+    !start
+}
+
+priv fn qx_ident_start(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'
+}
+
+priv fn qx_ident_part(c: u8) -> bool {
+    qx_ident_start(c) || (c >= '0' && c <= '9')
+}
