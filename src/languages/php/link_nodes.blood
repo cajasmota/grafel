@@ -722,6 +722,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
             }
         }
         grafel.resolve.php.emit_optional_refs(mut f, root.clone(), paths[fi].clone(), rows.view_of(), fns.view_of(), fid)?
+        grafel.resolve.php.emit_features(mut f, root.clone(), paths[fi].clone(), fns.view_of(), fid)?
         apply_class_notes(mut f, class_rules, types.view_of(), fns.view_of(), rows.view_of(), fid, mut seen_shared, mut st.rules)?
         apply_field_notes(mut f, field_rules, types.view_of(), fns.view_of(), rows.view_of(), spans.view_of(), imports, mut st.rules)?
         for i in 0..rows.len() {

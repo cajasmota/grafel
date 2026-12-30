@@ -314,6 +314,10 @@ fact shop_optional_other calls left out = 1
 fact shop_optional_other module-optional = other_module
 fact shop_optional_unknown calls left out = 1
 fact shop_optional_unknown module-optional = unknown_module
+fact shop_short_user_default_permissions permission-role = sell short items: editor;ship short items: admin
+fact shop_short_user_default_roles permission-role = count packed items: packer;scan packed items: packer;ship short items: shipper;view shop orders: packer
+fact shop_user_default_permissions permission-role = manage shop orders: admin;manage shop orders: editor
+fact shop_user_default_roles permission-role = view shop orders: admin;view shop orders: editor
 field Article.author: -  :16
 field Article.body: -  :18
 field Article.title: -  :11
@@ -372,10 +376,13 @@ file TraitStaticProp.php  -:0  [Drupal\shop\TraitStatic]
 file commented.module  -:0
 file eighth.module  -:0
 file empty.module  -:0
+file extra.features.inc  -:0
+file features_lookalike.inc  -:0
 file ghostinfo.inc  -:0
 file gnu.module  -:0
 file helpers.inc  -:0
 file plain.module  -:0
+file shop.features.inc  -:0
 file shop.module  -:0
 file shop.php  -:0
 function AltRepo.save  sites/all/modules/custom/shop/CoalescePropCalls.php:9
@@ -519,6 +526,7 @@ function create_inherited_ctors  sites/all/modules/custom/shop/InheritedCtor.php
 function eighth_lookalike  sites/all/modules/custom/eighth/eighth.module:2
 function empty_debug  sites/all/modules/custom/empty/empty.module:2
 function externalProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:93
+function extra_features_config  sites/all/modules/custom/shop/extra.features.inc:3
 function format_text  sites/all/modules/custom/shop/src/Helper/Functions.php:4
 function ghostinfo_optional  sites/all/modules/custom/ghostinfo/includes/ghostinfo.inc:2
 function gnu_lookalike  sites/all/modules/custom/gnu/gnu.module:2
@@ -533,6 +541,7 @@ function shop_entity_insert  sites/all/modules/custom/shop/shop.module:3
 function shop_form_alter  sites/all/modules/custom/shop/shop.module:2  [;;]
 function shop_form_alter_extra  sites/all/modules/custom/shop/shop.module:4
 function shop_help  sites/all/modules/custom/shop/includes/helpers.inc:3
+function shop_lookalike_permission_roles  sites/all/modules/custom/shop/features_lookalike.inc:3
 function shop_menu  sites/all/modules/custom/shop/shop.module:9
 function shop_menu  sites/all/modules/custom/shop/shop.php:2
 function shop_menu_lookalike  sites/all/modules/custom/shop/shop.module:49
@@ -543,6 +552,10 @@ function shop_optional_other  sites/all/modules/custom/shop/shop.module:53
 function shop_optional_unknown  sites/all/modules/custom/shop/shop.module:56
 function shop_order_edit  sites/all/modules/custom/shop/shop.module:43
 function shop_orders_page  sites/all/modules/custom/shop/shop.module:42
+function shop_short_user_default_permissions  sites/all/modules/custom/shop/shop.features.inc:83
+function shop_short_user_default_roles  sites/all/modules/custom/shop/shop.features.inc:106
+function shop_user_default_permissions  sites/all/modules/custom/shop/shop.features.inc:10
+function shop_user_default_roles  sites/all/modules/custom/shop/shop.features.inc:47
 function shop_user_edit  sites/all/modules/custom/shop/shop.module:46
 function wrong_help  sites/all/modules/custom/shop/includes/helpers.inc:4
 make_alt -CREATES-> AltRepo  :85
