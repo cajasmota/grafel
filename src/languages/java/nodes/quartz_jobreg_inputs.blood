@@ -23,12 +23,45 @@ priv fn quartz_jobreg_names(run: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
+/// Literal job registry entries of the jobreg XML files named by files.run, with their run paths.
+pub struct QuartzJobregXmlFact {
+    pub path: str
+    pub name: str
+    pub job_class: str
+    pub line: u32
+}
+
+/// Literal job registry entries of the run's jobreg XML files, without graph job or schedule nodes.
+pub fn load_quartz_jobreg_xml(dir: str) -> Vec<QuartzJobregXmlFact> needs { std.sys.Fs } {
+    let (root, run) = quartz_paths(dir)
+    let names = quartz_jobreg_names(run)
+    let out: Vec<QuartzJobregXmlFact> = []
+    for rel in names {
+        let low = grafel.syntax.ascii_lower(rel.clone())
+        if !low.ends_with(".xml") { continue }
+        let full = if root == "" { rel.clone() } else { "$root/$rel" }
+        let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
+        let jobs = grafel.extract.java.parse_quartz_jobreg_xml(raw.view_of())
+        for job in move jobs {
+            out.push(QuartzJobregXmlFact {
+                path: rel.clone(),
+                name: job.name,
+                job_class: job.job_class,
+                line: job.line,
+            })
+        }
+    }
+    out
+}
+
 /// Literal jobs of the jobreg and properties files named by files.run, with their run paths.
 pub fn load_quartz_jobreg(dir: str) -> Vec<QuartzXmlFact> needs { std.sys.Fs } {
     let (root, run) = quartz_paths(dir)
     let names = quartz_jobreg_names(run)
     let out: Vec<QuartzXmlFact> = []
     for rel in names {
+        let low = grafel.syntax.ascii_lower(rel.clone())
+        if low.ends_with(".xml") { continue }
         let full = if root == "" { rel.clone() } else { "$root/$rel" }
         let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
         let jobs = grafel.extract.java.parse_quartz_jobreg(raw.view_of())

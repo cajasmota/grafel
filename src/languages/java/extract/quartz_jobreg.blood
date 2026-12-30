@@ -200,3 +200,77 @@ pub fn parse_quartz_jobreg(bytes: [u8]) -> Vec<QuartzJobregJob> {
     }
     out
 }
+
+pub struct QuartzJobregXmlJob {
+    name: str,
+    job_class: str,
+    line: u32,
+}
+
+priv fn aq_field(t: grafel.documents.Tree, node: u32, key: str) -> str {
+    let attr = grafel.documents.get(t, node, "@$key")
+    if attr != grafel.documents.NONE { return std.text.trim(grafel.documents.text(t, attr)) }
+    let child = grafel.documents.get(t, node, key.clone())
+    if child == grafel.documents.NONE { return "" }
+    let text = grafel.documents.get(t, child, "#text")
+    if text == grafel.documents.NONE { return "" }
+    std.text.trim(grafel.documents.text(t, text))
+}
+
+priv fn aq_named(t: grafel.documents.Tree, node: u32, key: str, alt: str) -> str {
+    let value = aq_field(t, node, key)
+    if value != "" { return value }
+    aq_field(t, node, alt)
+}
+
+/// Literal job registry entries under namespaces/namespace/jobs/job; placeholders, comments and lookalikes give none.
+pub fn parse_quartz_jobreg_xml(bytes: [u8]) -> Vec<QuartzJobregXmlJob> {
+    if grafel.documents.root_name(bytes) != "namespaces" && grafel.documents.root_name(bytes) != "jobreg" { return [] }
+    let tree: Option<grafel.documents.Tree> = try {
+        .Some(grafel.documents.read_xml(bytes)?)
+    } catch {
+        grafel.documents.Bad { .. } => .None,
+    }
+    let t = match tree {
+        .Some(v) => v,
+        .None => return [],
+    }
+    let tops = grafel.documents.children(t, 0)
+    if tops.len() != 1 { return [] }
+    let root = tops[0]
+    if grafel.documents.kind_at(t, root) != grafel.documents.MAP { return [] }
+    let root_key = grafel.documents.child_key(t, root)
+    if root_key == "jobreg" {
+        let found: Option<u32> = .None
+        for c in grafel.documents.children(t, root) {
+            if grafel.documents.kind_at(t, c) != grafel.documents.MAP { continue }
+            if grafel.documents.child_key(t, c) != "namespaces" { continue }
+            if found is .Some(_) { return [] }
+            found = .Some(c)
+        }
+        let .Some(spaces) = found else { return [] }
+        root = spaces
+    } else if root_key != "namespaces" {
+        return []
+    }
+    let out: Vec<QuartzJobregXmlJob> = []
+    for ns in grafel.documents.children(t, root) {
+        if grafel.documents.kind_at(t, ns) != grafel.documents.MAP || grafel.documents.child_key(t, ns) != "namespace" { continue }
+        for jobs in grafel.documents.children(t, ns) {
+            if grafel.documents.kind_at(t, jobs) != grafel.documents.MAP || grafel.documents.child_key(t, jobs) != "jobs" { continue }
+            for job in grafel.documents.children(t, jobs) {
+                if grafel.documents.kind_at(t, job) != grafel.documents.MAP || grafel.documents.child_key(t, job) != "job" { continue }
+                let name = aq_named(t, job, "name", "job-name")
+                let cls = aq_named(t, job, "class", "job-class")
+                if name == "" || qx_dynamic(name.clone()) { continue }
+                if !qx_literal_class(cls.clone()) { continue }
+                out.push(QuartzJobregXmlJob {
+                    name,
+                    job_class: cls,
+                    line: grafel.documents.line_at(t, job),
+                })
+            }
+        }
+    }
+    out
+}
