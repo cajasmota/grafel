@@ -338,6 +338,13 @@ priv fn lean_apply_call(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
     let query_args: Vec<u32> = if rule_ok { query_text_arg_positions(rules, name.clone(), libs.view_of()) } else { [] }
     let reads = sql_read_call(c.hit is .Some(_), name.clone(), libs.view_of())
     lean_sql_literals(r, mut w, x, p, query_args.view_of(), reads, from, mut o)?
+    if meta.ctx.base_daos.len() > 0 {
+        let dao_kind = dao_call_kind(name.clone())
+        if dao_kind != 0 {
+            let table = call_dao_table(r, mut w, x, p, c, meta.ctx)?
+            if table != "" { sql_table_link(mut o, from, table_name_of(meta.ctx, table), dao_kind, x.l) }
+        }
+    }
     if !rule_ok && !first_ref { return 0 }
     let params = callback_params(r, mut w, c, name.clone())
     if !rule_ok && params.len() == 0 { return 0 }

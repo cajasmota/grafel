@@ -24,6 +24,35 @@ ActivityRepository.remove -WRITES-> activities  :30
 ActivityRepository.replaced -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :40
 ActivityRepository.replaced -CALLS-> outside ext:java.lang.String.replace  :39
 ActivityRepository.replaced -READS-> activities  :40
+DynamicDao -EXTENDS-> BaseDao  :37
+RowDaoService.change -CALLS-> BaseDao.update  :22
+RowDaoService.change -WRITES-> shop_orders  :22
+RowDaoService.label -CALLS-> TableLabel.getTableName  :58
+RowDaoService.load -CALLS-> BaseDao.findById  :14
+RowDaoService.load -READS-> shop_orders  :14
+RowDaoService.loadItem -CALLS-> BaseDao.findById  :38
+RowDaoService.loadItem -READS-> shop_items  :38
+RowDaoService.loadSimple -CALLS-> SimpleDao.findById  :50
+RowDaoService.loadSimple -READS-> shop_orders  :50
+RowDaoService.remove -CALLS-> BaseDao.delete  :26
+RowDaoService.remove -WRITES-> shop_orders  :26
+RowDaoService.retrieve -CALLS-> BaseDao.retrieve  :18
+RowDaoService.retrieve -READS-> shop_orders  :18
+RowDaoService.save -CALLS-> BaseDao.insert  :10
+RowDaoService.save -WRITES-> shop_orders  :10
+RowDaoService.saveDynamic -CALLS-> BaseDao.insert  :42
+RowDaoService.saveItem -CALLS-> BaseDao.insert  :34
+RowDaoService.saveItem -WRITES-> shop_items  :34
+RowDaoService.saveSimple -CALLS-> SimpleDao.insert  :46
+RowDaoService.saveSimple -WRITES-> shop_orders  :46
+RowDaoService.saveSpecial -CALLS-> BaseDao.insert  :30
+RowDaoService.saveSpecial -WRITES-> shop_orders  :30
+RowDaoService.saveSpecialRow -CALLS-> BaseDao.insert  :54
+RowDaoService.saveSpecialRow -WRITES-> shop_orders  :54
+ShopItemDao -EXTENDS-> BaseDao  :34
+ShopOrderDao -EXTENDS-> BaseDao  :28
+SpecialOrderDao -EXTENDS-> ShopOrderDao  :31
+SpecialRow -EXTENDS-> ShopOrderRow  :9
 SqlField -CALLS-> SqlFragments.active  :6
 SqlField -CALLS-> SqlFragments.cycleA  :10
 SqlField -CALLS-> SqlFragments.d1  :15
@@ -66,6 +95,15 @@ SqlFragments.d6 -CALLS-> SqlFragments.d7  :55
 SqlFragments.d7 -CALLS-> SqlFragments.d8  :59
 fact ActivityRepository.remove calls left out = 1
 field ActivityRepository.em: EntityManager  :4
+field DynamicRow.table: String  :19
+field RowDaoService.dynamicDao: DynamicDao  :1
+field RowDaoService.itemDao: BaseDao<ShopItemRow>  :1
+field RowDaoService.orderDao: ShopOrderDao  :1
+field RowDaoService.simpleDao: SimpleDao  :1
+field RowDaoService.specialDao: SpecialOrderDao  :1
+field RowDaoService.specialRowDao: BaseDao<SpecialRow>  :1
+field ShopOrderRow.TABLE_NAME: String  :1
+field SpecialRow.TABLE: String  :9
 field SqlField.CYC_A: String  :5
 field SqlField.CYC_B: String  :5
 field SqlField.CYC_OUTER: String  :5
@@ -79,6 +117,9 @@ field SqlField.MESSAGE: String  :5
 field SqlField.em: EntityManager  :5
 field SqlFragments.WHERE_ACTIVE: String  :1
 file ActivityRepository.java  -:0
+file BaseDao.java  -:0
+file RowDaoService.java  -:0
+file ShopOrderRow.java  -:0
 file Sql.java  -:0
 file SqlField.java  -:0
 file SqlFragments.java  -:0
@@ -92,6 +133,29 @@ function ActivityRepository.loopB  ActivityRepository.java:51
 function ActivityRepository.looped  ActivityRepository.java:43
 function ActivityRepository.remove  ActivityRepository.java:26
 function ActivityRepository.replaced  ActivityRepository.java:37  [String]
+function BaseDao.delete  BaseDao.java:15  [T]
+function BaseDao.findById  BaseDao.java:5  [long]
+function BaseDao.insert  BaseDao.java:2  [T]
+function BaseDao.retrieve  BaseDao.java:9  [T]
+function BaseDao.update  BaseDao.java:12  [T]
+function DynamicRow.getTableName  ShopOrderRow.java:22
+function RowDaoService.change  RowDaoService.java:21  [ShopOrderRow]
+function RowDaoService.label  RowDaoService.java:57  [TableLabel]
+function RowDaoService.load  RowDaoService.java:13  [long]
+function RowDaoService.loadItem  RowDaoService.java:37  [long]
+function RowDaoService.loadSimple  RowDaoService.java:49  [long]
+function RowDaoService.remove  RowDaoService.java:25  [ShopOrderRow]
+function RowDaoService.retrieve  RowDaoService.java:17  [ShopOrderRow]
+function RowDaoService.save  RowDaoService.java:9  [ShopOrderRow]
+function RowDaoService.saveDynamic  RowDaoService.java:41  [DynamicRow]
+function RowDaoService.saveItem  RowDaoService.java:33  [ShopItemRow]
+function RowDaoService.saveSimple  RowDaoService.java:45  [ShopOrderRow]
+function RowDaoService.saveSpecial  RowDaoService.java:29  [ShopOrderRow]
+function RowDaoService.saveSpecialRow  RowDaoService.java:53  [SpecialRow]
+function ShopItemRow.getTableName  ShopOrderRow.java:14
+function ShopOrderRow.getTableName  ShopOrderRow.java:4
+function SimpleDao.findById  BaseDao.java:23  [long]
+function SimpleDao.insert  BaseDao.java:20  [ShopOrderRow]
 function Sql.all  Sql.java:2  [boolean]
 function Sql.longText  Sql.java:8
 function SqlField.load  SqlField.java:18
@@ -120,6 +184,7 @@ function SqlFragments.joinItems  SqlFragments.java:12
 function SqlFragments.nonSql  SqlFragments.java:30
 function SqlFragments.unknown  SqlFragments.java:20
 function SqlFragments.whereKnown  SqlFragments.java:16
+function TableLabel.getTableName  ShopOrderRow.java:28
 table activities  -:11  [jpa-native-query-reads]
 table asset_meta  -:34  [jpa-native-query-reads]
 table assets  -:34  [jpa-native-query-reads]
@@ -132,7 +197,21 @@ table employee_info  -:11  [jpa-native-query-reads]
 table items  -:23  [jpa-native-query-reads]
 table kept_table  -:56  [jpa-native-query-reads]
 table orders  -:19  [jpa-native-query-reads]
+table shop_items  -:34  [java-sql-writes]
+table shop_orders  -:10  [java-sql-writes]
 type ActivityRepository  ActivityRepository.java:4
+type BaseDao  BaseDao.java:1
+type DynamicDao  BaseDao.java:37
+type DynamicRow  ShopOrderRow.java:19
+type RowDaoService  RowDaoService.java:1
+type ShopItemDao  BaseDao.java:34
+type ShopItemRow  ShopOrderRow.java:13
+type ShopOrderDao  BaseDao.java:28
+type ShopOrderRow  ShopOrderRow.java:1
+type SimpleDao  BaseDao.java:19
+type SpecialOrderDao  BaseDao.java:31
+type SpecialRow  ShopOrderRow.java:9
 type Sql  Sql.java:1
 type SqlField  SqlField.java:5
 type SqlFragments  SqlFragments.java:1
+type TableLabel  ShopOrderRow.java:27
