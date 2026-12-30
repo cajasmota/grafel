@@ -51,6 +51,7 @@ fn consts(r: R, mut w: W, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Ve
         let out: Vec<str> = [name]
         return .Some(out)
     }
+    if tag == 'v' && grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(_) { return .None }
     let found: Option<FieldAt> = .None
     if tag == 'f' {
         let o = p.at(0)
@@ -59,7 +60,10 @@ fn consts(r: R, mut w: W, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Ve
     } else {
         found = constant_field(r, mut w, name, pos)
     }
-    if found is .Some(f) { return field_value(r, mut w, f, d)? }
+    if found is .Some(f) {
+        if !f_row(r, f.t.to_u64(), f.f).is_final { return .None }
+        return field_value(r, mut w, f, d)?
+    }
     .None
 }
 

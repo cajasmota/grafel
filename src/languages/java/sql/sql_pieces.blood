@@ -28,7 +28,7 @@ priv fn cat(a: str, b: str) -> str {
     "$a$head"
 }
 
-fn sql_arg_positions(rules: [grafel.rules.Rule], method: str, libs: [str]) -> Vec<u32> {
+priv fn query_arg_positions(rules: [grafel.rules.Rule], method: str, libs: [str], jpql: bool) -> Vec<u32> {
     let out: Vec<u32> = []
     for ri in 0..rules.len() {
         let ru = rules[ri]
@@ -46,7 +46,9 @@ fn sql_arg_positions(rules: [grafel.rules.Rule], method: str, libs: [str]) -> Ve
         }
         for vi in 0..ru.vars.len() {
             let v = ru.vars[vi]
-            if v.take != "sql_reads" && v.take != "sql_writes" { continue }
+            let ok = v.take == "sql_reads" || v.take == "sql_writes"
+                || (jpql && (v.take == "jpql_reads" || v.take == "jpql_writes"))
+            if !ok { continue }
             if v.has_arg {
                 let a = v.arg.to_u32()
                 if !out.contains(a) { out.push(a) }
@@ -54,6 +56,86 @@ fn sql_arg_positions(rules: [grafel.rules.Rule], method: str, libs: [str]) -> Ve
         }
     }
     out
+}
+
+fn sql_arg_positions(rules: [grafel.rules.Rule], method: str, libs: [str]) -> Vec<u32> {
+    query_arg_positions(rules, method, libs, false)
+}
+
+fn query_text_arg_positions(rules: [grafel.rules.Rule], method: str, libs: [str]) -> Vec<u32> {
+    query_arg_positions(rules, method, libs, true)
+}
+
+fn sql_has_word(s: str, target: str) -> bool {
+    let i: u64 = 0
+    let n = s.len()
+    while i < n {
+        let c = s.byte(i)
+        if c == '\'' || c == '"' || c == '`' {
+            i += 1
+            while i < n {
+                if s.byte(i) == c {
+                    if i + 1 < n && s.byte(i + 1) == c { i += 2; continue }
+                    i += 1
+                    break
+                }
+                i += 1
+            }
+            continue
+        }
+        if c == '-' && i + 1 < n && s.byte(i + 1) == '-' {
+            i += 2
+            while i < n && s.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        if c == '/' && i + 1 < n && s.byte(i + 1) == '*' {
+            i += 2
+            while i + 1 < n && !(s.byte(i) == '*' && s.byte(i + 1) == '/') { i += 1 }
+            if i + 1 < n { i += 2 } else { i = n }
+            continue
+        }
+        let word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'
+        if !word { i += 1; continue }
+        let start = i
+        while i < n {
+            let x = s.byte(i)
+            if !((x >= 'a' && x <= 'z') || (x >= 'A' && x <= 'Z') || (x >= '0' && x <= '9') || x == '_' || x == '$') { break }
+            i += 1
+        }
+        let got = grafel.syntax.ascii_lower(s[start..i].clone())
+        if got == target { return true }
+    }
+    false
+}
+
+priv fn sql_complete(text: str) -> bool {
+    let first = ""
+    let i: u64 = 0
+    let n = text.len()
+    while i < n {
+        let c = text.byte(i)
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' { i += 1; continue }
+        let start = i
+        while i < n {
+            let x = text.byte(i)
+            if x == ' ' || x == '\t' || x == '\r' || x == '\n' { break }
+            i += 1
+        }
+        first = grafel.syntax.ascii_lower(text[start..i].clone())
+        break
+    }
+    if first == "select" { return sql_has_word(text, "from") }
+    if first == "with" {
+        return sql_has_word(text, "select") || sql_has_word(text, "insert") || sql_has_word(text, "update")
+            || sql_has_word(text, "delete") || sql_has_word(text, "merge")
+    }
+    if first == "update" { return sql_has_word(text, "set") }
+    if first == "insert" {
+        return sql_has_word(text, "values") || sql_has_word(text, "select") || sql_has_word(text, "set")
+    }
+    if first == "delete" { return sql_has_word(text, "from") }
+    if first == "merge" { return sql_has_word(text, "into") || sql_has_word(text, "using") }
+    first == "truncate"
 }
 
 priv fn sql_note(r: R, t: u32, m: u32) -> Option<Vec<u8>> {
@@ -65,6 +147,16 @@ priv fn sql_note(r: R, t: u32, m: u32) -> Option<Vec<u8>> {
         if notes[i].name == "$$sql" && notes[i].s == x.s && notes[i].e == x.e { return .Some(notes[i].args.clone()) }
     }
     .None
+}
+
+/// The literal or constant-field text of an argument, without locals or helpers.
+fn sql_literal_texts(r: R, mut w: W, e: [u8], pos: u32) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let out: Vec<str> = []
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return out }
+    if consts(r, mut w, e, pos, false, 0)? is .Some(vs) {
+        for v in vs { if sql_complete(v.clone()) { out.push(v.clone()) } }
+    }
+    out
 }
 
 pub fn sql_arg_text(r: R, mut w: W, e: [u8], pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {

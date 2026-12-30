@@ -7,7 +7,7 @@ namespace grafel.resolve.jlean
 struct MRow { name: u32, ret: u32, par: u32, npar: u32, tp: u32, ntp: u32, s: u32, e: u32, l: u32, el: u32 }
 
 @derive(Copy)
-struct FRow { name: u32, typ: u32, init: u32 }
+struct FRow { name: u32, typ: u32, init: u32, is_final: bool }
 
 /// The members of type `t` are methods `m_from[t]` to `m_from[t + 1]` and fields `f_from[t]` to `f_from[t + 1]`.
 struct Members { methods: Vec<MRow>, fields: Vec<FRow>, lists: Vec<u32>, m_from: Vec<u32>, f_from: Vec<u32> }

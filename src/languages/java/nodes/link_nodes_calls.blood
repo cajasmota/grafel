@@ -265,6 +265,56 @@ priv fn apply_ref_rule(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     apply_call_rules(r, mut w, plan, rules, method, move libs, move args, "", from, pos, line, meta, mut o, mut counts)?
 }
 
+priv fn sql_table_link(mut o: grafel.linkout.LOut, from: u32, table: str, kind: u8, line: u32) {
+    let name = grafel.linkrules.table_plain(table)
+    if name == "" { return }
+    let rule = if kind == 15 { "java-sql-writes" } else { "java-sql-reads" }
+    let idx = o.ents.len().to_u32()
+    o.ents.push(grafel.linkout.LEnt { kind: 9, shared: true, name, rule: rule.clone(), line })
+    grafel.linkout.out_link(mut o, from, grafel.linkout.PENDING + idx, kind, 16, line)
+}
+
+priv fn sql_read_call(hit: bool, name: str, libs: [str]) -> bool {
+    if hit { return true }
+    let exec = name.starts_with("execute") || name == "prepareStatement" || name == "prepareCall"
+        || name == "addBatch" || name == "createQuery" || name == "createNativeQuery"
+        || name == "createNamedQuery" || name == "createSQLQuery"
+    if !exec { return false }
+    for i in 0..libs.len() {
+        let l = libs[i]
+        if l.starts_with("java.sql.") || l.starts_with("javax.sql.")
+            || l.starts_with("jakarta.persistence.") || l.starts_with("javax.persistence.")
+            || l.starts_with("org.hibernate.") { return true }
+    }
+    false
+}
+
+priv fn lean_sql_literals(r: R, mut w: W, x: grafel.wire.Row, p: grafel.wire.Parts, covered: [u32], reads: bool,
+    from: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
+    if p.len() <= 2 { return }
+    let texts: Vec<str> = []
+    for k in 2..p.len() {
+        let arg = (k - 2).to_u32()
+        let skip = false
+        for ci in 0..covered.len() {
+            if covered[ci] == arg { skip = true }
+        }
+        if skip { continue }
+        let a = p.at(k)
+        let strs = sql_literal_texts(r, mut w, x.b[a.from..a.to], x.s)?
+        for s in strs { texts.push(s.clone()) }
+    }
+    if texts.len() == 0 { return }
+    if reads {
+        for t in grafel.linkrules.sql_tables(texts.view_of(), false) {
+            sql_table_link(mut o, from, t, 14, x.l)
+        }
+    }
+    for t in grafel.linkrules.sql_tables(texts.view_of(), true) {
+        sql_table_link(mut o, from, t, 15, x.l)
+    }
+}
+
 priv fn has_arg_take(rules: [grafel.rules.Rule], method: str, arg: u64, take: str) -> bool {
     for ri in 0..rules.len() {
         let ru = rules[ri]
@@ -282,12 +332,15 @@ priv fn lean_apply_call(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
     let name = text(x.a)
     let rule_ok = grafel.linkrules.call_rule_named(rules, name.clone())
     let first_ref = p.len() > 2 && p.at(2).to > p.at(2).from && x.b[p.at(2).from] == 'r'
-    if !rule_ok && !first_ref { return 0 }
-    let params = callback_params(r, mut w, c, name.clone())
-    if !rule_ok && params.len() == 0 { return 0 }
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
     let sql_args: Vec<u32> = if rule_ok { sql_arg_positions(rules, name.clone(), libs.view_of()) } else { [] }
+    let query_args: Vec<u32> = if rule_ok { query_text_arg_positions(rules, name.clone(), libs.view_of()) } else { [] }
+    let reads = sql_read_call(c.hit is .Some(_), name.clone(), libs.view_of())
+    lean_sql_literals(r, mut w, x, p, query_args.view_of(), reads, from, mut o)?
+    if !rule_ok && !first_ref { return 0 }
+    let params = callback_params(r, mut w, c, name.clone())
+    if !rule_ok && params.len() == 0 { return 0 }
     let args: Vec<grafel.linkrules.CallArg> = []
     let ref_unresolved: u64 = 0
     let bad: Option<u64> = .None

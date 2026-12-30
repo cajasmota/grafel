@@ -324,6 +324,9 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
             []
         }
         out.push(grafel.extract.common.mk('F', t, n, tx(t, src, slot, caps.c_var_name), type_of(t, src, nd(slot, caps.c_var_type)), init))
+        if field_final(ids, t, src, n) {
+            out.push(grafel.extract.common.mk('D', t, n, tx(t, src, slot, caps.c_var_name), b"", b""))
+        }
     } else if kk == caps.c_field_enum {
         out.push(grafel.extract.common.mk('F', t, n, tx(t, src, slot, caps.c_var_name), b"", b""))
     } else if kk == caps.c_local || kk == caps.c_local_array {
@@ -435,6 +438,18 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
             out.push(grafel.extract.common.mk('A', t, target, grafel.extract.common.short_name(tx(t, src, slot, caps.c_annotation_name)), args.into_vec(), b""))
         }
     }
+}
+
+/// Whether a field is immutable: `final` or an interface constant declaration.
+priv fn field_final(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
+    if t.kind(n) == ids.constant_decl { return true }
+    for c in named_all(t, n) {
+        if t.kind(c) != ids.modifiers { continue }
+        for f in grafel.extract.common.fields(t.text(c, src)) {
+            if grafel.extract.common.bytes_eq(f, b"final") { return true }
+        }
+    }
+    false
 }
 
 /// The declaration a nested annotation inside another annotation belongs to.

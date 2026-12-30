@@ -174,12 +174,16 @@ priv fn add_members(mut r: R, first: u32, rows: [grafel.wire.Row]) {
     for i in 0..rows.len() {
         let k = rows[i].k
         if k == 'G' { generic.push(i) }
-        owner.push(if k == 'X' || k == 'Y' || k == 'M' || k == 'F' { inner_of(r, first, rows[i].s) } else { grafel.types.NONE })
+        owner.push(if k == 'X' || k == 'Y' || k == 'M' || k == 'F' || k == 'D' { inner_of(r, first, rows[i].s) } else { grafel.types.NONE })
     }
     for at in first..r.types.len().to_u32() {
         let t = at.to_u64()
         let extends: Vec<u32> = []
         let others: Vec<u32> = []
+        let finals: Map<str, bool> = []
+        for i in 0..rows.len() {
+            if owner[i] == at && rows[i].k == 'D' { finals.insert(text(rows[i].a), true) }
+        }
         for i in 0..rows.len() {
             if owner[i] != at { continue }
             let k = rows[i].k
@@ -189,11 +193,11 @@ priv fn add_members(mut r: R, first: u32, rows: [grafel.wire.Row]) {
                 others.push(put_str(mut r.texts, text(rows[i].a)))
             } else if k == 'M' {
                 add_method(mut r, rows, generic, i)
-            } else {
+            } else if k == 'F' {
                 let name = put_str(mut r.texts, text(rows[i].a))
                 let typ = put_str(mut r.texts, text(rows[i].b))
                 let init = put_raw(mut r.texts, rows[i].c.view_of())
-                r.m.fields.push(FRow { name, typ, init })
+                r.m.fields.push(FRow { name, typ, init, is_final: finals.contains(text(rows[i].a)) })
             }
         }
         r.types[t].ext = r.lists.len().to_u32()

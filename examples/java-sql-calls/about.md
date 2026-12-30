@@ -1,0 +1,1 @@
+A Java call with a literal SQL string or a final constant field holding a complete SQL statement writes its tables, and a project helper or raw JDBC or SQL execution call also reads its tables; variables, shadowed or non-final fields, prose and logging calls give no table link.

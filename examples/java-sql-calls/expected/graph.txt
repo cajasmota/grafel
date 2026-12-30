@@ -1,0 +1,63 @@
+ShopDao.clear -CALLS-> outside ext:java.sql.Connection.prepareStatement  :20
+ShopDao.clear -WRITES-> items  :20
+ShopDao.concatenated -CALLS-> outside ext:java.sql.Connection.prepareStatement  :49
+ShopDao.finalField -CALLS-> outside ext:java.sql.Connection.prepareStatement  :62
+ShopDao.finalField -READS-> final_orders  :62
+ShopDao.find -CALLS-> outside ext:java.sql.Connection.prepareStatement  :16
+ShopDao.find -READS-> items  :16
+ShopDao.find -READS-> orders  :16
+ShopDao.helperSelect -CALLS-> ShopDao.runQuery  :74
+ShopDao.helperSelect -READS-> audit_view  :74
+ShopDao.java -IMPORTS-> outside ext:java.sql.Connection  :1
+ShopDao.java -IMPORTS-> outside ext:java.util.logging.Logger  :1
+ShopDao.literalDelete -CALLS-> ShopDao.runQuery  :28
+ShopDao.literalDelete -WRITES-> sessions  :28
+ShopDao.literalInsert -CALLS-> ShopDao.runQuery  :32
+ShopDao.literalInsert -WRITES-> audit_log  :32
+ShopDao.literalSelect -CALLS-> outside ext:java.sql.Connection.prepareStatement  :24
+ShopDao.literalSelect -READS-> invoices  :24
+ShopDao.literalSelect -READS-> payments  :24
+ShopDao.literalUpdate -CALLS-> ShopDao.runQuery  :36
+ShopDao.literalUpdate -WRITES-> accounts  :36
+ShopDao.localShadow -CALLS-> outside ext:java.sql.Connection.prepareStatement  :58
+ShopDao.loggedLookalike -CALLS-> outside ext:java.util.logging.Logger.info  :78
+ShopDao.mutableField -CALLS-> outside ext:java.sql.Connection.prepareStatement  :66
+ShopDao.mutableThis -CALLS-> outside ext:java.sql.Connection.prepareStatement  :70
+ShopDao.parameterShadow -CALLS-> outside ext:java.sql.Connection.prepareStatement  :53
+ShopDao.prose -CALLS-> outside ext:java.sql.Connection.prepareStatement  :82
+ShopDao.runQuery -CALLS-> outside ext:java.sql.Connection.prepareStatement  :40
+ShopDao.variable -CALLS-> outside ext:java.sql.Connection.prepareStatement  :45
+field ShopDao.CLEAR: String  :4
+field ShopDao.FIND: String  :4
+field ShopDao.finalSql: String  :4
+field ShopDao.mutable: String  :4
+field ShopDao.sql: String  :4
+file ShopDao.java  -:0
+function ShopDao.ShopDao  ShopDao.java:11
+function ShopDao.clear  ShopDao.java:19  [Connection]
+function ShopDao.concatenated  ShopDao.java:48  [Connection;String]
+function ShopDao.finalField  ShopDao.java:61  [Connection]
+function ShopDao.find  ShopDao.java:15  [Connection]
+function ShopDao.helperSelect  ShopDao.java:73  [Connection]
+function ShopDao.literalDelete  ShopDao.java:27  [Connection]
+function ShopDao.literalInsert  ShopDao.java:31  [Connection]
+function ShopDao.literalSelect  ShopDao.java:23  [Connection]
+function ShopDao.literalUpdate  ShopDao.java:35  [Connection]
+function ShopDao.localShadow  ShopDao.java:56  [Connection]
+function ShopDao.loggedLookalike  ShopDao.java:77  [Logger]
+function ShopDao.mutableField  ShopDao.java:65  [Connection]
+function ShopDao.mutableThis  ShopDao.java:69  [Connection]
+function ShopDao.parameterShadow  ShopDao.java:52  [Connection;String]
+function ShopDao.prose  ShopDao.java:81  [Connection]
+function ShopDao.runQuery  ShopDao.java:39  [Connection;String]
+function ShopDao.variable  ShopDao.java:43  [Connection]
+table accounts  -:36  [java-sql-writes]
+table audit_log  -:32  [java-sql-writes]
+table audit_view  -:74  [java-sql-reads]
+table final_orders  -:62  [java-sql-reads]
+table invoices  -:24  [java-sql-reads]
+table items  -:16  [java-sql-reads]
+table orders  -:16  [java-sql-reads]
+table payments  -:24  [java-sql-reads]
+table sessions  -:28  [java-sql-writes]
+type ShopDao  ShopDao.java:4

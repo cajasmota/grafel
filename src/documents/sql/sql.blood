@@ -156,7 +156,9 @@ fn sql_truncate(toks: [str], lines: [u32], start: u64, end: u64, mut out: Vec<Sq
         if !sql_is_name(toks[pos]) { break }
         let line = lines[pos]
         let (name, next) = sql_name(toks, pos)
-        if name != "" { sql_add(mut out, move name, true, line) }
+        if !(next == pos + 1 && sql_is_no_table(toks[pos])) && name != "" {
+            sql_add(mut out, move name, true, line)
+        }
         pos = next
         if pos < end && toks[pos] == "," {
             pos += 1
@@ -172,6 +174,7 @@ fn sql_write_target(toks: [str], lines: [u32], pos: u64, end: u64, mut out: Vec<
     if i >= end || !sql_is_name(toks[i]) { return i }
     let line = lines[i]
     let (name, next) = sql_name(toks, i)
+    if next == i + 1 && sql_is_no_table(toks[i]) { return next }
     if name != "" { sql_add(mut out, move name, true, line) }
     next
 }
@@ -379,7 +382,11 @@ fn sql_is_placeholder(t: str) -> bool {
 
 /// Words that a text may use where a table is meant; they are never tables here.
 fn sql_is_no_table(t: str) -> bool {
-    sql_eq_ci(t, "the") || sql_eq_ci(t, "a") || sql_eq_ci(t, "an") || sql_eq_ci(t, "this")
+    for w in ["the", "a", "an", "this", "that", "these", "those", "my", "your", "his", "her", "its",
+        "our", "their", "some", "any", "all", "every", "each", "no"] {
+        if sql_eq_ci(t, w) { return true }
+    }
+    false
 }
 
 /// The first word of a text that holds an SQL statement.
