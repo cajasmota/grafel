@@ -1,0 +1,21 @@
+/// The syntax-error note of `grafel show`: a shown file with syntax errors gets a note.
+namespace grafel.questions
+
+priv fn show_is_bad(mut c: ShowCtx, db: bloody.sqlite.Db, rel: str) -> bool needs { bloody.sqlite.DbFlat } {
+    if c.bad.get_cloned(rel.clone()) is .Some(b) { return b }
+    let bad = false
+    try {
+        let s = db.prepare("select 1 from fact where subject = (select node from file where path = ?1) and key = 'syntax' and value = 'errors' limit 1")?
+        defer s.finalize()?
+        s.bind_text(1, rel.clone())?
+        if s.step()? { bad = true }
+    } catch {
+        bloody.sqlite.DbError { .. } => {},
+    }
+    c.bad.insert(rel.clone(), bad)
+    bad
+}
+
+priv fn show_mark_shown(mut c: ShowCtx, db: bloody.sqlite.Db, rel: str) needs { bloody.sqlite.DbFlat } {
+    if !c.shown.contains(rel.clone()) && show_is_bad(mut c, db, rel.clone()) { c.shown.insert(rel.clone(), true) }
+}

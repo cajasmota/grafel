@@ -1,0 +1,78 @@
+$ show long_menu
+long_menu  shop.module:10
+called by none
+10  function long_menu() {
+... 249 of 251 lines not shown; read shop.module:11-259 (sampled body)
+260  }
+uses: none
+$ show Config.DESTINATION_X
+Config.DESTINATION_X  Config.php:14
+14      const DESTINATION_X = 'giving';
+$ show Config
+Config  Config.php:12
+fields:
+  DESTINATION_X: -  Config.php:14
+  name: string  Config.php:15
+functions:
+  none
+$ show broken_entry
+broken_entry  broken.php:2
+called by none
+2  function broken_entry( {
+3      return 1;
+4  }
+uses: none
+note: broken.php has syntax errors, something may be missing
+$ show More.LIST
+More.LIST  More.php:3
+3      const LIST = [
+4          'first',
+5          'second',
+6          'third',
+7      ];
+$ show More.multi
+More.multi  More.php:8
+8      public string $multi =
+9          'value';
+$ show Head.big --lines 10
+Head.big  Head.php:3
+called by none
+3      public function big(
+4          $one = 1,
+5          $two = 2,
+6          $three = 3,
+7          $four = 4,
+8          $five = 5,
+9          $six = 6,
+... 3 of 15 lines not shown; read Head.php:13-15 (sampled body)
+$ show broken_entry --lines 3
+broken_entry  broken.php:2
+called by none
+...
+$ show broken_entry --lines 6
+broken_entry  broken.php:2
+called by none
+2  function broken_entry( {
+3      return 1;
+4  }
+uses: none
+$ show broken_entry --lines 7
+broken_entry  broken.php:2
+called by none
+2  function broken_entry( {
+3      return 1;
+4  }
+uses: none
+note: broken.php has syntax errors, something may be missing
+$ show probe_table
+probe_table  line 3
+writers:
+ShadowQueries.SaveAll  Shadow.cs:17
+16  public class ShadowQueries(ShadowContext context) {
+17      public void SaveAll() {
+18          context.ShadowOrders.Where(o => o.Status == "new").ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, "old"));
+19      }
+20  
+readers:
+  none
+note: Shadow.cs has syntax errors, something may be missing

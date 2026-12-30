@@ -1,0 +1,38 @@
+Shadow.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :1
+ShadowContext -EXTENDS-> outside ext:DbContext  :8
+ShadowContext.OnModelCreating -CALLS-> outside ext:Microsoft.EntityFrameworkCore.ModelBuilder.Entity  :12
+ShadowOrder -MAPS_TO-> probe_table  :3
+ShadowQueries.SaveAll -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.Where  :18
+ShadowQueries.SaveAll -CALLS-> outside ext:System.Linq.IQueryable.ExecuteUpdateAsync  :18
+ShadowQueries.SaveAll -WRITES-> probe_table  :18
+fact Shadow.cs syntax = errors
+fact ShadowContext.OnModelCreating calls left out = 1
+fact ShadowQueries.SaveAll calls left out = 1
+fact broken.php syntax = errors
+field Config.DESTINATION_X: -  :14
+field Config.name: string  :15
+field More.LIST: -  :3
+field More.multi: string  :8
+field ShadowQueries.context: ShadowContext  :16
+file Config.php  -:0  [App\Shop]
+file Head.php  -:0
+file More.php  -:0
+file Shadow.cs  -:0
+file broken.php  -:0
+file shop.module  -:0
+function Head.big  Head.php:3  [;;;;;;;]
+function ShadowContext.OnModelCreating  Shadow.cs:11  [ModelBuilder]
+function ShadowContext.ShadowOrders  Shadow.cs:9
+function ShadowOrder.Id  Shadow.cs:4
+function ShadowOrder.Status  Shadow.cs:5
+function ShadowQueries.SaveAll  Shadow.cs:17
+function ShadowQueries.ShadowQueries  Shadow.cs:16  [ShadowContext]
+function broken_entry  broken.php:2
+function long_menu  shop.module:10
+table probe_table  -:3  [ef-core]
+type Config  Config.php:12
+type Head  Head.php:2
+type More  More.php:2
+type ShadowContext  Shadow.cs:8
+type ShadowOrder  Shadow.cs:3
+type ShadowQueries  Shadow.cs:16

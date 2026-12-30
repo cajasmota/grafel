@@ -1,7 +1,7 @@
 /// `grafel show`: the source of a thing, and of the project functions it calls, with real line numbers.
 namespace grafel.questions
 
-struct ShowCtx { dir: str, root: str, budget: u64, left: u64, lines: Vec<str>, sources: Map<str, ShowSrc>, hashes: Map<str, Vec<u8>> }
+struct ShowCtx { dir: str, root: str, budget: u64, left: u64, lines: Vec<str>, sources: Map<str, ShowSrc>, hashes: Map<str, Vec<u8>>, bad: Map<str, bool> = Map.new(), shown: Map<str, bool> = Map.new() }
 
 /// A source file as it is now: state 0 read, 1 not available, 2 generated, 3 root unknown, 4 outside the repository.
 struct ShowSrc { state: u8, lines: Vec<str>, sum: [u8; 32], changed: bool }
@@ -34,15 +34,31 @@ priv fn show_take_lines(lines: Vec<str>, room: u64) -> Vec<str> {
     let out: Vec<str> = []
     if room == 0 { return out }
     if lines.len() <= room { return lines.clone() }
+    let summary = ""
+    for i in 0..lines.len() {
+        let l = lines[i].clone()
+        if l.starts_with("... ") && l.contains(" lines not shown; read ") { summary = l; break }
+    }
     let take = room - 1
-    for i in 0..take { out.push(lines[i].clone()) }
-    if take == 0 || lines[take - 1] != "..." { out.push("...".clone()) }
+    let kept = false
+    for i in 0..take {
+        let l = lines[i].clone()
+        if summary != "" && l == summary { kept = true }
+        out.push(l)
+    }
+    if summary != "" && !kept { out.push(summary) }
+    else if take == 0 || out[out.len() - 1] != "..." { out.push("...".clone()) }
     out
 }
 
-priv fn show_put_lines(mut c: ShowCtx, lines: Vec<str>, room: u64) {
-    if room == 0 { return }
-    for l in show_take_lines(lines, room) { let _ = show_put(mut c, l) }
+priv fn show_put_lines(mut c: ShowCtx, lines: Vec<str>, room: u64) -> bool {
+    let source = false
+    if room == 0 { return source }
+    for l in show_take_lines(lines, room) {
+        if l.len() > 0 && l.byte(0) >= '0' && l.byte(0) <= '9' { source = true }
+        let _ = show_put(mut c, l)
+    }
+    source
 }
 
 /// The repository root of an index folder: the `root` record when there is one, else the root named by files.record.
@@ -333,7 +349,7 @@ priv fn show_call_lines(db: bloody.sqlite.Db, id: i64) -> Vec<u32> needs { blood
     out
 }
 
-fn show_snippet(src: ShowSrc, start: u32, end: u32, half: u64, calls: Vec<u32>) -> ShowSnippet {
+fn show_snippet(src: ShowSrc, start: u32, end: u32, half: u64, calls: Vec<u32>, rel: str = "") -> ShowSnippet {
     let lines: Vec<str> = []
     if src.lines.len() == 0 || start == 0 || start.to_u64() > src.lines.len() {
         return ShowSnippet { lines, changed: src.changed }
@@ -361,16 +377,47 @@ fn show_snippet(src: ShowSrc, start: u32, end: u32, half: u64, calls: Vec<u32>) 
             if show_control(src.lines[(i - 1).to_u64()].clone()) { selected.insert(i, true) }
             i += 1
         }
+        if rel != "" { selected.insert(real_end, true) }
         let keys: Vec<u32> = []
         for k in selected.keys_view() { keys.push(k.clone()) }
         std.slice.sort_u32(mut keys)
+        let omitted = span - keys.len()
+        let first_omit: u32 = 0
+        let last_omit: u32 = 0
+        let scan = start
+        while scan <= real_end {
+            if !selected.contains(scan) {
+                if first_omit == 0 { first_omit = scan }
+                last_omit = scan
+            }
+            scan += 1
+        }
+        let summary = if rel != "" {
+            "... $omitted of $span lines not shown; read $rel:$first_omit-$last_omit (sampled body)".clone()
+        } else {
+            "...".clone()
+        }
+        let done = false
         let prev: u32 = start - 1
         for ln in keys {
-            if ln > prev + 1 { lines.push("...".clone()) }
+            if ln > prev + 1 {
+                if omitted > 0 && rel != "" && !done {
+                    lines.push(summary.clone())
+                    done = true
+                } else {
+                    lines.push("...".clone())
+                }
+            }
             lines.push("${ln}  ${src.lines[(ln - 1).to_u64()].clone()}")
             prev = ln
         }
-        if prev < real_end { lines.push("...".clone()) }
+        if prev < real_end {
+            if omitted > 0 && rel != "" && !done {
+                lines.push(summary)
+            } else {
+                lines.push("...".clone())
+            }
+        }
     }
     ShowSnippet { lines, changed }
 }
@@ -429,10 +476,10 @@ priv fn show_function(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.En
             let len = show_len(db, e.id)?
             let end = if len > 0 { e.line + len - 1 } else { e.line }
             let calls = show_call_lines(db, e.id)?
-            let sn = show_snippet(src, e.line, end, half, calls)
+            let sn = show_snippet(src, e.line, end, half, calls, e.file.clone())
             if sn.changed { let _ = show_put(mut c, "the file has changed since the index".clone()) }
             let use_room = if sn.changed && room > 0 { room - 1 } else { room }
-            show_put_lines(mut c, sn.lines, use_room)
+            if show_put_lines(mut c, sn.lines, use_room) { show_mark_shown(mut c, db, e.file.clone()) }
         } else if c.left > 0 {
             let _ = show_put(mut c, show_problem_text(src, e.file.clone()))
         }
@@ -468,12 +515,13 @@ priv fn show_function(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.En
             } else {
                 let end = if cal.len > 0 { cal.ent.line + cal.len - 1 } else { cal.ent.line }
                 let calls: Vec<u32> = if cal.len.to_u64() > half { show_call_lines(db, cal.ent.id)? } else { [] }
-                let sn = show_snippet(src, cal.ent.line, end, half, calls)
+                let sn = show_snippet(src, cal.ent.line, end, half, calls, cal.ent.file.clone())
                 let need = 1 + (if sn.changed { 1 } else { 0 }) + sn.lines.len()
                 if need <= avail {
                     let _ = show_put(mut c, show_place(cal.ent.clone()))
                     if sn.changed { let _ = show_put(mut c, "the file has changed since the index".clone()) }
-                    for l in sn.lines { let _ = show_put(mut c, l) }
+                    let use_room = avail - 1 - (if sn.changed { 1 } else { 0 })
+                    if show_put_lines(mut c, sn.lines, use_room) { show_mark_shown(mut c, db, cal.ent.file.clone()) }
                 } else {
                     let _ = show_put(mut c, "${show_place(cal.ent.clone())}  (not shown: does not fit)")
                 }
@@ -517,7 +565,7 @@ priv fn show_context_snippet(src: ShowSrc, focus: u32) -> Vec<str> {
     lines
 }
 
-priv fn show_group(mut c: ShowCtx, title: str, acts: Vec<ShowAct>) needs { std.sys.Fs } {
+priv fn show_group(mut c: ShowCtx, db: bloody.sqlite.Db, title: str, acts: Vec<ShowAct>) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if c.left == 0 {
         if acts.len() > 0 { show_more(mut c, acts.len()) }
         return
@@ -568,7 +616,8 @@ priv fn show_group(mut c: ShowCtx, title: str, acts: Vec<ShowAct>) needs { std.s
         }
         let _ = show_put(mut c, show_place(a.ent.clone()))
         if src.changed { let _ = show_put(mut c, "the file has changed since the index".clone()) }
-        for l in sn { let _ = show_put(mut c, l) }
+        let use_room = avail - 1 - (if src.changed { 1 } else { 0 })
+        if show_put_lines(mut c, sn, use_room) { show_mark_shown(mut c, db, a.ent.file.clone()) }
         i += 1
     }
 }
@@ -578,8 +627,8 @@ priv fn show_queue(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     let _ = show_put(mut c, show_place(e.clone()))
     let senders = show_acts(db, e.id, "8,12", "0")?
     let receivers = show_acts(db, e.id, "7,13", "18")?
-    show_group(mut c, "senders", senders)
-    show_group(mut c, "receivers", receivers)
+    show_group(mut c, db, "senders", senders)
+    show_group(mut c, db, "receivers", receivers)
 }
 
 priv fn show_table(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
@@ -587,14 +636,13 @@ priv fn show_table(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     let _ = show_put(mut c, show_place(e.clone()))
     let writers = show_acts(db, e.id, "15", "0")?
     let readers = show_acts(db, e.id, "14", "0")?
-    show_group(mut c, "writers", writers)
-    show_group(mut c, "readers", readers)
+    show_group(mut c, db, "writers", writers)
+    show_group(mut c, db, "readers", readers)
 }
 
 priv fn show_other(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let _ = show_put(mut c, show_place(e.clone()))
-    if e.field { return }
     if e.file == "" || e.line == 0 { return }
     if c.left == 0 { return }
     let src = show_get_source(mut c, e.file.clone())
@@ -602,12 +650,16 @@ priv fn show_other(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
         let _ = show_put(mut c, show_problem_text(src, e.file.clone()))
         return
     }
-    let len = show_len(db, e.id)?
-    let end = if len > 0 { e.line + len - 1 } else { e.line }
+    let len = if e.field { 0 } else { show_len(db, e.id)? }
+    let end = if e.field {
+        let own = grafel.text.after_last(e.name.clone(), '.')
+        show_field_end(c.dir.clone(), db, e.file.clone(), own, e.line)?
+    } else if len > 0 { e.line + len - 1 } else { e.line }
     let calls: Vec<u32> = []
-    let sn = show_snippet(src, e.line, end, c.budget / 2, calls)
+    let half = if e.field { c.budget } else { c.budget / 2 }
+    let sn = show_snippet(src, e.line, end, half, calls, e.file.clone())
     if sn.changed { let _ = show_put(mut c, "the file has changed since the index".clone()) }
-    show_put_lines(mut c, sn.lines, c.left)
+    if show_put_lines(mut c, sn.lines, c.left) { show_mark_shown(mut c, db, e.file.clone()) }
 }
 
 priv fn show_one(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
@@ -690,7 +742,7 @@ pub fn show_answer(dir: str, raw: str, budget: u64) -> grafel.answers.Text
     defer grafel.db_read.close(move db)?
     let root = show_root(dir)
     let text = clean_name(raw.clone())
-    let c = ShowCtx { dir: dir.clone(), root, budget, left: budget, lines: [], sources: Map.new(), hashes: show_hashes(db) }
+    let c = ShowCtx { dir: dir.clone(), root, budget, left: budget, lines: [], sources: Map.new(), hashes: show_hashes(db), shown: Map.new() }
     if text == "" { return grafel.db_read.missing(dir, raw) }
     let placed: Option<i64> = match parse_file_line(text.clone()) {
         .Some(p) => node_at_line(db, p.0, p.1)?,
@@ -734,5 +786,11 @@ pub fn show_answer(dir: str, raw: str, budget: u64) -> grafel.answers.Text
     }
     let first = found[0].clone()
     show_one(mut c, db, first)?
+    let shown: Vec<str> = []
+    for rel in c.shown.keys_view() { shown.push(rel.clone()) }
+    shown.sort_by { a, b => a.cmp(b) }
+    for rel in shown {
+        let _ = show_put(mut c, "note: ${rel.clone()} has syntax errors, something may be missing".clone())
+    }
     grafel.answers.Text { text: std.text.join(c.lines, "\n"), bad: false }
 }

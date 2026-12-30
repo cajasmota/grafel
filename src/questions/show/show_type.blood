@@ -20,45 +20,96 @@ priv fn show_file_lang(db: bloody.sqlite.Db, path: str) -> str needs { bloody.sq
     ""
 }
 
-/// The field rows (name, line) of one file from its syntax.facts.
-priv fn show_fact_fields(dir: str, lang: str, rel: str) -> Vec<(str, u32)> needs { std.sys.Fs } {
-    let out: Vec<(str, u32)> = []
-    if dir == "" || lang == "" { return out }
+/// The bytes of one file's frame from syntax.index and syntax.facts, by the frame's offset.
+priv fn show_fact_frame(dir: str, lang: str, rel: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
     try {
-        let path = "$dir/$lang/syntax.facts"
-        if !std.sys.Fs.exists(path.clone())? { return out }
-        let all = std.sys.Fs.read(path)?
+        let idx = "$dir/$lang/syntax.index"
+        let facts = "$dir/$lang/syntax.facts"
+        if !std.sys.Fs.exists(idx.clone())? || !std.sys.Fs.exists(facts.clone())? { return .None }
+        let all = std.sys.Fs.read(idx)?
         let b = all.view_of()
-        let at: u64 = 0
-        while at + 4 <= b.len() {
-            let len = b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
-            let end = at + 4 + len
-            if end > b.len() { return out }
-            let rec = b[at + 4..end]
-            let k: u64 = 0
-            let ps = grafel.wire.get_str(rec, mut k)?
-            let p = std.text.from_utf8_slice(rec[ps.from..ps.to]) ?? ""
-            if p == rel {
+        if b.len() < 36 || !b.starts_with(b"GPIX") { return .None }
+        let end = b.len() - 32
+        let at: u64 = 4
+        let _ = grafel.wire.get_uvarint(b, mut at)?
+        let _ = grafel.wire.get_uvarint(b, mut at)?
+        at += 32
+        let _ = grafel.wire.get_uvarint(b, mut at)?
+        let off: u64 = 0
+        let len: u64 = 0
+        let found = false
+        while at < end {
+            let ps = grafel.wire.get_str(b, mut at)?
+            let p = std.text.from_utf8_slice(b[ps.from..ps.to]) ?? ""
+            if at + 32 > end { return .None }
+            at += 32
+            let start = grafel.wire.get_uvarint(b, mut at)?
+            let n = grafel.wire.get_uvarint(b, mut at)?
+            if at + 65 > end { return .None }
+            at += 65
+            if p == rel { off = start; len = n; found = true; break }
+        }
+        if !found || len < 4 { return .None }
+        let fd = std.sys.Fs.open(facts, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let buf = std.bytes.Bytes.new()
+        let got = std.sys.Fs.read_at(fd, off, len, mut buf)?
+        if got != len || buf.len() < 4 { return .None }
+        .Some(buf.into_vec())
+    } catch {
+        std.sys.IoError { .. } => .None,
+        grafel.wire.Corrupt { .. } => .None,
+    }
+}
+
+/// The field rows (name, line, end line) of one file from its syntax.facts.
+priv fn show_fact_fields(dir: str, lang: str, rel: str) -> Vec<(str, u32, u32)> needs { std.sys.Fs } {
+    let out: Vec<(str, u32, u32)> = []
+    if dir == "" || lang == "" { return out }
+    match show_fact_frame(dir, lang, rel.clone()) {
+        .None => return out,
+        .Some(frame) => {
+            try {
+                let b = frame.view_of()
+                let rec = b[4..b.len()]
+                let k: u64 = 0
+                let ps = grafel.wire.get_str(rec, mut k)?
+                let p = std.text.from_utf8_slice(rec[ps.from..ps.to]) ?? ""
+                if p != rel { return out }
                 while k < rec.len() {
                     let r = grafel.wire.get_row(rec, mut k)?
-                    if r.k == 'F' {
+                    if r.k == 'F' || r.k == 'G' || r.k == 'Q' {
                         let nm = std.text.from_utf8_slice(r.a.view_of()) ?? ""
-                        out.push((nm, r.l))
+                        out.push((nm, r.l, r.el))
                     }
                 }
-                return out
+            } catch {
+                grafel.wire.Corrupt { .. } => return out,
             }
-            at = end
-        }
-    } catch {
-        std.sys.IoError { .. } => return out,
-        grafel.wire.Corrupt { .. } => return out,
+        },
     }
     out
 }
 
+/// The last line of the declaration of field `name` at or after `line` in one file, else `line`.
+priv fn show_field_end(dir: str, db: bloody.sqlite.Db, rel: str, name: str, line: u32) -> u32
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let lang = show_file_lang(db, rel.clone())?
+    let rows = show_fact_fields(dir, lang, rel)
+    let best: u32 = 0
+    let later: u32 = 0
+    for f in rows {
+        if f.0 != name { continue }
+        if f.1 == line && f.2 > best { best = f.2 }
+        if f.1 > line && later == 0 { later = f.2 }
+    }
+    if best > 0 { return best }
+    if later > 0 { return later }
+    line
+}
+
 /// The line of a field from the facts under its owner's span, not in an inner type, else the field row of graph.db when it carries one.
-priv fn show_owner_field_line(frows: Vec<(str, u32)>, owner_line: u32, owner_len: u32, name: str, rec: u32, nested: [(u32, u32)]) -> u32 {
+priv fn show_owner_field_line(frows: Vec<(str, u32, u32)>, owner_line: u32, owner_len: u32, name: str, rec: u32, nested: [(u32, u32)]) -> u32 {
     let end = if owner_len > 0 { owner_line + owner_len - 1 } else { owner_line }
     let any: u32 = 0
     for f in frows {
@@ -199,7 +250,7 @@ fn show_type(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
         }
         let real_end: u32 = if end.to_u64() > fsrc.lines.len() { fsrc.lines.len().to_u32() } else { end }
         let head_end = show_head_end(fsrc.lines.view_of(), fnc.ent.line, real_end)
-        let sn = show_snippet(fsrc, fnc.ent.line, head_end, half, [])
+        let sn = show_snippet(fsrc, fnc.ent.line, head_end, half, [], fnc.ent.file.clone())
         let tail = head_end < real_end
         let need = 1 + (if changed { 1 } else { 0 }) + sn.lines.len() + (if tail { 1 } else { 0 })
         if need > avail {
@@ -208,8 +259,14 @@ fn show_type(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
         }
         let _ = show_put(mut c, show_place(fnc.ent.clone()))
         if changed { let _ = show_put(mut c, "the file has changed since the index".clone()) }
-        for l in sn.lines { let _ = show_put(mut c, l) }
-        if tail { let _ = show_put(mut c, "...".clone()) }
+        let use_room = avail - 1 - (if changed { 1 } else { 0 })
+        if show_put_lines(mut c, sn.lines, use_room) { show_mark_shown(mut c, db, fnc.ent.file.clone()) }
+        if tail {
+            let total = (real_end - fnc.ent.line + 1).to_u64()
+            let shown = (head_end - fnc.ent.line + 1).to_u64()
+            let line = "... ${total - shown} of $total lines not shown; read ${fnc.ent.file}:${head_end + 1}-$real_end (sampled body)".clone()
+            let _ = show_put(mut c, line)
+        }
         i += 1
     }
 }

@@ -483,7 +483,7 @@ $ show handler --lines 8
 handler  ts/send.ts:18
 called by none
 18  export const handler = async (event: any) => {
-...
+... 7 of 14 lines not shown; read ts/send.ts:19-29 (sampled body)
 20    await notifier.notify('x');
 ...
 uses:
