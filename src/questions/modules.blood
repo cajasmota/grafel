@@ -10,20 +10,88 @@ struct Modules { of: Vec<u32>, name: Vec<str> }
 /// The pairs seen: `key[r]` is `from<<32|to`, `count[r * kinds + k]` the links of kind `k`, `total[r]` all of them.
 struct Pairs { key: Vec<u64>, count: Vec<u64>, total: Vec<u64> }
 
-pub fn rule(depth: u64, list: str) -> Rule needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+pub fn answer(dir: str, depth: u64, list: str, inline: str, has_list: bool, has_folders: bool) -> grafel.answers.Text
+    needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
+    if has_list && has_folders {
+        return grafel.answers.Text { text: "modules: give --folders or --list, not both", bad: true }
+    }
+    let r = rule(depth, list, inline)?
+    let root = if has_folders { index_root(dir.clone()) } else { "" }
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let w = grafel.db_read.load(db)?
+    if has_folders {
+        let missing: Vec<str> = []
+        for f in r.list.items_view() {
+            if !has_folder(root.clone(), w.paths.view_of(), f.clone()) { missing.push(f.clone()) }
+        }
+        if missing.len() > 0 {
+            missing.sort_by { a, b => a.cmp(b) }
+            return grafel.answers.Text {
+                text: "no folder ${missing[0]} in this repository; modules lists links between folders in the folder list",
+                bad: true,
+            }
+        }
+    }
+    let b = text_of(db, move w, r)?
+    let s = b.into_str_lossy()
+    let text = if s.ends_with("\n") { s[0..s.len() - 1].clone() } else { s }
+    grafel.answers.Text { text, bad: false }
+}
+
+priv fn rule(depth: u64, list: str, inline: str) -> Rule needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let folders: Set<str> = Set.new()
     if list != "" {
         let text = std.sys.Fs.read(list)?
-        let from: u64 = 0
-        for i in 0..text.len() + 1 {
-            if i < text.len() && text[i] != '\n' { continue }
-            let to = i
-            while to > from && (text[to - 1] == '\r' || text[to - 1] == '/') { to -= 1 }
-            if to > from { let _ = folders.insert(grafel.cycles.text_of(text, grafel.wire.Span { from, to })?) }
-            from = i + 1
-        }
+        add_list(mut folders, text, '\n')?
     }
+    if inline != "" { add_list(mut folders, std.bytes.of_str(inline), ',')? }
     Rule { list: folders, depth }
+}
+
+priv fn add_list(mut folders: Set<str>, text: [u8], sep: u8) fails { grafel.wire.Corrupt } {
+    let from: u64 = 0
+    for i in 0..text.len() + 1 {
+        if i < text.len() && text[i] != sep { continue }
+        let to = i
+        while to > from && (text[to - 1] == '\r' || text[to - 1] == '/') { to -= 1 }
+        if to > from { let _ = folders.insert(grafel.cycles.text_of(text, grafel.wire.Span { from, to })?) }
+        from = i + 1
+    }
+}
+
+/// The repository root of an index folder: the `root` record, else the root in files.record.
+priv fn index_root(dir: str) -> str needs { std.sys.Fs } {
+    let recorded: Option<str> = try { grafel.places.recorded_root(dir.clone())? } catch { std.sys.IoError { .. } => Option.None }
+    match recorded {
+        .Some(r) => { if r != "" { return r } },
+        .None => {},
+    }
+    let raw = try { grafel.files.unseal("$dir/files.record")? } catch {
+        std.sys.IoError { .. } => return "",
+        grafel.wire.Corrupt { .. } => return "",
+    }
+    let b = raw.view_of()
+    if b.len() < 5 || !b.starts_with(b"GPFL1") { return "" }
+    let at: u64 = 5
+    let span = try { grafel.wire.get_str(b, mut at)? } catch { grafel.wire.Corrupt { .. } => return "" }
+    std.text.from_utf8_slice(b[span.from..span.to]) ?? ""
+}
+
+/// A folder of the repository on disk, or without a root any folder of an indexed file.
+priv fn has_folder(root: str, paths: [str], folder: str) -> bool needs { std.sys.Fs } {
+    if root != "" {
+        let full = grafel.places.join_path(root.clone(), folder.clone())
+        return try { std.sys.Fs.stat(full)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
+    }
+    let prefix = "$folder/"
+    let lo: u64 = 0
+    let hi = paths.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if paths[mid].cmp(prefix.clone()) is .Less { lo = mid + 1 } else { hi = mid }
+    }
+    lo < paths.len() && paths[lo].starts_with(prefix)
 }
 
 priv fn module_of(r: Rule, path: [u8]) -> u64 fails { grafel.wire.Corrupt } {
@@ -108,10 +176,8 @@ priv fn add_edge(mut p: Pairs, mut ids: Map<str, u32>, mut name: Vec<str>, from:
 
 /// A folder or the repository (below kind 2) is module 0; any other node is in the module of its path.
 /// Equal links are added up by the question, one row for each.
-pub fn text_db(dir: str, r: Rule) -> std.bytes.Bytes needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
-    let db = grafel.db_read.open(dir)?
-    defer grafel.db_read.close(move db)?
-    let w = grafel.db_read.load(db)?
+priv fn text_of(db: bloody.sqlite.Db, move w: grafel.db_read.Whole, r: Rule) -> std.bytes.Bytes
+    needs { bloody.sqlite.DbFlat } fails { grafel.wire.Corrupt, bloody.sqlite.DbError } {
     let o = grafel.cycles.Out { n: w.n, off: w.off, to: w.to, kind: w.kind, kinds: grafel.lean.link_kinds() }
     let of: Vec<u32> = Vec.with_capacity(w.n)
     let ids: Map<str, u32> = Map.new()

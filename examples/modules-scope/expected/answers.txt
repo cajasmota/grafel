@@ -1,0 +1,27 @@
+$ modules --folders app/modules/shop,app/modules/cart
+modules	2	1
+module	app/modules/shop	app/modules/cart	3	CALLS=2	IMPORTS=1
+$ modules --list examples/modules-scope/folders.txt
+modules	2	1
+module	app/modules/shop	app/modules/cart	3	CALLS=2	IMPORTS=1
+$ modules --folders app/modules
+modules	1	0
+$ modules --folders app/modules/missing
+no folder app/modules/missing in this repository; modules lists links between folders in the folder list
+$ modules --folders app/modules/shop --list examples/modules-scope/folders.txt
+modules: give --folders or --list, not both
+$ modules --depth 1
+modules	1	0
+$ modules --depth 3
+modules	2	1
+module	app/modules/shop	app/modules/cart	3	CALLS=2	IMPORTS=1
+$ modules --folders docs
+modules	1	0
+$ modules --folders emptyonly
+modules	1	0
+$ modules --folders docs,emptyonly
+modules	1	0
+$ modules --list examples/modules-scope/bad.txt
+modules	1	0
+$ modules --folders app/modules/shop,app/modules/missing
+no folder app/modules/missing in this repository; modules lists links between folders in the folder list

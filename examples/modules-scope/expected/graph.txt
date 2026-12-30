@@ -1,0 +1,8 @@
+checkout -CALLS-> addItem  :4
+checkout -CALLS-> total  :5
+file cart.ts  -:0
+file orders.ts  -:0
+function addItem  app/modules/cart/cart.ts:1
+function checkout  app/modules/shop/orders.ts:3
+function total  app/modules/cart/cart.ts:3
+orders.ts -IMPORTS-> cart.ts  :1

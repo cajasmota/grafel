@@ -75,6 +75,7 @@ pub fn all() -> Vec<Question> {
         args: [
             Arg { name: "depth", required: false, number: true, about: "how many folders deep: default 2" },
             Arg { name: "list", required: false, number: false, about: "a file of folders, one on each line" },
+            Arg { name: "folders", required: false, number: false, about: "folders as modules, separated by commas" },
         ],
     })
     out.push(Question {
@@ -688,9 +689,8 @@ priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answe
             .None => 2,
         }
         let list = args.get_cloned("list") ?? ""
-        let r = grafel.modules.rule(depth, list)?
-        let b = grafel.modules.text_db(dir, r)?
-        return grafel.answers.Text { text: one_line(b.into_str_lossy()), bad: false }
+        let folders = args.get_cloned("folders") ?? ""
+        return grafel.modules.answer(dir, depth, list, folders, args.contains("list"), args.contains("folders"))?
     }
     let into = args.get_cloned("in") ?? ""
     let not_in = args.get_cloned("not-in") ?? ""
