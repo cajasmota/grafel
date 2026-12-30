@@ -398,7 +398,8 @@ fn offer_route(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         let rty = offer_go_expr_type(ix, mut ld, si, fi, recv_node, 0)
         if rty != "" {
             offer_go_embedded_refs(ix, mut ld, e.st.vs, of.clone(), ri, si, rty.clone(), rv, [], 0, mut refs)
-            if refs.len() == 0 && offer_go_embeds_param(ix, mut ld, si, rty, of.clone(), [], 0) {
+            if refs.len() == 0 && (offer_go_embeds_param(ix, mut ld, si, rty.clone(), of.clone(), [], 0)
+                || offer_param_type_ok(ix, mut ld, si, rty, of.clone())) {
                 let path = ix.files[si.to_u64()].path.clone()
                 let line = at(mut ld, ix, si).tree.nodes[n.to_u64()].line
                 refs.push(("app".clone(), "$path:$line:$n".clone()))

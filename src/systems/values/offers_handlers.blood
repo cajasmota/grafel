@@ -64,10 +64,6 @@ fn offer_go_expr_type(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32, d
         let nm = tree_name(t, node)
         need(mut ld, ix, fsi)
         if at(mut ld, ix, fsi).class_at.contains(nm.clone()) { return nm.clone() }
-        match expr_type_name(ix, mut ld, fsi, fi, node) {
-            .Some(ty) => if ty != "" { return ty },
-            .None => {}
-        }
         let ai = fi
         loop {
             need(mut ld, ix, fsi)
@@ -89,6 +85,10 @@ fn offer_go_expr_type(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32, d
             let par = at(mut ld, ix, fsi).fns[ai.to_u64()].parent
             if par == NONE { break }
             ai = par
+        }
+        match expr_type_name(ix, mut ld, fsi, fi, node) {
+            .Some(ty) => if ty != "" { return ty },
+            .None => {}
         }
         need(mut ld, ix, fsi)
         let folder = folder_of(at(mut ld, ix, fsi).path.clone())

@@ -239,7 +239,7 @@ pub fn offer_group_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str
                     }
                     if !found {
                         for gri in group_rids.clone() {
-                            if offer_go_embeds_param(ix, mut ld, fsi, rty.clone(), st.offers.rules[gri.to_u64()], [], 0) { ri = gri; found = true; break }
+                            if offer_param_type_ok(ix, mut ld, fsi, rty.clone(), st.offers.rules[gri.to_u64()]) { ri = gri; found = true; break }
                         }
                     }
                 }
@@ -269,7 +269,8 @@ fn offer_group(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         let rty = offer_go_expr_type(ix, mut ld, si, fi, recv_node, 0)
         if rty != "" {
             offer_go_embedded_refs(ix, mut ld, e.st.vs, of.clone(), ri, si, rty.clone(), rv, [], 0, mut refs)
-            if refs.len() == 0 && offer_go_embeds_param(ix, mut ld, si, rty, of.clone(), [], 0) {
+            if refs.len() == 0 && (offer_go_embeds_param(ix, mut ld, si, rty.clone(), of.clone(), [], 0)
+                || offer_param_type_ok(ix, mut ld, si, rty, of.clone())) {
                 refs.push(("app".clone(), "embedded:$child_id".clone()))
             }
         }

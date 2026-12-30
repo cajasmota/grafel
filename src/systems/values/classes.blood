@@ -214,6 +214,14 @@ pub fn expr_type_name(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32) -
     let a = fi
     loop {
         need(mut ld, ix, fsi)
+        let slot = ld.slot[fsi.to_u64()].to_u64()
+        if grafel.languages.methods_have_receivers(ld.ms[slot].lang.clone()) && ld.ms[slot].fns[a.to_u64()].recv == name {
+            let nd = ld.ms[slot].fns[a.to_u64()].node
+            if nd != NO_KID {
+                let ty = tree_aux(ld.ms[slot].tree, nd)
+                if ty != "" { return .Some(ty) }
+            }
+        }
         let params = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].params.clone()
         for p in params {
             if p.name == name {
