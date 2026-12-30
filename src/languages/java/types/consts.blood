@@ -45,26 +45,32 @@ fn consts(r: R, mut w: W, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Ve
         return .None
     }
     if tag != 'v' && tag != 'f' { return .None }
-    let last = p.at(p.len() - 1)
-    let name = text(e[last.from..last.to])
     if is_enum {
-        let out: Vec<str> = [name]
+        let last = p.at(p.len() - 1)
+        let out: Vec<str> = [text(e[last.from..last.to])]
         return .Some(out)
     }
-    if tag == 'v' && grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(_) { return .None }
-    let found: Option<FieldAt> = .None
-    if tag == 'f' {
-        let o = p.at(0)
-        let recv = infer(r, mut w, e[o.from..o.to], pos)?
-        found = field(r, mut w, recv, name)
-    } else {
-        found = constant_field(r, mut w, name, pos)
+    let .Some(f) = expr_field(r, mut w, e, pos)? else { return .None }
+    if !f_row(r, f.t.to_u64(), f.f).is_final { return .None }
+    return field_value(r, mut w, f, d)?
+}
+
+fn expr_field(r: R, mut w: W, e: [u8], pos: u32) -> Option<FieldAt> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return .None }
+    let tag = e[0]
+    if tag != 'v' && tag != 'f' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() == 0 { return .None }
+    let last = p.at(p.len() - 1)
+    let name = text(e[last.from..last.to])
+    if tag == 'v' {
+        if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(_) { return .None }
+        return constant_field(r, mut w, name, pos)
     }
-    if found is .Some(f) {
-        if !f_row(r, f.t.to_u64(), f.f).is_final { return .None }
-        return field_value(r, mut w, f, d)?
-    }
-    .None
+    if p.len() < 2 { return .None }
+    let o = p.at(0)
+    let recv = infer(r, mut w, e[o.from..o.to], pos)?
+    field(r, mut w, recv, name)
 }
 
 fn constant_field(r: R, mut w: W, name: str, pos: u32) -> Option<FieldAt> {
@@ -89,20 +95,31 @@ fn constant_field(r: R, mut w: W, name: str, pos: u32) -> Option<FieldAt> {
     .None
 }
 
-fn field_value(r: R, mut w: W, f: FieldAt, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
-    let t = f.t.to_u64()
-    let init = get_bytes(r.texts, f_row(r, t, f.f).init)
-    if init.len() == 0 { return .None }
+struct FieldScope { fi: u32, locals: Map<str, Vec<grafel.wire.Row>>, memo: Map<Vec<u8>, grafel.types.Typ> }
+
+fn field_scope_enter(r: R, mut w: W, f: FieldAt) -> FieldScope {
     let fi = w.fi
     let no_locals: Map<str, Vec<grafel.wire.Row>> = []
     let no_memo: Map<Vec<u8>, grafel.types.Typ> = []
     let locals = std.mem.replace(mut w.locals, move no_locals)
     let memo = std.mem.replace(mut w.memo, move no_memo)
-    w.fi = r.types[t].file
+    w.fi = r.types[f.t.to_u64()].file
+    FieldScope { fi, locals, memo }
+}
+
+fn field_scope_leave(mut w: W, move s: FieldScope) {
+    w.fi = s.fi
+    w.locals = move s.locals
+    w.memo = move s.memo
+}
+
+fn field_value(r: R, mut w: W, f: FieldAt, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    let t = f.t.to_u64()
+    let init = get_bytes(r.texts, f_row(r, t, f.f).init)
+    if init.len() == 0 { return .None }
     let s = r.types[t].s
+    let sc = field_scope_enter(r, mut w, f)
     let v = consts(r, mut w, init, s, false, d + 1)?
-    w.fi = fi
-    w.locals = move locals
-    w.memo = move memo
+    field_scope_leave(mut w, move sc)
     v
 }

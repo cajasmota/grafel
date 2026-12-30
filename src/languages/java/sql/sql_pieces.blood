@@ -8,7 +8,7 @@ priv const EV_SET: u8 = 2
 priv const EV_APPEND: u8 = 3
 priv const EV_RETURN: u8 = 4
 
-priv struct SState { active: Vec<u64>, cycle: bool }
+priv struct SState { active: Vec<u64>, cycle: bool, fields: Vec<u64>, field_cycles: Vec<u64> }
 
 priv fn mkey(t: u32, m: u32) -> u64 { t.to_u64() * 4294967296 + m.to_u64() }
 
@@ -155,12 +155,17 @@ fn sql_literal_texts(r: R, mut w: W, e: [u8], pos: u32) -> Vec<str> fails { graf
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return out }
     if consts(r, mut w, e, pos, false, 0)? is .Some(vs) {
         for v in vs { if sql_complete(v.clone()) { out.push(v.clone()) } }
+        return out
+    }
+    let st = SState { active: [], cycle: false, fields: [], field_cycles: [] }
+    if sql_const_text(r, mut w, e, pos, 0, mut st)? is .Some(v) {
+        if sql_complete(v.clone()) { out.push(v) }
     }
     out
 }
 
 pub fn sql_arg_text(r: R, mut w: W, e: [u8], pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
-    let st = SState { active: [], cycle: false }
+    let st = SState { active: [], cycle: false, fields: [], field_cycles: [] }
     let env: Map<str, str> = []
     let (t, m) = method_at(r, w, pos, false)
     let fi = w.fi
@@ -266,6 +271,67 @@ priv fn root_var(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
     .None
 }
 
+priv fn mark_field_cycle(mut st: SState, key: u64) {
+    let at: u64 = 0
+    for i in 0..st.fields.len() {
+        if st.fields[i] == key { at = i }
+    }
+    for i in at..st.fields.len() {
+        let k = st.fields[i]
+        if !st.field_cycles.contains(k) { st.field_cycles.push(k) }
+    }
+}
+
+priv fn field_init_text(r: R, mut w: W, f: FieldAt, depth: u32, mut st: SState) -> str fails { grafel.wire.Corrupt } {
+    if depth > SQL_DEPTH { return "?" }
+    let key = f.t.to_u64() * 4294967296 + f.f
+    if st.field_cycles.contains(key) { return "?" }
+    if st.fields.contains(key) {
+        mark_field_cycle(mut st, key)
+        return "?"
+    }
+    let t = f.t.to_u64()
+    let init = get_bytes(r.texts, f_row(r, t, f.f).init)
+    if init.len() == 0 { return "?" }
+    let at = r.types[t].s
+    let sc = field_scope_enter(r, mut w, f)
+    st.fields.push(key)
+    let env: Map<str, str> = []
+    let out = eval_expr(r, mut w, init.view_of(), mut env, sc.fi, at, depth + 1, mut st)?
+    st.fields.truncate(st.fields.len() - 1)
+    field_scope_leave(mut w, move sc)
+    if st.field_cycles.contains(key) { return "?" }
+    head_bytes(out, SQL_MAX)
+}
+
+priv fn sql_const_text(r: R, mut w: W, e: [u8], pos: u32, depth: u32, mut st: SState)
+    -> Option<str> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let tag = e[0]
+    if tag == 'S' {
+        let p = grafel.wire.split(e)?
+        if p.len() == 0 { return .Some("".clone()) }
+        let a = p.at(0)
+        return .Some(head_bytes(text(e[a.from..a.to]), SQL_MAX))
+    }
+    if tag == '+' {
+        let p = grafel.wire.split(e)?
+        let a = p.at(0)
+        let b = p.at(1)
+        let .Some(left) = sql_const_text(r, mut w, e[a.from..a.to], pos, depth, mut st)? else { return .None }
+        let .Some(right) = sql_const_text(r, mut w, e[b.from..b.to], pos, depth, mut st)? else { return .None }
+        return .Some(cat(left, right))
+    }
+    if tag == 'v' || tag == 'f' {
+        if expr_field(r, mut w, e, pos)? is .Some(f) {
+            if f_row(r, f.t.to_u64(), f.f).is_final {
+                return .Some(field_init_text(r, mut w, f, depth, mut st)?)
+            }
+        }
+    }
+    .None
+}
+
 priv fn eval_expr(r: R, mut w: W, e: [u8], mut env: Map<str, str>, fi: u32, pos: u32, depth: u32, mut st: SState)
     -> str fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return "?" }
@@ -295,11 +361,21 @@ priv fn eval_expr(r: R, mut w: W, e: [u8], mut env: Map<str, str>, fi: u32, pos:
         if consts(r, mut w, e, pos, false, 0)? is .Some(vs) {
             if vs.len() > 0 { return head_bytes(vs[0].clone(), SQL_MAX) }
         }
+        if expr_field(r, mut w, e, pos)? is .Some(f) {
+            if f_row(r, f.t.to_u64(), f.f).is_final {
+                return field_init_text(r, mut w, f, depth, mut st)?
+            }
+        }
         return "?".clone()
     }
     if tag == 'f' {
         if consts(r, mut w, e, pos, false, 0)? is .Some(vs) {
             if vs.len() > 0 { return head_bytes(vs[0].clone(), SQL_MAX) }
+        }
+        if expr_field(r, mut w, e, pos)? is .Some(f) {
+            if f_row(r, f.t.to_u64(), f.f).is_final {
+                return field_init_text(r, mut w, f, depth, mut st)?
+            }
         }
         return "?".clone()
     }

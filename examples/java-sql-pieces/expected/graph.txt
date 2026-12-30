@@ -24,10 +24,64 @@ ActivityRepository.remove -WRITES-> activities  :30
 ActivityRepository.replaced -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :40
 ActivityRepository.replaced -CALLS-> outside ext:java.lang.String.replace  :39
 ActivityRepository.replaced -READS-> activities  :40
+SqlField -CALLS-> SqlFragments.active  :6
+SqlField -CALLS-> SqlFragments.cycleA  :10
+SqlField -CALLS-> SqlFragments.d1  :15
+SqlField -CALLS-> SqlFragments.fromOrders  :7
+SqlField -CALLS-> SqlFragments.joinItems  :7
+SqlField -CALLS-> SqlFragments.nonSql  :11
+SqlField -CALLS-> SqlFragments.unknown  :9
+SqlField -CALLS-> SqlFragments.whereKnown  :8
+SqlField.java -IMPORTS-> outside ext:jakarta.persistence.EntityManager  :1
+SqlField.java -IMPORTS-> outside ext:jakarta.persistence.Query  :1
+SqlField.java -IMPORTS-> outside ext:java.sql.Statement  :1
+SqlField.load -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :19
+SqlField.load -READS-> orders  :19
+SqlField.loadConst -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :27
+SqlField.loadConst -READS-> orders  :27
+SqlField.loadCycle -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :35
+SqlField.loadCycle -READS-> cycle_orders  :35
+SqlField.loadCycleOuter -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :47
+SqlField.loadCycleOuter -READS-> cycle_outer  :47
+SqlField.loadCyclic -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :43
+SqlField.loadDeep -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :51
+SqlField.loadDeep -READS-> deep_base  :51
+SqlField.loadDeep -READS-> deep_edge  :51
+SqlField.loadJoin -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :23
+SqlField.loadJoin -READS-> items  :23
+SqlField.loadJoin -READS-> orders  :23
+SqlField.loadMessage -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :39
+SqlField.loadUnknown -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :31
+SqlField.loadUnknown -READS-> orders  :31
+SqlField.raw -CALLS-> outside ext:java.sql.Statement.executeQuery  :55
+SqlField.raw -READS-> orders  :55
+SqlFragments.cycleA -CALLS-> SqlFragments.cycleB  :23
+SqlFragments.cycleB -CALLS-> SqlFragments.cycleA  :27
+SqlFragments.d1 -CALLS-> SqlFragments.d2  :35
+SqlFragments.d2 -CALLS-> SqlFragments.d3  :39
+SqlFragments.d3 -CALLS-> SqlFragments.d4  :43
+SqlFragments.d4 -CALLS-> SqlFragments.d5  :47
+SqlFragments.d5 -CALLS-> SqlFragments.d6  :51
+SqlFragments.d6 -CALLS-> SqlFragments.d7  :55
+SqlFragments.d7 -CALLS-> SqlFragments.d8  :59
 fact ActivityRepository.remove calls left out = 1
 field ActivityRepository.em: EntityManager  :4
+field SqlField.CYC_A: String  :5
+field SqlField.CYC_B: String  :5
+field SqlField.CYC_OUTER: String  :5
+field SqlField.DEEP: String  :5
+field SqlField.FIND: String  :5
+field SqlField.FIND_CONST: String  :5
+field SqlField.FIND_CYCLE: String  :5
+field SqlField.FIND_JOIN: String  :5
+field SqlField.FIND_UNKNOWN: String  :5
+field SqlField.MESSAGE: String  :5
+field SqlField.em: EntityManager  :5
+field SqlFragments.WHERE_ACTIVE: String  :1
 file ActivityRepository.java  -:0
 file Sql.java  -:0
+file SqlField.java  -:0
+file SqlFragments.java  -:0
 function ActivityRepository.allRows  ActivityRepository.java:33  [boolean]
 function ActivityRepository.buildFrom  ActivityRepository.java:20  [boolean]
 function ActivityRepository.buildSelect  ActivityRepository.java:14  [boolean]
@@ -40,11 +94,45 @@ function ActivityRepository.remove  ActivityRepository.java:26
 function ActivityRepository.replaced  ActivityRepository.java:37  [String]
 function Sql.all  Sql.java:2  [boolean]
 function Sql.longText  Sql.java:8
+function SqlField.load  SqlField.java:18
+function SqlField.loadConst  SqlField.java:26
+function SqlField.loadCycle  SqlField.java:34
+function SqlField.loadCycleOuter  SqlField.java:46
+function SqlField.loadCyclic  SqlField.java:42
+function SqlField.loadDeep  SqlField.java:50
+function SqlField.loadJoin  SqlField.java:22
+function SqlField.loadMessage  SqlField.java:38
+function SqlField.loadUnknown  SqlField.java:30
+function SqlField.raw  SqlField.java:54  [Statement]
+function SqlFragments.active  SqlFragments.java:4  [String]
+function SqlFragments.cycleA  SqlFragments.java:22
+function SqlFragments.cycleB  SqlFragments.java:26
+function SqlFragments.d1  SqlFragments.java:34
+function SqlFragments.d2  SqlFragments.java:38
+function SqlFragments.d3  SqlFragments.java:42
+function SqlFragments.d4  SqlFragments.java:46
+function SqlFragments.d5  SqlFragments.java:50
+function SqlFragments.d6  SqlFragments.java:54
+function SqlFragments.d7  SqlFragments.java:58
+function SqlFragments.d8  SqlFragments.java:62
+function SqlFragments.fromOrders  SqlFragments.java:8
+function SqlFragments.joinItems  SqlFragments.java:12
+function SqlFragments.nonSql  SqlFragments.java:30
+function SqlFragments.unknown  SqlFragments.java:20
+function SqlFragments.whereKnown  SqlFragments.java:16
 table activities  -:11  [jpa-native-query-reads]
 table asset_meta  -:34  [jpa-native-query-reads]
 table assets  -:34  [jpa-native-query-reads]
 table contacts  -:11  [jpa-native-query-reads]
+table cycle_orders  -:35  [jpa-native-query-reads]
+table cycle_outer  -:47  [jpa-native-query-reads]
+table deep_base  -:51  [jpa-native-query-reads]
+table deep_edge  -:51  [jpa-native-query-reads]
 table employee_info  -:11  [jpa-native-query-reads]
+table items  -:23  [jpa-native-query-reads]
 table kept_table  -:56  [jpa-native-query-reads]
+table orders  -:19  [jpa-native-query-reads]
 type ActivityRepository  ActivityRepository.java:4
 type Sql  Sql.java:1
+type SqlField  SqlField.java:5
+type SqlFragments  SqlFragments.java:1
