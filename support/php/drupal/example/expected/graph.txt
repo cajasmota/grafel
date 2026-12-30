@@ -177,15 +177,21 @@ TypedStaticHolder.instanceLookalike -CALLS-> outside ?save  :40
 TypedStaticHolder.selfType -CALLS-> ExtraBase.shared  :38
 TypedStaticHolder.staticType -CALLS-> ExtraBase.shared  :39
 TypedStaticHolder.unionLookalike -CALLS-> outside ?save  :41
+_shop_access -IMPLEMENTS-> http:GET:/shop/orders  :11
 create_inherited_ctors -CALLS-> OverridingCtor.__construct  :20
 create_inherited_ctors -CALLS-> ParentCtor.__construct  :19
 create_inherited_ctors -CREATES-> ChildWithParentCtor  :19
 create_inherited_ctors -CREATES-> OutsideCtor  :21
 create_inherited_ctors -CREATES-> OverridingCtor  :20
+endpoint http:GET:/node/{}  sites/all/modules/custom/shop/shop.module:24  [drupal-menu]
+endpoint http:GET:/shop/after  sites/all/modules/custom/shop/shop.module:33  [drupal-menu]
 endpoint http:GET:/shop/missing  -:16  [drupal-route]
 endpoint http:GET:/shop/new  -:12  [drupal-route]
+endpoint http:GET:/shop/orders  sites/all/modules/custom/shop/shop.module:11  [drupal-menu]
 endpoint http:GET:/shop/{id}  -:2  [drupal-route]
 endpoint http:GET:/shop/{id}/save  -:7  [drupal-route]
+endpoint http:GET:/shop/{}/edit  sites/all/modules/custom/shop/shop.module:17  [drupal-menu]
+endpoint http:GET:/user/{}/edit  sites/all/modules/custom/shop/shop.module:28  [drupal-menu]
 endpoint http:POST:/shop/{id}/save  -:7  [drupal-route]
 fact AltRepo.save return-type = void
 fact Article attribute = ContentEntityType(id="article", base_table="articles");FieldType("string")
@@ -282,12 +288,14 @@ fact altProvider return-type = AltRepo
 fact empty.module module = Empty
 fact externalProvider return-type = \DateTimeInterface
 fact format_text return-type = string
+fact http:GET:/shop/orders access-arguments = manage orders
 fact make_alt return-type = AltRepo
 fact repoProvider return-type = Repo
 fact shop.module module = Shop
 fact shop_entity_insert hook = entity_insert
 fact shop_form_alter hook = form_alter
 fact shop_help hook = help
+fact shop_menu hook = menu
 fact shop_node_insert hook = node_insert
 field Article.author: -  :16
 field Article.body: -  :18
@@ -482,6 +490,7 @@ function TypedStaticHolder.instanceLookalike  sites/all/modules/custom/shop/Stat
 function TypedStaticHolder.selfType  sites/all/modules/custom/shop/StaticPropCalls.php:38
 function TypedStaticHolder.staticType  sites/all/modules/custom/shop/StaticPropCalls.php:39
 function TypedStaticHolder.unionLookalike  sites/all/modules/custom/shop/StaticPropCalls.php:41
+function _shop_access  sites/all/modules/custom/shop/shop.module:44
 function altProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:14
 function create_inherited_ctors  sites/all/modules/custom/shop/InheritedCtor.php:18
 function empty_debug  sites/all/modules/custom/empty/empty.module:2
@@ -492,14 +501,26 @@ function misplaced  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:
 function noReturnProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:16
 function other_help  sites/all/modules/custom/shop/shop.module:5
 function repoProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:12
+function shop_after_page  sites/all/modules/custom/shop/shop.module:47
 function shop_entity_insert  sites/all/modules/custom/shop/shop.module:3
 function shop_form_alter  sites/all/modules/custom/shop/shop.module:2  [;;]
 function shop_form_alter_extra  sites/all/modules/custom/shop/shop.module:4
 function shop_help  sites/all/modules/custom/shop/includes/helpers.inc:3
+function shop_menu  sites/all/modules/custom/shop/shop.module:9
 function shop_menu  sites/all/modules/custom/shop/shop.php:2
+function shop_menu_lookalike  sites/all/modules/custom/shop/shop.module:49
 function shop_node_insert  sites/all/modules/custom/shop/includes/helpers.inc:2
+function shop_node_page  sites/all/modules/custom/shop/shop.module:45
+function shop_order_edit  sites/all/modules/custom/shop/shop.module:43
+function shop_orders_page  sites/all/modules/custom/shop/shop.module:42
+function shop_user_edit  sites/all/modules/custom/shop/shop.module:46
 function wrong_help  sites/all/modules/custom/shop/includes/helpers.inc:4
 make_alt -CREATES-> AltRepo  :85
+shop_after_page -IMPLEMENTS-> http:GET:/shop/after  :33
+shop_node_page -IMPLEMENTS-> http:GET:/node/{}  :24
+shop_order_edit -IMPLEMENTS-> http:GET:/shop/{}/edit  :17
+shop_orders_page -IMPLEMENTS-> http:GET:/shop/orders  :11
+shop_user_edit -IMPLEMENTS-> http:GET:/user/{}/edit  :28
 table articles  -:8  [drupal-content-entity]
 table attrs  -:7  [drupal-content-entity]
 table const_table  -:5  [drupal-content-entity]

@@ -5,3 +5,47 @@ function shop_form_alter_extra() {}
 function other_help() {}
 // function shop_menu() {}
 $text = "shop_help";
+
+function shop_menu() {
+  $items = array();
+  $items['shop/orders'] = array(
+    'title' => 'Orders',
+    'page callback' => 'shop_orders_page',
+    'access callback' => '_shop_access',
+    'access arguments' => array('manage orders'),
+  );
+  $items['shop/%/edit'] = array(
+    'title' => 'Edit order',
+    'page callback' => 'shop_order_edit',
+  );
+  $items['shop/dynamic'] = array(
+    'page callback' => $callback,
+  );
+  $items['node/%node'] = array(
+    'title' => 'Node',
+    'page callback' => 'shop_node_page',
+  );
+  $items['user/%user/edit'] = array(
+    'title' => 'Edit user',
+    'page callback' => 'shop_user_edit',
+  );
+  #
+  $items['shop/after'] = array(
+    'title' => 'After hash comment',
+    'page callback' => 'shop_after_page',
+  );
+  $items['shop/missing'] = array(
+    'page callback' => 'missing_callback',
+  );
+  return $items;
+}
+function shop_orders_page() {}
+function shop_order_edit() {}
+function _shop_access() {}
+function shop_node_page() {}
+function shop_user_edit() {}
+function shop_after_page() {}
+// $items['shop/commented'] = array('page callback' => 'shop_orders_page');
+function shop_menu_lookalike() {
+  $items['shop/lookalike'] = array('page callback' => 'shop_orders_page');
+}

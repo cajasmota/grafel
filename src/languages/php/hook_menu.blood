@@ -1,0 +1,402 @@
+/// Drupal 7 hook_menu entries: literal $items arrays become endpoints with callbacks and access arguments.
+namespace grafel.resolve.php
+
+priv struct Tok { k: u8, s: str, line: u32 }
+
+priv struct MenuOpt {
+    has_page: bool, page: str, page_dyn: bool,
+    has_access: bool, access: str, access_dyn: bool,
+    args: Vec<str>, args_dyn: bool,
+}
+
+priv fn m_space(c: u8) -> bool { c == 32 || c == 9 || c == 10 || c == 13 }
+
+priv fn m_ident_start(c: u8) -> bool {
+    (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == '\\'
+}
+
+priv fn m_ident_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '\\'
+}
+
+priv fn one_char(c: u8) -> str {
+    let o = std.bytes.Bytes.new()
+    o.push_byte(c)
+    o.into_str_lossy()
+}
+
+/// Splits PHP code into strings, punctuation and words; comments are skipped.
+priv fn menu_tokens(src: [u8], base_line: u32) -> Vec<Tok> {
+    let out: Vec<Tok> = []
+    let line = base_line
+    let i: u64 = 0
+    while i < src.len() {
+        let c = src[i]
+        if c == 10 { line += 1; i += 1; continue }
+        if m_space(c) { i += 1; continue }
+        if c == '/' && i + 1 < src.len() && src[i + 1] == '/' {
+            i += 2
+            while i < src.len() && src[i] != 10 { i += 1 }
+            continue
+        }
+        if c == '#' && !(i + 1 < src.len() && src[i + 1] == '[') {
+            i += 1
+            while i < src.len() && src[i] != 10 { i += 1 }
+            continue
+        }
+        if c == '/' && i + 1 < src.len() && src[i + 1] == '*' {
+            i += 2
+            while i + 1 < src.len() && !(src[i] == '*' && src[i + 1] == '/') {
+                if src[i] == 10 { line += 1 }
+                i += 1
+            }
+            if i + 1 < src.len() { i += 2 }
+            continue
+        }
+        if c == 39 || c == 34 {
+            let quote = c
+            let tl = line
+            let b = std.bytes.Bytes.new()
+            let dynamic = false
+            i += 1
+            while i < src.len() {
+                let d = src[i]
+                if d == 10 { line += 1 }
+                if d == '\\' && i + 1 < src.len() {
+                    let e = src[i + 1]
+                    if quote == 34 && e == '$' { dynamic = true }
+                    if e == 'n' { b.push_byte(10) }
+                    else if e == 't' { b.push_byte(9) }
+                    else if e == 'r' { b.push_byte(13) }
+                    else { b.push_byte(e) }
+                    i += 2
+                    continue
+                }
+                if d == quote { i += 1; break }
+                if quote == 34 && d == '$' { dynamic = true }
+                b.push_byte(d)
+                i += 1
+            }
+            out.push(Tok { k: if dynamic { '?' } else { 's' }, s: b.into_str_lossy(), line: tl })
+            continue
+        }
+        if c == '$' {
+            let start = i
+            i += 1
+            while i < src.len() && m_ident_byte(src[i]) { i += 1 }
+            let b = std.bytes.Bytes.new()
+            b.push_bytes(src[start..i])
+            out.push(Tok { k: 'w', s: b.into_str_lossy(), line })
+            continue
+        }
+        if m_ident_start(c) || (c >= '0' && c <= '9') {
+            let start = i
+            i += 1
+            while i < src.len() && m_ident_byte(src[i]) { i += 1 }
+            out.push(Tok { k: 'w', s: std.text.from_utf8_lossy(src[start..i]), line })
+            continue
+        }
+        if c == '=' && i + 1 < src.len() && src[i + 1] == '>' {
+            out.push(Tok { k: 'p', s: "=>", line })
+            i += 2
+            continue
+        }
+        out.push(Tok { k: 'p', s: one_char(c), line })
+        i += 1
+    }
+    out
+}
+
+priv fn tok_at(toks: [Tok], i: u64, s: str) -> bool {
+    i < toks.len() && toks[i].s == s
+}
+
+/// The index of the bracket that closes the one at `open`.
+priv fn close_of(toks: [Tok], open: u64) -> u64 {
+    let depth: i64 = 0
+    for i in open..toks.len() {
+        let s = toks[i].s.clone()
+        if s == "(" || s == "[" || s == "{" { depth += 1 }
+        else if s == ")" || s == "]" || s == "}" {
+            depth -= 1
+            if depth <= 0 { return i }
+        }
+    }
+    toks.len()
+}
+
+/// The index of `;` at the top level after `start`, or the first token after the expression.
+priv fn expr_end(toks: [Tok], start: u64) -> u64 {
+    let depth: i64 = 0
+    for i in start..toks.len() {
+        let s = toks[i].s.clone()
+        if s == "(" || s == "[" || s == "{" { depth += 1 }
+        else if s == ")" || s == "]" || s == "}" {
+            if depth == 0 { return i }
+            depth -= 1
+        } else if s == ";" && depth == 0 { return i }
+        else if s == "," && depth == 0 { return i }
+    }
+    toks.len()
+}
+
+/// Splits the tokens between an opening bracket and its closing bracket at top-level commas.
+priv fn array_ranges(toks: [Tok], open: u64, close: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let start = open + 1
+    let from: u64 = start
+    let depth: i64 = 0
+    for i in start..close {
+        let s = toks[i].s.clone()
+        if s == "(" || s == "[" || s == "{" { depth += 1 }
+        else if s == ")" || s == "]" || s == "}" { depth -= 1 }
+        else if s == "," && depth == 0 {
+            if i > from { out.push((from, i)) }
+            from = i + 1
+        }
+    }
+    if close > from { out.push((from, close)) }
+    out
+}
+
+/// The top-level arrow index in a range, or the range end when there is none.
+priv fn arrow_in(toks: [Tok], lo: u64, hi: u64) -> u64 {
+    let depth: i64 = 0
+    for i in lo..hi {
+        let s = toks[i].s.clone()
+        if s == "(" || s == "[" || s == "{" { depth += 1 }
+        else if s == ")" || s == "]" || s == "}" { depth -= 1 }
+        else if s == "=>" && depth == 0 { return i }
+    }
+    hi
+}
+
+/// Whether the range is exactly an array expression; returns (open, close) when so.
+priv fn array_expr(toks: [Tok], lo: u64, hi: u64) -> Option<(u64, u64)> {
+    if lo >= hi { return .None }
+    if toks[lo].s == "array" && lo + 1 < hi && toks[lo + 1].s == "(" {
+        let c = close_of(toks, lo + 1)
+        if c + 1 == hi { return .Some((lo + 1, c)) }
+        return .None
+    }
+    if toks[lo].s == "[" {
+        let c = close_of(toks, lo)
+        if c + 1 == hi { return .Some((lo, c)) }
+        return .None
+    }
+    .None
+}
+
+priv fn menu_string_list(toks: [Tok], lo: u64, hi: u64) -> Option<Vec<str>> {
+    if lo >= hi { return .None }
+    if lo + 1 == hi {
+        if toks[lo].k == 's' { return .Some([toks[lo].s.clone()]) }
+        return .None
+    }
+    match array_expr(toks, lo, hi) {
+        .Some(ac) => {
+            let entries = array_ranges(toks, ac.0, ac.1)
+            let out: Vec<str> = []
+            for r in entries {
+                if r.1 != r.0 + 1 || toks[r.0].k != 's' { return .None }
+                out.push(toks[r.0].s.clone())
+            }
+            .Some(out)
+        },
+        .None => .None,
+    }
+}
+
+/// Parses the options array of one menu entry.
+priv fn parse_options(toks: [Tok], lo: u64, hi: u64) -> MenuOpt {
+    let opt = MenuOpt { has_page: false, page: "", page_dyn: false,
+        has_access: false, access: "", access_dyn: false, args: [], args_dyn: false }
+    match array_expr(toks, lo, hi) {
+        .Some(ac) => {
+            for r in array_ranges(toks, ac.0, ac.1) {
+                let a = arrow_in(toks, r.0, r.1)
+                if a >= r.1 { continue }
+                if a != r.0 + 1 || toks[r.0].k != 's' { continue }
+                let key = toks[r.0].s.clone()
+                let vs = a + 1
+                if vs >= r.1 { continue }
+                if key == "page callback" {
+                    opt.has_page = true
+                    if r.1 == vs + 1 && toks[vs].k == 's' { opt.page = toks[vs].s.clone() }
+                    else { opt.page_dyn = true }
+                } else if key == "access callback" {
+                    opt.has_access = true
+                    if r.1 == vs + 1 && toks[vs].k == 's' { opt.access = toks[vs].s.clone() }
+                    else { opt.access_dyn = true }
+                } else if key == "access arguments" {
+                    match menu_string_list(toks, vs, r.1) {
+                        .Some(v) => opt.args = v,
+                        .None => opt.args_dyn = true,
+                    }
+                }
+            }
+        },
+        .None => opt.page_dyn = true,
+    }
+    opt
+}
+
+priv fn menu_path(raw: str) -> str {
+    let p = raw.trim().clone()
+    let o = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < p.len() {
+        if p.byte(i) == '%' {
+            o.push_str("{}")
+            i += 1
+            while i < p.len() && {
+                let c = p.byte(i)
+                (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+            } { i += 1 }
+            continue
+        }
+        o.push_byte(p.byte(i))
+        i += 1
+    }
+    let x = o.into_str_lossy()
+    let from: u64 = 0
+    let to = x.len()
+    while from < to && x.byte(from) == '/' { from += 1 }
+    while to > from && x.byte(to - 1) == '/' { to -= 1 }
+    if from >= to { return "" }
+    "/${x[from..to]}"
+}
+
+priv fn callback_node(name: str, decl: Decl, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str) -> Option<u32> {
+    if name == "" { return .None }
+    let full = resolve_fn(name.clone(), imports, fn_imports, ns)
+    match decl.fns.get_cloned(full) {
+        .Some(n) => return .Some(n),
+        .None => {},
+    }
+    decl.fns.get_cloned(name)
+}
+
+priv fn menu_endpoint(mut f: grafel.lean.Facts, fid: u32, rule: str, path: str, line: u32,
+    mut seen: Map<(u32, u32), u32>) -> u32 fails { grafel.emit.BadEmit } {
+    let ep_name = "http:GET:$path"
+    let name_id = grafel.lean.Facts.str(mut f, ep_name)
+    let key = (fid, name_id)
+    match seen.get_cloned(key.clone()) {
+        .Some(n) => n,
+        .None => {
+            let rid = grafel.lean.Facts.str(mut f, rule)
+            let n = grafel.lean.Facts.node(mut f, 7, 0, fid, fid, name_id, rid, line, 0)
+            seen.insert(key, n)
+            n
+        },
+    }
+}
+
+priv fn emit_menu_entry(mut f: grafel.lean.Facts, fid: u32, raw_path: str, opt: MenuOpt, line: u32,
+    decl: Decl, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str,
+    mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut counts: Map<str, u64>)
+    fails { grafel.emit.BadEmit } {
+    let path = menu_path(raw_path)
+    if path == "" { return }
+    if !opt.has_page || opt.page_dyn || opt.page == "" { return }
+    let page = match callback_node(opt.page.clone(), decl, imports, fn_imports, ns.clone()) {
+        .Some(n) => n,
+        .None => return,
+    }
+    let ep = menu_endpoint(mut f, fid, "drupal-menu", path, line, mut seen)?
+    grafel.linkrules.hit_rule(mut counts, "drupal-menu")
+    let bound = grafel.lean.Facts.rule(mut f, "drupal-menu")?
+    let lk = (page, ep)
+    if !used.contains(lk.clone()) {
+        used.insert(lk, true)
+        grafel.lean.Facts.link(mut f, page, 4, bound, ep.to_u64() * 2, line)
+    }
+    if opt.access != "" && !opt.access_dyn {
+        match callback_node(opt.access.clone(), decl, imports, fn_imports, ns) {
+            .Some(ac) => {
+                let ak = (ac, ep)
+                if !used.contains(ak.clone()) {
+                    used.insert(ak, true)
+                    grafel.lean.Facts.link(mut f, ac, 4, bound, ep.to_u64() * 2, line)
+                }
+            },
+            .None => {},
+        }
+    }
+    if !opt.args_dyn && opt.args.len() > 0 {
+        grafel.lean.Facts.node_fact(mut f, ep, "access-arguments", std.text.join(opt.args, ";"))
+    }
+}
+
+/// Reads one parsed file's menu hook function bodies and emits literal entries.
+pub fn hook_menu_file(mut f: grafel.lean.Facts, root: str, path: str, fid: u32, rows: [grafel.wire.Row],
+    decl: Decl, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, spans: [Ty],
+    mods: Map<str, str>, hooks: Map<str, (str, str)>, mut counts: Map<str, u64>)
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.emit.BadEmit } {
+    if !path.ends_with(".module") && !path.ends_with(".inc") { return }
+    let seen: Map<(u32, u32), u32> = []
+    let used: Map<(u32, u32), bool> = []
+    for x in rows {
+        if x.k != 'M' { continue }
+        let in_type = false
+        for t in spans {
+            if t.s <= x.s && x.e <= t.e { in_type = true; break }
+        }
+        if in_type { continue }
+        let func = text(x.a.clone())
+        match hook_of(path.clone(), func.clone(), mods, hooks) {
+            .Some(h) => if h.1 != "menu" { continue },
+            .None => continue,
+        }
+        let raw = std.sys.Fs.read("$root/$path")?
+        if x.s >= raw.len().to_u32() || x.e > raw.len().to_u32() || x.e <= x.s { continue }
+        let src = raw[x.s.to_u64()..x.e.to_u64()].to_vec()
+        let toks = menu_tokens(src.view_of(), x.l)
+        scan_menu(mut f, fid, toks.view_of(), decl, imports, fn_imports, ns.clone(),
+            mut seen, mut used, mut counts)?
+    }
+}
+
+priv fn scan_menu(mut f: grafel.lean.Facts, fid: u32, toks: [Tok], decl: Decl,
+    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str,
+    mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut counts: Map<str, u64>)
+    fails { grafel.emit.BadEmit } {
+    let i: u64 = 0
+    while i < toks.len() {
+        if toks[i].k != 'w' || toks[i].s != "$$items" { i += 1; continue }
+        let j = i + 1
+        if tok_at(toks, j, "[") && j + 3 < toks.len() && toks[j + 1].k == 's' &&
+            tok_at(toks, j + 2, "]") && tok_at(toks, j + 3, "=") {
+            let p = toks[j + 1].s.clone()
+            let line = toks[j + 1].line
+            let end = expr_end(toks, j + 4)
+            let opt = parse_options(toks, j + 4, end)
+            emit_menu_entry(mut f, fid, p, opt, line, decl, imports, fn_imports, ns.clone(),
+                mut seen, mut used, mut counts)?
+            i = if end > i { end } else { i + 1 }
+            continue
+        }
+        if tok_at(toks, j, "=") {
+            let end = expr_end(toks, j + 1)
+            match array_expr(toks, j + 1, end) {
+                .Some(ac) => {
+                    for r in array_ranges(toks, ac.0, ac.1) {
+                        let a = arrow_in(toks, r.0, r.1)
+                        if a >= r.1 { continue }
+                        if a != r.0 + 1 || toks[r.0].k != 's' { continue }
+                        let p = toks[r.0].s.clone()
+                        let line = toks[r.0].line
+                        let opt = parse_options(toks, a + 1, r.1)
+                        emit_menu_entry(mut f, fid, p, opt, line, decl, imports, fn_imports, ns.clone(),
+                            mut seen, mut used, mut counts)?
+                    }
+                },
+                .None => {},
+            }
+            i = if end > i { end } else { i + 1 }
+            continue
+        }
+        i += 1
+    }
+}

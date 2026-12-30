@@ -5,6 +5,13 @@
   emit:
     - {fact: hook, value: "{hook}"}
 
+# Drupal 7 hook_menu literal $items entries; the PHP linker reads them as endpoints with callbacks.
+- id: drupal-menu
+  on: method
+  method_name: menu
+  emit:
+    - {fact: hook-menu, value: menu}
+
 # Routing YAML: path, methods, defaults, _controller and _form keys; GET when methods is missing.
 - id: drupal-route
   on: literal

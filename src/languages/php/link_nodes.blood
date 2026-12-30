@@ -97,14 +97,12 @@ priv fn declare_files(dir: str, infos: [ModuleInfo], mut f: grafel.lean.Facts) -
 
 priv fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
 
-
 priv fn add_fact(mut facts: Map<(u32, str), Vec<str>>, node: u32, key: str, val: str) {
     let k = (node, key.clone())
     if !facts.modify(k, { v => if !v.contains(val.clone()) { v.push(val.clone()) } }) {
         facts.insert((node, key.clone()), [val.clone()])
     }
 }
-
 priv fn put_facts(mut f: grafel.lean.Facts, facts: Map<(u32, str), Vec<str>>) {
     for k in facts.keys_view() {
         let vals = facts.get_cloned(k.clone()) ?? []
@@ -523,14 +521,12 @@ priv fn local_type(vars: [Local], name: str, pos: u32) -> str {
     typ
 }
 
-
 priv fn unresolved_call(mut f: grafel.lean.Facts, from: u32, line: u32, name: str, mut unk: grafel.lean.Unknowns, mut st: Stats) {
     if grafel.lean.Unknowns.take(mut unk, from, name.clone()) {
         grafel.extract.common.link_outside(mut f, from, 1, 5, line, "?$name")
         st.unresolved += 1
     }
 }
-
 
 priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
     imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], mut unk: grafel.lean.Unknowns, mut st: Stats,
@@ -651,7 +647,8 @@ priv fn link_new(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: 
     }
 }
 
-priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str], decl: Decl,
+priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], paths: [str], decl: Decl,
+    mods: Map<str, str>, hooks: Map<str, (str, str)>,
     rules: [grafel.rules.Rule], class_rules: [grafel.rules.Rule], field_rules: [grafel.rules.Rule],
     read_rules: [grafel.rules.Rule], write_rules: [grafel.rules.Rule], return_rules: [grafel.rules.Rule], model_tables: Map<u32, ModelRef>,
     services: Map<str, u32>, service_call: ServiceCall, entities: Map<str, EntityTable>, facade_cfg: FacadeCfg,
@@ -753,6 +750,9 @@ priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str
             }
         }
         emit_routes(mut f, fid, rows.view_of(), decl, imports, spans.view_of(), rules, mut seen_routes, mut used_routes, mut st)?
+        let menu_ns = if spans.len() > 0 { spans[0].2.clone() } else { "" }
+        hook_menu_file(mut f, root.clone(), paths[fi].clone(), fid, rows.view_of(), decl,
+            imports, fn_imports, menu_ns, types.view_of(), mods, hooks, mut st.rules)?
         fi += 1
     }
     grafel.linkrules.merge_rules(mut st.rules, model_counts)
@@ -783,7 +783,8 @@ pub fn lean_run(dir: str) -> Stats
     let fields = field_rules()?
     let model_tables = apply_model_tables(mut f, decl, model_sets.tables.view_of(), mut counts)?
     let seen_shared: Map<(u8, str), u32> = []
-    let st = link_calls(dir.clone(), mut f, plan.nodes.view_of(), plan.paths.view_of(), decl, rules.view_of(),
+    let st = link_calls(dir.clone(), root.clone(), mut f, plan.nodes.view_of(), plan.paths.view_of(), decl,
+        mods, hooks, rules.view_of(),
         class_rules.view_of(), fields.view_of(), model_sets.reads.view_of(), model_sets.writes.view_of(),
         model_sets.returns.view_of(), model_tables,
         services, service_call, entities, facade_cfg, mut seen_shared, mut unk)?

@@ -1,0 +1,13 @@
+$ find http:GET:/shop/orders
+1 entity named http:GET:/shop/orders
+http:GET:/shop/orders  endpoint  sites/all/modules/custom/shop/shop.module:11
+$ impact _shop_access
+_shop_access  sites/all/modules/custom/shop/shop.module:44
+  answers GET /shop/orders
+reached from: 1 endpoint, 0 queues, 0 schedules; 0 files; 0 tests
+$ flow http:GET:/shop/orders
+http:GET:/shop/orders  sites/all/modules/custom/shop/shop.module:11
+  shop_orders_page  sites/all/modules/custom/shop/shop.module:42
+    answers GET /shop/orders
+  _shop_access  sites/all/modules/custom/shop/shop.module:44
+    answers GET /shop/orders
