@@ -8,9 +8,9 @@ fn names_kind(kind: u8) -> bool { kind == 1 || kind == 2 || kind == 3 || kind ==
 
 /// The columns of one node: its kind, form and owner's kind, its shown name, its path and its identity (when it has one).
 fn names_line(p: Part, v: u32, mut hb: std.bytes.Bytes, mut out: std.bytes.Bytes) {
-    let n = p.nodes[v.to_u64()]
+    let n = Part.node_at(p, v.to_u64())
     if !names_kind(n.kind) { return }
-    let owner_kind: u8 = if n.owner == NONE_NODE { 255 } else { p.nodes[n.owner.to_u64()].kind }
+    let owner_kind: u8 = if n.owner == NONE_NODE { 255 } else { Part.node_at(p, n.owner.to_u64()).kind }
     out.push_byte(n.kind)
     out.push_byte(n.form)
     out.push_byte(owner_kind)
@@ -30,11 +30,17 @@ fn names_line(p: Part, v: u32, mut hb: std.bytes.Bytes, mut out: std.bytes.Bytes
 
 /// The 32 bytes of `lean.names` for the `lean.facts` bytes of `lang`.
 fn names_of(lang: str, file: [u8]) -> std.bytes.Bytes fails { grafel.wire.Corrupt } {
-    let p = part_parse(lang, file)?
+    let b = std.bytes.Bytes.with_capacity(file.len())
+    b.push_bytes(file)
+    names_of_bytes(lang, move b)?
+}
+
+fn names_of_bytes(lang: str, move file: std.bytes.Bytes) -> std.bytes.Bytes fails { grafel.wire.Corrupt } {
+    let p = part_parse_nodes(lang, move file)?
     let h = std.crypto.Sha256.new()
     let line = std.bytes.Bytes.new()
     let hb = std.bytes.Bytes.new()
-    for v in 0..p.nodes.len() {
+    for v in 0..Part.node_count(p) {
         line.clear()
         names_line(p, v.to_u32(), mut hb, mut line)
         h.update(line.view_of())
@@ -47,7 +53,7 @@ fn names_of(lang: str, file: [u8]) -> std.bytes.Bytes fails { grafel.wire.Corrup
 /// Writes `<dir>/lean.names` from `<dir>/lean.facts`, which the language has just published. `dir` is the language's folder.
 pub fn names_write(dir: str, lang: str) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let file = std.sys.Fs.read("$dir/lean.facts")?
-    let sum = names_of(lang, file.view_of())?
+    let sum = names_of_bytes(lang, std.bytes.Bytes.from_vec(move file))?
     grafel.facts.write_publish("$dir/lean.names", sum.view_of())?
 }
 

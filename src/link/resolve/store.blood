@@ -214,7 +214,7 @@ priv fn add_members(mut r: R, first: u32, rows: [grafel.wire.Row]) {
         for g in mine { add_list(mut r, text(rows[g].a)) }
         for g in mine { add_list(mut r, text(rows[g].b)) }
         r.types[t].ntp = mine.len().to_u32()
-        r.m.m_from.push(r.m.methods.len().to_u32())
+        r.m.m_from.push(methods_len(r.m.methods).to_u32())
         r.m.f_from.push(r.m.fields.len().to_u32())
     }
 }
@@ -222,21 +222,21 @@ priv fn add_members(mut r: R, first: u32, rows: [grafel.wire.Row]) {
 priv fn add_method(mut r: R, rows: [grafel.wire.Row], generic: [u64], i: u64) {
     let name = put_str(mut r.texts, text(rows[i].a))
     let ret = put_str(mut r.texts, text(rows[i].b))
-    let par = r.m.lists.len().to_u32()
+    let par = lists_len(r.m.lists).to_u32()
     let joined = text(rows[i].c)
     if joined != "" {
         for one in joined.split(";") {
             let id = put_str(mut r.texts, one)
-            r.m.lists.push(id)
+            lists_add(mut r.m.lists, id)
         }
     }
-    let tp = r.m.lists.len().to_u32()
+    let tp = lists_len(r.m.lists).to_u32()
     for g in generic {
         if rows[g].s == rows[i].s && rows[g].e == rows[i].e {
             let id = put_str(mut r.texts, text(rows[g].a))
-            r.m.lists.push(id)
+            lists_add(mut r.m.lists, id)
         }
     }
-    let ntp = r.m.lists.len().to_u32() - tp
-    r.m.methods.push(MRow { name, ret, par, npar: tp - par, tp, ntp, s: rows[i].s, e: rows[i].e, l: rows[i].l, el: rows[i].el })
+    let ntp = lists_len(r.m.lists).to_u32() - tp
+    methods_add(mut r.m.methods, MRow { name, ret, par, npar: tp - par, tp, ntp, s: rows[i].s, e: rows[i].e, l: rows[i].l, el: rows[i].el })
 }

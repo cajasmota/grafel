@@ -6,8 +6,12 @@ namespace grafel.lean
 @derive(Copy)
 pub struct PNode { name: u32, owner: u32, file: u32, extra: u32, line: u32, length: u32, kind: u8, form: u8 }
 
+/// Nodes in pages of a power-of-two size: a large table holds no unused slot after its last node.
+const NODE_PAGE: u64 = 65536
+struct NodePages { pages: Vec<Vec<PNode>>, n: u64 }
+
 /// `strs` are places in `bytes`; `calls` the CALLS and MAY_CALL links between nodes, in the order written.
-struct Part { place: u8, bytes: std.bytes.Bytes, strs: Vec<grafel.wire.Span>, nodes: Vec<PNode>, calls: Vec<(u32, u32)> }
+struct Part { place: u8, bytes: std.bytes.Bytes, strs: Vec<grafel.wire.Span>, nodes: NodePages, calls: Vec<(u32, u32)> }
 
 /// In the order of their places.
 pub fn langs() -> Vec<str> { grafel.syntax.linked_names() }
@@ -19,13 +23,21 @@ priv fn minus_one(v: u32) -> u32 { if v == 0 { NONE_NODE } else { v - 1 } }
 
 fn part_load(dir: str, lang: str) -> Part needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let file = std.sys.Fs.read("$dir/lean.facts")?
-    part_parse(lang, file.view_of())?
+    part_parse(lang, std.bytes.Bytes.from_vec(move file))?
 }
 
 /// The part of the bytes of a `lean.facts` file.
-fn part_parse(lang: str, file: [u8]) -> Part fails { grafel.wire.Corrupt } {
-    let p = Part { place: place_of(lang), bytes: std.bytes.Bytes.new(), strs: [], nodes: [], calls: [] }
-    p.bytes.push_bytes(file)
+fn part_parse(lang: str, move file: std.bytes.Bytes) -> Part fails { grafel.wire.Corrupt } {
+    part_parse_keep(lang, move file, true)?
+}
+
+/// The part without its calls: all of its nodes still, for what reads only those.
+fn part_parse_nodes(lang: str, move file: std.bytes.Bytes) -> Part fails { grafel.wire.Corrupt } {
+    part_parse_keep(lang, move file, false)?
+}
+
+fn part_parse_keep(lang: str, move file: std.bytes.Bytes, keep_calls: bool) -> Part fails { grafel.wire.Corrupt } {
+    let p = Part { place: place_of(lang), bytes: file, strs: [], nodes: NodePages { pages: [], n: 0 }, calls: [] }
     let b = p.bytes.view_of()
     if b.len() < 8 || !b.starts_with(b"GPLF") { fail grafel.wire.Corrupt { at: 0 } }
     let at: u64 = 8
@@ -44,14 +56,16 @@ fn part_parse(lang: str, file: [u8]) -> Part fails { grafel.wire.Corrupt } {
             let extra = minus_one(number(b, mut at)?)
             let line = number(b, mut at)?
             let length = number(b, mut at)?
-            p.nodes.push(PNode { name, owner, file: nfile, extra, line, length, kind, form })
+            if p.nodes.n % NODE_PAGE == 0 { p.nodes.pages.push(Vec.with_capacity(NODE_PAGE)) }
+            p.nodes.pages[p.nodes.n / NODE_PAGE].push(PNode { name, owner, file: nfile, extra, line, length, kind, form })
+            p.nodes.n += 1
         } else if tag == 'L' {
             let from = number(b, mut at)?
             let kind = number(b, mut at)?
             let _ = number(b, mut at)?
             let to = grafel.wire.get_uvarint(b, mut at)?
             let _ = number(b, mut at)?
-            if (kind == 1 || kind == 10) && to % 2 == 0 { p.calls.push((from, (to / 2).to_u32())) }
+            if keep_calls && (kind == 1 || kind == 10) && to % 2 == 0 { p.calls.push((from, (to / 2).to_u32())) }
         } else {
             let fields: u32 = if tag == 'R' { 1 } else if tag == 'F' { 4 } else if tag == 'P' { 3 } else { fail grafel.wire.Corrupt { at: at - 1 } }
             for _ in 0..fields { let _ = number(b, mut at)? }
@@ -62,9 +76,13 @@ fn part_parse(lang: str, file: [u8]) -> Part fails { grafel.wire.Corrupt } {
 
 fn Part.str(p: Part, s: u32) -> [u8] { let x = p.strs[s.to_u64()]; p.bytes.view_of()[x.from..x.to] }
 
+fn Part.node_count(p: Part) -> u64 { p.nodes.n }
+
+fn Part.node_at(p: Part, i: u64) -> PNode { p.nodes.pages[i / NODE_PAGE][i % NODE_PAGE] }
+
 fn Part.path(p: Part, v: u32, mut to: std.bytes.Bytes) {
-    let n = p.nodes[v.to_u64()]
-    if n.owner != NONE_NODE && p.nodes[n.owner.to_u64()].kind != 0 {
+    let n = Part.node_at(p, v.to_u64())
+    if n.owner != NONE_NODE && Part.node_at(p, n.owner.to_u64()).kind != 0 {
         Part.path(p, n.owner, mut to)
         to.push_byte('/')
     }
@@ -72,8 +90,8 @@ fn Part.path(p: Part, v: u32, mut to: std.bytes.Bytes) {
 }
 
 fn Part.shown(p: Part, v: u32, mut to: std.bytes.Bytes) {
-    let n = p.nodes[v.to_u64()]
-    if (n.kind == 3 || n.kind == 4) && n.owner != NONE_NODE && p.nodes[n.owner.to_u64()].kind == 3 {
+    let n = Part.node_at(p, v.to_u64())
+    if (n.kind == 3 || n.kind == 4) && n.owner != NONE_NODE && Part.node_at(p, n.owner.to_u64()).kind == 3 {
         Part.shown(p, n.owner, mut to)
         to.push_byte('.')
     }
@@ -111,7 +129,7 @@ pub fn old_qname(mut to: std.bytes.Bytes, lang: u8, kind: u8, form: u8, path: [u
 
 /// False when the old form had no identity for it: the repository, folders and resources.
 fn Part.identity(p: Part, v: u32, mut hb: std.bytes.Bytes) -> bool {
-    let n = p.nodes[v.to_u64()]
+    let n = Part.node_at(p, v.to_u64())
     if n.kind < 2 || n.kind == 5 || n.kind > 9 { return false }
     let path = std.bytes.Bytes.new()
     let name = std.bytes.Bytes.new()
@@ -123,7 +141,7 @@ fn Part.identity(p: Part, v: u32, mut hb: std.bytes.Bytes) -> bool {
         if n.file != NONE_NODE { Part.path(p, n.file, mut path) }
         if n.kind == 3 || n.kind == 4 {
             Part.shown(p, v, mut name)
-            let f = p.nodes[n.file.to_u64()]
+            let f = Part.node_at(p, n.file.to_u64())
             let extra: Option<grafel.wire.Span> = if n.extra == NONE_NODE { .None } else { .Some(p.strs[n.extra.to_u64()]) }
             old_qname(mut qname, f.form, n.kind, n.form, path.view_of(), Part.str(p, f.extra), name.view_of(), extra, p.bytes.view_of())
         } else {
@@ -143,24 +161,24 @@ pub struct Code { id: [u8; 16], node: u32, file: u32, line: u32, end: u32, whole
 /// The files of a part in node order, each followed by its functions by node number: what the old form had as code,
 /// in the old order. Each file's path comes first in `paths`.
 fn part_code(p: Part, mut paths: Vec<str>, mut out: Vec<Code>) {
-    let n = p.nodes.len()
+    let n = Part.node_count(p)
     let off: Vec<u32> = std.Vec.filled<u32>(n + 1, 0)
     for i in 0..n {
-        if p.nodes[i].kind == 4 { off[p.nodes[i].file.to_u64() + 1] += 1 }
+        if Part.node_at(p, i).kind == 4 { off[Part.node_at(p, i).file.to_u64() + 1] += 1 }
     }
     for i in 0..n { off[i + 1] += off[i] }
     let at = off.clone()
     let funcs: Vec<u32> = std.Vec.filled<u32>(off[n].to_u64(), 0)
     for i in 0..n {
-        if p.nodes[i].kind == 4 {
-            let f = p.nodes[i].file.to_u64()
+        if Part.node_at(p, i).kind == 4 {
+            let f = Part.node_at(p, i).file.to_u64()
             funcs[at[f].to_u64()] = i.to_u32()
             at[f] += 1
         }
     }
     let hb = std.bytes.Bytes.new()
     for fi in 0..n {
-        if p.nodes[fi].kind != 2 { continue }
+        if Part.node_at(p, fi).kind != 2 { continue }
         let b = std.bytes.Bytes.new()
         Part.path(p, fi.to_u32(), mut b)
         let file = paths.len().to_u32()
@@ -171,7 +189,7 @@ fn part_code(p: Part, mut paths: Vec<str>, mut out: Vec<Code>) {
 }
 
 priv fn put_code(p: Part, v: u32, file: u32, mut hb: std.bytes.Bytes, mut out: Vec<Code>) {
-    let n = p.nodes[v.to_u64()]
+    let n = Part.node_at(p, v.to_u64())
     if !Part.identity(p, v, mut hb) { return }
     let end = if n.length > 0 { n.line + n.length - 1 } else { 0 }
     out.push(Code { id: grafel.key.h128_of(hb.view_of()), node: v, file, line: n.line, end, whole: n.kind == 2 })

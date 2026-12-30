@@ -9,18 +9,41 @@ struct MRow { name: u32, ret: u32, par: u32, npar: u32, tp: u32, ntp: u32, s: u3
 @derive(Copy)
 struct FRow { name: u32, typ: u32, init: u32, is_final: bool }
 
-/// The members of type `t` are methods `m_from[t]` to `m_from[t + 1]` and fields `f_from[t]` to `f_from[t + 1]`.
-struct Members { methods: Vec<MRow>, fields: Vec<FRow>, lists: Vec<u32>, m_from: Vec<u32>, f_from: Vec<u32> }
+/// Rows in pages of a power-of-two size: a large table holds no unused slot after its last row.
+const PAGE: u64 = 65536
 
-fn members_new() -> Members { Members { methods: [], fields: [], lists: [], m_from: [0], f_from: [0] } }
+struct MethodPages { pages: Vec<Vec<MRow>>, n: u64 }
+struct IdPages { pages: Vec<Vec<u32>>, n: u64 }
+
+fn methods_len(p: MethodPages) -> u64 { p.n }
+fn methods_at(p: MethodPages, i: u64) -> MRow { p.pages[i / PAGE][i % PAGE] }
+fn methods_add(mut p: MethodPages, x: MRow) {
+    if p.n % PAGE == 0 { p.pages.push(Vec.with_capacity(PAGE)) }
+    p.pages[p.n / PAGE].push(x)
+    p.n += 1
+}
+fn lists_len(p: IdPages) -> u64 { p.n }
+fn lists_at(p: IdPages, i: u64) -> u32 { p.pages[i / PAGE][i % PAGE] }
+fn lists_add(mut p: IdPages, x: u32) {
+    if p.n % PAGE == 0 { p.pages.push(Vec.with_capacity(PAGE)) }
+    p.pages[p.n / PAGE].push(x)
+    p.n += 1
+}
+
+/// The members of type `t` are methods `m_from[t]` to `m_from[t + 1]` and fields `f_from[t]` to `f_from[t + 1]`.
+struct Members { methods: MethodPages, fields: Vec<FRow>, lists: IdPages, m_from: Vec<u32>, f_from: Vec<u32> }
+
+fn members_new() -> Members {
+    Members { methods: MethodPages { pages: [], n: 0 }, fields: [], lists: IdPages { pages: [], n: 0 }, m_from: [0], f_from: [0] }
+}
 
 fn m_count(r: R, t: u64) -> u64 { (r.m.m_from[t + 1] - r.m.m_from[t]).to_u64() }
-fn m_row(r: R, t: u64, m: u64) -> MRow { r.m.methods[r.m.m_from[t].to_u64() + m] }
-fn m_param(r: R, x: MRow, j: u64) -> u32 { r.m.lists[x.par.to_u64() + j] }
+fn m_row(r: R, t: u64, m: u64) -> MRow { methods_at(r.m.methods, r.m.m_from[t].to_u64() + m) }
+fn m_param(r: R, x: MRow, j: u64) -> u32 { lists_at(r.m.lists, x.par.to_u64() + j) }
 
 fn m_tparams(r: R, x: MRow) -> Vec<str> {
     let out: Vec<str> = []
-    for i in 0..x.ntp.to_u64() { out.push(get(r.texts, r.m.lists[x.tp.to_u64() + i])) }
+    for i in 0..x.ntp.to_u64() { out.push(get(r.texts, lists_at(r.m.lists, x.tp.to_u64() + i))) }
     out
 }
 

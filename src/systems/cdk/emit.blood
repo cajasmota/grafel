@@ -60,7 +60,7 @@ fn read_part(mut w: World, dir: str, lang: str) needs { std.sys.Fs } fails { std
             w.files.insert(move file, x.id)
             continue
         }
-        if part.nodes[x.node.to_u64()].form != 12 { continue }
+        if grafel.lean.Part.node_at(part, x.node.to_u64()).form != 12 { continue }
         let name = std.bytes.Bytes.new()
         grafel.lean.Part.shown(part, x.node, mut name)
         let n = name.into_str_lossy()

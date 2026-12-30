@@ -88,8 +88,8 @@ pub fn cfn_code_load(dir: str) -> CfnCode
         let ldir = std.path.join(dir, lang.clone())
         if !std.sys.Fs.exists(std.path.join(ldir.clone(), "lean.facts"))? { continue }
         let part = grafel.lean.part_load(ldir, lang.clone())?
-        for i in 0..part.nodes.len() {
-            let n = part.nodes[i]
+        for i in 0..grafel.lean.Part.node_count(part) {
+            let n = grafel.lean.Part.node_at(part, i)
             if n.kind != 2 && n.kind != 4 { continue }
             hb.clear()
             if !grafel.lean.Part.identity(part, i.to_u32(), mut hb) { continue }

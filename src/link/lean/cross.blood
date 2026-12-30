@@ -299,7 +299,7 @@ pub fn write_cross(dir: str, langs: [str], ents: [u8], links: [u8]) -> Vec<str>
         let hb = std.bytes.Bytes.new()
         for lang in langs {
             let p = part_load("$dir/$lang", lang)?
-            for v in 0..p.nodes.len() {
+            for v in 0..Part.node_count(p) {
                 if !Part.identity(p, v.to_u32(), mut hb) { continue }
                 let id = grafel.key.h128_of(hb.view_of())
                 let key = key_of(id)
