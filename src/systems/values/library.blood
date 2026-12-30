@@ -34,28 +34,6 @@ pub struct HttpRules {
     pub encode: Vec<str>,
     pub stores: Vec<StoreRule>,
 }
-pub struct AwsOp {
-    pub op: str,
-    pub service: str,
-    pub access: str,
-    pub key: str,
-    pub other: str,
-    pub form: str,
-    pub dflt: str,
-}
-pub struct AwsRules {
-    pub gates: Vec<str>,
-    pub ops: Vec<AwsOp>,
-    pub op_at: Map<str, u32>,
-    pub aliases: Map<str, str>,
-    pub document: Map<str, str>,
-    pub handles: Map<str, str>,
-    pub handle_ops: Vec<(str, str, str)>,
-    pub files: Vec<(str, u64, str, str)>,
-    pub templates: Vec<(str, Vec<str>, str, str, str)>,
-    pub listeners: Vec<(str, str, str, Vec<str>)>,
-    pub side: Map<str, str>,
-}
 pub struct Flat { texts: Map<str, str>, lists: Map<str, Vec<str>> }
 pub fn lib_flat(c: std.json.Cursor) -> Flat needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
     let out = Flat { texts: [], lists: [] }
@@ -163,62 +141,6 @@ fn lib_load_http(text: [u8]) -> HttpRules needs { bloody.sqlite.DbFlat, std.sys.
     }
     r
 }
-fn lib_load_aws(text: [u8]) -> AwsRules needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
-    let r = AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [], files: [], templates: [], listeners: [], side: [] }
-    let top = std.json.Cursor.new(text)
-    let .Some(doc) = top.next_doc()? else { return r }
-    let all = lib_flat(doc)?
-    r.gates = all.lists.get_cloned("gates") ?? []
-    let at = doc
-    loop {
-        match at.next_field()? {
-            .None => break,
-            .Some(f) => {
-                let key = std.text.from_utf8_slice(f.key_raw)?
-                if key == "operations" {
-                    for x in lib_rows(f.value)? {
-                        let op = lib_text(x, "op")
-                        r.op_at.insert(lib_lower(op.clone()), r.ops.len().to_u32())
-                        r.ops.push(AwsOp { op: op, service: lib_text(x, "service"), access: lib_text(x, "access"),
-                            key: lib_text(x, "key"), other: lib_text(x, "other"), form: lib_text(x, "form"), dflt: lib_text(x, "default") })
-                    }
-                } else if key == "aliases" || key == "document_client" || key == "handles" {
-                    let m = lib_flat(f.value)?
-                    for k in m.texts.keys_view() {
-                        let v = lib_text(m, k)
-                        if key == "aliases" { r.aliases.insert(lib_lower(k.clone()), v) }
-                        else if key == "handles" { r.handles.insert(k.clone(), v) }
-                        else { r.document.insert(k.clone(), v) }
-                    }
-                } else if key == "handle_ops" {
-                    for x in lib_rows(f.value)? {
-                        r.handle_ops.push((lib_text(x, "handle"), lib_text(x, "method"), lib_text(x, "access")))
-                    }
-                } else if key == "client_files" {
-                    for x in lib_rows(f.value)? {
-                        let pos: u64 = if lib_text(x, "position") == "1" { 1 } else { 0 }
-                        r.files.push((lib_text(x, "method"), pos, lib_text(x, "service"), lib_text(x, "access")))
-                    }
-                } else if key == "templates" {
-                    for x in lib_rows(f.value)? {
-                        r.templates.push((lib_text(x, "type"), x.lists.get_cloned("methods") ?? [], lib_text(x, "service"), lib_text(x, "access"), lib_text(x, "builder")))
-                    }
-                } else if key == "listeners" {
-                    for x in lib_rows(f.value)? {
-                        r.listeners.push((lib_text(x, "annotation"), lib_text(x, "service"), lib_text(x, "access"), x.lists.get_cloned("args") ?? []))
-                    }
-                } else if key == "side_folders" {
-                    let m = lib_flat(f.value)?
-                    for k in m.texts.keys_view() {
-                        let v = lib_text(m, k)
-                        r.side.insert("$k", v)
-                    }
-                }
-            }
-        }
-    }
-    r
-}
 pub fn load_http(path: str) -> HttpRules needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
     try { lib_load_http(bytes.view_of())? } catch {
@@ -229,28 +151,12 @@ pub fn load_http(path: str) -> HttpRules needs { std.sys.Fs, bloody.sqlite.DbFla
 pub fn load_http_quiet(path: str) -> HttpRules needs { std.sys.Fs, bloody.sqlite.DbFlat } {
     try { load_http(path)? } catch { std.sys.IoError { .. } => http_empty() }
 }
-pub fn load_aws(path: str) -> AwsRules needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
-    let bytes = std.sys.Fs.read(path)?
-    try { lib_load_aws(bytes.view_of())? } catch {
-        std.json.Bad { .. } => AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [], files: [], templates: [], listeners: [], side: [] },
-        std.Malformed { .. } => AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [], files: [], templates: [], listeners: [], side: [] },
-    }
-}
 fn lib_kind(r: HttpRules, i: u64) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if i < r.kinds.len() { r.kinds[i].clone() } else { "" }
 }
 fn lib_is_verb(r: HttpRules, s: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } { r.verbs.contains(lib_lower(s)) }
 fn lib_is_form_verb(r: HttpRules, s: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     lib_is_verb(r, s.clone()) || s == "postForm" || s == "putForm" || s == "patchForm"
-}
-fn lib_is_aws_file(m: FileModel, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    for k in m.imports.keys_view() {
-        let (modn, _) = m.imports.get_cloned(k) ?? ("", "")
-        for g in aws.gates {
-            if modn.contains(g.clone()) { return true }
-        }
-    }
-    false
 }
 fn lib_import_has_http(ix: Index, fid: u32, hr: HttpRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let lang = ix.files[fid.to_u64()].lang.clone()
