@@ -1280,6 +1280,9 @@ An index line has, in this order: `v`, `kind` (`index`), `day` (`YYYY-MM-DD`), `
 
 A question line has: `v`, `kind` (`question`), `day`, `program`, `question`, `ms`, `refresh_ms`, `answer_bytes` and `found`. The file keeps its last 500 lines; once it has more than 600, the oldest are removed. Appends are one write in append mode, so lines from programs writing at the same time stay whole.
 
+## Metrics (`grafel metrics`)
+`grafel metrics` and the MCP tool `metrics` read only the `metrics.jsonl` of the repository of the current folder (or the given index folder on the command line) and print a short summary of its runs, without code names, paths, question text or time of day. It shows the first index duration (or `not known` when no first index run is in the log), the latest successful index duration and its reason, peak memory and its step, files, languages with counts, nodes, links, unknown calls, syntax errors, and question runs by kind with count, middle and slowest milliseconds. A repository with no index says to run `grafel index`; a missing, off or damaged log says so and names `grafel index` and `GRAFEL_METRICS` not 0, without guessed values. Other indexes under `$GRAFEL_HOME` are never read. The command does not write a measure line of its own.
+
 ## Report (`grafel-report.md`)
 `grafel report [FILE]` reads `metrics.jsonl` of every index under `$GRAFEL_HOME/repos` and writes one Markdown file, by default `grafel-report.md` in the current folder. It refuses an existing `FILE` with exit 2; with no index or no measures log it exits 4. A line that is not valid JSON with a known `index` or `question` shape is skipped and counted. Nothing in the report names a repository, a path, a user or a question text.
 

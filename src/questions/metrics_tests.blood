@@ -1,0 +1,205 @@
+namespace grafel.measures
+
+priv fn index_row(reason: str, secs: str, peak: u64, step: str, files: u64, langs: str, nodes: u64, links: u64, unknown: u64, syntax: u64) -> str {
+    "{\"v\":1,\"kind\":\"index\",\"day\":\"2026-12-29\",\"program\":\"abc\",\"os\":\"macos-arm64\",\"cores\":4,\"memory_mb\":8192,\"cores_used\":1,\"reason\":\"$reason\",\"files\":$files,\"bytes\":100,\"changed\":$files,\"languages\":$langs,\"unsupported\":{},\"nodes\":$nodes,\"links\":$links,\"unknown_calls\":$unknown,\"syntax_errors\":$syntax,\"left_out\":0,\"seconds\":$secs,\"peak_mb\":$peak,\"peak_step\":\"$step\",\"steps\":{},\"index_mb\":1,\"exit\":0,\"error\":\"\"}"
+}
+
+priv fn question_row(kind: str, ms: u64) -> str {
+    "{\"v\":1,\"kind\":\"question\",\"day\":\"2026-12-29\",\"program\":\"abc\",\"question\":\"$kind\",\"ms\":$ms,\"refresh_ms\":0,\"answer_bytes\":50,\"found\":true}"
+}
+
+priv fn put(dir: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir.clone())?
+    std.sys.Fs.write("$dir/graph.db", b"")?
+    std.sys.Fs.write("$dir/metrics.jsonl", std.bytes.of_str(text))?
+}
+
+priv fn sh_run(script: str, args: Vec<str>) -> (i32, str, str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let all: Vec<str> = ["-c", script.clone(), "sh"]
+    for a in args { all.push(a.clone()) }
+    let o = std.sys.Process.run_status(std.sys.Command { args: move all, ..std.sys.command("sh") })?
+    let code: i32 = match o.status { .Code { code } => code.to_i32(), _ => 0 - 1 }
+    (code, o.stdout, o.stderr)
+}
+
+test "summary reads the first and latest index and questions from one log" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("metrics")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = "${std.test.TempDir.path(tmp)}/i"
+        let a = index_row("first", "1.25", 64, "stage-db-base", 3, "{\"typescript\":2,\"python\":1}", 10, 12, 2, 1)
+        let b = index_row("nothing", "0.10", 32, "stage-facts", 3, "{\"typescript\":2,\"python\":1}", 10, 12, 2, 1)
+        let q1 = question_row("find", 10)
+        let q2 = question_row("find", 30)
+        let q3 = question_row("callers", 20)
+        let text = "$a\n$q1\n$q2\n$q3\n$b\n"
+        put(dir.clone(), text)?
+        let r = answer(dir)
+        assert !r.bad
+        assert r.text.contains("first index: 1.25 s")
+        assert r.text.contains("latest index: 0.10 s (nothing changed)")
+        assert r.text.contains("peak memory: 64 MB in step stage-db-base")
+        assert r.text.contains("files: 3") && r.text.contains("languages: python 1, typescript 2")
+        assert r.text.contains("nodes: 10") && r.text.contains("links: 12")
+        assert r.text.contains("unknown calls: 2") && r.text.contains("syntax errors: 1")
+        assert r.text.contains("callers: 1 run, middle 20.0 ms, slowest 20.0 ms")
+        assert r.text.contains("find: 2 runs, middle 20.0 ms, slowest 30.0 ms")
+    }
+}
+
+test "a log with only no-change runs does not invent a first index" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("metrics2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = "${std.test.TempDir.path(tmp)}/i"
+        let a = index_row("nothing", "0.20", 16, "stage-facts", 1, "{\"python\":1}", 2, 1, 0, 0)
+        let b = index_row("nothing", "0.30", 32, "stage-facts", 1, "{\"python\":1}", 2, 1, 0, 0)
+        put(dir.clone(), "$a\n$b\n")?
+        let r = answer(dir)
+        assert !r.bad
+        assert r.text.contains("first index: not known")
+        assert r.text.contains("latest index: 0.30 s (nothing changed)")
+        assert r.text.contains("questions: none")
+        assert !r.text.contains("1.25")
+    }
+}
+
+test "missing, damaged and empty logs name grafel index without values" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("metrics3")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let missing = "$base/missing"
+        std.sys.Fs.make_dir_all(missing.clone())?
+        std.sys.Fs.write("$missing/graph.db", b"")?
+        let m = answer(missing)
+        assert m.bad && m.text.contains("missing or off") && m.text.contains("grafel index") && m.text.contains("GRAFEL_METRICS not 0")
+        let damaged = "$base/damaged"
+        put(damaged.clone(), "not json\n{}\n")?
+        let d = answer(damaged)
+        assert d.bad && d.text.contains("damaged") && d.text.contains("grafel index")
+        assert !d.text.contains("nodes:") && !d.text.contains("files:")
+        let empty = "$base/empty"
+        put(empty.clone(), "")?
+        let e = answer(empty)
+        assert e.bad && e.text.contains("missing or off") && e.text.contains("grafel index")
+        let failed = "$base/failed"
+        let qf = question_row("find", 5)
+        put(failed.clone(), "$qf\n")?
+        let f = answer(failed)
+        assert f.bad && f.text.contains("no completed index run") && f.text.contains("grafel index")
+        let partial = "$base/partial"
+        let ip = index_row("first", "1.00", 8, "stage-facts", 1, "{\"python\":1}", 2, 1, 0, 0)
+        put(partial.clone(), "$ip\n$qf\ngarbage\n")?
+        let p = answer(partial)
+        assert p.bad && p.text.contains("damaged") && p.text.contains("GRAFEL_METRICS not 0")
+        assert !p.text.contains("index measures:") && !p.text.contains("nodes:")
+    }
+}
+
+test "two index folders keep their own measures" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("metrics4")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let a = "$base/a"
+        let b = "$base/b"
+        let ja = "{\"java\":11}"
+        let jg = "{\"go\":22}"
+        let la = index_row("first", "1.11", 11, "stage-a", 11, ja, 111, 112, 113, 114)
+        let lb = index_row("first", "2.22", 22, "stage-b", 22, jg, 222, 223, 224, 225)
+        put(a.clone(), "$la\n")?
+        put(b.clone(), "$lb\n")?
+        let ra = answer(a)
+        let rb = answer(b)
+        assert ra.text.contains("files: 11") && ra.text.contains("languages: java 11") && ra.text.contains("nodes: 111")
+        assert !ra.text.contains("2.22") && !ra.text.contains("go 22") && !ra.text.contains("nodes: 222") && !ra.text.contains("stage-b")
+        assert rb.text.contains("files: 22") && rb.text.contains("languages: go 22") && rb.text.contains("nodes: 222")
+        assert !rb.text.contains("1.11") && !rb.text.contains("java 11") && !rb.text.contains("nodes: 111") && !rb.text.contains("stage-a")
+    }
+}
+
+test "no index says to run grafel index without a path" {
+    provide { std.sys.Host, bloody.sqlite.DbFlat } {
+        let tmp = std.test.TempDir.with_prefix("metrics5")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = "${std.test.TempDir.path(tmp)}/repo"
+        std.sys.Fs.make_dir_all(dir.clone())?
+        let given: Map<str, str> = []
+        let r = grafel.questions.ask(dir.clone(), "metrics".clone(), given)
+        assert r.bad && r.text == "no index for this repository yet: run grafel index"
+        assert !r.text.contains(dir)
+    }
+}
+
+test "the metrics question is in the question table and matches the summary" {
+    provide { std.sys.Host, bloody.sqlite.DbFlat } {
+        let tmp = std.test.TempDir.with_prefix("metrics6")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = "${std.test.TempDir.path(tmp)}/i"
+        let jp = "{\"python\":2}"
+        let line = index_row("first", "0.50", 8, "stage-facts", 2, jp, 4, 3, 1, 0)
+        put(dir.clone(), "$line\n")?
+        let found = false
+        for q in grafel.questions.all() { if q.name == "metrics" { found = true } }
+        assert found
+        let given: Map<str, str> = []
+        let r = grafel.questions.ask_quiet(dir.clone(), "metrics".clone(), given)
+        assert r.text == answer(dir).text
+    }
+}
+
+test "metrics command without an index word and the MCP tool use the repository log" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("metrics7")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let repo = "$base/repo"
+        let home = "$base/home"
+        std.sys.Fs.make_dir_all(repo.clone())?
+        std.sys.Fs.make_dir_all(home.clone())?
+        std.sys.Fs.write("$repo/app.py", std.bytes.of_str("def metrics():\n    return 1\n"))?
+        let setup = "R=\"$$PWD\"; cd \"$$1\" || exit 90; git init -q && git add -A && git -c user.name=t -c user.email=t commit -qm x || exit 90; GRAFEL_HOME=\"$$2\" GRAFEL_GRAMMARS=\"$$R/grammars/built\" GRAFEL_WORLD_FROM=0 HOME=\"$$2\" GIT_CONFIG_GLOBAL=/dev/null \"$$R/grafel\" index \"$$1\" >/dev/null 2>&1 || exit 91; set -- \"$$2\"/repos/*/graph.db; [ -f \"$$1\" ] || exit 92; dirname \"$$1\""
+        let (c0, idx_raw, e0) = sh_run(setup, [repo.clone(), home.clone()])?
+        assert c0 == 0 && e0 == ""
+        let idx = idx_raw.trim().clone()
+        assert std.sys.Fs.exists("$idx/graph.db")?
+        let jp = "{\"python\":1}"
+        let good = index_row("first", "0.50", 8, "stage-facts", 1, jp, 2, 1, 0, 0)
+        let q = question_row("find", 10)
+        let paper = "$good\n$q\n"
+        std.sys.Fs.write("$idx/metrics.jsonl", std.bytes.of_str(paper.clone()))?
+        let cli = "R=\"$$PWD\"; cd \"$$1\" || exit 90; GRAFEL_HOME=\"$$2\" HOME=\"$$2\" GRAFEL_METRICS=1 \"$$R/grafel\" metrics"
+        let (c1, out1, err1) = sh_run(cli.clone(), [repo.clone(), home.clone()])?
+        assert c1 == 0 && err1 == ""
+        assert out1 == "${answer(idx.clone()).text}\n"
+        assert out1.contains("first index: 0.50 s") && out1.contains("find: 1 run, middle 10.0 ms")
+        let after_cli = std.text.from_utf8_lossy(std.sys.Fs.read("$idx/metrics.jsonl")?.view_of())
+        assert after_cli == paper
+        let explicit = "R=\"$$PWD\"; cd \"$$1\" || exit 90; GRAFEL_HOME=\"$$2\" HOME=\"$$2\" \"$$R/grafel\" metrics \"$$3\""
+        let (c2, out2, err2) = sh_run(explicit, [repo.clone(), home.clone(), idx.clone()])?
+        assert c2 == 0 && out2 == out1 && err2 == ""
+        std.sys.Fs.write("$idx/metrics.jsonl", std.bytes.of_str("$paper.garbage\n"))?
+        let (c3, out3, err3) = sh_run(explicit.clone(), [repo.clone(), home.clone(), idx.clone()])?
+        assert c3 == 1 && out3 == ""
+        assert err3.contains("grafel: measures log is damaged: run grafel index with GRAFEL_METRICS not 0")
+        assert !err3.contains("index measures:") && !err3.contains("files:")
+        std.sys.Fs.write("$idx/metrics.jsonl", std.bytes.of_str(paper.clone()))?
+        let req = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"metrics\",\"arguments\":{}}}\n"
+        let input = "$base/mcp.in"
+        std.sys.Fs.write(input.clone(), std.bytes.of_str(req.clone()))?
+        let mcp = "R=\"$$PWD\"; GRAFEL_HOME=\"$$1\" HOME=\"$$1\" GRAFEL_METRICS=1 \"$$R/grafel\" serve \"$$2\" --as-is < \"$$3\""
+        let (c4, out4, err4) = sh_run(mcp.clone(), [home.clone(), idx.clone(), input.clone()])?
+        assert c4 == 0 && err4 == ""
+        assert out4.contains("index measures:") && out4.contains("first index: 0.50 s")
+        assert out4.contains("latest index: 0.50 s (first index)")
+        assert out4.contains("files: 1") && out4.contains("find: 1 run, middle 10.0 ms")
+        assert !out4.contains("\"isError\":true")
+        std.sys.Fs.write("$idx/metrics.jsonl", std.bytes.of_str("$paper.garbage\n"))?
+        let (c5, out5, err5) = sh_run(mcp, [home, idx, input])?
+        assert c5 == 0 && err5 == ""
+        assert out5.contains("\"isError\":true")
+        assert out5.contains("measures log is damaged") && out5.contains("GRAFEL_METRICS not 0")
+        assert !out5.contains("index measures:")
+    }
+}

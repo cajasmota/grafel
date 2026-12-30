@@ -1,9 +1,9 @@
 /// `grafel report [FILE]`: one Markdown file with the measures of every index on this machine.
 namespace grafel.report
 
-struct StepMeasure { label: str = "", seconds: f64 = 0.0, peak_mb: u64 = 0 }
+pub struct StepMeasure { label: str = "", seconds: f64 = 0.0, peak_mb: u64 = 0 }
 
-struct IndexRow {
+pub struct IndexRow {
     day: str = "",
     program: str = "",
     os: str = "",
@@ -28,7 +28,7 @@ struct IndexRow {
     error: str = "",
 }
 
-struct QuestionRow {
+pub struct QuestionRow {
     day: str = "",
     program: str = "",
     question: str = "",
@@ -38,9 +38,9 @@ struct QuestionRow {
     found: bool = false,
 }
 
-enum Row { Index { row: IndexRow }, Question { row: QuestionRow } }
+pub enum Row { Index { row: IndexRow }, Question { row: QuestionRow } }
 
-struct LogFile { mtime: i64 = 0, order: u64 = 0, raw: Vec<str> = [], rows: Vec<Row> = [], bad: u64 = 0 }
+pub struct LogFile { mtime: i64 = 0, order: u64 = 0, raw: Vec<str> = [], rows: Vec<Row> = [], bad: u64 = 0 }
 struct Repo { files: u64 = 0, order: u64 = 0, row: Option<IndexRow> = .None }
 
 priv fn field(v: std.json.Value, name: str) -> Option<std.json.Value> {
@@ -155,7 +155,7 @@ priv fn parse_question(v: std.json.Value) -> Option<Row> {
     .Some(Row.Question { row: QuestionRow { day, program, question, ms, refresh_ms, answer_bytes, found } })
 }
 
-priv fn parse_line(text: str) -> Option<Row> {
+pub fn parse_line(text: str) -> Option<Row> {
     let bytes = std.bytes.of_str(text)
     let tree = try { std.json.decode_bytes<std.json.Value>(bytes)? } catch {
         std.json.Bad { .. } => return .None,
@@ -166,7 +166,7 @@ priv fn parse_line(text: str) -> Option<Row> {
     .None
 }
 
-priv fn read_log(path: str, order: u64) -> LogFile needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn read_log(path: str, order: u64) -> LogFile needs { std.sys.Fs } fails { std.sys.IoError } {
     let mtime = try { std.sys.Fs.stat(path.clone())?.modified.ns } catch { std.sys.IoError { .. } => 0 }
     let raw = std.sys.Fs.read(path)?
     let text = std.text.from_utf8_lossy(raw.view_of())
@@ -183,7 +183,7 @@ priv fn read_log(path: str, order: u64) -> LogFile needs { std.sys.Fs } fails { 
     log
 }
 
-priv fn median_f64(xs: Vec<f64>) -> f64 {
+pub fn median_f64(xs: Vec<f64>) -> f64 {
     if xs.len() == 0 { return 0.0 }
     let v = xs.clone()
     v.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
@@ -191,7 +191,7 @@ priv fn median_f64(xs: Vec<f64>) -> f64 {
     if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 }
 }
 
-priv fn max_f64(xs: Vec<f64>) -> f64 {
+pub fn max_f64(xs: Vec<f64>) -> f64 {
     let m: f64 = 0.0
     for i in 0..xs.len() {
         if i == 0 || xs[i] > m { m = xs[i] }
@@ -222,14 +222,14 @@ priv fn pct_tenths(part: u64, whole: u64) -> str {
     "${t / 10}.${t % 10}%"
 }
 
-priv fn pair_text(xs: Vec<(str, u64)>) -> str {
+pub fn pair_text(xs: Vec<(str, u64)>) -> str {
     if xs.len() == 0 { return "none" }
     let parts: Vec<str> = []
     for p in xs { parts.push("${p.0} ${p.1}") }
     std.text.join(parts, ", ")
 }
 
-priv fn reason_label(r: str) -> str {
+pub fn reason_label(r: str) -> str {
     if r == "first" { return "first index" }
     if r == "changed" { return "after a change" }
     if r == "nothing" { return "nothing changed" }

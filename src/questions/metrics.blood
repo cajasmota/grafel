@@ -1,0 +1,99 @@
+/// `grafel metrics` and the MCP tool `metrics`: the measures of this repository's index only, from its own log.
+namespace grafel.measures
+
+priv fn fmt(v: f64, places: u64) -> str { std.text.fmt_f64_fixed(v, places) }
+
+priv fn missing_log() -> grafel.answers.Text {
+    grafel.answers.Text { text: "grafel: measures log is missing or off: run grafel index with GRAFEL_METRICS not 0", bad: true }
+}
+
+/// The short summary of `dir`'s `metrics.jsonl`; errors name what is missing and say to run `grafel index`.
+pub fn answer(dir: str) -> grafel.answers.Text needs { std.sys.Fs } {
+    let path = std.path.join(dir, "metrics.jsonl")
+    let there = try { std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
+    if !there { return missing_log() }
+    let log = try { grafel.report.read_log(path, 0)? } catch {
+        std.sys.IoError { .. } => return grafel.answers.Text { text: "grafel: measures log cannot be read: run grafel index with GRAFEL_METRICS not 0", bad: true },
+    }
+    if log.bad > 0 {
+        return grafel.answers.Text { text: "grafel: measures log is damaged: run grafel index with GRAFEL_METRICS not 0", bad: true }
+    }
+    if log.rows.len() == 0 { return missing_log() }
+    let first_found = false
+    let first_secs: f64 = 0.0
+    let latest: Option<grafel.report.IndexRow> = .None
+    let latest_secs: f64 = 0.0
+    let latest_reason = ""
+    let ok_runs: u64 = 0
+    let peak_mb: u64 = 0
+    let peak_step = ""
+    let q_ms: Map<str, Vec<f64>> = []
+    for i in 0..log.rows.len() {
+        match log.rows[i] {
+            .Index { row } => {
+                if row.exit_code == 0 {
+                    ok_runs += 1
+                    latest = .Some(row.clone())
+                    latest_secs = row.seconds
+                    latest_reason = row.reason.clone()
+                    if row.reason == "first" && !first_found {
+                        first_found = true
+                        first_secs = row.seconds
+                    }
+                    if row.peak_mb > peak_mb {
+                        peak_mb = row.peak_mb
+                        peak_step = row.peak_step.clone()
+                    }
+                }
+            },
+            .Question { row } => {
+                let key = row.question.clone()
+                let ms = row.ms.to_f64()
+                if !q_ms.modify(key.clone(), { v => v.push(ms) }) {
+                    q_ms.insert(key, [ms])
+                }
+            },
+        }
+    }
+    if ok_runs == 0 {
+        return grafel.answers.Text { text: "grafel: measures log has no completed index run: run grafel index", bad: true }
+    }
+    let r = match latest {
+        .Some(x) => x,
+        .None => return grafel.answers.Text { text: "grafel: measures log has no completed index run: run grafel index", bad: true },
+    }
+    let out: Vec<str> = []
+    out.push("index measures:".clone())
+    if first_found {
+        out.push("  first index: ${fmt(first_secs, 2)} s".clone())
+    } else {
+        out.push("  first index: not known".clone())
+    }
+    out.push("  latest index: ${fmt(latest_secs, 2)} s (${grafel.report.reason_label(latest_reason)})".clone())
+    if peak_step == "" {
+        out.push("  peak memory: $peak_mb MB (no step recorded)".clone())
+    } else {
+        out.push("  peak memory: $peak_mb MB in step $peak_step".clone())
+    }
+    out.push("  files: ${r.files}".clone())
+    out.push("  languages: ${grafel.report.pair_text(r.languages.clone())}".clone())
+    out.push("  nodes: ${r.nodes}".clone())
+    out.push("  links: ${r.links}".clone())
+    out.push("  unknown calls: ${r.unknown_calls}".clone())
+    out.push("  syntax errors: ${r.syntax_errors}".clone())
+    if q_ms.len() == 0 {
+        out.push("  questions: none".clone())
+    } else {
+        out.push("  questions:".clone())
+        let keys: Vec<str> = []
+        for k in q_ms.keys_view() { keys.push(k.clone()) }
+        keys.sort_by { a, b => a.cmp(b) }
+        for k in keys {
+            let vals = q_ms.get_cloned(k.clone()) ?? []
+            let n = vals.len()
+            let word = if n == 1 { "run" } else { "runs" }
+            out.push("  $k: $n $word, middle ${fmt(grafel.report.median_f64(vals.clone()), 1)} ms, slowest ${fmt(grafel.report.max_f64(vals), 1)} ms".clone())
+        }
+    }
+    grafel.answers.Text { text: std.text.join(out, "\n"), bad: false }
+}

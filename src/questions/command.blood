@@ -10,7 +10,7 @@ priv fn q_has(q: grafel.questions.Question, name: str) -> bool {
 /// An index found by places is refreshed first, unless --as-is is given.
 pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.places.PlacesWin }
     fails { grafel.Usage, grafel.Unanswered, grafel.NotIndexed, grafel.FirstIndex, std.sys.IoError } {
-    if a.len() < 2 { fail grafel.Usage { why: grafel.help_text() } }
+    if a.len() < 2 && q.name != "metrics" { fail grafel.Usage { why: grafel.help_text() } }
     let given: Map<str, str> = []
     let positional: Vec<str> = []
     let in_folder = ""
@@ -20,7 +20,7 @@ pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.C
     let root = ""
     let live = false
     let i: u64 = 1
-    if std.sys.Fs.exists("${a[1]}/graph.db")? {
+    if a.len() > 1 && std.sys.Fs.exists("${a[1]}/graph.db")? {
         dir = a[1].clone()
         explicit = true
         i = 2
@@ -116,7 +116,11 @@ pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.C
     }
     let fresh = grafel.places.Fresh { ready: true, first: false, running: false, note: "" }
     let refresh_ns: u64 = 0
-    if live {
+    if q.name == "metrics" {
+        if !std.sys.Fs.exists("$dir/graph.db")? {
+            fail grafel.Unanswered { text: "no index for this repository yet: run grafel index" }
+        }
+    } else if live {
         let has = std.sys.Fs.exists("$dir/graph.db")?
         if !has && as_is { fail grafel.NotIndexed { root } }
         if !as_is {
@@ -140,7 +144,7 @@ pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.C
     let t = ask_quiet(dir.clone(), q.name.clone(), given)
     let ask_ns = std.perf.now_ns() - t_ask
     grafel.metrics.refresh_clear(dir.clone())
-    if std.sys.Fs.exists("$dir/graph.db")? {
+    if q.name != "metrics" && std.sys.Fs.exists("$dir/graph.db")? {
         grafel.metrics.question(dir.clone(), grafel.metrics.today(), q.name.clone(), grafel.metrics.millis(ask_ns), refresh_ns / 1000000, t.text.len(), !t.bad && t.text.len() > 0)
     }
     let suffix = if fresh.note == "" { "" } else { fresh.note.clone() }

@@ -76,6 +76,11 @@ pub fn all() -> Vec<Question> {
             Arg { name: "differ", required: false, number: false, about: "true to list what differs between in and not-in" },
         ],
     })
+    out.push(Question {
+        name: "metrics",
+        about: "Measures of this repository's own index: index times, peak memory and step, files, languages, nodes, links, unknown calls, syntax errors, and question runs by kind.",
+        args: [],
+    })
     out
 }
 
@@ -507,6 +512,9 @@ priv fn callees_answer(dir: str, name: str, n: u64) -> grafel.answers.Text
 priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answers.Text
     needs { std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat }
     fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    if q.name == "metrics" {
+        return grafel.measures.answer(dir)
+    }
     if q.name == "find" || q.name == "callers" || q.name == "callees" {
         let raw = args.get_cloned("name") ?? ""
         let lim: Option<u64> = try { number_arg(q.clone(), args.clone(), "limit")? } catch {
@@ -663,17 +671,32 @@ pub fn ask(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
         let (d, ok) = index_for(dir.clone())?
         if ok { d } else { "" }
     } catch { std.sys.IoError { .. } => "" }
-    if at != "" {
+    if at != "" && question != "metrics" {
         let refresh = grafel.metrics.refresh_take(at.clone())
         grafel.metrics.question(at.clone(), grafel.metrics.today(), question, ms, refresh, r.text.len(), !r.bad && r.text.len() > 0)
     }
     r
 }
 
+priv fn metrics_index(dir: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    try {
+        if std.sys.Fs.exists("$dir/graph.db")? { return dir.clone() }
+        let (d, ok) = index_for(dir)?
+        if ok { d } else { "" }
+    } catch { std.sys.IoError { .. } => "".clone() }
+}
+
 /// `ask` without the metrics line: the command line writes it with its refresh time.
 pub fn ask_quiet(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
     needs { std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat } {
     try {
+        if question == "metrics" {
+            let at = metrics_index(dir)
+            if at == "" {
+                return grafel.answers.Text { text: "no index for this repository yet: run grafel index", bad: true }
+            }
+            return grafel.measures.answer(at)
+        }
         let (at, ok) = index_for(dir)?
         if !ok { return grafel.answers.Text { text: "no index for $at yet: run grafel index", bad: true } }
         ask_in(at, question, given)?
