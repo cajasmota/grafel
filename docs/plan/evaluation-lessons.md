@@ -64,7 +64,7 @@ A later live-session catalogue on the Java repository (no new paired A/B arms) a
 - **Config, secrets and ops state are not graph facts.** Appconf/secret values, live scheduled-job rows, runtime cursor/rebuild procedures and pool health stay outside; literal Spring bean refs, non-secret qualifier/key names and code constants can be facts.
 - **Datasource association needs explicit bean/qualifier facts.** Literal `@Bean`/`@Qualifier`/XML bean IDs/property keys can link DAO services to datasource names; runtime selection and credential values stay non-goals. Task T1113.
 
-## Related backlog tasks (evaluation plan: 27 tasks)
+## Related backlog tasks (evaluation plan: 28 tasks)
 
 Generic answers, MCP guidance and output honesty (8): **T1085**, **T1086**, **T1087**, **T1092**, **T1093**, **T1094**, **T1096**, **T1097**.
 - **T1085** — answers and MCP descriptions say what the static graph cannot see.
@@ -82,9 +82,10 @@ PHP/Drupal 7 capabilities and test evidence (4): **T1088**, **T1089**, **T1090**
 - **T1090** — PHP literal function names and callable arrays link to their targets (after T1089).
 - **T1095** — PHP test entry points through helpers and PHPUnit group tags.
 
-Split future capabilities (5): **T1098**, **T1099**, **T1100**, **T1101**, **T1102**.
-- **T1098** — Java: Quartz XML and jobreg job entries become schedules.
-- **T1099** — Java: `Project_Job_Schedule` SQL seed rows become schedules (after T1098).
+Split future capabilities (6): **T1114**, **T1115**, **T1099**, **T1100**, **T1101**, **T1102**.
+- **T1114** — Java: Quartz XML job entries become schedules.
+- **T1115** — Java: jobreg/properties job entries become schedules (after T1114).
+- **T1099** — Java: `Project_Job_Schedule` SQL seed rows become schedules (after T1115).
 - **T1100** — Java: Spring XML bean refs and literal datasource properties (after T1099).
 - **T1101** — Drupal 7: Features permission-to-role exports become facts.
 - **T1102** — Drupal 7: `roles` question answers permission-to-role grants (after T1101).
@@ -103,7 +104,7 @@ Measurement and memory (5): **T1083**, **T1103**, **T1104**, **T1105**, **T1106*
 - **T1105** — Java `resolve java` first reduction under 180 MB.
 - **T1106** — Java `resolve java` and total index peak stay under 150 MB (after T1105).
 
-T1084 (`PHP memory`) and T1091 (`Java memory`) were split into T1103/T1104 and T1105/T1106 after two 10-minute timeouts and marked dropped.
+T1084 (`PHP memory`) and T1091 (`Java memory`) were split into T1103/T1104 and T1105/T1106 after two 10-minute timeouts and marked dropped. T1098 (combined Quartz XML+jobreg schedules) was split into T1114/T1115 after two 10-minute timeouts and marked dropped.
 
 Still explicit non-goals (not tasks): config/secret values, live roles/flags, docs/hotspot catalogs, cross-repo semantics, business-flow counts/rankings, unsound dynamic dispatch, C4 L1/L2/product diagrams as gates. Say “not in graph; use grep/Read/docs”.
 
