@@ -13,32 +13,32 @@ pub fn all() -> Vec<Question> {
     let out: Vec<Question> = []
     out.push(Question {
         name: "find",
-        about: "Where is this thing? Entities with this name: name, kind and file:line. Use it when you know the exact name and need a node_key for callers, flow or impact; for a literal string, use your own text search.",
+        about: "Where is this thing? Entities with this name: name, kind and file:line. Use it when you know the exact name and need a node_key for callers, flow or impact. Grafel reports static graph links only. For a literal string, config value or prose question, use your own text search or file reader.",
         args: [name.clone(), limit.clone()],
     })
     out.push(Question {
         name: "callers",
-        about: "Who calls or uses this directly? Callers and cross-system links into it (reads, writes, sends to, started by), best rank first. `may call` = handed over by name or behind an interface.",
+        about: "Who calls or uses this directly? Callers and cross-system links into it (reads, writes, sends to, started by), best rank first. Static graph links only, so 0 callers is not proof that it is unused: framework hooks, routes, reflection and string dispatch are not edges; use grep or Read to verify. `may call` = handed over by name or behind an interface.",
         args: [name.clone(), limit.clone()],
     })
     out.push(Question {
         name: "callees",
-        about: "What does this call or use directly? Callees and cross-system links out of it (reads, writes, sends to, started by), best rank first. `may call` = handed over by name or behind an interface.",
+        about: "What does this call or use directly? Callees and cross-system links out of it (reads, writes, sends to, started by), best rank first. Static graph links only: framework hooks, routes, reflection and string dispatch are not edges; use grep or Read to verify. `may call` = handed over by name or behind an interface.",
         args: [name.clone(), limit.clone()],
     })
     out.push(Question {
         name: "flow",
-        about: "What happens when this runs? From an endpoint, function, queue or table, through queues, jobs and other services, as a tree with file:line. Use it for \"how does X get to Y\". `may call` = handed over by name or behind an interface.",
+        about: "What happens when this runs? From an endpoint, function, queue or table, through queues, jobs and other services, as a tree with file:line. Static graph links only: framework hooks, routes, reflection and string dispatch are not traced; use grep or Read to verify. Use it for \"how does X get to Y\". `may call` = handed over by name or behind an interface.",
         args: [name.clone()],
     })
     out.push(Question {
         name: "impact",
-        about: "Who uses this, directly or through others, up to endpoints, schedules and queues? Use it before changing something, or for \"where does this come from\". `may call` = handed over by name or behind an interface.",
+        about: "Who uses this, directly or through others, up to endpoints, schedules and queues? Static graph links only: nothing in this repository uses it is not proof that it is unused (framework hooks, routes, reflection and string dispatch are not links); use grep or Read to verify. Use it before changing something, or for \"where does this come from\". `may call` = handed over by name or behind an interface.",
         args: [name.clone()],
     })
     out.push(Question {
         name: "search",
-        about: "Which code or resources match this question in words? A few entities, what connects them, and what to ask next. Use it when no name is known; for an exact name or string, use your own text search.",
+        about: "Which code or resources match this question in words? A few entities, what connects them, and what to ask next. Use it when no name is known; for an exact string, config value or prose question, use your own text search or file reader.",
         args: [
             Arg { name: "query", required: false, number: false, about: "the question or words to search for" },
             Arg { name: "limit", required: false, number: true, about: "how many entities to show: default 20, highest 50" },
@@ -536,9 +536,10 @@ priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answe
         }
         if base.bad { return base }
         let extra = cross_link_lines(dir, q.name.clone(), name, lim)?
-        if extra.len() == 0 { return base }
+        let text = base.text.clone()
+        if extra.len() == 0 { return grafel.answers.Text { text, bad: false } }
         let more = std.text.join(extra, "\n")
-        return grafel.answers.Text { text: "${base.text}\ncross-system links:\n$more", bad: false }
+        return grafel.answers.Text { text: "${text}\ncross-system links:\n$more", bad: false }
     }
     if q.name == "show" {
         let raw = args.get_cloned("name") ?? ""

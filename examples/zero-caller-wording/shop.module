@@ -1,0 +1,34 @@
+<?php
+// Runtime hooks and form handlers are registered by name, not called directly.
+
+function shop_menu() {
+  return [];
+}
+
+// Padding keeps the form handler at line 20.
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+function shop_orders_form() {
+  return 'form';
+}
+
+function ShopShared() {
+  return 1;
+}
+
+function shop_render() {
+  return shop_called();
+}
+
+function shop_called() {
+  return 1;
+}

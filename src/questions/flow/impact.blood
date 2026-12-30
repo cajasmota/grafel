@@ -605,7 +605,7 @@ pub fn impact_db(dir: str, name: str) -> grafel.answers.Text
         let nothing = only_root && st.tests.len() == 0 && st.endpoints.len() == 0 && st.queues.len() == 0
             && st.schedules.len() == 0
         if nothing {
-            out.push("nothing in this repository uses it")
+            out.push("nothing in this repository uses it (static graph only: hooks, routes, reflection and string dispatch are not links; use grep or Read to verify)")
         } else {
             out.push(impact_summary(st.clone()))
             if st.tests.len() > 0 { out.push(impact_tests_line(db, mut st)?) }

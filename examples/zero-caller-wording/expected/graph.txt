@@ -1,0 +1,31 @@
+SharedFn -RUNS-> handler  :5
+ShopShared -PASSES_NAME-> SharedFn  :12
+app.py -CALLS-> outside ext:boto3.resource  :4
+app.py -IMPORTS-> outside ext:boto3  :1
+app.py -IMPORTS-> outside ext:os  :1
+fact SharedFn app = template.yaml
+fact SharedFn note = handler=template.yaml:8
+fact SharedFn vars = SHARED_TABLE=ShopShared
+fact ShopLonely app = template.yaml
+fact ShopShared app = template.yaml
+fact ShopShared env = SHARED_TABLE
+fact app.py calls left out = 1
+fact handler calls left out = 1
+fact handler file = zfn/app.py
+fact handler for = SharedFn
+fact shop_menu hook = menu
+field app.py.table: -  :0
+file app.py  -:0
+file shop.module  -:0
+file template.yaml  -:0
+function ShopShared  shop.module:24
+function handler  zfn/app.py:7
+function shop_called  shop.module:32
+function shop_menu  shop.module:4
+function shop_orders_form  shop.module:20
+function shop_render  shop.module:28
+handler -WRITES-> ShopShared  :8
+job SharedFn  template.yaml:5
+shop_render -CALLS-> shop_called  :29
+table ShopLonely  template.yaml:24
+table ShopShared  template.yaml:14

@@ -1,0 +1,27 @@
+$ callers shop_menu
+0 callers of shop_menu
+no static caller in graph: framework hooks, routes, reflection and string dispatch are not edges; use grep or Read to verify it is unused.
+$ impact shop_orders_form
+shop_orders_form  shop.module:20
+nothing in this repository uses it (static graph only: hooks, routes, reflection and string dispatch are not links; use grep or Read to verify)
+$ callers handler
+0 callers of handler
+cross-system links:
+run by SharedFn  template.yaml:5
+$ callers ShopShared
+2 entities named ShopShared
+== ShopShared  shop.module
+0 callers of ShopShared
+no static caller in graph: framework hooks, routes, reflection and string dispatch are not edges; use grep or Read to verify it is unused.
+== ShopShared  template.yaml
+0 callers of ShopShared
+cross-system links:
+written by handler  zfn/app.py:7
+$ callers shop_called
+1 caller of shop_called
+shop_render  function  shop.module:28
+$ callers shop_render
+0 callers of shop_render
+no static caller in graph: framework hooks, routes, reflection and string dispatch are not edges; use grep or Read to verify it is unused.
+$ callers ShopLonely
+0 callers of ShopLonely

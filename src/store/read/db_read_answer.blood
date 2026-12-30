@@ -1,6 +1,20 @@
 /// Builds the answer of a question: its notes and its errors, in order.
 namespace grafel.db_read
 
+/// The note beside 0 callers: the graph has static links only.
+pub fn zero_callers_note() -> str {
+    "no static caller in graph: framework hooks, routes, reflection and string dispatch are not edges; use grep or Read to verify it is unused."
+}
+
+/// Whether one entity has a cross-system link shown beside its callers.
+priv fn has_caller_xlink(db: bloody.sqlite.Db, id: i64, kind: str) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let kinds = if kind == "topic" { "(7,11,13,14,15,16,17,18)" } else { "(7,8,11,12,13,14,15,16,17,18)" }
+    let s = db.prepare("select 1 from link l join node n on n.id = l.src where l.dst = ?1 and l.src > 0 and n.kind >= 2 and l.kind in $kinds limit 1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    s.step()?
+}
+
 /// One line of an answer: name, kind, place; a file node shows its base name and its path once, and a mark follows.
 pub fn ent_line(e: Ent) -> str {
     if e.kind == "file" {
@@ -126,8 +140,10 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
             lines.push(ent_line(all[j].clone()))
             files.push(all[j].file.clone())
         }
+        let via = false
         if question == "callers" && !e.field {
             for q in queues_for(db, e.id)? {
+                via = true
                 let ss = senders(db, q.id)?
                 if ss.len() == 0 {
                     lines.push("via queue ${q.name}: no sender in this repository")
@@ -151,6 +167,7 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
                 let words = endpoint_words(er.name.clone())
                 let askers = askers_of(db, ep)?
                 if askers.len() == 0 { continue }
+                via = true
                 lines.push("asks for $words:")
                 let total_a = askers.len()
                 let shown_a: u64 = if total_a < n { total_a } else { n }
@@ -163,6 +180,9 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
                     lines.push(ent_line(askers[k].clone()))
                     files.push(askers[k].file.clone())
                 }
+            }
+            if e.kind == "function" && all.len() == 0 && !via && !has_caller_xlink(db, e.id, e.kind.clone())? {
+                lines.push(zero_callers_note())
             }
         }
     }
