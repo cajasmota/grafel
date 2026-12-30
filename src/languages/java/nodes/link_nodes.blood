@@ -165,7 +165,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let sw = empty_w()
     let unk = grafel.lean.unknowns_new()
     let counts: Map<str, u64> = []
-    let plan = lean_declare(mut r, mut w, file_form, rules, mut sw, mut unk, mut counts)?
+    let jobs = load_quartz_xml(dir)
+    let (plan, qfiles) = lean_declare(mut r, mut w, file_form, rules, mut sw, mut unk, mut counts, jobs.view_of())?
     let ctx = table_ctx(dir, r)
     let picked = choose_fallbacks(mut ctx, rules, r.files.len())
     ctx.picked = picked
@@ -196,6 +197,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         }
     }
     lw_insert_facts(mut r.texts, mut w, unk)
+    quartz_schedules(mut r.texts, mut w, jobs.view_of(), qfiles)
     std.sys.Fs.write_all(out, w.buf.view_of())?
     for i in 0..slots.len() {
         st.calls += slots[i].st.calls

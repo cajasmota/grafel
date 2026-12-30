@@ -153,8 +153,62 @@ fn edit_files(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut own: Vec<u
             if ferr { put_fact(ins_fact, node, -1, b"syntax", b"errors")? }
         }
     }
+    // File nodes of lean.facts that have no frame in syntax.facts (an XML input with schedule nodes).
+    let extra: Vec<str> = []
     for i in 0..p.paths.len() {
-        if !seen.contains(p.paths[i].clone()) { fail EditRefused { why: "${p.paths[i]} is in lean.facts but not in syntax.facts" } }
+        if !seen.contains(p.paths[i].clone()) { extra.push(p.paths[i].clone()) }
+    }
+    extra.sort_by { a, b => a.cmp(b) }
+    for path in extra {
+        let i = pidx.get_cloned(path.clone()) ?? 0
+        let fnode = p.pnode[i].to_u64()
+        let digest = p.digs[i].to_i64()
+        let had = old.contains(path.clone())
+        let o: Vec<i64> = []
+        if had { o = old.get_cloned(path.clone()) ?? [] }
+        let node: i64 = if had && !bit_get(chg, i) { o[1] } else { own_at(q_key, p.keys[fnode], fnode, mut own, mut looked)?.to_i64() }
+        seen.insert(path.clone())
+        if had {
+            let fid = o[0]
+            let same = o[1] == node && o[2] == 0 && o[3] == 0 && o[4] == 0 && o[5] == 0 && o[6] == 0
+                && o[7] == 0 && o[8] == digest && o[9] == 0
+            if !same {
+                upd.bind_i64(1, fid)?
+                if node == 0 { upd.bind_null(2)? } else { upd.bind_i64(2, node)? }
+                upd.bind_i64(3, 0)?
+                upd.bind_i64(4, 0)?
+                upd.bind_i64(5, 0)?
+                upd.bind_i64(6, 0)?
+                upd.bind_i64(7, 0)?
+                upd.bind_i64(8, 0)?
+                upd.bind_i64(9, digest)?
+                upd.bind_i64(10, 0)?
+                let _ = upd.step()?
+                upd.reset()?
+                ch.lines.insert("file\t$path")
+            }
+        } else {
+            ch.lines.insert("+file\t$path")
+            let fid = next_id.to_i64()
+            next_id += 1
+            ins_file.bind_i64(1, fid)?
+            ins_file.bind_text(2, path.clone())?
+            ins_file.bind_text(3, lang)?
+            if node == 0 { ins_file.bind_null(4)? } else { ins_file.bind_i64(4, node)? }
+            ins_file.bind_i64(5, 0)?
+            ins_file.bind_i64(6, 0)?
+            ins_file.bind_i64(7, 0)?
+            ins_file.bind_i64(8, 0)?
+            ins_file.bind_i64(9, 0)?
+            ins_file.bind_i64(10, 0)?
+            ins_file.bind_text(11, folder_of(path.clone()))?
+            let stem = stem_of(path.clone())
+            if stem == "" { ins_file.bind_null(12)? } else { ins_file.bind_text(12, stem)? }
+            ins_file.bind_i64(13, digest)?
+            ins_file.bind_i64(14, 0)?
+            let _ = ins_file.step()?
+            ins_file.reset()?
+        }
     }
     // The rows of the files that syntax.facts no longer has (with or without a node).
     for k in old.keys_view() {

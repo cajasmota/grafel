@@ -1,0 +1,10 @@
+<workflow>
+  <job>
+    <job-class>com.example.jobs.CleanupJob</job-class>
+  </job>
+  <trigger>
+    <cron>
+      <cron-expression>0 0 6 * * *</cron-expression>
+    </cron>
+  </trigger>
+</workflow>

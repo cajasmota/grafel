@@ -1,0 +1,11 @@
+<job-scheduling-data>
+  <schedule>
+    <job>
+      <name>poll</name>
+      <job-class>com.example.jobs.PollJob</job-class>
+      <job-data-map>
+        <entry><key>interval</key><value>30000</value></entry>
+      </job-data-map>
+    </job>
+  </schedule>
+</job-scheduling-data>

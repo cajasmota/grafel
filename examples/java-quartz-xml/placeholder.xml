@@ -1,0 +1,24 @@
+<job-scheduling-data>
+  <schedule>
+    <job>
+      <name>dynamic-cron</name>
+      <job-class>com.example.jobs.CleanupJob</job-class>
+    </job>
+    <job>
+      <name>dynamic-class</name>
+      <job-class>${job.class}</job-class>
+    </job>
+    <trigger>
+      <cron>
+        <job-name>dynamic-cron</job-name>
+        <cron-expression>${job.cron}</cron-expression>
+      </cron>
+    </trigger>
+    <trigger>
+      <cron>
+        <job-name>dynamic-class</job-name>
+        <cron-expression>0 0 3 * * *</cron-expression>
+      </cron>
+    </trigger>
+  </schedule>
+</job-scheduling-data>

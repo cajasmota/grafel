@@ -1,0 +1,15 @@
+<job-scheduling-data>
+  <schedule>
+    <job>
+      <name>poll</name>
+      <job-class>com.example.jobs.PollJob</job-class>
+    </job>
+    <trigger>
+      <cron>
+        <name>poll-cron</name>
+        <job-name>poll</job-name>
+        <cron-expression>0 0 3 * * *</cron-expression>
+      </cron>
+    </trigger>
+  </schedule>
+</job-scheduling-data>

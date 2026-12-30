@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<job-scheduling-data version="2.0">
+  <schedule>
+    <job>
+      <name>cleanup</name>
+      <job-class>com.example.jobs.CleanupJob</job-class>
+    </job>
+    <trigger>
+      <cron>
+        <name>cleanup-cron</name>
+        <job-name>cleanup</job-name>
+        <cron-expression>0 0 3 * * *</cron-expression>
+      </cron>
+    </trigger>
+  </schedule>
+</job-scheduling-data>

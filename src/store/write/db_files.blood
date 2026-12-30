@@ -134,6 +134,7 @@ fn write_files(db: bloody.sqlite.Db, dir: str, lang: str, move files: Map<str, u
     db.begin()?
     let langb = std.bytes.of_str(lang)
     let id = first
+    let seen: Set<str> = Set.new()
     let at: u64 = 0
     while at + 4 <= b.len() {
         let end = at + 4 + grafel.wire.frame_len(b, at)
@@ -180,6 +181,8 @@ fn write_files(db: bloody.sqlite.Db, dir: str, lang: str, move files: Map<str, u
         let pathb = if pok { pb } else { b[0..0] }
         let node = files.lookup_bytes(pathb) ?? 0
         let dig = digs.get_cloned(node) ?? 0
+        let pstr = std.text.from_utf8_slice(pathb) ?? ""
+        let _ = seen.insert(pstr)
         ins_file.bind_i64(1, id.to_i64())?
         ins_file.bind_text_bytes(2, pathb)?
         ins_file.bind_text_bytes(3, langb.view_of())?
@@ -210,6 +213,31 @@ fn write_files(db: bloody.sqlite.Db, dir: str, lang: str, move files: Map<str, u
         if node != 0 && ferr {
             put_fact(ins_fact, node.to_i64(), -1, b"syntax", b"errors")?
         }
+        id += 1
+    }
+    let extra: Vec<str> = []
+    for p in files.keys_view() { if !seen.contains(p.clone()) { extra.push(p.clone()) } }
+    extra.sort_by { a, b => a.cmp(b) }
+    for path in extra {
+        let node = files.get_cloned(path.clone()) ?? 0
+        let dig = digs.get_cloned(node) ?? 0
+        let stem = stem_of(path.clone())
+        ins_file.bind_i64(1, id.to_i64())?
+        ins_file.bind_text(2, path.clone())?
+        ins_file.bind_text(3, lang)?
+        ins_file.bind_i64(4, node.to_i64())?
+        ins_file.bind_i64(5, 0)?
+        ins_file.bind_i64(6, 0)?
+        ins_file.bind_i64(7, 0)?
+        ins_file.bind_i64(8, 0)?
+        ins_file.bind_i64(9, 0)?
+        ins_file.bind_i64(10, 0)?
+        ins_file.bind_text(11, folder_of(path.clone()))?
+        if stem == "" { ins_file.bind_null(12)? } else { ins_file.bind_text(12, stem)? }
+        ins_file.bind_i64(13, dig.to_i64())?
+        ins_file.bind_i64(14, 0)?
+        let _ = ins_file.step()?
+        ins_file.reset()?
         id += 1
     }
     db.commit()?

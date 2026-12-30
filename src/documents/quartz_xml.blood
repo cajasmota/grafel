@@ -29,8 +29,78 @@ priv struct QxXml {
     triggers: Vec<u32>,
 }
 
+/// Whether the first element of an XML document is a Quartz root, without building its tree.
+pub fn quartz_root(bytes: [u8]) -> bool {
+    let b = bytes
+    let at: u64 = if b.len() >= 3 && b[0] == 239 && b[1] == 187 && b[2] == 191 { 3 } else { 0 }
+    while at < b.len() {
+        if b[at] == ' ' || b[at] == '\t' || b[at] == '\r' || b[at] == '\n' { at += 1; continue }
+        if b[at] != '<' || at + 1 >= b.len() { return false }
+        if at + 3 < b.len() && b[at + 1] == '!' && b[at + 2] == '-' && b[at + 3] == '-' {
+            at += 4
+            while at + 2 < b.len() && !(b[at] == '-' && b[at + 1] == '-' && b[at + 2] == '>') { at += 1 }
+            if at + 2 >= b.len() { return false }
+            at += 3
+            continue
+        }
+        if b[at + 1] == '?' {
+            at += 2
+            while at + 1 < b.len() && !(b[at] == '?' && b[at + 1] == '>') { at += 1 }
+            if at + 1 >= b.len() { return false }
+            at += 2
+            continue
+        }
+        if b[at + 1] == '!' {
+            let depth: u32 = 0
+            let quote: u8 = 0
+            at += 2
+            while at < b.len() {
+                let c = b[at]
+                if quote != 0 {
+                    if c == quote { quote = 0 }
+                } else if c == '"' || c == '\'' {
+                    quote = c
+                } else if c == '[' {
+                    depth += 1
+                } else if c == ']' {
+                    if depth > 0 { depth -= 1 }
+                } else if c == '>' && depth == 0 {
+                    at += 1
+                    break
+                }
+                at += 1
+            }
+            if at > b.len() { return false }
+            continue
+        }
+        if b[at + 1] == '/' { return false }
+        at += 1
+        let start = at
+        while at < b.len() && b[at] != ' ' && b[at] != '\t' && b[at] != '\r' && b[at] != '\n' && b[at] != '>' && b[at] != '/' && b[at] != '=' && b[at] != '<' { at += 1 }
+        if at == start { return false }
+        let loc = start
+        for i in start..at { if b[i] == ':' { loc = i + 1 } }
+        let n = at - loc
+        if n == 19 {
+            let want = "job-scheduling-data"
+            let same = true
+            for i in 0..19 { if b[loc + i] != want.byte(i) { same = false } }
+            return same
+        }
+        if n == 6 {
+            let want = "quartz"
+            let same = true
+            for i in 0..6 { if b[loc + i] != want.byte(i) { same = false } }
+            return same
+        }
+        return false
+    }
+    false
+}
+
 /// Parse raw bytes as Quartz XML; malformed or non-Quartz XML gives no jobs.
 pub fn parse_quartz_xml(bytes: [u8]) -> Vec<QuartzXmlJob> {
+    if !quartz_root(bytes) { return [] }
     let tree: Option<grafel.documents.Tree> = try {
         .Some(grafel.documents.read_xml(bytes)?)
     } catch {

@@ -1,0 +1,28 @@
+/// Schedule nodes and job class facts for literal Quartz XML jobs of the run.
+namespace grafel.resolve.jlean
+
+priv fn quartz_schedule_emit(mut t: Texts, mut w: LW, name: str, job_class: str, file: u32) {
+    let name_id = lw_str(mut t, mut w, name)
+    let _ = lw_node(mut w, 12, 0, NONE, file, name_id, NONE, 0, 0)
+    let k = lw_str(mut t, mut w, "job-class")
+    let v = lw_str(mut t, mut w, job_class)
+    w.buf.push_byte('P')
+    w.buf.push_byte(0)
+    grafel.wire.put_uvarint(mut w.buf, k.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, v.to_u64())
+}
+
+priv fn quartz_schedules(mut t: Texts, mut w: LW, jobs: [QuartzXmlFact], qfiles: Map<str, u32>) {
+    let seen: Map<(str, str), bool> = []
+    for job in jobs {
+        let file = qfiles.get_cloned(job.path.clone()) ?? NONE
+        for name in [job.cron.clone(), job.interval.clone()] {
+            if name == "" { continue }
+            let key = (name.clone(), job.job_class.clone())
+            if !seen.contains(key.clone()) {
+                seen.insert(key, true)
+                quartz_schedule_emit(mut t, mut w, name, job.job_class.clone(), file)
+            }
+        }
+    }
+}

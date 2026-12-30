@@ -1,0 +1,22 @@
+<job-scheduling-data>
+  <schedule>
+    <!-- <job><job-class>com.example.jobs.CleanupJob</job-class></job> -->
+    <metadata>
+      <job>
+        <name>lookalike</name>
+        <job-class>com.example.jobs.CleanupJob</job-class>
+      </job>
+    </metadata>
+    <job>
+      <name>real-looking</name>
+      <description><job-class>com.example.jobs.CleanupJob</job-class></description>
+    </job>
+    <!-- <trigger><cron><cron-expression>0 0 3 * * *</cron-expression></cron></trigger> -->
+    <trigger>
+      <cron>
+        <job-name>real-looking</job-name>
+        <cron-expression>0 0 5 * * *</cron-expression>
+      </cron>
+    </trigger>
+  </schedule>
+</job-scheduling-data>

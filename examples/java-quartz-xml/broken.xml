@@ -1,0 +1,5 @@
+<job-scheduling-data>
+  <schedule>
+    <job>
+      <job-class>com.example.jobs.CleanupJob</job-class>
+    </job>
