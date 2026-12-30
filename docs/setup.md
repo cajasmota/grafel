@@ -96,12 +96,15 @@ text, literals, comments and configuration that the graph does not hold. `search
 nearest matches and an unknown argument is ignored with a note on the last line, so a script continues. If grafel
 says the index is not ready, run `grafel check` and follow its `next:` line.
 
-grafel is a static graph of links found in source, not runtime proof. Zero static callers or named schedules do not
-prove code is unused or unscheduled, and a sampled `show` body omits lines, so omitted lines are not the full body.
+grafel is a static graph of links found in source, not runtime proof. Zero static callers or a zero static schedule
+count do not prove code is unused or a job is unscheduled; config or XML registration and reflection are not edges.
+A sampled `show` body omits lines, so omitted lines are not the full body.
 `flow` shows possible static calls, not control-flow branches or their order. Table read and write links exist only
 where literal SQL is recognized; dynamic SQL, runtime-selected datasources and row-DTO `getTableName` patterns stay
 unknown. Config or appconf and secret values, runtime cursor/rebuild procedures and live operations state are
 not graph facts. For exact text, literals, config values, prose, documentation or hotspot ids, grep, Read or the
-docs are the right tool; those are not graph facts. For a bounded context pack, choose a few symbols with `search`
-or `find` and a small `--limit`, or one symbol with `impact`, then read only those with `show`; do not request a
-full flow. Draw diagrams only when asked; diagrams are optional views, not a single source of truth.
+docs are the right tool; those are not graph facts. For one bounded symbol context, use `grafel pack NAME --lines N`
+instead of a full `flow`; `N` caps the lines. For long arrays or sampled bodies, use
+`grafel show NAME --from A --to B` or `grafel show NAME --grep TEXT`. For literal feature permission-to-role
+grants, prefer `grafel roles PERMISSION`. Draw diagrams only when asked; diagrams are optional views, not a single
+source of truth.
