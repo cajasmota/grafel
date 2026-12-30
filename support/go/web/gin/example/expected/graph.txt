@@ -1,36 +1,43 @@
-A.Show -IMPLEMENTS-> http:GET:/a  :65
-A.Show -IMPLEMENTS-> http:GET:/before-reassign  :198
-A.Show -IMPLEMENTS-> http:GET:/branch-handler  :186
-A.Show -IMPLEMENTS-> http:GET:/branch-type-a  :190
+A.Reg -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :14
+A.Show -IMPLEMENTS-> http:GET:/a  :70
+A.Show -IMPLEMENTS-> http:GET:/before-reassign  :203
+A.Show -IMPLEMENTS-> http:GET:/branch-handler  :191
+A.Show -IMPLEMENTS-> http:GET:/branch-type-a  :195
 A.Show -IMPLEMENTS-> http:GET:/deep-c/shadow-blk/outer  :87
 A.Show -IMPLEMENTS-> http:GET:/deep-c/shadow/after  :80
 A.Show -IMPLEMENTS-> http:GET:/deep-c/shadow/outer  :79
-A.Show -IMPLEMENTS-> http:GET:/first-type  :169
-A.Show -IMPLEMENTS-> http:GET:/index-slice  :174
+A.Show -IMPLEMENTS-> http:GET:/first-type  :174
+A.Show -IMPLEMENTS-> http:GET:/index-slice  :179
+B.Reg -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :20
 CacheSrv.Routes -CALLS-> Cache.GET  :22
 CacheSrv.Routes -MAY_CALL-> ping  :22
-E -EXTENDS-> H  :15
+E -EXTENDS-> H  :20
 GS -EXTENDS-> outside ext:github.com/gin-gonic/gin.RouterGroup  :151
-H.Show -IMPLEMENTS-> http:GET:/alias-var  :63
-H.Show -IMPLEMENTS-> http:GET:/api/g/api2/reassign  :71
-H.Show -IMPLEMENTS-> http:GET:/api/show  :34
+H.Reg -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :8
+H.Show -IMPLEMENTS-> http:GET:/alias-var  :68
+H.Show -IMPLEMENTS-> http:GET:/api/g/api2/reassign  :76
+H.Show -IMPLEMENTS-> http:GET:/api/show  :39
 H.Show -IMPLEMENTS-> http:GET:/api/x  :6
-H.Show -IMPLEMENTS-> http:GET:/branch-handler  :186
-H.Show -IMPLEMENTS-> http:GET:/branch-type-b  :193
+H.Show -IMPLEMENTS-> http:GET:/branch-handler  :191
+H.Show -IMPLEMENTS-> http:GET:/branch-type-b  :198
 H.Show -IMPLEMENTS-> http:GET:/deep-c/shadow-blk/inner  :85
 H.Show -IMPLEMENTS-> http:GET:/deep-c/shadow/inner  :77
-H.Show -IMPLEMENTS-> http:GET:/embed-e  :61
-H.Show -IMPLEMENTS-> http:GET:/fn3  :166
+H.Show -IMPLEMENTS-> http:GET:/embed-e  :66
+H.Show -IMPLEMENTS-> http:GET:/fn3  :171
 H.Show -IMPLEMENTS-> http:GET:/handler-field  :44
-H.Show -IMPLEMENTS-> http:GET:/index-map  :176
-H.Show -IMPLEMENTS-> http:GET:/lit  :57
-H.Show -IMPLEMENTS-> http:GET:/new  :59
-H.Show -IMPLEMENTS-> http:GET:/re/root/x  :39
-H.Show -IMPLEMENTS-> http:GET:/second-type  :171
-H.Show -IMPLEMENTS-> http:GET:/type-assert  :178
-H.Show -IMPLEMENTS-> http:GET:/v2/show  :34
+H.Show -IMPLEMENTS-> http:GET:/index-map  :181
+H.Show -IMPLEMENTS-> http:GET:/lit  :62
+H.Show -IMPLEMENTS-> http:GET:/new  :64
+H.Show -IMPLEMENTS-> http:GET:/re/root/x  :44
+H.Show -IMPLEMENTS-> http:GET:/second-type  :176
+H.Show -IMPLEMENTS-> http:GET:/type-assert  :183
+H.Show -IMPLEMENTS-> http:GET:/v2/show  :39
 Handler -IMPLEMENTS-> http:GET:/pkgvar-other  :23
 Handler.Show -IMPLEMENTS-> http:GET:/deep-c/pkgvar-method  :88
+Handler.Show -IMPLEMENTS-> http:GET:/dot-factory  :250
+Handler.Show -IMPLEMENTS-> http:GET:/factory-alias  :238
+Handler.Show -IMPLEMENTS-> http:GET:/handler-direct  :240
+Handler.Show -IMPLEMENTS-> http:GET:/other-handler  :242
 HandlerSrv.Routes -CALLS-> outside ext:github.com/gin-gonic/gin.Engine.GET  :44
 HandlerSrv.Routes -MAY_CALL-> H.Show  :44
 Install -CALLS-> NewGroup  :6
@@ -42,9 +49,11 @@ K.Show -IMPLEMENTS-> http:GET:/k2  :137
 L.Show -IMPLEMENTS-> http:GET:/l  :139
 L.Show -IMPLEMENTS-> http:GET:/method-return  :181
 MethodSource.Get -CREATES-> L  :176
+New -CREATES-> Handler  :8
+NewDot -CREATES-> Handler  :12
 NewGroup -CALLS-> outside ext:?.Group  :10
 NewGroup -CALLS-> outside ext:github.com/gin-gonic/gin.Default  :10
-NewH -CREATES-> H  :21
+NewH -CREATES-> H  :26
 Register -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :8
 RouteSrv.Routes -CALLS-> outside ext:github.com/gin-gonic/gin.Engine.GET  :8
 RouteSrv.Routes -MAY_CALL-> ping  :8
@@ -75,32 +84,49 @@ auth -IMPLEMENTS-> http:GET:/two/h  :16
 auth -IMPLEMENTS-> http:GET:/wpre2/wrap  :156
 auth -IMPLEMENTS-> http:GET:/wpre2/wrapgroup/route  :158
 bl -IMPLEMENTS-> http:GET:/branch-lit  :31
+crossCases -CALLS-> A.Reg  :252
+crossCases -CALLS-> B.Reg  :254
+crossCases -CALLS-> H.Reg  :248
+crossCases -CALLS-> New  :237
+crossCases -CALLS-> NewDot  :249
+crossCases -CALLS-> NewUnknown  :243
+crossCases -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :238
+crossCases -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.Group  :248
+crossCases -CREATES-> A  :251
+crossCases -CREATES-> B  :253
+crossCases -CREATES-> H  :247
+crossCases -CREATES-> Handler  :239
+crossCases -CREATES-> Handler  :241
+crossCases -MAY_CALL-> Handler.Show  :238
+crossCases -MAY_CALL-> Handler.Show  :242
 directForward -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :104
 dot.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
 dotGin -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :6
-endpoint http:GET:/a  main.go:65
+endpoint http:GET:/a  main.go:70
 endpoint http:GET:/a/b  extra.go:44
-endpoint http:GET:/a1/h  main.go:218
-endpoint http:GET:/a2/h  main.go:219
+endpoint http:GET:/a1/h  main.go:223
+endpoint http:GET:/a2/h  main.go:224
+endpoint http:GET:/aa/from-a  receiver/receiver.go:14
 endpoint http:GET:/alias-group/alias  extra.go:96
-endpoint http:GET:/alias-var  main.go:63
+endpoint http:GET:/alias-var  main.go:68
 endpoint http:GET:/anon/h  extra.go:16
-endpoint http:GET:/api/g/api2/reassign  main.go:71
-endpoint http:GET:/api/ping/{id}  main.go:52
-endpoint http:GET:/api/show  main.go:34
+endpoint http:GET:/api/g/api2/reassign  main.go:76
+endpoint http:GET:/api/ping/{id}  main.go:57
+endpoint http:GET:/api/show  main.go:39
 endpoint http:GET:/api/x  alias.go:6
 endpoint http:GET:/assigned-lit  extra.go:41
-endpoint http:GET:/b/pkgvar  main.go:101
-endpoint http:GET:/before-reassign  main.go:198
-endpoint http:GET:/block/b/z  main.go:143
-endpoint http:GET:/block/c/z  main.go:143
-endpoint http:GET:/block/d/z  main.go:143
-endpoint http:GET:/branch-handler  main.go:186
+endpoint http:GET:/b/pkgvar  main.go:106
+endpoint http:GET:/bb/from-b  receiver/receiver.go:20
+endpoint http:GET:/before-reassign  main.go:203
+endpoint http:GET:/block/b/z  main.go:148
+endpoint http:GET:/block/c/z  main.go:148
+endpoint http:GET:/block/d/z  main.go:148
+endpoint http:GET:/branch-handler  main.go:191
 endpoint http:GET:/branch-lit  extra.go:31
-endpoint http:GET:/branch-type-a  main.go:190
-endpoint http:GET:/branch-type-b  main.go:193
-endpoint http:GET:/branch/a/x  main.go:84
-endpoint http:GET:/branch/b/x  main.go:84
+endpoint http:GET:/branch-type-a  main.go:195
+endpoint http:GET:/branch-type-b  main.go:198
+endpoint http:GET:/branch/a/x  main.go:89
+endpoint http:GET:/branch/b/x  main.go:89
 endpoint http:GET:/copy-anon/copied  extra.go:186
 endpoint http:GET:/copy/copied  extra.go:186
 endpoint http:GET:/deep-a/x/in  extra.go:52
@@ -117,71 +143,78 @@ endpoint http:GET:/deep-c/shadow/outer  extra.go:79
 endpoint http:GET:/deep-c/shadow/p  extra.go:65
 endpoint http:GET:/direct-a/x  extra.go:104
 endpoint http:GET:/direct-b/x  extra.go:104
+endpoint http:GET:/dot-factory  main.go:250
 endpoint http:GET:/dotpre/dot  dot.go:6
-endpoint http:GET:/elseif/x/z  main.go:109
-endpoint http:GET:/elseif/y/z  main.go:109
-endpoint http:GET:/elseif/z  main.go:109
-endpoint http:GET:/embed-e  main.go:61
-endpoint http:GET:/factory  main.go:220
-endpoint http:GET:/first-type  main.go:169
-endpoint http:GET:/fn3  main.go:166
+endpoint http:GET:/elseif/x/z  main.go:114
+endpoint http:GET:/elseif/y/z  main.go:114
+endpoint http:GET:/elseif/z  main.go:114
+endpoint http:GET:/embed-e  main.go:66
+endpoint http:GET:/factory  main.go:225
+endpoint http:GET:/factory-alias  main.go:238
+endpoint http:GET:/first-type  main.go:174
+endpoint http:GET:/fn3  main.go:171
 endpoint http:GET:/fwd/in/x  extra.go:104
 endpoint http:GET:/g/g-embed  extra.go:167
+endpoint http:GET:/handler-direct  main.go:240
 endpoint http:GET:/handler-field  srv.go:44
-endpoint http:GET:/health  main.go:54
-endpoint http:GET:/index-map  main.go:176
-endpoint http:GET:/index-slice  main.go:174
+endpoint http:GET:/health  main.go:59
+endpoint http:GET:/index-map  main.go:181
+endpoint http:GET:/index-slice  main.go:179
 endpoint http:GET:/init/anon  extra.go:193
 endpoint http:GET:/init/named  extra.go:194
 endpoint http:GET:/k  extra.go:136
 endpoint http:GET:/k2  extra.go:137
 endpoint http:GET:/l  extra.go:139
 endpoint http:GET:/left-wrap/left/x  extra.go:104
-endpoint http:GET:/lit  main.go:57
+endpoint http:GET:/lit  main.go:62
 endpoint http:GET:/method-return  extra.go:181
 endpoint http:GET:/mg1/g  extra.go:142
 endpoint http:GET:/mg2/g  extra.go:143
+endpoint http:GET:/missing-handler  main.go:246
 endpoint http:GET:/mixed/g  extra.go:146
-endpoint http:GET:/nested/b/z  main.go:120
-endpoint http:GET:/nested/c/d/z  main.go:120
-endpoint http:GET:/nested/c/z  main.go:120
-endpoint http:GET:/nestif/b/z  main.go:130
-endpoint http:GET:/nestif/d/z  main.go:130
-endpoint http:GET:/nestif/z  main.go:130
-endpoint http:GET:/new  main.go:59
+endpoint http:GET:/nested/b/z  main.go:125
+endpoint http:GET:/nested/c/d/z  main.go:125
+endpoint http:GET:/nested/c/z  main.go:125
+endpoint http:GET:/nestif/b/z  main.go:135
+endpoint http:GET:/nestif/d/z  main.go:135
+endpoint http:GET:/nestif/z  main.go:135
+endpoint http:GET:/new  main.go:64
 endpoint http:GET:/one  extra.go:133
 endpoint http:GET:/one/h  extra.go:16
-endpoint http:GET:/orphan  main.go:43
-endpoint http:GET:/path-before  main.go:202
-endpoint http:GET:/pkg/constpath  main.go:99
+endpoint http:GET:/orphan  main.go:48
+endpoint http:GET:/other-handler  main.go:242
+endpoint http:GET:/path-before  main.go:207
+endpoint http:GET:/pkg/constpath  main.go:104
 endpoint http:GET:/pkgroot/p  extra.go:163
 endpoint http:GET:/pkgvar-other  extra.go:23
-endpoint http:GET:/re/root/x  main.go:39
+endpoint http:GET:/re/root/x  main.go:44
 endpoint http:GET:/right-wrap/right/x  extra.go:104
-endpoint http:GET:/s/b/d/u  main.go:163
-endpoint http:GET:/s/b/u  main.go:163
-endpoint http:GET:/s/c/d/u  main.go:163
-endpoint http:GET:/s/c/u  main.go:163
-endpoint http:GET:/second-type  main.go:171
-endpoint http:GET:/site/{}  main.go:53
+endpoint http:GET:/s/b/d/u  main.go:168
+endpoint http:GET:/s/b/u  main.go:168
+endpoint http:GET:/s/c/d/u  main.go:168
+endpoint http:GET:/s/c/u  main.go:168
+endpoint http:GET:/second-type  main.go:176
+endpoint http:GET:/site/{}  main.go:58
 endpoint http:GET:/srv  srv.go:8
 endpoint http:GET:/srv-shadow  srv.go:30
 endpoint http:GET:/srv-shadow-after  srv.go:35
-endpoint http:GET:/switch/one/y  main.go:93
-endpoint http:GET:/switch/two/y  main.go:93
-endpoint http:GET:/switch/y  main.go:93
-endpoint http:GET:/switchdef/def/y  main.go:152
-endpoint http:GET:/switchdef/one/y  main.go:152
+endpoint http:GET:/switch/one/y  main.go:98
+endpoint http:GET:/switch/two/y  main.go:98
+endpoint http:GET:/switch/y  main.go:98
+endpoint http:GET:/switchdef/def/y  main.go:157
+endpoint http:GET:/switchdef/one/y  main.go:157
 endpoint http:GET:/t  extra.go:21
 endpoint http:GET:/tg/y  extra.go:46
 endpoint http:GET:/two  extra.go:134
 endpoint http:GET:/two/h  extra.go:16
-endpoint http:GET:/type-assert  main.go:178
+endpoint http:GET:/two/registered  receiver/receiver.go:8
+endpoint http:GET:/type-assert  main.go:183
 endpoint http:GET:/typed  srv.go:14
 endpoint http:GET:/typed-group/route  srv.go:16
-endpoint http:GET:/v2/show  main.go:34
+endpoint http:GET:/unknown-return  main.go:244
+endpoint http:GET:/v2/show  main.go:39
 endpoint http:GET:/var/h  extra.go:16
-endpoint http:GET:/varlit  main.go:96
+endpoint http:GET:/varlit  main.go:101
 endpoint http:GET:/w/fnparam  extra.go:12
 endpoint http:GET:/w2/wx  handlers/handlers.go:8
 endpoint http:GET:/w3/wx  handlers/handlers.go:8
@@ -215,7 +248,7 @@ extraRegressions -MAY_CALL-> auth  :169
 extraRegressions -MAY_CALL-> ping  :163
 f2 -IMPLEMENTS-> http:GET:/assigned-lit  :41
 field CacheSrv.c: *Cache  :19
-field E.H: H  :15
+field E.H: H  :20
 field Fake.r: *Cache  :25
 field GS.RouterGroup: *gin.RouterGroup  :151
 field HandlerSrv.h: *H  :40
@@ -229,10 +262,14 @@ file alias.go  -:0  [example.com/ginweb]
 file doc.go  -:0  [example.com/ginweb/users]
 file dot.go  -:0  [example.com/ginweb]
 file extra.go  -:0  [example.com/ginweb]
+file factory.go  -:0  [example.com/ginweb/factory]
+file handler.go  -:0  [example.com/ginweb/handler]
+file handler.go  -:0  [example.com/ginweb/otherhandler]
 file handlers.go  -:0  [example.com/ginweb/handlers]
 file main.go  -:0  [example.com/ginweb]
 file paths.go  -:0  [example.com/ginweb]
 file pkgvar.go  -:0  [example.com/ginweb]
+file receiver.go  -:0  [example.com/ginweb/receiver]
 file router.go  -:0  [example.com/ginweb/wrapper]
 file routers.go  -:0  [example.com/ginweb/users]
 file routes.go  -:0  [example.com/ginweb/consumer]
@@ -240,11 +277,16 @@ file srv.go  -:0  [example.com/ginweb]
 forwardLookalike -CALLS-> Cache.GET  :120
 forwardThrough -CALLS-> directForward  :108
 forwardThrough -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.Group  :108
-function A.Show  main.go:25
-function Cache.GET  main.go:11
+function A.Reg  receiver/receiver.go:13
+function A.Show  main.go:30
+function B.Reg  receiver/receiver.go:19
+function Cache.GET  main.go:16
 function CacheSrv.Routes  srv.go:21
-function H.Show  main.go:23
+function H.Reg  receiver/receiver.go:7
+function H.Show  main.go:28
 function Handler  handlers/handlers.go:5
+function Handler.Show  handler/handler.go:7
+function Handler.Show  otherhandler/handler.go:7
 function Handler.Show  pkgvar.go:7
 function HandlerSrv.Routes  srv.go:43
 function Install  alias.go:5
@@ -252,8 +294,11 @@ function Install  consumer/routes.go:5
 function K.Show  extra.go:125
 function L.Show  extra.go:129
 function MethodSource.Get  extra.go:176
+function New  factory/factory.go:8
+function NewDot  factory/factory.go:12
 function NewGroup  wrapper/router.go:9
-function NewH  main.go:21
+function NewH  main.go:26
+function NewUnknown  factory/factory.go:10
 function Register  handlers/handlers.go:7
 function RouteSrv.Routes  srv.go:7
 function ShadowSrv.Routes  srv.go:29
@@ -262,8 +307,9 @@ function UsersRegister  users/routers.go:5
 function aliasGroup  extra.go:95
 function aliasNotRouter  extra.go:99
 function anonHandler  extra.go:36
-function auth  main.go:31
+function auth  main.go:36
 function bl  extra.go:27
+function crossCases  main.go:236
 function directForward  extra.go:103
 function dotGin  dot.go:5
 function extra  extra.go:19
@@ -273,34 +319,37 @@ function forwardLookalike  extra.go:119
 function forwardThrough  extra.go:107
 function h1  extra.go:132
 function h2  extra.go:132
-function handler of GET /a1/h  main.go:218
-function handler of GET /a2/h  main.go:219
+function handler of GET /a1/h  main.go:223
+function handler of GET /a2/h  main.go:224
+function handler of GET /aa/from-a  main.go:252
 function handler of GET /anon/h  extra.go:35
+function handler of GET /bb/from-b  main.go:254
 function handler of GET /copy-anon/copied  extra.go:171
 function handler of GET /g/g-embed  extra.go:167
-function handler of GET /health  main.go:54
+function handler of GET /health  main.go:59
 function handler of GET /init/anon  extra.go:193
-function handler of GET /path-before  main.go:202
-function handler of GET /pkg/constpath  main.go:99
+function handler of GET /path-before  main.go:207
+function handler of GET /pkg/constpath  main.go:104
+function handler of GET /two/registered  main.go:248
 function handler of GET /w2/wx  extra.go:164
 function handler of GET /wrapped/from-wrapper  consumer/routes.go:7
 function init  extra.go:191
 function innerDeep  extra.go:51
 function leftForward  extra.go:111
-function main  main.go:46
-function makeHandler  main.go:226
+function main  main.go:51
+function makeHandler  main.go:232
 function methodReturn  extra.go:178
-function mount  main.go:33
+function mount  main.go:38
 function multiCases  extra.go:131
-function orphan  main.go:42
+function orphan  main.go:47
 function outerDeep  extra.go:55
-function ping  main.go:29
-function pkgHandler  main.go:27
-function reassign  main.go:37
+function ping  main.go:34
+function pkgHandler  main.go:32
+function reassign  main.go:42
 function rightForward  extra.go:115
 function shadowCases  extra.go:59
 function typedLocal  srv.go:11
-function varHandler  main.go:95
+function varHandler  main.go:100
 function withCopied  extra.go:184
 function withHandler  extra.go:15
 function withParam  extra.go:11
@@ -309,19 +358,24 @@ h1 -CALLS-> ping  :132
 h1 -IMPLEMENTS-> http:GET:/one  :133
 h2 -CALLS-> auth  :132
 h2 -IMPLEMENTS-> http:GET:/two  :134
-handler of GET /a1/h -CALLS-> ping  :218
-handler of GET /a1/h -IMPLEMENTS-> http:GET:/a1/h  :218
-handler of GET /a2/h -CALLS-> auth  :219
-handler of GET /a2/h -IMPLEMENTS-> http:GET:/a2/h  :219
+handler of GET /a1/h -CALLS-> ping  :223
+handler of GET /a1/h -IMPLEMENTS-> http:GET:/a1/h  :223
+handler of GET /a2/h -CALLS-> auth  :224
+handler of GET /a2/h -IMPLEMENTS-> http:GET:/a2/h  :224
+handler of GET /aa/from-a -IMPLEMENTS-> http:GET:/aa/from-a  :14
 handler of GET /anon/h -IMPLEMENTS-> http:GET:/anon/h  :16
+handler of GET /bb/from-b -IMPLEMENTS-> http:GET:/bb/from-b  :20
 handler of GET /copy-anon/copied -IMPLEMENTS-> http:GET:/copy-anon/copied  :186
 handler of GET /g/g-embed -IMPLEMENTS-> http:GET:/g/g-embed  :167
-handler of GET /health -IMPLEMENTS-> http:GET:/health  :54
+handler of GET /health -IMPLEMENTS-> http:GET:/health  :59
 handler of GET /init/anon -IMPLEMENTS-> http:GET:/init/anon  :193
-handler of GET /path-before -IMPLEMENTS-> http:GET:/path-before  :202
-handler of GET /pkg/constpath -IMPLEMENTS-> http:GET:/pkg/constpath  :99
+handler of GET /path-before -IMPLEMENTS-> http:GET:/path-before  :207
+handler of GET /pkg/constpath -IMPLEMENTS-> http:GET:/pkg/constpath  :104
+handler of GET /two/registered -IMPLEMENTS-> http:GET:/two/registered  :8
 handler of GET /w2/wx -IMPLEMENTS-> http:GET:/w2/wx  :8
 handler of GET /wrapped/from-wrapper -IMPLEMENTS-> http:GET:/wrapped/from-wrapper  :7
+handler.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
+handler.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
 handlers.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
 init -CALLS-> outside ext:?.Group  :192
 init -CALLS-> outside ext:github.com/gin-gonic/gin.Default  :192
@@ -330,46 +384,48 @@ init -MAY_CALL-> ping  :194
 innerDeep -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :52
 leftForward -CALLS-> directForward  :112
 leftForward -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.Group  :112
-main -CALLS-> Cache.GET  :75
-main -CALLS-> Install  :223
-main -CALLS-> NewH  :58
-main -CALLS-> UsersRegister  :50
-main -CALLS-> aliasGroup  :210
-main -CALLS-> aliasNotRouter  :211
-main -CALLS-> directForward  :212
-main -CALLS-> dotGin  :221
-main -CALLS-> extra  :206
-main -CALLS-> extraRegressions  :222
-main -CALLS-> forwardLookalike  :217
-main -CALLS-> forwardThrough  :214
-main -CALLS-> leftForward  :215
-main -CALLS-> makeHandler  :220
-main -CALLS-> mount  :66
-main -CALLS-> outerDeep  :207
-main -CALLS-> outside ext:?.GET  :52
-main -CALLS-> outside ext:?.Group  :48
-main -CALLS-> outside ext:?.Run  :205
-main -CALLS-> outside ext:github.com/gin-gonic/gin.Default  :47
-main -CALLS-> ping  :136
-main -CALLS-> reassign  :68
-main -CALLS-> rightForward  :216
-main -CALLS-> shadowCases  :209
-main -CREATES-> A  :64
-main -CREATES-> Cache  :74
-main -CREATES-> E  :60
-main -CREATES-> H  :56
-main -MAY_CALL-> A.Show  :65
-main -MAY_CALL-> H.Show  :57
-main -MAY_CALL-> auth  :52
-main -MAY_CALL-> ping  :52
+main -CALLS-> Cache.GET  :80
+main -CALLS-> Install  :229
+main -CALLS-> NewH  :63
+main -CALLS-> UsersRegister  :55
+main -CALLS-> aliasGroup  :215
+main -CALLS-> aliasNotRouter  :216
+main -CALLS-> crossCases  :228
+main -CALLS-> directForward  :217
+main -CALLS-> dotGin  :226
+main -CALLS-> extra  :211
+main -CALLS-> extraRegressions  :227
+main -CALLS-> forwardLookalike  :222
+main -CALLS-> forwardThrough  :219
+main -CALLS-> leftForward  :220
+main -CALLS-> makeHandler  :225
+main -CALLS-> mount  :71
+main -CALLS-> outerDeep  :212
+main -CALLS-> outside ext:?.GET  :57
+main -CALLS-> outside ext:?.Group  :53
+main -CALLS-> outside ext:?.Run  :210
+main -CALLS-> outside ext:github.com/gin-gonic/gin.Default  :52
+main -CALLS-> ping  :141
+main -CALLS-> reassign  :73
+main -CALLS-> rightForward  :221
+main -CALLS-> shadowCases  :214
+main -CREATES-> A  :69
+main -CREATES-> Cache  :79
+main -CREATES-> E  :65
+main -CREATES-> H  :61
+main -MAY_CALL-> A.Show  :70
+main -MAY_CALL-> H.Show  :62
+main -MAY_CALL-> auth  :57
+main -MAY_CALL-> ping  :57
+main.go -IMPORTS-> outside ext:example.com/ginweb/missing  :1
 main.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
 methodReturn -CALLS-> K.Show  :180
 methodReturn -CALLS-> MethodSource.Get  :181
 methodReturn -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :181
 methodReturn -CREATES-> K  :179
 methodReturn -MAY_CALL-> L.Show  :181
-mount -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :34
-mount -MAY_CALL-> H.Show  :34
+mount -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :39
+mount -MAY_CALL-> H.Show  :39
 multiCases -CALLS-> Cache.GET  :145
 multiCases -CALLS-> outside ext:?.GET  :142
 multiCases -CALLS-> outside ext:?.Group  :141
@@ -383,53 +439,53 @@ multiCases -MAY_CALL-> K.Show  :136
 multiCases -MAY_CALL-> L.Show  :139
 multiCases -MAY_CALL-> auth  :143
 multiCases -MAY_CALL-> ping  :142
-orphan -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :43
-orphan -MAY_CALL-> ping  :43
+orphan -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :48
+orphan -MAY_CALL-> ping  :48
 outerDeep -CALLS-> innerDeep  :56
 outerDeep -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.Group  :56
 ping -IMPLEMENTS-> http:GET:/a/b  :44
 ping -IMPLEMENTS-> http:GET:/alias-group/alias  :96
-ping -IMPLEMENTS-> http:GET:/api/ping/{id}  :52
-ping -IMPLEMENTS-> http:GET:/block/b/z  :143
-ping -IMPLEMENTS-> http:GET:/block/c/z  :143
-ping -IMPLEMENTS-> http:GET:/block/d/z  :143
-ping -IMPLEMENTS-> http:GET:/branch/a/x  :84
-ping -IMPLEMENTS-> http:GET:/branch/b/x  :84
+ping -IMPLEMENTS-> http:GET:/api/ping/{id}  :57
+ping -IMPLEMENTS-> http:GET:/block/b/z  :148
+ping -IMPLEMENTS-> http:GET:/block/c/z  :148
+ping -IMPLEMENTS-> http:GET:/block/d/z  :148
+ping -IMPLEMENTS-> http:GET:/branch/a/x  :89
+ping -IMPLEMENTS-> http:GET:/branch/b/x  :89
 ping -IMPLEMENTS-> http:GET:/copy/copied  :186
 ping -IMPLEMENTS-> http:GET:/deep-a/x/in  :52
 ping -IMPLEMENTS-> http:GET:/deep-c/shadow-blk/in/q  :70
 ping -IMPLEMENTS-> http:GET:/deep-c/shadow/in/p  :63
 ping -IMPLEMENTS-> http:GET:/direct-a/x  :104
 ping -IMPLEMENTS-> http:GET:/dotpre/dot  :6
-ping -IMPLEMENTS-> http:GET:/elseif/x/z  :109
-ping -IMPLEMENTS-> http:GET:/elseif/y/z  :109
-ping -IMPLEMENTS-> http:GET:/elseif/z  :109
+ping -IMPLEMENTS-> http:GET:/elseif/x/z  :114
+ping -IMPLEMENTS-> http:GET:/elseif/y/z  :114
+ping -IMPLEMENTS-> http:GET:/elseif/z  :114
 ping -IMPLEMENTS-> http:GET:/init/named  :194
 ping -IMPLEMENTS-> http:GET:/left-wrap/left/x  :104
 ping -IMPLEMENTS-> http:GET:/mg1/g  :142
 ping -IMPLEMENTS-> http:GET:/mixed/g  :146
-ping -IMPLEMENTS-> http:GET:/nested/b/z  :120
-ping -IMPLEMENTS-> http:GET:/nested/c/d/z  :120
-ping -IMPLEMENTS-> http:GET:/nested/c/z  :120
-ping -IMPLEMENTS-> http:GET:/nestif/b/z  :130
-ping -IMPLEMENTS-> http:GET:/nestif/d/z  :130
-ping -IMPLEMENTS-> http:GET:/nestif/z  :130
+ping -IMPLEMENTS-> http:GET:/nested/b/z  :125
+ping -IMPLEMENTS-> http:GET:/nested/c/d/z  :125
+ping -IMPLEMENTS-> http:GET:/nested/c/z  :125
+ping -IMPLEMENTS-> http:GET:/nestif/b/z  :135
+ping -IMPLEMENTS-> http:GET:/nestif/d/z  :135
+ping -IMPLEMENTS-> http:GET:/nestif/z  :135
 ping -IMPLEMENTS-> http:GET:/one/h  :16
-ping -IMPLEMENTS-> http:GET:/orphan  :43
+ping -IMPLEMENTS-> http:GET:/orphan  :48
 ping -IMPLEMENTS-> http:GET:/pkgroot/p  :163
-ping -IMPLEMENTS-> http:GET:/s/b/d/u  :163
-ping -IMPLEMENTS-> http:GET:/s/b/u  :163
-ping -IMPLEMENTS-> http:GET:/s/c/d/u  :163
-ping -IMPLEMENTS-> http:GET:/s/c/u  :163
-ping -IMPLEMENTS-> http:GET:/site/{}  :53
+ping -IMPLEMENTS-> http:GET:/s/b/d/u  :168
+ping -IMPLEMENTS-> http:GET:/s/b/u  :168
+ping -IMPLEMENTS-> http:GET:/s/c/d/u  :168
+ping -IMPLEMENTS-> http:GET:/s/c/u  :168
+ping -IMPLEMENTS-> http:GET:/site/{}  :58
 ping -IMPLEMENTS-> http:GET:/srv  :8
 ping -IMPLEMENTS-> http:GET:/srv-shadow  :30
 ping -IMPLEMENTS-> http:GET:/srv-shadow-after  :35
-ping -IMPLEMENTS-> http:GET:/switch/one/y  :93
-ping -IMPLEMENTS-> http:GET:/switch/two/y  :93
-ping -IMPLEMENTS-> http:GET:/switch/y  :93
-ping -IMPLEMENTS-> http:GET:/switchdef/def/y  :152
-ping -IMPLEMENTS-> http:GET:/switchdef/one/y  :152
+ping -IMPLEMENTS-> http:GET:/switch/one/y  :98
+ping -IMPLEMENTS-> http:GET:/switch/two/y  :98
+ping -IMPLEMENTS-> http:GET:/switch/y  :98
+ping -IMPLEMENTS-> http:GET:/switchdef/def/y  :157
+ping -IMPLEMENTS-> http:GET:/switchdef/one/y  :157
 ping -IMPLEMENTS-> http:GET:/t  :21
 ping -IMPLEMENTS-> http:GET:/tg/y  :46
 ping -IMPLEMENTS-> http:GET:/typed  :14
@@ -438,12 +494,13 @@ ping -IMPLEMENTS-> http:GET:/w/fnparam  :12
 ping -IMPLEMENTS-> http:GET:/w3/wx  :8
 ping -IMPLEMENTS-> http:GET:/wpre/wrap  :156
 ping -IMPLEMENTS-> http:GET:/wpre/wrapgroup/route  :158
-pkgHandler -CALLS-> ping  :27
-pkgHandler -IMPLEMENTS-> http:GET:/b/pkgvar  :101
+pkgHandler -CALLS-> ping  :32
+pkgHandler -IMPLEMENTS-> http:GET:/b/pkgvar  :106
 pkgvar.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
-reassign -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :39
-reassign -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.Group  :38
-reassign -MAY_CALL-> H.Show  :39
+reassign -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :44
+reassign -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.Group  :43
+reassign -MAY_CALL-> H.Show  :44
+receiver.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
 rightForward -CALLS-> directForward  :116
 rightForward -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.Group  :116
 router.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
@@ -460,16 +517,21 @@ shadowCases -MAY_CALL-> Handler.Show  :88
 shadowCases -MAY_CALL-> auth  :65
 shadowCases -MAY_CALL-> ping  :63
 srv.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
-type A  main.go:19
-type Cache  main.go:9
+type A  main.go:24
+type A  receiver/receiver.go:11
+type B  receiver/receiver.go:17
+type Cache  main.go:14
 type CacheAlias  extra.go:93
 type CacheSrv  srv.go:19
 type Ctx  wrapper/router.go:5
-type E  main.go:15
+type E  main.go:20
 type Fake  srv.go:25
 type GS  extra.go:151
-type H  main.go:13
-type HH  main.go:17
+type H  main.go:18
+type H  receiver/receiver.go:5
+type HH  main.go:22
+type Handler  handler/handler.go:5
+type Handler  otherhandler/handler.go:5
 type Handler  pkgvar.go:5
 type HandlerSrv  srv.go:38
 type K  extra.go:123
@@ -487,8 +549,8 @@ typedLocal -CALLS-> outside ext:github.com/gin-gonic/gin.Default  :13
 typedLocal -CALLS-> outside ext:github.com/gin-gonic/gin.Engine.GET  :14
 typedLocal -CALLS-> outside ext:github.com/gin-gonic/gin.Engine.Group  :15
 typedLocal -MAY_CALL-> ping  :14
-varHandler -CALLS-> ping  :95
-varHandler -IMPLEMENTS-> http:GET:/varlit  :96
+varHandler -CALLS-> ping  :100
+varHandler -IMPLEMENTS-> http:GET:/varlit  :101
 withCopied -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :186
 withHandler -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :16
 withParam -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :12

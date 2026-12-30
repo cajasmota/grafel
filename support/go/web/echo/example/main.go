@@ -3,7 +3,11 @@ package main
 import (
 	"github.com/labstack/echo/v4"
 
+	"example.com/echoweb/factory"
 	"example.com/echoweb/handler"
+	missing "example.com/echoweb/missing"
+	ohandler "example.com/echoweb/otherhandler"
+	hp "example.com/echoweb/receiver"
 )
 
 type Cache struct{}
@@ -46,6 +50,7 @@ func main() {
 	withCopied(r.Group("/copy-anon"), func(c echo.Context) error { return nil })
 
 	Install(v1, h)
+	crossCases(r)
 	r.Start(":8080")
 }
 
@@ -78,6 +83,27 @@ func copiedHandler(c echo.Context) error { return nil }
 func withCopied(g *echo.Group, h echo.HandlerFunc) {
 	hh := h
 	g.GET("/copied", hh)
+}
+
+func crossCases(g *echo.Echo) {
+	fromFactory := factory.New()
+	g.GET("/factory-alias", fromFactory.CurrentUser)
+	direct := &handler.Handler{}
+	g.GET("/handler-direct", direct.CurrentUser)
+	other := &ohandler.Handler{}
+	g.GET("/other-handler", other.CurrentUser)
+	unknown := factory.NewUnknown()
+	g.GET("/unknown-return", unknown.CurrentUser)
+	var absent *missing.Handler
+	g.GET("/missing-handler", absent.CurrentUser)
+	h := &hp.H{}
+	h.Reg(g.Group("/two"), func(c echo.Context) error { return nil })
+	dot := factory.NewDot()
+	g.GET("/dot-factory", dot.CurrentUser)
+	ra := &hp.A{}
+	ra.Reg(g.Group("/aa"), func(c echo.Context) error { return nil })
+	rb := &hp.B{}
+	rb.Reg(g.Group("/bb"), func(c echo.Context) error { return nil })
 }
 
 var initR *echo.Group

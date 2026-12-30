@@ -257,8 +257,10 @@ fn pending_label(mut r: R, offers: [grafel.values.OfferRule], pids: Vec<u32>, pf
     .None
 }
 
-fn pending_callee_pkg(r: R, fi: u32, recv: [u8]) -> Option<u32> fails { grafel.wire.Corrupt } {
+fn pending_callee_pkg(mut r: R, fi: u32, recv: [u8], method: str, pos: u32) -> Option<(u32, str)> fails { grafel.wire.Corrupt } {
     if recv.len() == 0 || recv[0] != 'v' { return .None }
+    let tg = target_member(mut r, recv, method.clone(), fi, pos)?
+    if tg.kind == 1 { return .Some((r.fns[tg.f.to_u64()].pkg, fn_name(r, tg.f))) }
     let parts = grafel.wire.split(recv)?
     if parts.len() < 1 { return .None }
     let s = parts.at(0)
@@ -267,7 +269,7 @@ fn pending_callee_pkg(r: R, fi: u32, recv: [u8]) -> Option<u32> fails { grafel.w
     if path == "" { return .None }
     let p = internal(r, fi, path)
     if p == grafel.types.NONE { return .None }
-    .Some(p)
+    .Some((p, method.clone()))
 }
 
 /// Rules reach a folder when its imports or those of its internal dependencies need them.
@@ -371,7 +373,7 @@ fn flush_handlers(mut r: R, offers: Vec<grafel.values.OfferRule>, fd: std.os.Fd)
                 for j in 0..r.files[pfi.to_u64()].fns.len() {
                     let id = r.files[pfi.to_u64()].fns[j].to_u64()
                     if r.fns[id].s <= ps && ps < r.fns[id].e {
-                        fname = r.fns[id].name.clone()
+                        fname = fn_name(r, id.to_u32())
                         break
                     }
                 }
@@ -397,17 +399,7 @@ fn flush_handlers(mut r: R, offers: Vec<grafel.values.OfferRule>, fd: std.os.Fd)
         for o in offers.view_of() {
             if grafel.values.offer_verb(o, method.clone()) is .Some(_) { route_method = true; break }
         }
-        let callee_pkg = if r.pending[k].name != "" {
-            pkg
-        } else {
-            match pending_callee_pkg(r, pfi, r.pending[k].recv_expr.view_of())? {
-                .Some(p) => p,
-                .None => pkg,
-            }
-        }
-        let key = "${callee_pkg}|${method}|$arg"
-        let nonroute_label = route_params.get_cloned(key.clone()) ?? ""
-        if !route_method && nonroute_label == "" { continue }
+        let ps = r.pending[k].s
         if pfi != cur_fi {
             cur_fi = pfi
             if !r.pending_frames.contains(pfi) { continue }
@@ -419,7 +411,13 @@ fn flush_handlers(mut r: R, offers: Vec<grafel.values.OfferRule>, fd: std.os.Fd)
             let _ = frame_rows(r.frame.view_of(), b"VWDLNC", mut r.rows)?
             open_file(mut r)
         }
-        let ps = r.pending[k].s
+        let (callee_pkg, callee_fn) = match pending_callee_pkg(mut r, pfi, r.pending[k].recv_expr.view_of(), method.clone(), ps)? {
+            .Some(x) => x,
+            .None => (pkg, method.clone()),
+        }
+        let key = "${callee_pkg}|${callee_fn}|$arg"
+        let nonroute_label = route_params.get_cloned(key.clone()) ?? ""
+        if !route_method && nonroute_label == "" { continue }
         let label = if route_method {
             let folder = r.pkgs[pkg.to_u64()].dir.clone()
             let pids = folder_rules.get_cloned(folder) ?? []

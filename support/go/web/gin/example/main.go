@@ -3,6 +3,11 @@ package main
 import (
 	"github.com/gin-gonic/gin"
 
+	handler "example.com/ginweb/handler"
+	"example.com/ginweb/factory"
+	missing "example.com/ginweb/missing"
+	ohandler "example.com/ginweb/otherhandler"
+	hp "example.com/ginweb/receiver"
 	"example.com/ginweb/users"
 )
 
@@ -220,9 +225,31 @@ func main() {
 	r.GET("/factory", makeHandler())
 	dotGin(r.Group("/dotpre"), ping)
 	extraRegressions(r)
+	crossCases(r)
 	Install(v1, h)
 }
 
 func makeHandler() gin.HandlerFunc {
 	return func(c *gin.Context) {}
+}
+
+func crossCases(r *gin.RouterGroup) {
+	fromFactory := factory.New()
+	r.GET("/factory-alias", fromFactory.Show)
+	direct := &handler.Handler{}
+	r.GET("/handler-direct", direct.Show)
+	other := &ohandler.Handler{}
+	r.GET("/other-handler", other.Show)
+	unknown := factory.NewUnknown()
+	r.GET("/unknown-return", unknown.Show)
+	var absent *missing.Handler
+	r.GET("/missing-handler", absent.Show)
+	h := &hp.H{}
+	h.Reg(r.Group("/two"), func(c *gin.Context) {})
+	dot := factory.NewDot()
+	r.GET("/dot-factory", dot.Show)
+	ra := &hp.A{}
+	ra.Reg(r.Group("/aa"), func(c *gin.Context) {})
+	rb := &hp.B{}
+	rb.Reg(r.Group("/bb"), func(c *gin.Context) {})
 }

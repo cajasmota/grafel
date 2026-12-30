@@ -15,7 +15,7 @@ fn graph_handler_gid(ix: Index, mut ld: Loaded, si: u32, fi: u32, name: str) -> 
     if ids.len() == 1 { .Some(ids[0]) } else { .None }
 }
 
-fn offer_go_fn_return_type(ix: Index, mut ld: Loaded, fid: u32, fname: str, d: u32) -> str
+fn offer_go_fn_return_type(ix: Index, mut ld: Loaded, caller: u32, fid: u32, fname: str, d: u32) -> str
     needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 6 || fname == "" { return "".clone() }
     need(mut ld, ix, fid)
@@ -29,7 +29,8 @@ fn offer_go_fn_return_type(ix: Index, mut ld: Loaded, fid: u32, fname: str, d: u
         if at(mut ld, ix, fid).fns[i].returns.len() == 0 { continue }
         need(mut ld, ix, fid)
         let rn = at(mut ld, ix, fid).fns[i].returns[0]
-        return offer_go_expr_type(ix, mut ld, fid, i.to_u32(), rn, d + 1)
+        let ty = offer_go_expr_type(ix, mut ld, fid, i.to_u32(), rn, d + 1)
+        return offer_go_canon_type(ix, mut ld, caller, fid, ty)
     }
     "".clone()
 }
@@ -164,9 +165,9 @@ fn offer_go_expr_type(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32, d
                 let (modn, _) = at(mut ld, ix, fsi).imports.get_cloned(alias) ?? ("", "")
                 if go_folder_of(ix, modn) is .Some(folder) {
                     for fid in ix.go_dirs.get_cloned(folder) ?? [] {
-                        let ty = offer_go_fn_return_type(ix, mut ld, fid, nm.clone(), d + 1)
+                        let ty = offer_go_fn_return_type(ix, mut ld, fsi, fid, nm.clone(), d + 1)
                         if ty != "" {
-                            if ty.contains(".") { return ty }
+                            if ty.starts_with("@") || ty.contains(".") { return ty }
                             return "$alias.$ty"
                         }
                     }
@@ -178,7 +179,7 @@ fn offer_go_expr_type(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32, d
             let ty_m = offer_go_method_call_ret(ix, mut ld, fsi, fi, recv, nm.clone(), d + 1)
             if ty_m != "" { return ty_m }
         }
-        let ty = offer_go_fn_return_type(ix, mut ld, fsi, nm.clone(), d + 1)
+        let ty = offer_go_fn_return_type(ix, mut ld, fsi, fsi, nm.clone(), d + 1)
         if ty != "" { return ty }
         need(mut ld, ix, fsi)
         let folder = folder_of(at(mut ld, ix, fsi).path.clone())
@@ -186,13 +187,61 @@ fn offer_go_expr_type(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32, d
             for fid in 0..list.len() {
                 let f2 = list[fid]
                 if f2 == fsi { continue }
-                let ty2 = offer_go_fn_return_type(ix, mut ld, f2, nm.clone(), d + 1)
+                let ty2 = offer_go_fn_return_type(ix, mut ld, fsi, f2, nm.clone(), d + 1)
                 if ty2 != "" { return ty2 }
             }
         }
         return "".clone()
     }
     "".clone()
+}
+
+fn offer_go_folder_has_type(ix: Index, folder: str, ty: str) -> bool {
+    let tid = match ix.name_at.get_view(ty) {
+        .Some(v) => v + 0,
+        .None => return false,
+    }
+    ix.go_types.get_view((folder.clone(), tid)) is .Some(_)
+}
+
+fn offer_go_canon_type(ix: Index, mut ld: Loaded, caller: u32, decl: u32, ty0: str) -> str
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let ty = offer_go_strip_ptr(ty0)
+    if ty == "" || ty.starts_with("@") { return ty }
+    let caller_folder = folder_of(ix.files[caller.to_u64()].path.clone())
+    let decl_folder = folder_of(ix.files[decl.to_u64()].path.clone())
+    let dot: u64 = 0
+    let has_dot = false
+    for i in 0..ty.len() { if ty.byte(i) == '.' { dot = i; has_dot = true; break } }
+    if has_dot {
+        let qual = ty[0..dot].clone()
+        let rest = ty[dot + 1..ty.len()].clone()
+        need(mut ld, ix, decl)
+        if at(mut ld, ix, decl).imports.contains(qual.clone()) {
+            let (modn, _) = at(mut ld, ix, decl).imports.get_cloned(qual) ?? ("", "")
+            if go_folder_of(ix, modn) is .Some(f2) {
+                if f2 == caller_folder { return rest }
+                return "@${f2}/${rest}"
+            }
+        }
+        return ty
+    }
+    if offer_go_folder_has_type(ix, decl_folder.clone(), ty.clone()) {
+        if decl_folder == caller_folder { return ty }
+        return "@${decl_folder}/${ty}".clone()
+    }
+    for im in 0..ix.imports[decl.to_u64()].len() {
+        let (local, modn, _) = ix_import_at(ix, decl, im)
+        if local != "." { continue }
+        if go_folder_of(ix, modn) is .Some(dot_folder) {
+            if offer_go_folder_has_type(ix, dot_folder.clone(), ty.clone()) {
+                if dot_folder == caller_folder { return ty }
+                return "@${dot_folder}/${ty}".clone()
+            }
+        }
+    }
+    if decl_folder == caller_folder { return ty }
+    "@${decl_folder}/${ty}".clone()
 }
 
 fn offer_go_strip_ptr(ty0: str) -> str {
@@ -283,31 +332,11 @@ fn offer_go_type_target(ix: Index, mut ld: Loaded, fsi: u32, ty0: str) -> Option
     .Some((folder, simple))
 }
 
-fn offer_go_method_result(ix: Index, mut ld: Loaded, caller: u32, decl: u32, folder: str, raw: str) -> str
+fn offer_go_method_result(ix: Index, mut ld: Loaded, caller: u32, decl: u32, raw: str) -> str
     needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let ret = offer_go_first_type(raw.clone())
     if ret == "" { return "" }
-    let caller_folder = folder_of(ix.files[caller.to_u64()].path.clone())
-    let dot: u64 = 0
-    let has_dot = false
-    for i in 0..ret.len() {
-        if ret.byte(i) == '.' { dot = i; has_dot = true; break }
-    }
-    if has_dot {
-        let qual = ret[0..dot].clone()
-        let rest = ret[dot + 1..ret.len()].clone()
-        need(mut ld, ix, decl)
-        if at(mut ld, ix, decl).imports.contains(qual.clone()) {
-            let (modn, _) = at(mut ld, ix, decl).imports.get_cloned(qual.clone()) ?? ("", "")
-            if go_folder_of(ix, modn) is .Some(f2) {
-                if f2 == caller_folder { return rest }
-                return "@${f2}/${rest}"
-            }
-        }
-        return ret
-    }
-    if folder == caller_folder { return ret }
-    "@${folder}/${ret}".clone()
+    offer_go_canon_type(ix, mut ld, caller, decl, ret)
 }
 
 fn offer_go_method_ret(ix: Index, mut ld: Loaded, caller: u32, fsi: u32, ty0: str, method: str,
@@ -328,7 +357,7 @@ fn offer_go_method_ret(ix: Index, mut ld: Loaded, caller: u32, fsi: u32, ty0: st
     match ix.go_method_rets.get_cloned((folder.clone(), key)) {
         .Some(x) => {
             need(mut ld, ix, x.1)
-            return offer_go_method_result(ix, mut ld, caller, x.1, folder.clone(), x.0.clone())
+            return offer_go_method_result(ix, mut ld, caller, x.1, x.0.clone())
         },
         .None => {}
     }
