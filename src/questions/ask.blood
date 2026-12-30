@@ -57,6 +57,14 @@ pub fn all() -> Vec<Question> {
         ],
     })
     out.push(Question {
+        name: "pack",
+        about: "A bounded context pack for one symbol: location and capped source body, top callers and callees with unresolved calls flagged, impact counts and top tests. Never expands a full flow or cycles and leaves out whole modules; total output is capped by --lines and reports what it left out.",
+        args: [
+            name.clone(),
+            Arg { name: "lines", required: false, number: true, about: "how many lines in all: default 80, highest 600" },
+        ],
+    })
+    out.push(Question {
         name: "cycles",
         about: "What depends on itself in a loop? Strongly connected groups of entities and of files.",
         args: [],
@@ -611,6 +619,19 @@ priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answe
             to_line = v.to_u32()
         }
         return grafel.questions.show_answer(dir, raw, n, grep, has_grep, from_line, to_line)?
+    }
+    if q.name == "pack" {
+        let raw = args.get_cloned("name") ?? ""
+        let line_arg: Option<u64> = try { number_arg(q.clone(), args.clone(), "lines")? } catch {
+            BadNumber { text } => return grafel.answers.Text { text, bad: true },
+        }
+        let n: u64 = match line_arg {
+            .Some(v) => v,
+            .None => 80,
+        }
+        if n < 1 || n > 600 { return grafel.answers.Text { text: "lines must be an integer from 1 to 600", bad: true } }
+        let name = resolved_name(dir, raw)?
+        return grafel.questions.pack_answer(dir, name, n)?
     }
     if q.name == "flow" {
         let name = resolved_name(dir, args.get_cloned("name") ?? "")?

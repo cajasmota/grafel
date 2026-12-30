@@ -771,19 +771,9 @@ pub fn show_answer(dir: str, raw: str, budget: u64, grep: str, has_grep: bool, f
     }
     if found.len() == 0 { return grafel.db_read.missing(dir, text) }
     if found.len() > 1 {
-        let _ = show_put(mut c, "${found.len()} entities named $text".clone())
-        let i: u64 = 0
-        while i < found.len() {
-            let after = found.len() - i - 1
-            let reserve_more: u64 = if after > 0 { 1 } else { 0 }
-            if c.left <= reserve_more {
-                show_more(mut c, found.len() - i)
-                return grafel.answers.Text { text: std.text.join(c.lines, "\n"), bad: false }
-            }
-            let e = found[i].clone()
-            let _ = show_put(mut c, "${e.name}  ${e.kind}  ${show_at(e)}".clone())
-            i += 1
-        }
+        let matches = show_match_lines(found.clone(), text.clone(), c.left)
+        for l in matches { let _ = show_put(mut c, l) }
+        if c.left == 0 { return grafel.answers.Text { text: std.text.join(c.lines, "\n"), bad: false } }
     }
     let first = found[0].clone()
     show_one(mut c, db, first)?

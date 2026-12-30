@@ -1,0 +1,183 @@
+/// `grafel pack NAME`: one bounded context pack for a symbol, never a full flow.
+namespace grafel.questions
+
+const PACK_BODY_MAX: u64 = 10
+const PACK_CAP: u64 = 5
+
+priv fn pack_unresolved_in(db: bloody.sqlite.Db, own: str) -> u64
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if own == "" { return 0 }
+    let s = db.prepare("select count(*) from link l join node n on n.id = l.src where l.kind = 1 and l.dst = -(select id from outside where name = ?1) and n.kind = 4")?
+    defer s.finalize()?
+    s.bind_text(1, "?${own}")?
+    if s.step()? { s.column_i64(0).to_u64() } else { 0 }
+}
+
+priv fn pack_unresolved_out(db: bloody.sqlite.Db, id: i64) -> Vec<str>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select distinct o.name from link l join outside o on o.id = -l.dst where l.src = ?1 and l.kind = 1 and l.dst < 0 and substr(o.name, 1, 1) = '?' order by o.name")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let out: Vec<str> = []
+    while s.step()? {
+        let raw = s.column_text(0)?.clone()
+        if raw.len() > 1 { out.push(raw[1..raw.len()].clone()) }
+    }
+    out
+}
+
+priv fn pack_excerpt(db: bloody.sqlite.Db, root: str, e: grafel.db_read.Ent) -> (Vec<str>, u64)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    if root == "" || e.file == "" || e.line == 0 { return ([], 0) }
+    let raw = match show_read_inside(root.clone(), e.file.clone()) {
+        .Some(v) => v,
+        .None => return ([], 0),
+    }
+    let text = std.text.from_utf8_lossy(raw.view_of())
+    let lines = text.split("\n")
+    let trimmed = if lines.len() > 0 && text.ends_with("\n") { lines[0..lines.len() - 1].to_vec() } else { lines }
+    let len = show_len(db, e.id)?.to_u64()
+    let want: u64 = if len > 0 { len } else { 1 }
+    let start = e.line.to_u64()
+    if start > trimmed.len() { return ([], 0) }
+    let end = if start + want - 1 < trimmed.len() { start + want - 1 } else { trimmed.len() }
+    let total = end - start + 1
+    let out: Vec<str> = []
+    for i in 0..total {
+        let ln = start + i
+        out.push("$ln  ${trimmed[(ln - 1)].clone()}")
+    }
+    (out, total)
+}
+
+priv fn pack_body_line(shown: u64, total: u64) -> str {
+    let left = total - shown
+    let s1 = grafel.flows.impact_plural(shown, "line".clone(), "lines".clone())
+    let s2 = grafel.flows.impact_plural(left, "line".clone(), "lines".clone())
+    "body ${shown} ${s1} shown; ${left} ${s2} not shown"
+}
+
+priv fn pack_inbound_line(callers: u64, unresolved: u64, own: str) -> str {
+    let cw = grafel.flows.impact_plural(callers, "caller".clone(), "callers".clone())
+    let head = "inbound: ${callers} ${cw}"
+    if unresolved == 0 { return head }
+    let uw = grafel.flows.impact_plural(unresolved, "unresolved call".clone(), "unresolved calls".clone())
+    "${head}, ${unresolved} ${uw} named ${own} (not links)"
+}
+
+priv fn pack_outbound_line(callees: u64, unresolved: Vec<str>) -> str {
+    let cw = grafel.flows.impact_plural(callees, "callee".clone(), "callees".clone())
+    let head = "outbound: ${callees} ${cw}"
+    let total = unresolved.len()
+    if total == 0 { return head }
+    let show = if total < PACK_CAP { total } else { PACK_CAP }
+    let shown: Vec<str> = []
+    for i in 0..show { shown.push(unresolved[i].clone()) }
+    let names = std.text.join(shown, ", ")
+    let uw = grafel.flows.impact_plural(total, "unresolved call".clone(), "unresolved calls".clone())
+    let tail = if total > show { "; ${total - show} more" } else { "".clone() }
+    "${head}, ${total} ${uw} named ${names}${tail} (not links)"
+}
+
+priv fn pack_impact_line(c: grafel.flows.ImpactFacts) -> str {
+    let ew = grafel.flows.impact_plural(c.endpoints, "endpoint".clone(), "endpoints".clone())
+    let qw = grafel.flows.impact_plural(c.queues, "queue".clone(), "queues".clone())
+    let sw = grafel.flows.impact_plural(c.schedules, "schedule".clone(), "schedules".clone())
+    let fw = grafel.flows.impact_plural(c.files, "file".clone(), "files".clone())
+    let tn = c.tests.len()
+    let tw = grafel.flows.impact_plural(tn, "test".clone(), "tests".clone())
+    "impact: ${c.endpoints} ${ew}, ${c.queues} ${qw}, ${c.schedules} ${sw}; ${c.files} ${fw}; ${tn} ${tw}"
+}
+
+priv fn pack_tests_line(tests: Vec<(Vec<u8>, str)>, cap: u64) -> str {
+    if tests.len() == 0 { return "tests: none".clone() }
+    let n = if tests.len() < cap { tests.len() } else { cap }
+    let names: Vec<str> = []
+    for i in 0..n { names.push(tests[i].1.clone()) }
+    let joined = std.text.join(names, ", ")
+    "tests: $joined"
+}
+
+priv fn pack_not_included(callers: u64, callees: u64, tests: u64) -> str {
+    let out = "not included: full flow, cycles and whole modules graph; ${callers} more callers left out".clone()
+    if callees > 0 { out = "${out}; ${callees} more callees left out" }
+    if tests > 0 { out = "${out}; ${tests} more tests left out" }
+    out
+}
+
+/// A bounded pack: anchor and source body, top callers and callees, impact counts and top tests.
+pub fn pack_answer(dir: str, name: str, lines: u64) -> grafel.answers.Text
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let db = grafel.db_read.open(dir.clone())?
+    defer grafel.db_read.close(move db)?
+    let found = grafel.db_read.find(db, name.clone())?
+    if found.len() == 0 { return grafel.db_read.missing(dir, name) }
+    let matches: Vec<str> = if found.len() > 1 { show_match_lines(found.clone(), name.clone(), lines) } else { [] }
+    let out: Vec<str> = []
+    for m in matches { out.push(m.clone()) }
+    let budget = lines - out.len()
+    if budget == 0 { return grafel.answers.Text { text: std.text.join(out, "\n"), bad: false } }
+    let root = found[0].clone()
+    let own = if root.field { "" } else { grafel.db_read.own_name(db, root.id)? }
+    let callers = if root.field { [] } else { grafel.db_read.callers(db, root.id)? }
+    let callees = if root.field { [] } else { grafel.db_read.callees(db, root.id)? }
+    let unresolved_in = if root.field { 0 } else { pack_unresolved_in(db, own.clone())? }
+    let unresolved_out = if root.field { [] } else { pack_unresolved_out(db, root.id)? }
+    let impact = if root.field { grafel.flows.ImpactFacts { endpoints: 0, queues: 0, schedules: 0, files: 0, tests: [] } } else { grafel.flows.impact_facts(db, root.id)? }
+    let excerpt = pack_excerpt(db, show_root(dir.clone()), root.clone())?
+    let body_all = excerpt.0
+    let body_total = excerpt.1
+    let anchor = if root.file == "" {
+        if root.line > 0 { "anchor  ${root.name}  line ${root.line}".clone() } else { "anchor  ${root.name}".clone() }
+    } else if root.line > 0 {
+        "anchor  ${root.name}  ${root.file}:${root.line}".clone()
+    } else {
+        "anchor  ${root.name}  ${root.file}".clone()
+    }
+    let in_line = pack_inbound_line(callers.len(), unresolved_in, own.clone())
+    let out_line = pack_outbound_line(callees.len(), unresolved_out)
+    let imp_line = pack_impact_line(impact.clone())
+    let tests_line = pack_tests_line(impact.tests.clone(), PACK_CAP)
+    let tests_shown = if impact.tests.len() < PACK_CAP { impact.tests.len() } else { PACK_CAP }
+    let tests_left_all = impact.tests.len() - tests_shown
+    if budget >= 7 {
+        let extra = budget - 7
+        let body_show = {
+            let cap = if body_all.len() < PACK_BODY_MAX { body_all.len() } else { PACK_BODY_MAX }
+            if cap < extra { cap } else { extra }
+        }
+        let left1 = extra - body_show
+        let in_show = {
+            let cap = if callers.len() < PACK_CAP { callers.len() } else { PACK_CAP }
+            if cap < left1 { cap } else { left1 }
+        }
+        let left2 = left1 - in_show
+        let out_show = {
+            let cap = if callees.len() < PACK_CAP { callees.len() } else { PACK_CAP }
+            if cap < left2 { cap } else { left2 }
+        }
+        let in_left = callers.len() - in_show
+        let out_left = callees.len() - out_show
+        out.push(anchor.clone())
+        out.push(pack_body_line(body_show, body_total))
+        for i in 0..body_show { out.push(body_all[i].clone()) }
+        out.push(in_line.clone())
+        for i in 0..in_show { out.push("  ${grafel.db_read.ent_line(callers[i].clone())}") }
+        out.push(out_line.clone())
+        for i in 0..out_show { out.push("  ${grafel.db_read.ent_line(callees[i].clone())}") }
+        out.push(imp_line.clone())
+        out.push(tests_line.clone())
+        out.push(pack_not_included(in_left, out_left, tests_left_all))
+    } else {
+        let short = budget - 1
+        if short >= 1 { out.push(anchor.clone()) }
+        if short >= 2 { out.push(pack_body_line(0, body_total)) }
+        if short >= 3 { out.push(in_line.clone()) }
+        if short >= 4 { out.push(out_line.clone()) }
+        if short >= 5 { out.push(imp_line.clone()) }
+        if short >= 6 { out.push(tests_line.clone()) }
+        let tests_left = if short >= 6 { tests_left_all } else { impact.tests.len() }
+        out.push(pack_not_included(callers.len(), callees.len(), tests_left))
+    }
+    grafel.answers.Text { text: std.text.join(out, "\n"), bad: false }
+}

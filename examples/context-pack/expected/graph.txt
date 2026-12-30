@@ -1,0 +1,234 @@
+Base -IMPLEMENTS-> Named  :3
+Derived -EXTENDS-> Base  :7
+Listener.java -IMPORTS-> outside ext:io.awspring.cloud.sqs.annotation.SqsListener  :1
+Listener.on -RECEIVES_FROM-> legacy-queue  :4
+ManyTest.testMany1 -CALLS-> Shop.many  :3
+ManyTest.testMany2 -CALLS-> Shop.many  :4
+ManyTest.testMany3 -CALLS-> Shop.many  :5
+ManyTest.testMany4 -CALLS-> Shop.many  :6
+ManyTest.testMany5 -CALLS-> Shop.many  :7
+ManyTest.testMany6 -CALLS-> Shop.many  :8
+ManyTest.testMany7 -CALLS-> Shop.many  :9
+OrderController.get -IMPLEMENTS-> http:GET:/orders/{id}  :6
+Shop.run -CALLS-> Shop.save  :25
+Shop.run -CALLS-> shop_step  :24
+Shop.save -CALLS-> Shop.run  :31
+ShopTest.testRun -CALLS-> Shop.run  :4
+ShopTest.testSecond -CALLS-> Shop.run  :8
+dispatch -CALLS-> outside ?missing01  :7
+dispatch -CALLS-> outside ?missing02  :8
+dispatch -CALLS-> outside ?missing03  :9
+dispatch -CALLS-> outside ?missing04  :10
+dispatch -CALLS-> outside ?missing05  :11
+dispatch -CALLS-> outside ?missing06  :12
+dispatch -CALLS-> outside ?missing07  :13
+dispatch -CALLS-> outside ?missing08  :14
+dispatch -CALLS-> outside ?missing09  :15
+dispatch -CALLS-> outside ?missing10  :16
+dispatch -CALLS-> outside ?missing11  :17
+dispatch -CALLS-> outside ?missing12  :18
+dispatch -CALLS-> outside ?missing13  :19
+dispatch -CALLS-> outside ?missing14  :20
+dispatch -CALLS-> outside ?missing15  :21
+dispatch -CALLS-> outside ?missing16  :22
+dispatch -CALLS-> outside ?missing17  :23
+dispatch -CALLS-> outside ?missing18  :24
+dispatch -CALLS-> outside ?missing19  :25
+dispatch -CALLS-> outside ?missing20  :26
+dispatch -CALLS-> outside ?missing21  :27
+dispatch -CALLS-> outside ?missing22  :28
+dispatch -CALLS-> outside ?missing23  :29
+dispatch -CALLS-> outside ?missing24  :30
+dispatch -CALLS-> outside ?missing25  :31
+dispatch -CALLS-> outside ?missing26  :32
+dispatch -CALLS-> outside ?missing27  :33
+dispatch -CALLS-> outside ?missing28  :34
+dispatch -CALLS-> outside ?missing29  :35
+dispatch -CALLS-> outside ?missing30  :36
+dispatch -CALLS-> outside ?missing31  :37
+dispatch -CALLS-> outside ?missing32  :38
+dispatch -CALLS-> outside ?missing33  :39
+dispatch -CALLS-> outside ?missing34  :40
+dispatch -CALLS-> outside ?missing35  :41
+dispatch -CALLS-> outside ?missing36  :42
+dispatch -CALLS-> outside ?missing37  :43
+dispatch -CALLS-> outside ?missing38  :44
+dispatch -CALLS-> outside ?missing39  :45
+dispatch -CALLS-> outside ?missing40  :46
+endpoint http:GET:/orders/{id}  src/OrderController.java:6  [spring-mvc-endpoint]
+fact Base.name return-type = void
+fact Listener.on file = src/Listener.java
+fact ManyTest.testMany1 return-type = void
+fact ManyTest.testMany2 return-type = void
+fact ManyTest.testMany3 return-type = void
+fact ManyTest.testMany4 return-type = void
+fact ManyTest.testMany5 return-type = void
+fact ManyTest.testMany6 return-type = void
+fact ManyTest.testMany7 return-type = void
+fact Other.run return-type = void
+fact Shop.many return-type = void
+fact Shop.run calls left out = 1
+fact Shop.run return-type = void
+fact Shop.save return-type = void
+fact ShopTest.testRun return-type = void
+fact ShopTest.testSecond return-type = void
+fact dispatch return-type = void
+fact invoke return-type = void
+fact legacy-queue origin = named
+fact legacy-queue qname = cdk:name:queue:legacy-queue
+fact make_derived return-type = Derived
+fact manyCaller1 return-type = void
+fact manyCaller2 return-type = void
+fact manyCaller3 return-type = void
+fact manyCaller4 return-type = void
+fact manyCaller5 return-type = void
+fact manyCaller6 return-type = void
+fact manyCaller7 return-type = void
+fact missing01 return-type = void
+fact missing02 return-type = void
+fact missing03 return-type = void
+fact missing04 return-type = void
+fact missing05 return-type = void
+fact missing06 return-type = void
+fact missing07 return-type = void
+fact missing08 return-type = void
+fact missing09 return-type = void
+fact missing10 return-type = void
+fact missing11 return-type = void
+fact missing12 return-type = void
+fact missing13 return-type = void
+fact missing14 return-type = void
+fact missing15 return-type = void
+fact missing16 return-type = void
+fact missing17 return-type = void
+fact missing18 return-type = void
+fact missing19 return-type = void
+fact missing20 return-type = void
+fact missing21 return-type = void
+fact missing22 return-type = void
+fact missing23 return-type = void
+fact missing24 return-type = void
+fact missing25 return-type = void
+fact missing26 return-type = void
+fact missing27 return-type = void
+fact missing28 return-type = void
+fact missing29 return-type = void
+fact missing30 return-type = void
+fact missing31 return-type = void
+fact missing32 return-type = void
+fact missing33 return-type = void
+fact missing34 return-type = void
+fact missing35 return-type = void
+fact missing36 return-type = void
+fact missing37 return-type = void
+fact missing38 return-type = void
+fact missing39 return-type = void
+fact missing40 return-type = void
+fact sendLegacy file = web/send.ts
+fact shop_step return-type = void
+field send.ts.sqs: -  :0
+file Caller.php  -:0
+file Factory.php  -:0
+file Helper.php  -:0
+file Listener.java  -:0
+file Many.php  -:0
+file ManyTest.php  -:0
+file Models.php  -:0
+file OrderController.java  -:0
+file Other.php  -:0
+file Shop.php  -:0
+file ShopTest.php  -:0
+file send.ts  -:0
+function Base.__construct  src/Models.php:4
+function Base.name  src/Models.php:5
+function Derived.__construct  src/Models.php:8
+function Listener.on  src/Listener.java:4  [String]
+function ManyTest.testMany1  tests/ManyTest.php:3  [Shop]
+function ManyTest.testMany2  tests/ManyTest.php:4  [Shop]
+function ManyTest.testMany3  tests/ManyTest.php:5  [Shop]
+function ManyTest.testMany4  tests/ManyTest.php:6  [Shop]
+function ManyTest.testMany5  tests/ManyTest.php:7  [Shop]
+function ManyTest.testMany6  tests/ManyTest.php:8  [Shop]
+function ManyTest.testMany7  tests/ManyTest.php:9  [Shop]
+function OrderController.get  src/OrderController.java:6
+function Other.run  src/Other.php:3
+function Shop.many  src/Shop.php:34
+function Shop.run  src/Shop.php:3  [Shop]
+function Shop.save  src/Shop.php:30
+function ShopTest.testRun  tests/ShopTest.php:3  [Shop]
+function ShopTest.testSecond  tests/ShopTest.php:7  [Shop]
+function dispatch  src/Caller.php:6
+function invoke  src/Caller.php:2
+function make_derived  src/Factory.php:2
+function manyCaller1  src/Many.php:2  [Shop]
+function manyCaller2  src/Many.php:3  [Shop]
+function manyCaller3  src/Many.php:4  [Shop]
+function manyCaller4  src/Many.php:5  [Shop]
+function manyCaller5  src/Many.php:6  [Shop]
+function manyCaller6  src/Many.php:7  [Shop]
+function manyCaller7  src/Many.php:8  [Shop]
+function missing01  src/Caller.php:48
+function missing02  src/Caller.php:49
+function missing03  src/Caller.php:50
+function missing04  src/Caller.php:51
+function missing05  src/Caller.php:52
+function missing06  src/Caller.php:53
+function missing07  src/Caller.php:54
+function missing08  src/Caller.php:55
+function missing09  src/Caller.php:56
+function missing10  src/Caller.php:57
+function missing11  src/Caller.php:58
+function missing12  src/Caller.php:59
+function missing13  src/Caller.php:60
+function missing14  src/Caller.php:61
+function missing15  src/Caller.php:62
+function missing16  src/Caller.php:63
+function missing17  src/Caller.php:64
+function missing18  src/Caller.php:65
+function missing19  src/Caller.php:66
+function missing20  src/Caller.php:67
+function missing21  src/Caller.php:68
+function missing22  src/Caller.php:69
+function missing23  src/Caller.php:70
+function missing24  src/Caller.php:71
+function missing25  src/Caller.php:72
+function missing26  src/Caller.php:73
+function missing27  src/Caller.php:74
+function missing28  src/Caller.php:75
+function missing29  src/Caller.php:76
+function missing30  src/Caller.php:77
+function missing31  src/Caller.php:78
+function missing32  src/Caller.php:79
+function missing33  src/Caller.php:80
+function missing34  src/Caller.php:81
+function missing35  src/Caller.php:82
+function missing36  src/Caller.php:83
+function missing37  src/Caller.php:84
+function missing38  src/Caller.php:85
+function missing39  src/Caller.php:86
+function missing40  src/Caller.php:87
+function sendLegacy  web/send.ts:5
+function shop_step  src/Helper.php:2
+invoke -CALLS-> outside ?run  :3
+make_derived -CALLS-> Derived.__construct  :3
+make_derived -CREATES-> Derived  :3
+manyCaller1 -CALLS-> Shop.many  :2
+manyCaller2 -CALLS-> Shop.many  :3
+manyCaller3 -CALLS-> Shop.many  :4
+manyCaller4 -CALLS-> Shop.many  :5
+manyCaller5 -CALLS-> Shop.many  :6
+manyCaller6 -CALLS-> Shop.many  :7
+manyCaller7 -CALLS-> Shop.many  :8
+send.ts -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1
+sendLegacy -CALLS-> outside ext:@aws-sdk/client-sqs.SQSClient.send  :6
+sendLegacy -SENDS_TO-> legacy-queue  :6
+topic legacy-queue  -:0
+type Base  src/Models.php:3
+type Derived  src/Models.php:7
+type Listener  src/Listener.java:3
+type ManyTest  tests/ManyTest.php:2
+type Named  src/Models.php:2
+type OrderController  src/OrderController.java:3
+type Other  src/Other.php:2
+type Shop  src/Shop.php:2
+type ShopTest  tests/ShopTest.php:2

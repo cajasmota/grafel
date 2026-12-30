@@ -1,0 +1,23 @@
+/// The bounded list of entities that share one name, as `show` and `pack` report it.
+namespace grafel.questions
+
+priv fn show_match_lines(found: Vec<grafel.db_read.Ent>, text: str, budget: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if budget == 0 { return out }
+    out.push("${found.len()} entities named $text".clone())
+    let i: u64 = 0
+    while i < found.len() {
+        let after = found.len() - i - 1
+        let reserve_more: u64 = if after > 0 { 1 } else { 0 }
+        if budget - out.len() <= reserve_more {
+            let more = found.len() - i
+            let s = if more == 1 { "and 1 more".clone() } else { "and $more more".clone() }
+            if out.len() < budget { out.push(s) } else if out.len() > 0 { out[out.len() - 1] = s }
+            return out
+        }
+        let e = found[i].clone()
+        out.push("${e.name}  ${e.kind}  ${show_at(e)}".clone())
+        i += 1
+    }
+    out
+}

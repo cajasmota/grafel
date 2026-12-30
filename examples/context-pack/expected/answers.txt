@@ -1,0 +1,158 @@
+$ pack Shop.run --lines 40
+anchor  Shop.run  src/Shop.php:3
+body 10 lines shown; 16 lines not shown
+3      public function run(Shop $self): void {
+4          $total = 0;
+5          $total += 1;
+6          $total += 2;
+7          $total += 3;
+8          $total += 4;
+9          $total += 5;
+10          $total += 6;
+11          $total += 7;
+12          $total += 8;
+inbound: 3 callers, 1 unresolved call named run (not links)
+  Shop.save  function  src/Shop.php:30
+  ShopTest.testRun  function  tests/ShopTest.php:3
+  ShopTest.testSecond  function  tests/ShopTest.php:7
+outbound: 2 callees
+  shop_step  function  src/Helper.php:2
+  Shop.save  function  src/Shop.php:30
+impact: 0 endpoints, 0 queues, 0 schedules; 1 file; 2 tests
+tests: ShopTest.testRun, ShopTest.testSecond
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ pack Shop.run --lines 8
+anchor  Shop.run  src/Shop.php:3
+body 1 line shown; 25 lines not shown
+3      public function run(Shop $self): void {
+inbound: 3 callers, 1 unresolved call named run (not links)
+outbound: 2 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 1 file; 2 tests
+tests: ShopTest.testRun, ShopTest.testSecond
+not included: full flow, cycles and whole modules graph; 3 more callers left out; 2 more callees left out
+$ pack Shop.many --lines 40
+anchor  Shop.many  src/Shop.php:34
+body 3 lines shown; 0 lines not shown
+34      public function many(): void {
+35          return;
+36      }
+inbound: 14 callers
+  manyCaller1  function  src/Many.php:2
+  manyCaller2  function  src/Many.php:3
+  manyCaller3  function  src/Many.php:4
+  manyCaller4  function  src/Many.php:5
+  manyCaller5  function  src/Many.php:6
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 1 file; 7 tests
+tests: ManyTest.testMany1, ManyTest.testMany2, ManyTest.testMany3, ManyTest.testMany4, ManyTest.testMany5
+not included: full flow, cycles and whole modules graph; 9 more callers left out; 2 more tests left out
+$ pack run --lines 40
+2 entities named run
+Other.run  function  src/Other.php:3
+Shop.run  function  src/Shop.php:3
+anchor  Other.run  src/Other.php:3
+body 3 lines shown; 0 lines not shown
+3      public function run(): void {
+4          return;
+5      }
+inbound: 0 callers, 1 unresolved call named run (not links)
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 0 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ pack dispatch --lines 40
+anchor  dispatch  src/Caller.php:6
+body 10 lines shown; 32 lines not shown
+6  function dispatch($worker): void {
+7      $worker->missing01();
+8      $worker->missing02();
+9      $worker->missing03();
+10      $worker->missing04();
+11      $worker->missing05();
+12      $worker->missing06();
+13      $worker->missing07();
+14      $worker->missing08();
+15      $worker->missing09();
+inbound: 0 callers
+outbound: 0 callees, 40 unresolved calls named missing01, missing02, missing03, missing04, missing05; 35 more (not links)
+impact: 0 endpoints, 0 queues, 0 schedules; 0 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ impact OrderController.get
+OrderController.get  src/OrderController.java:6
+  answers GET /orders/{id}
+reached from: 1 endpoint, 0 queues, 0 schedules; 0 files; 0 tests
+$ pack OrderController.get --lines 40
+anchor  OrderController.get  src/OrderController.java:6
+body 2 lines shown; 0 lines not shown
+6      @GetMapping("/{id}")
+7      public String get() { return "ok"; }
+inbound: 0 callers
+outbound: 0 callees
+impact: 1 endpoint, 0 queues, 0 schedules; 0 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ impact Listener.on
+Listener.on  src/Listener.java:4
+  receives from queue legacy-queue
+    sent by sendLegacy  web/send.ts:5
+reached from: 0 endpoints, 1 queue, 0 schedules; 1 file; 0 tests
+$ pack Listener.on --lines 40
+anchor  Listener.on  src/Listener.java:4
+body 3 lines shown; 0 lines not shown
+4      @SqsListener("legacy-queue")
+5      public void on(String message) {
+6      }
+inbound: 0 callers
+outbound: 0 callees
+impact: 0 endpoints, 1 queue, 0 schedules; 1 file; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ impact Named
+Named  src/Models.php:2
+  implemented by Base  src/Models.php:3
+    extended by Derived  src/Models.php:7
+      called by make_derived  src/Factory.php:2
+reached from: 0 endpoints, 0 queues, 0 schedules; 2 files; 0 tests
+$ pack Named --lines 40
+anchor  Named  src/Models.php:2
+body 1 line shown; 0 lines not shown
+2  interface Named {}
+inbound: 0 callers
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 2 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ impact Base
+Base  src/Models.php:3
+  extended by Derived  src/Models.php:7
+    called by make_derived  src/Factory.php:2
+reached from: 0 endpoints, 0 queues, 0 schedules; 2 files; 0 tests
+$ pack Base --lines 40
+anchor  Base  src/Models.php:3
+body 4 lines shown; 0 lines not shown
+3  class Base implements Named {
+4      public function __construct() {}
+5      public function name(): void {}
+6  }
+inbound: 0 callers
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 2 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ impact Derived
+Derived  src/Models.php:7
+  called by make_derived  src/Factory.php:2
+reached from: 0 endpoints, 0 queues, 0 schedules; 1 file; 0 tests
+$ pack Derived --lines 40
+anchor  Derived  src/Models.php:7
+body 3 lines shown; 0 lines not shown
+7  class Derived extends Base {
+8      public function __construct() {}
+9  }
+inbound: 1 caller
+  make_derived  function  src/Factory.php:2
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 1 file; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out

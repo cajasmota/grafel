@@ -34,6 +34,8 @@ priv struct ImpactKid {
     seen_id: i64,
 }
 
+pub struct ImpactFacts { pub endpoints: u64, pub queues: u64, pub schedules: u64, pub files: u64, pub tests: Vec<(Vec<u8>, str)> }
+
 priv fn impact_state(root: i64) -> ImpactState {
     ImpactState { rows: Map.new(), paths: Map.new(), shown: Map.new(), sorts: Map.new(), qnames: Map.new(),
         ifaces: Map.new(), endpoints: Map.new(), queues: Map.new(), schedules: Map.new(), files: Map.new(),
@@ -550,7 +552,7 @@ priv fn impact_count(n: u64) -> str {
     "$n"
 }
 
-priv fn impact_plural(n: u64, one: str, many: str) -> str {
+pub fn impact_plural(n: u64, one: str, many: str) -> str {
     if n == 1 { one.clone() } else { many.clone() }
 }
 
@@ -563,7 +565,7 @@ priv fn impact_summary(st: ImpactState) -> str {
     "reached from: ${impact_count(ep)} ${impact_plural(ep, "endpoint", "endpoints")}, ${impact_count(q)} ${impact_plural(q, "queue", "queues")}, ${impact_count(s)} ${impact_plural(s, "schedule", "schedules")}; ${impact_count(f)} ${impact_plural(f, "file", "files")}; ${impact_count(te)} ${impact_plural(te, "test", "tests")}"
 }
 
-priv fn impact_tests_line(db: bloody.sqlite.Db, mut st: ImpactState) -> str
+priv fn impact_test_items(db: bloody.sqlite.Db, mut st: ImpactState) -> Vec<(Vec<u8>, str)>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let items: Vec<(Vec<u8>, str)> = []
     for id in st.tests.keys_view() {
@@ -572,10 +574,39 @@ priv fn impact_tests_line(db: bloody.sqlite.Db, mut st: ImpactState) -> str
         items.push((impact_place_key(db, mut st, tid)?, name))
     }
     items.sort_by { a, b => std.slice.cmp(a.0.view_of(), b.0.view_of()) }
+    items
+}
+
+priv fn impact_tests_line(db: bloody.sqlite.Db, mut st: ImpactState) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let items = impact_test_items(db, mut st)?
     let n = if items.len() < IMPACT_TESTS_SHOW { items.len() } else { IMPACT_TESTS_SHOW }
     let names: Vec<str> = []
     for i in 0..n { names.push(items[i].1.clone()) }
     "tests: ${std.text.join(names, ", ")}"
+}
+
+priv fn impact_walk(db: bloody.sqlite.Db, root: i64) -> (FlowTree, ImpactState)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let st = impact_state(root)
+    let t = flow_tree_new()
+    let _ = flow_tree_add(mut t, impact_base(db, mut st, root)?, -1, 0, root)
+    t.seen.insert(root, true)
+    while t.head < t.queue.len() && t.lines.len() < FLOW_MAX {
+        let idx = t.queue[t.head]
+        t.head += 1
+        impact_expand_node(db, mut st, mut t, idx)?
+    }
+    (t, st)
+}
+
+/// The impact counts and tests of one root, from the same walk as `impact_db`.
+pub fn impact_facts(db: bloody.sqlite.Db, root: i64) -> ImpactFacts
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let (_, st) = impact_walk(db, root)?
+    let tests = impact_test_items(db, mut st)?
+    ImpactFacts { endpoints: st.endpoints.len(), queues: st.queues.len(), schedules: st.schedules.len(),
+        files: st.files.len(), tests }
 }
 
 /// `grafel impact NAME` from graph.db in `dir`: the backwards tree of what reaches each entity named `name`.
@@ -591,16 +622,8 @@ pub fn impact_db(dir: str, name: str) -> grafel.answers.Text
     let shown_n = if ids.len() < 3 { ids.len() } else { 3 }
     for i in 0..shown_n {
         let root = ids[i]
-        let st = impact_state(root)
+        let (t, st) = impact_walk(db, root)?
         let root_row = impact_row(db, mut st, root)?
-        let t = flow_tree_new()
-        let _ = flow_tree_add(mut t, impact_base(db, mut st, root)?, -1, 0, root)
-        t.seen.insert(root, true)
-        while t.head < t.queue.len() && t.lines.len() < FLOW_MAX {
-            let idx = t.queue[t.head]
-            t.head += 1
-            impact_expand_node(db, mut st, mut t, idx)?
-        }
         let only_root = t.lines.len() == 1
         for line in flow_tree_lines(t) { out.push(line.clone()) }
         let nothing = only_root && st.tests.len() == 0 && st.endpoints.len() == 0 && st.queues.len() == 0

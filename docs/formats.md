@@ -1136,6 +1136,7 @@ and its record.
 | `search` | the search tables |
 | `cycles`, `modules` | `grafel.db_read.load`: one question for the nodes, one for the links |
 | `flow-from` | `grafel.flows.from_db` (`src/questions/flow/flow_from_db.blood`): asks for the links of each node the walk reaches |
+| `pack` | `grafel.questions.pack_answer` (`src/questions/pack.blood`): finds the symbol by name or file:line, reads a capped body, top callers and callees, impact counts and top tests, and prints at most `--lines` lines (default 80); it never prints a flow tree or a cycles section and says what it left out |
 | `flows`, `communities-in`, `stages`, `bench` | `grafel.db_read.snapshot` into `grafel.graph.Mem` (`src/store/read/mem_graph.blood`), behind the same `grafel.graph.Graph` as the old form |
 
 In `callers` and `callees`, sure calls come first, then possible calls (`MAY_CALL`) marked `   may call`; a caller that is also a sure caller is one line without the mark. `callers` of a class or component also shows who `CREATES` it (`   creates`) and the route with `ROUTES_TO`. A file node prints its base name and its path once. `flow` and `impact` go on through both kinds; a possible call is marked at its own line (`may call`, `may be called by`), not at what follows it; an interface with one implementation goes on without a mark, and `impact` of a class or component also follows `ROUTES_TO` and callers of its constructors.
