@@ -1,0 +1,78 @@
+# Go web stack depth check: Gin, Echo, Fiber, Chi, gorilla/mux
+
+Checked 2026-12-31 on the public repositories available locally: `golang-echo-realworld-example-app` at `e578590`, `golang-gin-realworld-example-app` at `de2be2a`, and `chi` at `7a71d40` (its router, middleware and `_examples`). No local corpus imports Fiber or gorilla/mux, so those two frameworks are recorded as unknown, not guessed. No private repository or path is used here.
+
+Counts are from source (`grep` plus reading) and from `./grafel index <repo> $T/<name>`, then SQLite on `graph.db`. Scope for source truth is non-test `.go` files; framework test files are excluded from the true counts and noted only where they add graph endpoints. An endpoint with a handler means one `http:<VERB>:<path>` node with an `IMPLEMENTS` link from a project function.
+
+```sh
+T=/private/var/folders/6f/1pcqcm250bg1zc4w6yx1x5fm0000gn/T/opencode/T1207
+GRAFEL_METRICS=0 ./grafel index ~/Developer/grafel-work/corpora/golang-echo-realworld-example-app "$T/echo"
+GRAFEL_METRICS=0 ./grafel index ~/Developer/grafel-work/corpora/golang-gin-realworld-example-app "$T/gin"
+GRAFEL_METRICS=0 ./grafel index ~/Developer/grafel-work/corpora/chi "$T/chi"
+# endpoints, handler links and middleware calls
+sqlite3 "$T/gin/graph.db" "select count(*) from node where kind=7; select count(*) from link l join node d on d.id=l.dst where l.kind=4 and d.kind=7;"
+# true route/middleware calls from grep (examples below)
+```
+
+## Counts
+
+### Coverage summary
+
+| Framework | Public source | Routes (true -> graph) | Handler links (true -> graph) | Middleware registrations (true -> graph) | Current support folder |
+|---|---|---|---|---|---:|
+| Gin | `golang-gin-realworld-example-app` | 27 calls -> 20 production addresses; graph has all 20, plus 7 test-prefix duplicates and 2 test-only nodes (29 total) | 20 -> 20 production; 31 total including test/duplicate links | 2 `Use` -> 1 `CALLS` to project factory (`AuthMiddleware`); no scope | `support/go/web/gin/` |
+| Echo | `golang-echo-realworld-example-app` | 20 -> 20 source endpoints; graph has 39 nodes: 20 source + 19 duplicate nodes from `docs/swagger.json` | 19 -> 19 project handlers; 1 external handler correctly unlinked | 6 (1 `Pre`, 2 global `Use`, 3 group middleware args) -> 2 project constructor `CALLS`; 3 external global calls missing; no scope | `support/go/web/echo/` |
+| Fiber | none in local corpora | 0 observed; not measured | 0 observed; not measured | 0 observed; not measured | none |
+| Chi | `chi` (`_examples/` and `middleware/profiler.go`) | 61 call sites -> 68 addresses after mount expansion; graph 64 non-test nodes (63 correct + 1 placeholder), 5 missing | 51 -> 51 project links; 12 external handlers correctly unlinked; 1 closure missing | 35 (33 `Use`, 2 `With`) -> project middleware refs appear only as `CALLS`/`MAY_CALL`; no route/group scope | `support/go/web/chi/` |
+| gorilla/mux | none in local corpora | 0 observed; not measured | 0 observed; not measured | 0 observed; not measured | none |
+
+### Forms and frequency
+
+| Framework | Form | Frequency | Current coverage | Support folder / owner |
+|---|---|---:|---|---|
+| Gin | Route registration on `*gin.RouterGroup`: `.GET` 11, `.POST` 8, `.PUT` 4, `.DELETE` 4, with `r.Group` 9 | 27 calls -> 20 distinct production endpoints | Covered: 20/20 endpoints and 20/20 `IMPLEMENTS`; trailing-slash variants collapse to one address | `support/go/web/gin/`; offers in `rules/needs/offers.json` |
+| Gin | Middleware: `v1.Use(users.AuthMiddleware(false/true))` | 2 registrations, 1 project factory | Partial: one `CALLS` edge to `AuthMiddleware`, no route/group attachment; `Use` call itself is not represented | `support/go/web/gin/`; `rules/needs/offers.json` has routes only |
+| Gin | Handlers: named package functions 19, inline closure 1 | 20 production routes | Covered: 19 named + 1 anonymous `IMPLEMENTS` | `support/go/web/gin/example/` |
+| Echo | Route registration on `*echo.Echo` / `*echo.Group`: `.GET` 8, `.POST` 6, `.PUT` 2, `.DELETE` 4, with `Group` 6 | 20 calls -> 20 source endpoints | Covered: 20/20 endpoints; 19/19 project handler links; 1 external `echoSwagger.WrapHandler` unlinked correctly | `support/go/web/echo/`; offers in `rules/needs/offers.json` |
+| Echo | Middleware: `e.Pre` 1, `e.Use` 2 (framework middleware), group args 3 (`jwtMiddleware`, `JWTWithConfig`) | 6 registrations | Partial: `Register` -> `JWT`/`JWTWithConfig` project constructor `CALLS`; `Pre`/`Use` external calls absent; no scope | `support/go/web/echo/`; offers hold routes only |
+| Echo | Handlers: method values `h.X` 19, external function 1 | 20 routes | Covered: 19 method-value `IMPLEMENTS`; external value kept without a link | `support/go/web/echo/example/` |
+| Chi | Route methods: `Get` 34, `Post` 4, `Put` 6, `Delete` 3, `Handle` 7, `HandleFunc` 7; `Route` 9, `Mount` 6, `Group` 2, `With` 2 | 61 call sites -> 68 addresses | Partial: 63 correct addresses + 1 placeholder `/{}`; missing 5 routes (`Method`/`MethodFunc` 3, `FileServer` helper paths 2) | `support/go/web/chi/`; offers in `rules/needs/offers.json` |
+| Chi | Middleware: `Use` 33 (root and inside `Route`/`Group` callbacks), `With` 2 | 35 registrations | Partial: project middleware refs become `CALLS`/`MAY_CALL` from registering function (for example `main -> Logger`, `RequestID`, `ArticleCtx`, `AdminOnly`); no route/group scope; external middleware package in an app stays outside | `support/go/web/chi/`; offers hold routes only |
+| Chi | Handlers: named functions/method values, anonymous closures, standard-library handlers | 64 non-test endpoints; 51 project links | Covered: 28 named/method + 23 anonymous `IMPLEMENTS`; 12 external handlers (pprof/expvar/redirect) correctly unlinked; 1 closure missing on `/{}` placeholder | `support/go/web/chi/example/` |
+| Fiber | Route, middleware and handler forms: **not measured** | 0 observed in local corpora (unknown) | Missing: no support folder and no offer entry | none (`support/go/web/fiber/` does not exist) |
+| gorilla/mux | Route, middleware and handler forms: **not measured** | 0 observed in local corpora (unknown) | Missing: no support folder and no offer entry | none (`support/go/web/gorilla/` does not exist) |
+
+### Observed graph details
+
+- **Gin.** Production routes are complete: 20 distinct addresses and 20 handler links, including trailing-slash pairs (`POST ""` and `POST "/"`) merged to one address. Test calls to the same registration helpers add 7 non-`/api` endpoint nodes (`/users`, `/user`, `/profiles/{username}`, etc.) in `users/routers.go`, plus `/login` and `/test`; these are test-prefix instances, not missing production routes. Middleware is only a single `main -> AuthMiddleware` call link for two `Use` registrations.
+- **Echo.** All 20 source routes and 19 project handlers are exact. `docs/swagger.json` adds 19 endpoint nodes duplicating 19 of those 20 addresses (all except `/swagger/{}`), with no handler links. Middleware constructor calls from `Handler.Register` are present as `CALLS` (`JWT` and `JWTWithConfig`), but the three global calls in `router.New` (`RemoveTrailingSlash`, `Logger`, `CORSWithConfig`) produce no links.
+- **Chi.** Route groups, mounts and `With` prefixes are followed (for example `/v1/articles/{articleID}`, `/v2/...`, `/v3/...` and `/admin/...` are expanded from their mounted subrouters). Missing: `r.Method("GET", "/", Handler(customHandler))` and two `r.MethodFunc` custom-verb routes in `custom-method`; both `FileServer` routes built from the `path` parameter (`/files` redirect and `/files/*` file server) are missing or reduced to placeholder `/{}` with no handler link. Middleware registration is not attached to routes or groups; only function references are recorded as calls.
+- **Fiber and gorilla/mux.** No public repository using either package is present in the local corpora; frequency and forms are unknown. Their absence is not a measured zero-use claim.
+
+## Ranked gaps
+
+Ranked by observed frequency and effect on routes, middleware and handlers. Fiber and gorilla/mux are last because their use is unmeasured, not because they are known to be rare.
+
+1. **Middleware registrations lack route/group scope and Echo misses external middleware calls.**
+   - **Gap.** 43 registrations across the three corpora (Chi 33 `Use` + 2 `With`, Echo 6, Gin 2). Current graph only records project function references as `CALLS`/`MAY_CALL` from the registering function; it cannot say which routes or groups a middleware wraps. Echo's 3 external `Pre`/`Use` calls (`RemoveTrailingSlash`, `Logger`, `CORSWithConfig`) have no link at all.
+   - **First bounded task.** Record middleware calls on framework router `Pre`/`Use`/`With` and group middleware arguments as function-level `CALLS`/`MAY_CALL` (no route/group attachment yet). Folders: `rules/needs/offers.json`, `src/languages/go/handlers.blood`, `support/go/web/echo/example/`, `support/go/web/gin/example/`, `support/go/web/chi/example/`. Proof sketch: `router.New` with `e.Pre(middleware.RemoveTrailingSlash()); e.Use(middleware.Logger()); e.Use(middleware.CORSWithConfig(...))` gives three links from `New` to the imported middleware functions; `Handler.Register` group args still give `JWT`/`JWTWithConfig`; `main` still calls `AuthMiddleware`; Chi `main` still gets `MAY_CALL` to `Logger`/`RequestID`. Edge cases: non-router receiver with the same method gives no link; non-function middleware argument gives no link; same function named twice in one function gives one link per pair. Proof fails before (0 links for the three Echo calls) and passes after; all examples and limits stay clean.
+
+2. **Echo OpenAPI document duplicates source endpoints.**
+   - **Gap.** `docs/swagger.json` creates 19 endpoint nodes for addresses already registered in `handler/routes.go` (19 duplicate nodes out of 20 source routes). Route counts are doubled and `show` can present two endpoint nodes for one address, though the source nodes have the correct handler links.
+   - **First bounded task.** Join an OpenAPI operation to the existing project endpoint with the same literal method and address instead of creating a second endpoint node; keep a document-only endpoint when no source route has that address. Folders: `src/systems/documents/openapi.blood` (and the documents cross step), `examples/openapi/` or the existing OpenAPI example. Proof sketch: Echo's `docs/swagger.json` plus `handler/routes.go` gives one `http:GET:/api/articles` endpoint with the handler link and 0 duplicate endpoint nodes for those 19 addresses; an OpenAPI file with an unknown path keeps its endpoint node; a path parameter name difference (`:slug` vs `{slug}`) matches after normal form. Edge cases: same address with different verbs stays separate; two document files with the same operation keep one node; no source route unchanged.
+
+3. **Chi custom method routes `Method` and `MethodFunc` are not found.**
+   - **Gap.** 3 missing routes in Chi examples: `r.Method("GET", "/", Handler(customHandler))` in `custom-handler`, and `r.MethodFunc("LINK", "/link", ...)` / `r.MethodFunc("WOOHOO", "/woo", ...)` in `custom-method`. The current Chi offer entry has only `Handle`/`HandleFunc` and direct verb methods.
+   - **First bounded task.** Add Chi `Method`/`MethodFunc` to its offer rule with the verb argument and path/handler positions, so literal custom methods become `http:<VERB>:<path>` endpoints with `IMPLEMENTS` from the handler. Folders: `rules/needs/offers.json`, `src/languages/go/handlers.blood` (a route verb-argument field if the existing rule form cannot say it), `support/go/web/chi/example/`. Proof sketch: `r.Method("GET", "/", Handler(customHandler))` -> `http:GET:/` + `customHandler -IMPLEMENTS->`; `r.MethodFunc("LINK", "/link", h)` -> `http:LINK:/link`; `r.MethodFunc("WOOHOO", "/woo", h)` -> `http:WOOHOO:/woo`. Edge cases: dynamic verb or path gives no endpoint; a non-chi receiver with `Method`/`MethodFunc` gives nothing; unknown handler keeps the endpoint with no link; existing `Handle`/`HandleFunc` routes unchanged.
+
+4. **Chi route paths passed through a helper parameter are missing or placeholders.**
+   - **Gap.** 2 routes in `chi/_examples/fileserver` are built by `FileServer(r, "/files", ...)` and two `r.Get(path, ...)` calls inside the helper. The graph creates one placeholder `http:GET:/{}` with no handler link; the `/files` redirect route is missing and the `/files/*` file-server route has the wrong address and no handler.
+   - **First bounded task.** Follow a constant route path through a same-file helper call into literal/concatenated `r.Get` paths, producing the real addresses and handler links. Folders: `src/languages/go/handlers.blood`, `rules/needs/offers.json` if a path field is needed, `support/go/web/chi/example/`. Proof sketch: `func FileServer(r chi.Router, path string, ...) { r.Get(path, redirect); path += "/"; r.Get(path+"*", serve) }` called with `FileServer(r, "/files", ...)` -> endpoints `GET /files` (redirect handler if project function) and `GET /files/*` (`/files/{}`) with the closure `IMPLEMENTS`; call with unknown path gives no guessed endpoint, not `/{}`. Edge cases: two callers with different literal prefixes give two addresses; path concatenation with unknown suffix gives no endpoint; helper with no literal caller gives nothing; direct `r.Get("/x", h)` unchanged.
+
+5. **Fiber has no support folder or offer entry (usage not yet measured).**
+   - **Gap.** 0 observed in the three local corpora, so frequency is unknown; all route, middleware and handler forms are missing from grafel. No `support/go/web/fiber/` exists and `rules/needs/offers.json` has no `github.com/gofiber/fiber` entry.
+   - **First bounded task.** Add a minimal Fiber support folder and route/handler offer: `app.Get("/users/:id", handler)` gives `http:GET:/users/{id}` with `handler -IMPLEMENTS->`; include `fiber.New()` app and `Group` prefix, no middleware first. Folders: new `support/go/web/fiber/` (`about.yaml`, `example/go.mod`, `example/*.go`, `example/expected/graph.txt`), `rules/needs/offers.json`. Proof sketch: example with one named handler and one alias/lookalike (`Cache.Get` on a non-Fiber receiver gives no endpoint); path `:id` becomes `{id}`; unknown path variable gives no endpoint; `/` in a group uses the group prefix. Proof fails before (no endpoints) and passes after; `python3 tools/examples.py` includes the new example cleanly.
+
+6. **gorilla/mux has no support folder or offer entry (usage not yet measured).**
+   - **Gap.** 0 observed in the three local corpora, so frequency is unknown; all route, middleware and handler forms are missing. No `support/go/web/gorilla/` exists and `rules/needs/offers.json` has no `github.com/gorilla/mux` entry.
+   - **First bounded task.** Add a minimal gorilla/mux support folder and route/handler offer: `r := mux.NewRouter(); r.HandleFunc("/users/{id}", handler).Methods("GET")` gives `http:GET:/users/{id}` with `handler -IMPLEMENTS->`; include `PathPrefix(...).Subrouter()` with a literal prefix. Folders: new `support/go/web/gorilla/` (`about.yaml`, `example/go.mod`, `example/*.go`, `example/expected/graph.txt`), `rules/needs/offers.json`, and a small chained-`.Methods` handler in `src/languages/go/handlers.blood` if the chain is not already followed. Proof sketch: example with `.Methods("GET")` and `.Methods("POST")` on the same path gives two endpoints with the handler link; a chained `.Methods` on a non-router receiver gives no endpoint; missing `.Methods` yields `ANY` or no verb (do not guess); unknown path variable gives no endpoint. Proof fails before and passes after; examples and limits stay clean.
