@@ -63,3 +63,40 @@ With this, on demand (T770) is no longer needed to stay under 5 s. It stays as a
 ## Measuring idle steps
 `tools/idle.py <copy of a repository>` indexes the copy with 0 and with 20 idle steps, makes 5 edits and prints the middle times and their difference.
 The copy must be a git repository; every edit is taken back at the end.
+
+## Measured again 2026-12-31 at 297111dbf
+
+Large repository copy (20,654 code files), main Mac, Blood 0.0.28, `tools/edits.py`
+style run (the edit benchmark: one edit at a time, then combined languages; every
+edited state compared with a fresh index, all equal). Times are wall seconds from
+`./grafel index --times`; the first fresh run was cold (89.0 s), later fresh checks
+were 53.3 s and 43.3 s.
+
+| State | Time |
+|---|---:|
+| fresh index (cold / second / final check) | 89.0 / 53.3 / 43.3 s |
+| nothing changed, first / second | 2.1 / 1.0 s |
+| Java class added | 6.1 s |
+| Java comment | 3.9 s |
+| TypeScript function | 6.3 s |
+| TypeScript comment | 3.0 s |
+| Go function | 5.1 s |
+| Python function | 2.8 s |
+| HTML comment | 3.1 s |
+| C# comment | 1.9 s |
+| Java + HTML | 7.6 s |
+| Java + TypeScript | 9.5 s |
+| Java + TS + HTML + Go + Python | 11.6 s |
+
+Six slowest fresh steps: `resolve csharp` 14.66 s, `facts typescript` 14.32 s,
+`facts java` 13.96 s, `resolve java` 6.29 s, `files` 6.29 s, `docs` 5.33 s.
+The largest step peak was `needs` at **153 MB** (above the 150 MB limit); other
+peaks stayed below 150 MB. The slowest edited steps were `resolve java` 1.74–1.91 s
+(Java comment/class/combined), `facts typescript` 0.70–0.74 s, `needs` 1.20–2.08 s,
+and `resolve typescript` 1.44–1.64 s. The 20 accepted-question fixture was not in
+the repository after the restart, so its recall/time was not re-measured in this run;
+no program or answer-changing behavior was changed.
+
+Optimization tickets opened from these numbers: **T1138** (needs peak memory),
+**T1139** (resolve csharp), **T1140** (facts typescript), **T1141** (facts java),
+**T1142** (resolve java time).
