@@ -20,10 +20,64 @@ fn names_hex(x: std.bytes.Bytes) -> str {
     o.into_str_lossy()
 }
 
+// A ~1.2 MB lean.facts with a string record that crosses the 1 MiB read chunk.
+fn names_large() -> Vec<u8> {
+    let text = std.bytes.Bytes.with_capacity(1200000)
+    for _ in 0..75000 { text.push_str("0123456789abcdef") }
+    let f = facts_new()
+    let root = Facts.str(mut f, "")
+    let repo = Facts.node(mut f, 0, 0, NONE_NODE, NONE_NODE, root, NONE_NODE, 0, 0)
+    let empty = Facts.str(mut f, "")
+    let file_name = Facts.str(mut f, text.into_str_lossy())
+    let file = Facts.node(mut f, 2, 4, repo, NONE_NODE, file_name, empty, 1, 9)
+    let func_name = Facts.str(mut f, "run")
+    let _ = Facts.node(mut f, 4, 12, file, file, func_name, NONE_NODE, 2, 3)
+    f.buf.into_vec()
+}
+
+priv fn names_read_corrupt_at(lang: str, path: str) -> Option<u64> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        let _ = names_read(lang, path)?; .None
+    } catch {
+        grafel.wire.Corrupt { at } => .Some(at),
+        _ => ?,
+    }
+}
+
 test "a changed body leaves lean.names the same, a renamed function does not" {
     let before = names_hex(names_of("go", names_sample("run", false).view_of())?)
     let body = names_hex(names_of("go", names_sample("run", true).view_of())?)
     let renamed = names_hex(names_of("go", names_sample("start", false).view_of())?)
     assert before == body
     assert before != renamed
+}
+
+test "names_read gives the same names when a record crosses the 1 MiB chunk" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("names_big")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let path = "${std.test.TempDir.path(tmp)}/lean.facts"
+        let data = names_large()
+        assert data.len() > 1048576 && data.len() < 1300000
+        let want = names_hex(names_of("go", data.view_of())?)
+        std.sys.Fs.write(path.clone(), data)?
+        let p = names_read("go", path)?
+        let got = names_hex(names_sum(p)?)
+        assert want == got
+    }
+}
+
+test "names_read reports an unknown record tag at the record" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("names_bad")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let path = "${std.test.TempDir.path(tmp)}/lean.facts"
+        let good = names_sample("run", false)
+        let bad_at = good.len()
+        let bytes = std.bytes.Bytes.new()
+        bytes.push_bytes(good.view_of())
+        bytes.push_byte('?')
+        std.sys.Fs.write(path.clone(), bytes.into_vec())?
+        assert names_read_corrupt_at("go", path)? == .Some(bad_at)
+    }
 }
