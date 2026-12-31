@@ -250,8 +250,8 @@ priv fn show_lit_one(b: [u8], s: u64, e: u64) -> bool {
     show_lit_int(b, s, e)
 }
 
-/// The written literal initializer of field `name` on one declaration line, else "".
-priv fn show_field_literal(line: str, name: str) -> str {
+/// The written initializer of field `name` in `line`, else "".
+priv fn show_field_rhs(line: str, name: str) -> str {
     let b = std.bytes.of_str(line)
     let n = b.len()
     let at: u64 = 0
@@ -340,8 +340,48 @@ priv fn show_field_literal(line: str, name: str) -> str {
     }
     while end > start && show_lit_space(b[end - 1]) { end -= 1 }
     if end <= start { return "" }
-    if !show_lit_one(b, start, end) { return "" }
     std.text.from_utf8_slice(b[start..end]) ?? ""
+}
+
+priv fn show_field_is_name(ex: str) -> bool {
+    let b = std.bytes.of_str(ex)
+    if b.len() == 0 || (b[0] >= '0' && b[0] <= '9') { return false }
+    for i in 0..b.len() {
+        if !show_word_byte(b[i]) { return false }
+    }
+    true
+}
+
+priv fn show_lines_text(lines: [str], from: u32, to: u32) -> str {
+    if from == 0 || to < from || to.to_u64() > lines.len() { return "" }
+    let out = ""
+    let at = from.to_u64()
+    while at <= to.to_u64() {
+        if at > from.to_u64() { out = "$out\n" }
+        out = "$out${lines[at - 1].clone()}"
+        at += 1
+    }
+    out
+}
+
+/// The literal initializer of a field, following same-type field aliases for a fixed depth.
+priv fn show_field_value(lines: [str], fields: [(str, str, u32)], frows: [(str, u32, u32)],
+    owner_line: u32, owner_len: u32, nested: [(u32, u32)], name: str, ftype: str, from: u32, to: u32, depth: u32) -> str {
+    let text = show_lines_text(lines, from, to)
+    if text == "" { return "" }
+    let ex = show_field_rhs(text, name.clone())
+    if ex == "" { return "" }
+    let b = std.bytes.of_str(ex)
+    if show_lit_one(b, 0, b.len()) { return ex }
+    if depth == 0 || ftype == "" || !show_field_is_name(ex.clone()) { return "" }
+    for g in fields {
+        if g.0 != ex || g.1 != ftype { continue }
+        let sp = show_owner_field_span(frows, owner_line, owner_len, g.0.clone(), g.2, nested)
+        if sp.0 == 0 || sp.1 < sp.0 || sp.0 > from { continue }
+        let v = show_field_value(lines, fields, frows, owner_line, owner_len, nested, g.0.clone(), g.1.clone(), sp.0, sp.1, depth - 1)
+        if v != "" { return v }
+    }
+    ""
 }
 
 priv fn show_child_types(db: bloody.sqlite.Db, owner: i64) -> Vec<(u32, u32)>
@@ -429,12 +469,9 @@ fn show_type(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
                 "  ${f.0}: $t"
             }
             if line > 0 && e.file != "" && field_lines_ok && end_line >= line && end_line.to_u64() <= field_lines.len() {
-                let at = line.to_u64()
-                while at <= end_line.to_u64() {
-                    let val = show_field_literal(field_lines[at - 1].clone(), f.0.clone())
-                    if val != "" { s = "$s  = $val"; break }
-                    at += 1
-                }
+                let val = show_field_value(field_lines.view_of(), fields.view_of(), frows.view_of(),
+                    e.line, olen, nested.view_of(), f.0.clone(), f.1.clone(), line, end_line, 8)
+                if val != "" { s = "$s  = $val" }
             }
             let _ = show_put(mut c, s)
             i += 1

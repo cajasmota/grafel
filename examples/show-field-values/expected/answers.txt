@@ -7,11 +7,20 @@ fields:
   PATTERN: String  Settings.java:6
   ENABLED: boolean  Settings.java:7  = true
   SEP: char  Settings.java:8  = ';'
-  MULTI: String  Settings.java:9
+  MULTI: String  Settings.java:9  = "line"
   NONE: String  Settings.java:11
   CONCAT: String  Settings.java:12
-  ALIAS: String  Settings.java:13
+  ALIAS: String  Settings.java:13  = "shop-"
   NO_VALUE: String  Settings.java:14
+  CHAIN: String  Settings.java:21  = "shop-"
+  CYCLE_A: String  Settings.java:22
+  CYCLE_B: String  Settings.java:23
+  MISSING: String  Settings.java:24
+  CROSS: Object  Settings.java:25
+  R: Runnable  Settings.java:26
+  O: Object  Settings.java:30
+  FORWARD: String  Settings.java:33
+  LATER: String  Settings.java:34  = "later"
 functions:
 Settings.getFake  Settings.java:16
 16      public static String getFake() {

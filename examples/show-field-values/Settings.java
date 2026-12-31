@@ -18,4 +18,18 @@ class Settings {
         return lookalike;
     }
     static String buildPattern() { return "x"; }
+    public static final String CHAIN = ALIAS;
+    public static final String CYCLE_A = CYCLE_B;
+    public static final String CYCLE_B = CYCLE_A;
+    public static final String MISSING = NOT_DEFINED;
+    public static final Object CROSS = PREFIX;
+    public static final Runnable R = () -> {
+        String R = "fake";
+        return;
+    };
+    public static final Object O = new Object() {
+        String O = "also-fake";
+    };
+    public static final String FORWARD = LATER;
+    public static final String LATER = "later";
 }
