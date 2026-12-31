@@ -74,7 +74,7 @@ fn fv_dots(mod: str) -> u64 {
     while i < mod.len() && mod.byte(i) == '.' { i += 1 }
     i
 }
-pub struct Tail { pub fid: u32, pub name: Vec<str> }
+pub struct Tail { pub fid: u32, pub short: bool }
 pub fn fv_tails(ix: Index) -> Map<(str, str), Vec<Tail>> {
     let out: Map<(str, str), Vec<Tail>> = []
     for fid in 0..ix.files.len() {
@@ -82,25 +82,51 @@ pub fn fv_tails(ix: Index) -> Map<(str, str), Vec<Tail>> {
         let lang = ix.files[fid].lang.clone()
         let stem = fv_stem(path)
         let parts = stem.split("/")
-        let names: Vec<Vec<str>> = []
-        if parts.len() > 0 {
-            let last = parts[parts.len() - 1]
-            if last == "index" || last == "__init__" {
-                let short: Vec<str> = []
-                for i in 0..parts.len() - 1 { short.push(parts[i].clone()) }
-                names.push(move short)
-            }
-            names.push(parts)
+        if parts.len() == 0 { continue }
+        let last = parts[parts.len() - 1]
+        if (last == "index" || last == "__init__") && parts.len() >= 2 {
+            out.push_entry((lang.clone(), parts[parts.len() - 2].clone()), Tail { fid: fid.to_u32(), short: true })
         }
-        for st in names {
-            if st.len() == 0 { continue }
-            let tail = st[st.len() - 1].clone()
-            out.push_entry((lang.clone(), tail), Tail { fid: fid.to_u32(), name: st.clone() })
-        }
+        out.push_entry((lang.clone(), last.clone()), Tail { fid: fid.to_u32(), short: false })
     }
     out
 }
-fn fv_lookup(lang: str, m: str, tails: Map<(str, str), Vec<Tail>>) -> Vec<u32> {
+/// True when `q` is the last parts of the file's stem, or of its folder when the file is an index.
+fn fv_tail_ok(path: str, q: [str], short: bool) -> bool {
+    let end = fv_ext_at(path)
+    let last_slash = fv_dir_end(path, end)
+    let start: u64 = 0
+    let stop = if short {
+        if last_slash == 0 { return false }
+        last_slash
+    } else { end }
+    if q.len() == 0 { return false }
+    let pos = stop
+    let i = q.len()
+    while i > 0 {
+        i -= 1
+        let seg = q[i]
+        if pos < seg.len() { return false }
+        pos -= seg.len()
+        for j in 0..seg.len() {
+            if path.byte(pos + j) != seg.byte(j) { return false }
+        }
+        if i > 0 {
+            if pos <= start || path.byte(pos - 1) != '/' { return false }
+            pos -= 1
+        }
+    }
+    pos == start || path.byte(pos - 1) == '/'
+}
+fn fv_dir_end(path: str, end: u64) -> u64 {
+    let i = end
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' { return i }
+    }
+    0
+}
+fn fv_lookup(ix: Index, lang: str, m: str, tails: Map<(str, str), Vec<Tail>>) -> Vec<u32> {
     let out: Vec<u32> = []
     let q = m.split("/")
     if q.len() == 0 { return out }
@@ -108,13 +134,7 @@ fn fv_lookup(lang: str, m: str, tails: Map<(str, str), Vec<Tail>>) -> Vec<u32> {
     if tails.get_view((lang.clone(), tail)) is .Some(list) {
         for i in 0..list.len() {
             let t = list[i]
-            if t.name.len() < q.len() { continue }
-            let off = t.name.len() - q.len()
-            let ok = true
-            for j in 0..q.len() {
-                if t.name[off + j] != q[j] { ok = false; break }
-            }
-            if ok { out.push(t.fid) }
+            if fv_tail_ok(ix.files[t.fid.to_u64()].path, q.view_of(), t.short) { out.push(t.fid) }
         }
     }
     out
@@ -140,7 +160,7 @@ pub fn fv_resolve(ix: Index, fid: u32, mod: str, tails: Map<(str, str), Vec<Tail
         } else {
             if m.starts_with("@/") || m.starts_with("~/") { m = m[2..m.len()].clone() }
             if !m.contains("/") && m == mod {
-                found = fv_lookup(lang, "src/$m", tails)
+                found = fv_lookup(ix, lang, "src/$m", tails)
                 if found.len() == 1 { return .Some(found[0]) }
                 return .None
             }
@@ -162,7 +182,7 @@ pub fn fv_resolve(ix: Index, fid: u32, mod: str, tails: Map<(str, str), Vec<Tail
     } else {
         return .None
     }
-    found = fv_lookup(lang, m, tails)
+    found = fv_lookup(ix, lang, m, tails)
     if found.len() == 0 { return .None }
     if found.len() == 1 { return .Some(found[0]) }
     let best = found[0]

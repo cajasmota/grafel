@@ -239,205 +239,141 @@ fn needs_sort_offers(move v: Vec<Offer>) -> Vec<Offer> {
     }
     v
 }
-fn needs_text(mut out: std.bytes.Bytes, s: str) { grafel.wire.put_str(mut out, std.bytes.of_str(s)) }
-fn needs_entity_frame(mut out: std.bytes.Bytes, name: str, line: u32) {
-    let body = std.bytes.Bytes.new()
-    for s in ["http_endpoint_definition".clone(), name.clone(), "".clone(), "".clone(),
-        "route".clone(), "".clone(), "".clone(), "".clone()] { needs_text(mut body, s) }
-    grafel.wire.put_uvarint(mut body, line.to_u64())
-    grafel.wire.put_uvarint(mut body, 0)
-    grafel.wire.put_uvarint(mut body, 0)
-    out.push_u32_le(body.len().to_u32())
-    out.push_bytes(body.view_of())
-}
-fn needs_queue_entity_frame(mut out: std.bytes.Bytes, name: str, qname: str) {
-    let body = std.bytes.Bytes.new()
-    for s in ["SCOPE.MessageTopic".clone(), name.clone(), "".clone(), qname.clone(),
-        "queue".clone(), "".clone(), "".clone(), "".clone()] { needs_text(mut body, s) }
-    grafel.wire.put_uvarint(mut body, 0)
-    grafel.wire.put_uvarint(mut body, 0)
-    grafel.wire.put_uvarint(mut body, 0)
-    out.push_u32_le(body.len().to_u32())
-    out.push_bytes(body.view_of())
-}
-fn needs_offer_entity_frame(mut out: std.bytes.Bytes, name: str, file: str, language: str, line: u32) {
-    let body = std.bytes.Bytes.new()
-    for s in ["http_endpoint_definition".clone(), name.clone(), file.clone(), "".clone(),
-        "route".clone(), "".clone(), language.clone(), "".clone()] { needs_text(mut body, s) }
-    grafel.wire.put_uvarint(mut body, line.to_u64())
-    grafel.wire.put_uvarint(mut body, 0)
-    grafel.wire.put_uvarint(mut body, 0)
-    out.push_u32_le(body.len().to_u32())
-    out.push_bytes(body.view_of())
-}
-fn needs_queue_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line: u32, kind: str, when: str) {
-    let props: Vec<(str, str)> = []
-    props.push(("bound".clone(), "needs".clone()))
-    props.push(("line".clone(), "$line"))
-    if when != "" { props.push(("when".clone(), when.clone())) }
-    props.sort_by { a, b => a.0.cmp(b.0) }
-    let body = std.bytes.Bytes.new()
-    body.push_bytes(from)
-    body.push_bytes(to)
-    needs_text(mut body, kind)
-    needs_text(mut body, "")
-    grafel.wire.put_uvarint(mut body, props.len())
-    for p in props {
-        needs_text(mut body, p.0)
-        needs_text(mut body, p.1)
-    }
-    out.push_u32_le(body.len().to_u32())
-    out.push_bytes(body.view_of())
-}
-fn needs_implements_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line: u32) {
-    let body = std.bytes.Bytes.new()
-    body.push_bytes(from)
-    body.push_bytes(to)
-    needs_text(mut body, "IMPLEMENTS")
-    needs_text(mut body, "")
-    grafel.wire.put_uvarint(mut body, 2)
-    needs_text(mut body, "bound")
-    needs_text(mut body, "needs")
-    needs_text(mut body, "line")
-    needs_text(mut body, "$line")
-    out.push_u32_le(body.len().to_u32())
-    out.push_bytes(body.view_of())
-}
-fn needs_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line: u32, kind: str, base: str, matched: str, one_of: u32) {
-    let props: Vec<(str, str)> = []
-    props.push(("bound".clone(), "needs".clone()))
-    props.push(("line".clone(), "$line"))
-    if base != "" { props.push(("base".clone(), base.clone())) }
-    if matched != "" { props.push(("matched".clone(), matched.clone())) }
-    if one_of > 1 { props.push(("one of".clone(), "$one_of")) }
-    props.sort_by { a, b => a.0.cmp(b.0) }
-    let body = std.bytes.Bytes.new()
-    body.push_bytes(from)
-    body.push_bytes(to)
-    needs_text(mut body, kind)
-    needs_text(mut body, "")
-    grafel.wire.put_uvarint(mut body, props.len())
-    for p in props {
-        needs_text(mut body, p.0)
-        needs_text(mut body, p.1)
-    }
-    out.push_u32_le(body.len().to_u32())
-    out.push_bytes(body.view_of())
-}
 fn needs_http_facts(root: str, dir: str, manifests: ManifestFolders, out: str, c: grafel.steps.Concern, mut said: Vec<str>, mut seen: grafel.steps.Seen) -> (Vec<Need>, Vec<(str, u32)>, Vec<AwsFact>, Vec<QueueFact>, Vec<OfferFound>) needs { std.sys.Clock, std.sys.Fs, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let ix = open_index_part_root(dir, root)?
     defer close_index(move ix)?
-    let tails = fv_tails(ix)
-    let aws = load_aws("rules/calls/aws.json")?
-    let hr = load_http("rules/needs/http.json")?
-    let qr = load_queues("rules/needs/queues.json")?
-    let of = load_offer_table("rules/needs/offers.json")?
     let ld = new_loaded(ix)
-    let (seed, offer_seed) = seed_files(ix, mut ld, aws, hr, tails, qr.clone(), of.clone())
-    let base_called = ld.called.clone()
-    // One part for each group of starting files; the models they read stay for the next part.
-    let paths: Vec<(str, u32)> = []
-    for f in seed { paths.push((ix.files[f.to_u64()].path.clone(), f)) }
-    paths.sort_by { a, b => a.0.cmp(b.0) }
-    let wants: Vec<Want> = []
-    for g in start_groups(paths, GROUP_MOST) {
-        let starts: Vec<str> = []
-        for f in g.1.clone() { starts.push(ix.files[f.to_u64()].path.clone()) }
-        starts.sort_by { a, b => a.cmp(b) }
-        wants.push(Want { name: g.0.clone(), starts: starts, ids: g.1.clone(), offers: false })
-    }
-    let ostarts: Vec<str> = []
-    for f in offer_seed.clone() { ostarts.push(ix.files[f.to_u64()].path.clone()) }
-    ostarts.sort_by { a, b => a.cmp(b) }
-    wants.push(Want { name: "offers".clone(), starts: ostarts, ids: offer_seed.clone(), offers: true })
-    // The groups of the last run that this edit leaves alone; a group whose files moved is run again.
-    let keys = keys_of(c)
-    let old: Vec<Stored> = []
-    if !keys.all {
-        let bypath: Map<str, u32> = []
-        for f in 0..ix.files.len() { bypath.insert(ix.files[f].path.clone(), f.to_u32()) }
-        if found_read("$out/found.db", bypath) is .Some(got) { old = got }
-    }
-    // A looked-up called name that no kept group names concerns every group.
-    if keys.called.len() > 0 {
-        for name in keys.called.items_view() {
-            let known = false
-            for i in 0..old.len() {
-                if old[i].part.called.contains(name.clone()) { known = true; break }
-            }
-            if !known { keys.all = true; break }
-        }
-        if keys.all { old = [] }
-    }
-    for name in base_called.items_view() { let _ = seen.called.insert(name.clone()) }
-    let now: Map<str, str> = []
-    if old.len() > 0 { now = grafel.steps.whole_of(dir.clone(), read_by(old))? }
-    let total = wants.len()
-    let near = queue_near(qr, ix, ix.rev)
-    let parts: Vec<Part> = []
+    let total: u64 = 0
     let kept_all: Vec<Stored> = []
     let ran: Vec<Ran> = []
     let offered: Vec<OfferFound> = []
-    for w in wants {
-        match kept(old, w.name.clone(), w.starts.clone(), keys.clone(), now.clone()) {
-            .Some(s) => {
-                for r in s.reads.clone() { let _ = seen.files.insert(r.0.clone()) }
-                for a in s.part.asked.items_view() { let _ = seen.asked.insert(a) }
-                for t in s.part.typed.items_view() { let _ = seen.types.insert(t.clone()) }
-                for c in s.part.called.items_view() { let _ = seen.called.insert(c.clone()) }
-                if w.offers { offered = s.offered.clone() }
-                parts.push(s.part.clone())
-                kept_all.push(s)
-            },
-            .None => {
-                let e = new_engine()
-                let read: Vec<str> = []
-                let fo: Vec<OfferFound> = []
-                e.st.offers = of.clone()
-                ld.used = Set.new()
-                ld.asked = Set.new()
-                ld.typed = Set.new()
-                ld.called = base_called.clone()
-                if w.offers {
-                    fo = offers_scan(mut e, ix, mut ld, tails, of.clone(), w.ids.clone())?
-                } else {
-                    e.st.qnear = near.clone()
-                    run_engine(mut e, ix, mut ld, tails, aws, hr, qr, ix.rev, w.ids.clone())?
+    {
+        let tails = fv_tails(ix)
+        let aws = load_aws("rules/calls/aws.json")?
+        let hr = load_http("rules/needs/http.json")?
+        let qr = load_queues("rules/needs/queues.json")?
+        let of = load_offer_table("rules/needs/offers.json")?
+        let (seed, offer_seed) = seed_files(ix, mut ld, aws, hr, tails, qr.clone(), of.clone())
+        let base_called = ld.called.clone()
+        // One part for each group of starting files; the models they read stay for the next part.
+        let paths: Vec<(str, u32)> = []
+        for f in seed { paths.push((ix.files[f.to_u64()].path.clone(), f)) }
+        paths.sort_by { a, b => a.0.cmp(b.0) }
+        let wants: Vec<Want> = []
+        for g in start_groups(paths, GROUP_MOST) {
+            let starts: Vec<str> = []
+            for f in g.1.clone() { starts.push(ix.files[f.to_u64()].path.clone()) }
+            starts.sort_by { a, b => a.cmp(b) }
+            wants.push(Want { name: g.0.clone(), starts: starts, ids: g.1.clone(), offers: false })
+        }
+        let ostarts: Vec<str> = []
+        for f in offer_seed.clone() { ostarts.push(ix.files[f.to_u64()].path.clone()) }
+        ostarts.sort_by { a, b => a.cmp(b) }
+        wants.push(Want { name: "offers".clone(), starts: ostarts, ids: offer_seed.clone(), offers: true })
+        // The groups of the last run that this edit leaves alone; a group whose files moved is run again.
+        let keys = keys_of(c)
+        let old: Vec<Stored> = []
+        if !keys.all {
+            let bypath: Map<str, u32> = []
+            for f in 0..ix.files.len() { bypath.insert(ix.files[f].path.clone(), f.to_u32()) }
+            if found_read("$out/found.db", bypath) is .Some(got) { old = got }
+        }
+        // A looked-up called name that no kept group names concerns every group.
+        if keys.called.len() > 0 {
+            for name in keys.called.items_view() {
+                let known = false
+                for i in 0..old.len() {
+                    if old[i].part.called.contains(name.clone()) { known = true; break }
                 }
-                for f in ld.used.items() {
-                    let p = ix.files[f.to_u64()].path.clone()
-                    read.push(p.clone())
-                    let _ = seen.files.insert(p)
-                }
-                for a in ld.asked.items() { let _ = seen.asked.insert(a) }
-                for t in ld.typed.items() { let _ = seen.types.insert(t.clone()) }
-                for c in ld.called.items() { let _ = seen.called.insert(c.clone()) }
-                read.sort_by { a, b => a.cmp(b) }
-                if w.offers { offered = fo.clone() }
-                ran.push(Ran { part: part_of(w.name.clone(), e, ld.used.clone(), ld.asked.clone(), ld.typed.clone(), ld.called.clone()), starts: w.starts.clone(), read: read, offered: fo })
-            },
+                if !known { keys.all = true; break }
+            }
+            if keys.all { old = [] }
+        }
+        for name in base_called.items_view() { let _ = seen.called.insert(name.clone()) }
+        let now: Map<str, str> = []
+        if old.len() > 0 { now = grafel.steps.whole_of(dir.clone(), read_by(old))? }
+        total = wants.len()
+        let near = queue_near(qr, ix, ix.rev)
+        for w in move wants {
+            match kept(old, w.name.clone(), w.starts.clone(), keys.clone(), now.clone()) {
+                .Some(s) => {
+                    for r in s.reads.clone() { let _ = seen.files.insert(r.0.clone()) }
+                    for a in s.part.asked.items_view() { let _ = seen.asked.insert(a) }
+                    for t in s.part.typed.items_view() { let _ = seen.types.insert(t.clone()) }
+                    for c in s.part.called.items_view() { let _ = seen.called.insert(c.clone()) }
+                    if w.offers { offered = s.offered.clone() }
+                    kept_all.push(s)
+                },
+                .None => {
+                    let e = new_engine_plain()
+                    let read: Vec<str> = []
+                    let fo: Vec<OfferFound> = []
+                    e.st.offers = of.clone()
+                    e.st.clients = hr.clients.clone()
+                    ld.used = Set.new()
+                    ld.asked = Set.new()
+                    ld.typed = Set.new()
+                    ld.called = base_called.clone()
+                    if w.offers {
+                        e.st.qr = qr.clone()
+                        fo = offers_scan(mut e, ix, mut ld, tails, of.clone(), w.ids.clone())?
+                    } else {
+                        e.st.qnear = near.clone()
+                        run_engine(mut e, ix, mut ld, tails, aws, hr, qr, ix.rev, w.ids.clone())?
+                    }
+                    for f in ld.used.items() {
+                        let p = ix.files[f.to_u64()].path.clone()
+                        read.push(p.clone())
+                        let _ = seen.files.insert(p)
+                    }
+                    for a in ld.asked.items() { let _ = seen.asked.insert(a) }
+                    for t in ld.typed.items() { let _ = seen.types.insert(t.clone()) }
+                    for c in ld.called.items() { let _ = seen.called.insert(c.clone()) }
+                    read.sort_by { a, b => a.cmp(b) }
+                    if w.offers { offered = fo.clone() }
+                    ran.push(Ran { part: part_of(w.name.clone(), e, ld.used.clone(), ld.asked.clone(), ld.typed.clone(), ld.called.clone()), starts: w.starts.clone(), read: read, offered: fo })
+                },
+            }
         }
     }
     let n_ran = ran.len()
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }
+    // The index and the models are not read again: free them before the join needs room.
+    grafel.values.index_release_data(mut ix)
+    ld.ms = []
+    ld.msfid = []
+    ld.slot = []
+    ld.last = []
+    ld.sizes = []
+    ld.node_files = []
+    ld.where_cache = []
+    ld.asked = Set.new()
+    ld.typed = Set.new()
+    ld.called = Set.new()
+    ld.used = Set.new()
     // What the groups that ran read, with its digest now, is what the next run compares with.
-    let used: Set<str> = Set.new()
-    for r in ran.clone() { for p in r.read.clone() { let _ = used.insert(p.clone()) } }
-    let fresh_now: Map<str, str> = []
-    if ran.len() > 0 { fresh_now = grafel.steps.whole_of(dir.clone(), used)? }
     let found: Vec<Stored> = kept_all
-    for r in move ran {
-        let reads: Vec<(str, str)> = []
-        for p in r.read.clone() { reads.push((p.clone(), fresh_now.get_cloned(p.clone()) ?? "")) }
-        parts.push(r.part.clone())
-        found.push(Stored { part: r.part, starts: r.starts, reads: reads, offered: r.offered })
+    {
+        let used: Set<str> = Set.new()
+        for r in ran.view_of() { for p in r.read.view_of() { let _ = used.insert(p.clone()) } }
+        let fresh_now: Map<str, str> = []
+        if ran.len() > 0 { fresh_now = grafel.steps.whole_of(dir.clone(), used)? }
+        for r in move ran {
+            let reads: Vec<(str, str)> = []
+            for p in r.read.clone() { reads.push((p.clone(), fresh_now.get_cloned(p.clone()) ?? "")) }
+            found.push(Stored { part: r.part, starts: r.starts, reads: reads, offered: r.offered })
+        }
     }
-    let ix_paths: Vec<str> = []
-    for f in 0..ix.files.len() { ix_paths.push(ix.files[f].path.clone()) }
-    found_write("$out/found.db", found, ix_paths)?
+    found_write_files("$out/found.db", found, ix.files.view_of())?
+    ix.files = []
     said.push("needs: followed $n_ran of $total groups")
+    let parts: Vec<Part> = []
+    for s in move found {
+        let Stored { part, .. } = move s
+        parts.push(part)
+    }
     let e = parts_join(parts)
     let needs: Vec<Need> = []
     let aws_facts: Vec<AwsFact> = []

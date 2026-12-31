@@ -26,12 +26,17 @@ pub struct Eval {
     pub clients: Vec<ClientRule>,
 }
 
-pub fn new_eval() -> Eval needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let hr = load_http_quiet("rules/needs/http.json")
-    let clients = hr.clients.clone()
+pub fn new_eval_plain() -> Eval {
     Eval { vs: new(), busy: [], busy_ret: [], gofield_busy: [], gofield_writes: [], go_importers: [], go_importers_done: false,
         assigns_at: [], assign_seen: [], pkgcache: [], pkg_busy: [], java_cls: [], evcache: [], callee_cache: [], lookup_cache: [], argcache: [], unsafe_n: 0, cycle_n: 0,
-        qr: load_queues_quiet("rules/needs/queues.json"), qnear: [], field_busy: [], offers: no_offer_table(), clients: clients }
+        qr: q_empty(), qnear: [], field_busy: [], offers: no_offer_table(), clients: [] }
+}
+pub fn new_eval() -> Eval needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let st = new_eval_plain()
+    let hr = load_http_quiet("rules/needs/http.json")
+    st.clients = hr.clients.clone()
+    st.qr = load_queues_quiet("rules/needs/queues.json")
+    st
 }
 
 pub fn ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>, n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {

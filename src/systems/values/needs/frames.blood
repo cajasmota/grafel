@@ -1,0 +1,88 @@
+/// The frames of entities and links that the needs step writes.
+namespace grafel.values
+
+fn needs_text(mut out: std.bytes.Bytes, s: str) { grafel.wire.put_str(mut out, std.bytes.of_str(s)) }
+fn needs_entity_frame(mut out: std.bytes.Bytes, name: str, line: u32) {
+    let body = std.bytes.Bytes.new()
+    for s in ["http_endpoint_definition".clone(), name.clone(), "".clone(), "".clone(),
+        "route".clone(), "".clone(), "".clone(), "".clone()] { needs_text(mut body, s) }
+    grafel.wire.put_uvarint(mut body, line.to_u64())
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, 0)
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+fn needs_queue_entity_frame(mut out: std.bytes.Bytes, name: str, qname: str) {
+    let body = std.bytes.Bytes.new()
+    for s in ["SCOPE.MessageTopic".clone(), name.clone(), "".clone(), qname.clone(),
+        "queue".clone(), "".clone(), "".clone(), "".clone()] { needs_text(mut body, s) }
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, 0)
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+fn needs_offer_entity_frame(mut out: std.bytes.Bytes, name: str, file: str, language: str, line: u32) {
+    let body = std.bytes.Bytes.new()
+    for s in ["http_endpoint_definition".clone(), name.clone(), file.clone(), "".clone(),
+        "route".clone(), "".clone(), language.clone(), "".clone()] { needs_text(mut body, s) }
+    grafel.wire.put_uvarint(mut body, line.to_u64())
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, 0)
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+fn needs_queue_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line: u32, kind: str, when: str) {
+    let props: Vec<(str, str)> = []
+    props.push(("bound".clone(), "needs".clone()))
+    props.push(("line".clone(), "$line"))
+    if when != "" { props.push(("when".clone(), when.clone())) }
+    props.sort_by { a, b => a.0.cmp(b.0) }
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(from)
+    body.push_bytes(to)
+    needs_text(mut body, kind)
+    needs_text(mut body, "")
+    grafel.wire.put_uvarint(mut body, props.len())
+    for p in props {
+        needs_text(mut body, p.0)
+        needs_text(mut body, p.1)
+    }
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+fn needs_implements_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line: u32) {
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(from)
+    body.push_bytes(to)
+    needs_text(mut body, "IMPLEMENTS")
+    needs_text(mut body, "")
+    grafel.wire.put_uvarint(mut body, 2)
+    needs_text(mut body, "bound")
+    needs_text(mut body, "needs")
+    needs_text(mut body, "line")
+    needs_text(mut body, "$line")
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+fn needs_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line: u32, kind: str, base: str, matched: str, one_of: u32) {
+    let props: Vec<(str, str)> = []
+    props.push(("bound".clone(), "needs".clone()))
+    props.push(("line".clone(), "$line"))
+    if base != "" { props.push(("base".clone(), base.clone())) }
+    if matched != "" { props.push(("matched".clone(), matched.clone())) }
+    if one_of > 1 { props.push(("one of".clone(), "$one_of")) }
+    props.sort_by { a, b => a.0.cmp(b.0) }
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(from)
+    body.push_bytes(to)
+    needs_text(mut body, kind)
+    needs_text(mut body, "")
+    grafel.wire.put_uvarint(mut body, props.len())
+    for p in props {
+        needs_text(mut body, p.0)
+        needs_text(mut body, p.1)
+    }
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}

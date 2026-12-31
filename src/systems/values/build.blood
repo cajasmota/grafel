@@ -13,7 +13,7 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
         path: src.path.clone(),
         lang: src.lang.clone(),
         tree: tree,
-        loops: ix.file_loops[si.to_u64()].clone(),
+        loops: ix.file_loops.get_cloned(si) ?? [],
         fns: [],
         classes: [],
         class_at: [],
@@ -21,7 +21,7 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
         exports: [],
         bygid: [],
         assigns: [],
-        loop_facts: ix.scoped_loops[si.to_u64()].clone(),
+        loop_facts: ix.scoped_loops.get_cloned(si) ?? [],
         has_offer: false,
         default_expr: NO_KID,
     }
@@ -58,7 +58,7 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
     m.default_expr = top_expr_at(m, top.0, top.1)
     // Only the saved TypeScript trees lack the types; the others have them already.
     if grafel.languages.trees_lack_types(m.lang.clone()) {
-        apply_fact_types(mut m, ix.scoped_fields[si.to_u64()], ix.scoped_vars[si.to_u64()])
+        apply_fact_types(mut m, ix.scoped_fields.get_cloned(si) ?? [], ix.scoped_vars.get_cloned(si) ?? [])
     }
     add_enum_fields(mut m, ix, si)
     m.fns[0].gid = src.node
@@ -93,7 +93,7 @@ fn add_enum_fields(mut m: FileModel, ix: Index, si: u32) {
         if class_may_be_enum(m, m.classes[ci].node) { want.push(ci.to_u32()) }
     }
     if want.len() == 0 { return }
-    let parsed = ix.enum_texts[si.to_u64()].clone()
+    let parsed = ix.enum_texts.get_cloned(si) ?? []
     if parsed.len() == 0 { return }
     for ci in want {
         let cname = m.classes[ci.to_u64()].name.clone()

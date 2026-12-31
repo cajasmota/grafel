@@ -45,9 +45,11 @@ fn intern(mut e: Engine, s: str) -> u32 {
     e.str_at.insert(s.clone(), id)
     id
 }
-pub fn new_engine() -> Engine needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+pub fn new_engine_plain() -> Engine { new_engine_with(new_eval_plain()) }
+pub fn new_engine() -> Engine needs { bloody.sqlite.DbFlat, std.sys.Fs } { new_engine_with(new_eval()) }
+fn new_engine_with(move st: Eval) -> Engine {
     Engine {
-        argnames: [], st: new_eval(), summary: [], queue: [], qhead: 0, queued: [], facts: [], lost: [], lost_order: [],
+        argnames: [], st: st, summary: [], queue: [], qhead: 0, queued: [], facts: [], lost: [], lost_order: [],
         lostseen: [], applied: [], sitecache: [], strs: [], str_at: [], side: [], test_dirs: [],
     }
 }

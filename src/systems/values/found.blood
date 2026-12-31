@@ -7,9 +7,17 @@ pub struct Stored { pub part: Part, pub starts: Vec<str>, pub reads: Vec<(str, s
 /// Writes the groups to `path`. A reader sees the old file or the new one whole: the file is written as `path.tmp`
 /// and renamed over `path`. `paths[n]` is the path of file number `n` of this run.
 pub fn found_write(path: str, all: [Stored], paths: [str]) needs { bloody.sqlite.DbFlat, std.sys.Clock, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let files: Vec<Source> = []
+    for p in paths {
+        files.push(Source { fid: 0, path: p.clone(), lang: "", node: .None, place: .None })
+    }
+    found_write_files(path, all, files.view_of())?
+}
+
+pub fn found_write_files(path: str, all: [Stored], files: [Source]) needs { bloody.sqlite.DbFlat, std.sys.Clock, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let tmp = "$path.tmp"
     let db = bloody.sqlite.Db.open_new(tmp.clone())?
-    let err = try { wr_fill(db, all, paths)?; "" } catch { bloody.sqlite.DbError { text, .. } => text.clone() }
+    let err = try { wr_fill(db, all, files)?; "" } catch { bloody.sqlite.DbError { text, .. } => text.clone() }
     if err != "" {
         db.close()?
         fail bloody.sqlite.DbError { code: 1007, text: "$tmp is not written: $err" }
@@ -25,7 +33,7 @@ pub fn found_read(path: str, bypath: Map<str, u32>) -> Option<Vec<Stored>> needs
 }
 
 // The tables and the rows, in one transaction. The meta table says which form the file is.
-priv fn wr_fill(db: bloody.sqlite.Db, all: [Stored], paths: [str]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+priv fn wr_fill(db: bloody.sqlite.Db, all: [Stored], files: [Source]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     db.exec("CREATE TABLE meta(key text primary key, value text)")?
     db.exec("CREATE TABLE found(start text primary key, data blob)")?
     db.begin()?
@@ -34,7 +42,7 @@ priv fn wr_fill(db: bloody.sqlite.Db, all: [Stored], paths: [str]) needs { blood
     defer ins.finalize()?
     for s in all {
         let b = std.bytes.Bytes.new()
-        wr_stored(mut b, s, paths)
+        wr_stored(mut b, s, files)
         ins.bind_text(1, s.part.start)?
         ins.bind_bytes(2, b.view_of())?
         let _ = ins.step()?
@@ -45,7 +53,7 @@ priv fn wr_fill(db: bloody.sqlite.Db, all: [Stored], paths: [str]) needs { blood
 
 // Lists are written as a count and then the items. The sets are written sorted by path or number, so the same
 // groups give the same bytes.
-priv fn wr_stored(mut b: std.bytes.Bytes, s: Stored, paths: [str]) {
+priv fn wr_stored(mut b: std.bytes.Bytes, s: Stored, files: [Source]) {
     wr_text(mut b, s.part.start)
     grafel.wire.put_uvarint(mut b, s.part.facts.len())
     for f in s.part.facts {
@@ -67,13 +75,13 @@ priv fn wr_stored(mut b: std.bytes.Bytes, s: Stored, paths: [str]) {
     }
     grafel.wire.put_uvarint(mut b, s.part.lost_keys.len())
     for k in s.part.lost_keys {
-        wr_text(mut b, paths[k.0.to_u64()])
+        wr_text(mut b, files[k.0.to_u64()].path)
         grafel.wire.put_uvarint(mut b, k.1.to_u64())
         wr_text(mut b, k.2)
         wr_text(mut b, "${k.3}")
     }
     let names: Vec<str> = []
-    for n in s.part.files.items_view() { names.push(paths[n.to_u64()].clone()) }
+    for n in s.part.files.items_view() { names.push(files[n.to_u64()].path.clone()) }
     names.sort_by { a, b => a.cmp(b) }
     grafel.wire.put_uvarint(mut b, names.len())
     for n in names { wr_text(mut b, n) }

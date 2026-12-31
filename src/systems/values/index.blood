@@ -15,6 +15,47 @@ pub fn open_index(dir: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
     open_index_at(dir, "$dir/graph.db")?
 }
 
+/// Drops what the scan of the languages made: the value step reads no more of it after its groups, and the join needs the room.
+pub fn index_release_data(mut ix: Index) {
+    ix.offers = no_offer_table()
+    ix.langs = []
+    ix.bypath = []
+    ix.names = []
+    ix.name_at = []
+    ix.imports = []
+    ix.exports = []
+    ix.callnames = []
+    ix.file_types = []
+    ix.file_pkgs = []
+    ix.file_lits = []
+    ix.file_loops = []
+    ix.default_top = []
+    ix.java_types = []
+    ix.go_types = []
+    ix.go_lits = []
+    ix.go_dirs = []
+    ix.go_aliases = []
+    ix.go_lib_types = []
+    ix.go_method_rets = []
+    ix.java_files = []
+    ix.node_map = []
+    ix.rev = []
+    ix.go_mods = []
+    ix.dir_lang = []
+    ix.profiles = []
+    ix.conf = []
+    ix.env_dirs = []
+    ix.env_real = []
+    ix.env_example = []
+    ix.test_dirs = []
+    ix.scoped_fields = []
+    ix.scoped_vars = []
+    ix.scoped_loops = []
+    ix.enum_texts = []
+    ix.offer_seed = []
+    ix.offer_file_rules = []
+    ix.offer_dir_rules = []
+}
 pub fn close_index(move ix: Index) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError } {
     let Index { db, facts_fd, .. } = move ix
     close_facts(move facts_fd)
@@ -85,8 +126,8 @@ fn read_pairs(bytes: [u8]) -> Vec<(str, str)> fails { grafel.wire.Corrupt } {
 
 fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mut exports: Vec<Vec<(u32, u32, u32)>>,
     mut callnames: Vec<Vec<u32>>, mut file_types: Vec<Vec<u32>>, mut file_pkgs: Vec<u32>,
-    mut file_lits: Vec<Vec<(str, u32)>>, mut file_loops: Vec<Vec<(u32, u32)>>, mut default_top: Vec<(u32, u32)>, mut scoped_fields: Vec<Vec<FieldFact>>,
-    mut scoped_vars: Vec<Vec<FnFact>>, mut scoped_loops: Vec<Vec<LoopFact>>, mut enum_texts: Vec<Map<str, Vec<(str, str)>>>,
+    mut file_lits: Map<u32, Vec<(str, u32)>>, mut file_loops: Map<u32, Vec<(u32, u32)>>, mut default_top: Vec<(u32, u32)>, mut scoped_fields: Map<u32, Vec<FieldFact>>,
+    mut scoped_vars: Map<u32, Vec<FnFact>>, mut scoped_loops: Map<u32, Vec<LoopFact>>, mut enum_texts: Map<u32, Map<str, Vec<(str, str)>>>,
     mut go_aliases: Map<(str, str), str>, mut go_method_rets: Map<(str, str), (str, u32)>, bypath: Map<str, u32>,
     mut names: Vec<str>, mut name_at: Map<str, u32>,
     lang: str, d: [u8], base: u64, map_id: u32)
@@ -112,6 +153,12 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
     let v_rows: Vec<(u64, u64, str, str)> = []
     let loop_at: Map<u64, u32> = []
     let each_rows: Vec<(u64, str)> = []
+    let lits: Vec<(str, u32)> = []
+    let loops: Vec<(u32, u32)> = []
+    let enums: Map<str, Vec<(str, str)>> = []
+    let sfields: Vec<FieldFact> = []
+    let svars: Vec<FnFact> = []
+    let sloops: Vec<LoopFact> = []
     while k < len {
         let kind = d[k]
         k += 1
@@ -140,7 +187,7 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
                 for i in 0..sa.len() { if sa.byte(i) == '.' { dot = i; break } }
                 let prefix = if dot < sa.len() { sa[0..dot].clone() } else { "".clone() }
                 let item = (prefix, tid)
-                if !file_lits[idx].contains(item.clone()) { file_lits[idx].push(item) }
+                if !lits.contains(item.clone()) { lits.push(item) }
             }
         } else if kind == 'T' {
             let tn = std.text.from_utf8_lossy(d[a.from..a.to])
@@ -182,7 +229,7 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
         } else if kind == 'P' {
             file_pkgs[idx] = intern_name(mut names, mut name_at, std.text.from_utf8_lossy(d[a.from..a.to]))
         } else if kind == 'B' {
-            file_loops[idx].push((l0.to_u32(), el0.to_u32()))
+            loops.push((l0.to_u32(), el0.to_u32()))
             loop_at.insert(s0, l0.to_u32())
         } else if kind == 'K' {
             let action = d[a.from..a.to]
@@ -190,7 +237,7 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
                 default_top[idx] = (l0.to_u32(), el0.to_u32())
             } else if action == b"enum_text" {
                 let ename = std.text.from_utf8_lossy(d[b.from..b.to])
-                enum_texts[idx].insert(ename, read_pairs(d[c.from..c.to])?)
+                enums.insert(ename, read_pairs(d[c.from..c.to])?)
             }
         } else if kind == 'Z' {
             files[idx].place = .Some(RowPlace {
@@ -203,7 +250,7 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
         }
     }
     for v in each_rows {
-        if loop_at.contains(v.0) { scoped_loops[idx].push(LoopFact { name: v.1.clone(), line: loop_at.get_cloned(v.0) ?? 0 }) }
+        if loop_at.contains(v.0) { sloops.push(LoopFact { name: v.1.clone(), line: loop_at.get_cloned(v.0) ?? 0 }) }
     }
     for fr in f_rows {
         let owner = ""
@@ -215,7 +262,7 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
                 if ln < best_len { best_len = ln; owner = tr.name.clone(); oline = tr.line }
             }
         }
-        scoped_fields[idx].push(FieldFact { owner: owner, line: oline, name: fr.1.clone(), ty: fr.2.clone() })
+        sfields.push(FieldFact { owner: owner, line: oline, name: fr.1.clone(), ty: fr.2.clone() })
     }
     if method_rets && go_iface_rows.len() > 0 {
         let folder = folder_of(path.clone())
@@ -243,8 +290,14 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
                 if ln < best_len { best_len = ln; fline = mr.line; fname = mr.name.clone() }
             }
         }
-        scoped_vars[idx].push(FnFact { line: fline, fname: fname, name: vr.2.clone(), ty: vr.3.clone() })
+        svars.push(FnFact { line: fline, fname: fname, name: vr.2.clone(), ty: vr.3.clone() })
     }
+    if lits.len() > 0 { file_lits.insert(si, lits) }
+    if loops.len() > 0 { file_loops.insert(si, loops) }
+    if enums.len() > 0 { enum_texts.insert(si, enums) }
+    if sfields.len() > 0 { scoped_fields.insert(si, sfields) }
+    if svars.len() > 0 { scoped_vars.insert(si, svars) }
+    if sloops.len() > 0 { scoped_loops.insert(si, sloops) }
 }
 
 fn scan_one_lang(mut ix: Index, lang: str, map_id: u32, len: u64)
@@ -292,7 +345,7 @@ fn build_file_maps(mut ix: Index) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
                 let key = (d.clone(), id)
                 if !ix.go_types.modify(key.clone(), { l => l.push(s) }) { let one: Vec<u32> = [s]; ix.go_types.insert(key, one) }
             }
-            for it in ix.file_lits[si].clone() {
+            for it in ix.file_lits.get_cloned(s) ?? [] {
                 let prefix = it.0.clone()
                 let id = it.1
                 let tf = d.clone()
@@ -485,15 +538,11 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
         ix.callnames.push([])
         ix.file_types.push([])
         ix.file_pkgs.push(NONE)
-        ix.file_lits.push([])
-        ix.scoped_fields.push([])
-        ix.scoped_vars.push([])
-        ix.scoped_loops.push([])
-        ix.enum_texts.push([])
-        ix.file_loops.push([])
         ix.default_top.push((0, 0))
     }
     scan_langs(mut ix)?
+    // The path index is only for the scan of the frames.
+    ix.bypath = []
     if root != "" { load_go_mods(mut ix, root.clone())? }
     build_file_maps(mut ix)
     build_offer_maps(mut ix)

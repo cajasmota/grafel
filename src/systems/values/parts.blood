@@ -89,7 +89,7 @@ pub fn part_of(move start: str, e: Engine, move files: Set<u32>, move asked: Set
 /// All parts in one engine. Facts go in by depth, then by the start of their part, then by their order in it,
 /// so the shallowest call stays and the others add their call lines.
 pub fn parts_join(parts: Vec<Part>) -> Engine needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let out = new_engine()
+    let out = new_engine_plain()
     let order: Vec<(u32, u32, u32)> = []
     for pi in 0..parts.len() {
         for fi in 0..parts[pi].facts.len() {
