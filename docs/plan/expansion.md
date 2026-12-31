@@ -152,3 +152,52 @@ Before implementation tasks are opened:
 3. Add the missing family epics (for example Quarkus, Jakarta EE, MicroProfile, Vert.x,
    Symfony/Doctrine, EF Core/ASP.NET Core depth) only when their check document names
    real forms used by a repository, and give each its first 10–30 minute task.
+
+## Backlog sizing and when to create tasks
+
+Do **not** create expansion implementation tasks until the finish gate and the check
+tasks are cleared:
+
+- **Finish gate:** T1106 merged, T1015 measurement run, and any optimization or
+  correctness repair tasks it opens are created (a step over 150 MB first; a lost accepted
+  answer before expansion).
+- **Check tasks:** one bounded inventory task per wave or family is done, naming real
+  forms, frequency and ranked gaps. No framework implementation task is opened from a
+  guess before its check task says the form is used.
+
+Estimate for the full depth expansion (small, focused, 10–30 minute tasks; no umbrella
+tasks): **~330–390 tasks** created wave by wave.
+
+| Area | Small tasks |
+|---|---:|
+| Gate 0: measurements + optimizations | 2–7 (T1106 + T1015 + up to 5 new optimization tasks) |
+| Java/JVM | 120–145 |
+| — Spring | 35–45 |
+| — Jakarta EE standards | 20–25 |
+| — Quarkus | 18–22 |
+| — MicroProfile | 10–14 |
+| — Vert.x | 10–12 |
+| — Hibernate/MyBatis/jOOQ/build/test tools | 25–30 |
+| PHP | 45–60 |
+| — Laravel | 12–16 |
+| — Symfony/Doctrine | 12–16 |
+| — Drupal 8–10 | 10–14 |
+| — Drupal 7 depth | 4–6 |
+| — Composer/PHPUnit/shared PHP | 8–10 |
+| TypeScript/JavaScript | 45–60 |
+| .NET/C# | 30–40 |
+| Go | 25–35 |
+| Python | 25–30 |
+| Discovery/check docs + epic close tests | 10–20 |
+| **Total planned** | **~330–390** |
+
+Creation order after the gate and check tasks:
+
+1. Create the **6–8 check tasks** first; finish them before opening implementation tasks
+   for that wave.
+2. Start **Wave 1 (Java/JVM)** in batches of **25–40** ranked tasks across Spring, Jakarta
+   and Quarkus; after each epic's test task, add the next batch.
+3. Keep a **30–45 ready-task buffer** (about 2–3 days of worker capacity), not 140 Java
+   tasks at once and not hundreds of unranked tasks.
+4. Add later waves only after the previous wave's real-repository check and T1015
+   baseline comparison pass.
