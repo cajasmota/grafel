@@ -156,3 +156,94 @@ outbound: 0 callees
 impact: 0 endpoints, 0 queues, 0 schedules; 1 file; 0 tests
 tests: none
 not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ pack Shop.save,Other.run --lines 40
+anchor  Shop.save  src/Shop.php:30
+body 3 lines shown; 0 lines not shown
+30      public function save(): void {
+31          $this->run($this);
+32      }
+inbound: 1 caller
+  Shop.run  function  src/Shop.php:3
+outbound: 1 callee
+  Shop.run  function  src/Shop.php:3
+impact: 0 endpoints, 0 queues, 0 schedules; 1 file; 2 tests
+tests: ShopTest.testRun, ShopTest.testSecond
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+anchor  Other.run  src/Other.php:3
+body 3 lines shown; 0 lines not shown
+3      public function run(): void {
+4          return;
+5      }
+inbound: 0 callers, 1 unresolved call named run (not links)
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 0 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ pack Shop.run,Shop.many --lines 12
+anchor  Shop.run  src/Shop.php:3
+body 4 lines shown; 22 lines not shown
+3      public function run(Shop $self): void {
+4          $total = 0;
+5          $total += 1;
+6          $total += 2;
+inbound: 3 callers, 1 unresolved call named run (not links)
+outbound: 2 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 1 file; 2 tests
+tests: ShopTest.testRun, ShopTest.testSecond
+not included: full flow, cycles and whole modules graph; 3 more callers left out; 2 more callees left out
+1 anchor left out
+$ pack Shop.save,No.such,Other.run --lines 40
+anchor  Shop.save  src/Shop.php:30
+body 3 lines shown; 0 lines not shown
+30      public function save(): void {
+31          $this->run($this);
+32      }
+inbound: 1 caller
+  Shop.run  function  src/Shop.php:3
+outbound: 1 callee
+  Shop.run  function  src/Shop.php:3
+impact: 0 endpoints, 0 queues, 0 schedules; 1 file; 2 tests
+tests: ShopTest.testRun, ShopTest.testSecond
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+no entity named No.such
+anchor  Other.run  src/Other.php:3
+body 3 lines shown; 0 lines not shown
+3      public function run(): void {
+4          return;
+5      }
+inbound: 0 callers, 1 unresolved call named run (not links)
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 0 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ pack run,Shop.save --lines 4
+2 entities named run
+Other.run  function  src/Other.php:3
+Shop.run  function  src/Shop.php:3
+1 anchor left out
+$ pack Shop.save,Shop.sav,Other.run --lines 40
+anchor  Shop.save  src/Shop.php:30
+body 3 lines shown; 0 lines not shown
+30      public function save(): void {
+31          $this->run($this);
+32      }
+inbound: 1 caller
+  Shop.run  function  src/Shop.php:3
+outbound: 1 callee
+  Shop.run  function  src/Shop.php:3
+impact: 0 endpoints, 0 queues, 0 schedules; 1 file; 2 tests
+tests: ShopTest.testRun, ShopTest.testSecond
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+no entity named Shop.sav
+anchor  Other.run  src/Other.php:3
+body 3 lines shown; 0 lines not shown
+3      public function run(): void {
+4          return;
+5      }
+inbound: 0 callers, 1 unresolved call named run (not links)
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 0 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ pack No.such,Other.none --lines 40
+no entity named No.such,Other.none; grafel indexes symbols, routes, tables and queues, not business processes or prose.

@@ -58,10 +58,10 @@ pub fn all() -> Vec<Question> {
     })
     out.push(Question {
         name: "pack",
-        about: "A bounded context pack for one symbol: location and capped source body, top callers and callees with unresolved calls flagged, impact counts and top tests. Never expands a full flow or cycles and leaves out whole modules; total output is capped by --lines and reports what it left out.",
+        about: "A bounded context pack for one or more comma-separated symbols (up to 5): each anchor's location and capped source body, top callers and callees with unresolved calls flagged, impact counts and top tests share the --lines budget in order. Never expands a full flow or cycles and leaves out whole modules; total output is capped by --lines and reports what it left out, including anchors left out.",
         args: [
-            name.clone(),
-            Arg { name: "lines", required: false, number: true, about: "how many lines in all: default 80, highest 600" },
+            Arg { name: "name", required: true, number: false, about: "one or more entity names or file:line, comma-separated, sharing --lines" },
+            Arg { name: "lines", required: false, number: true, about: "how many lines in all for all anchors: default 80, highest 600" },
         ],
     })
     out.push(Question {
@@ -638,8 +638,7 @@ priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answe
             .None => 80,
         }
         if n < 1 || n > 600 { return grafel.answers.Text { text: "lines must be an integer from 1 to 600", bad: true } }
-        let name = resolved_name(dir, raw)?
-        return grafel.questions.pack_answer(dir, name, n)?
+        return grafel.questions.pack_answer(dir, raw, n)?
     }
     if q.name == "flow" {
         let name = resolved_name(dir, args.get_cloned("name") ?? "")?

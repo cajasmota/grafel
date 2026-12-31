@@ -3,6 +3,7 @@ namespace grafel.questions
 
 const PACK_BODY_MAX: u64 = 10
 const PACK_CAP: u64 = 5
+const PACK_ANCHORS_MAX: u64 = 5
 
 priv fn pack_unresolved_in(db: bloody.sqlite.Db, own: str) -> u64
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
@@ -106,19 +107,10 @@ priv fn pack_not_included(callers: u64, callees: u64, tests: u64, facts: u64) ->
     out
 }
 
-/// A bounded pack: anchor and source body, top callers and callees, impact counts and top tests.
-pub fn pack_answer(dir: str, name: str, lines: u64) -> grafel.answers.Text
-    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
-    let db = grafel.db_read.open(dir.clone())?
-    defer grafel.db_read.close(move db)?
-    let found = grafel.db_read.find(db, name.clone())?
-    if found.len() == 0 { return grafel.db_read.missing(dir, name) }
-    let matches: Vec<str> = if found.len() > 1 { show_match_lines(found.clone(), name.clone(), lines) } else { [] }
+/// One bounded anchor block: anchor and source body, top callers and callees, impact counts and top tests.
+priv fn pack_block(db: bloody.sqlite.Db, dir: str, root: grafel.db_read.Ent, budget: u64) -> Vec<str>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let out: Vec<str> = []
-    for m in matches { out.push(m.clone()) }
-    let budget = lines - out.len()
-    if budget == 0 { return grafel.answers.Text { text: std.text.join(out, "\n"), bad: false } }
-    let root = found[0].clone()
     let node_facts: Vec<(str, str)> = if entity_fact_kind(root.kind.clone()) { entity_facts(db, root.id)? } else { [] }
     let fact_count = node_facts.len()
     let fact_lines = fact_block(node_facts)
@@ -196,5 +188,77 @@ pub fn pack_answer(dir: str, name: str, lines: u64) -> grafel.answers.Text
         let fact_left = if fact_show == 0 { fact_count } else { fact_lines.len() - fact_show }
         out.push(pack_not_included(callers.len(), callees.len(), tests_left, fact_left))
     }
+    out
+}
+
+priv fn pack_anchors_left(n: u64) -> str {
+    if n == 1 { "1 anchor left out".clone() } else { "${n} anchors left out".clone() }
+}
+
+priv fn pack_anchors(dir: str, raw: str, lines: u64) -> grafel.answers.Text
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let names: Vec<str> = []
+    for p in raw.split(",") {
+        let n = resolved_name(dir, p.clone())?
+        if n != "" { names.push(n) }
+    }
+    if names.len() == 0 { return grafel.db_read.missing(dir, raw) }
+    if names.len() > PACK_ANCHORS_MAX {
+        return grafel.answers.Text { text: "pack takes at most ${PACK_ANCHORS_MAX} anchors", bad: true }
+    }
+    let db = grafel.db_read.open(dir.clone())?
+    defer grafel.db_read.close(move db)?
+    let out: Vec<str> = []
+    let total = names.len()
+    let i: u64 = 0
+    let resolved: u64 = 0
+    let unknown = false
+    while i < total {
+        let after = total - i - 1
+        let reserve: u64 = if after > 0 { 1 } else { 0 }
+        let avail = lines - out.len()
+        let name = names[i].clone()
+        let found = grafel.db_read.find(db, name.clone())?
+        if found.len() == 0 {
+            if avail < 1 + reserve { break }
+            unknown = true
+            out.push("no entity named ${name}".clone())
+            i += 1
+            continue
+        }
+        resolved += 1
+        if avail < 2 + reserve { break }
+        let share = avail - reserve
+        let matches: Vec<str> = if found.len() > 1 { show_match_lines(found.clone(), name.clone(), share) } else { [] }
+        let used = matches.len()
+        for m in matches { out.push(m.clone()) }
+        if share > used + 1 {
+            for l in pack_block(db, dir.clone(), found[0].clone(), share - used)? { out.push(l.clone()) }
+        }
+        i += 1
+    }
+    if resolved == 0 && i == total { return grafel.db_read.missing(dir, raw) }
+    if i < total {
+        if out.len() < lines { out.push(pack_anchors_left(total - i)) }
+    }
+    grafel.answers.Text { text: std.text.join(out, "\n"), bad: unknown, soft: unknown }
+}
+
+/// A bounded pack: anchor and source body, top callers and callees, impact counts and top tests.
+pub fn pack_answer(dir: str, name: str, lines: u64) -> grafel.answers.Text
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    if name.contains(",") { return pack_anchors(dir, name, lines)? }
+    let resolved = resolved_name(dir, name.clone())?
+    let db = grafel.db_read.open(dir.clone())?
+    defer grafel.db_read.close(move db)?
+    let found = grafel.db_read.find(db, resolved.clone())?
+    if found.len() == 0 { return grafel.db_read.missing(dir, resolved) }
+    let matches: Vec<str> = if found.len() > 1 { show_match_lines(found.clone(), resolved.clone(), lines) } else { [] }
+    let out: Vec<str> = []
+    for m in matches { out.push(m.clone()) }
+    let budget = lines - out.len()
+    if budget == 0 { return grafel.answers.Text { text: std.text.join(out, "\n"), bad: false } }
+    let root = found[0].clone()
+    for l in pack_block(db, dir, root, budget)? { out.push(l.clone()) }
     grafel.answers.Text { text: std.text.join(out, "\n"), bad: false }
 }

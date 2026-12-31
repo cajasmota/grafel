@@ -1138,7 +1138,7 @@ and its record.
 | `search` | the search tables |
 | `cycles`, `modules` | `grafel.db_read.load`: one question for the nodes, one for the links |
 | `flow-from` | `grafel.flows.from_db` (`src/questions/flow/flow_from_db.blood`): asks for the links of each node the walk reaches |
-| `pack` | `grafel.questions.pack_answer` (`src/questions/pack.blood`): finds the symbol by name or file:line, reads a capped body, top callers and callees, impact counts and top tests, and prints at most `--lines` lines (default 80); it never prints a flow tree or a cycles section and says what it left out |
+| `pack` | `grafel.questions.pack_answer` (`src/questions/pack.blood`): finds one symbol, or up to 5 anchors separated by commas, by name or file:line; each resolved anchor gets the same bounded block (capped body, top callers and callees, impact counts and top tests), blocks share the one `--lines` budget in order (default 80), an unknown anchor is reported without dropping the others and makes the command exit nonzero, and anchors left when the budget ends are counted; it never prints a flow tree or a cycles section and says what it left out |
 | `flows`, `communities-in`, `stages`, `bench` | `grafel.db_read.snapshot` into `grafel.graph.Mem` (`src/store/read/mem_graph.blood`), behind the same `grafel.graph.Graph` as the old form |
 | `roles` | `grafel.roles.answer` (`src/questions/roles.blood`): reads only `permission-role` facts from graph.db and prints the sorted literal roles granted a permission, one per line; with no matching grant it says `no literal Features role grants for <permission>` and never reads markdown docs or export arrays |
 
