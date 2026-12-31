@@ -132,7 +132,7 @@ priv fn without_schedules(rules: [grafel.rules.Rule]) -> Vec<grafel.rules.Rule> 
     out
 }
 
-priv fn facts_of(r: R, mut w: W, rules: [grafel.rules.Rule], fi: u32, kind: str, t: u32, m: u32, decl_name: str, mut counts: Map<str, u64>)
+priv fn facts_of(r: R, mut w: W, rules: [grafel.rules.Rule], relevant: Map<str, bool>, fi: u32, kind: str, t: u32, m: u32, decl_name: str, mut counts: Map<str, u64>)
     -> Vec<(str, str)> fails { grafel.wire.Corrupt }
 {
     let ds: u32 = 0
@@ -147,8 +147,8 @@ priv fn facts_of(r: R, mut w: W, rules: [grafel.rules.Rule], fi: u32, kind: str,
         ds = mr.s
         de = mr.e
     }
-    let decl_notes = notes_at(r, fi, ds, de)?
-    let class_notes = class_notes_at(r, fi, t_at(r, t).s, t_at(r, t).e)?
+    let decl_notes = notes_at_rules(r, fi, ds, de, relevant)?
+    let class_notes = class_notes_at_rules(r, fi, t_at(r, t).s, t_at(r, t).e, relevant)?
     let class_names = super_names(r, t)
     let class_name = get(r.texts, r.types[t.to_u64()].simple)
     let pos = ds

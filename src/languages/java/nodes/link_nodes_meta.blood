@@ -104,8 +104,8 @@ priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut ctx: TableCtx, mut coun
         for _ in 0..nty { has_e.push(false); has_t.push(false); tnames.push(""); enames.push("") }
         let notes = r.notes[fi]
         for ni in 0..notes.len() {
-            let row = notes[ni].clone()
-            let ann = row.name.clone()
+            let row = notes[ni]
+            let ann = get(r.texts, row.name)
             let class_at: Option<u64> = .None
             for j in 0..nty {
                 let t = (f.ty.to_u64() + j).to_u32()
@@ -115,12 +115,12 @@ priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut ctx: TableCtx, mut coun
             if class_at is .Some(j) {
                 if ann == "Entity" {
                     has_e[j] = true
-                    let n = note_of_row(row.clone())?
+                    let n = note_of_row(r, row)?
                     let wt = empty_w()
                     wt.fi = fi.to_u32()
                     enames[j] = annotation_name(r, wt, n, row.s)?
                 } else if ann == "Table" {
-                    let n = note_of_row(row.clone())?
+                    let n = note_of_row(r, row)?
                     if note_has_name(n.clone()) {
                         has_t[j] = true
                         let wt = empty_w()

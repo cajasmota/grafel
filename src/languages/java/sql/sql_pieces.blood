@@ -144,7 +144,8 @@ priv fn sql_note(r: R, t: u32, m: u32) -> Option<Vec<u8>> {
     if fi.to_u64() >= r.notes.len() { return .None }
     let notes = r.notes[fi.to_u64()]
     for i in 0..notes.len() {
-        if notes[i].name == "$$sql" && notes[i].s == x.s && notes[i].e == x.e { return .Some(notes[i].args.clone()) }
+        if notes[i].s > x.e { break }
+        if notes[i].name == find_str(r.texts, "$$sql") && notes[i].s == x.s && notes[i].e == x.e { return .Some(get_bytes(r.texts, notes[i].args)) }
     }
     .None
 }

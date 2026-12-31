@@ -212,10 +212,10 @@ fn result(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.
         let a = p.at(0)
         let t = infer(r, mut w, e[a.from..a.to], pos)?
         if t.known() {
-            let c = chain(r, mut w, t)
             let n = p.at(2)
             let name = text(e[n.from..n.to])
-            if find(r, mut w, c.levels, name, e, grafel.extract.common.no_parts(), .None, pos)? is .Some(h) { return returned(r, mut w, h) }
+            let res = lookup(r, mut w, t, name, e, grafel.extract.common.no_parts(), .None, pos)?
+            if res.hit is .Some(h) { return returned(r, mut w, h) }
             if name == "new" { return t }
         }
     }

@@ -107,7 +107,8 @@ priv fn spring_ds_placeholders(s: str, mut out: Vec<str>) {
 }
 
 priv fn spring_ds_values(r: R, fi: u32, row: NoteRow, keys: [str]) -> (Vec<str>, bool) fails { grafel.wire.Corrupt } {
-    let args = grafel.extract.common.parse_note_args(row.args)?
+    let ab = get_bytes(r.texts, row.args)
+    let args = grafel.extract.common.parse_note_args(ab.view_of())?
     let out: Vec<str> = []
     let had = false
     for a in args {
@@ -131,7 +132,8 @@ priv fn spring_ds_values(r: R, fi: u32, row: NoteRow, keys: [str]) -> (Vec<str>,
 }
 
 priv fn spring_ds_raw_strings(r: R, fi: u32, row: NoteRow, keys: [str]) -> Vec<str> fails { grafel.wire.Corrupt } {
-    let args = grafel.extract.common.parse_note_args(row.args)?
+    let ab = get_bytes(r.texts, row.args)
+    let args = grafel.extract.common.parse_note_args(ab.view_of())?
     let out: Vec<str> = []
     for a in args {
         let want = false
@@ -167,7 +169,8 @@ priv fn spring_ds_note_method(r: R, fi: u32, s: u32, e: u32) -> (u32, u32) {
 priv fn spring_ds_has_note(r: R, fi: u32, s: u32, e: u32, name: str) -> bool {
     let notes = r.notes[fi.to_u64()]
     for i in 0..notes.len() {
-        if notes[i].name == name && notes[i].s == s && notes[i].e == e { return true }
+        if notes[i].s > e { break }
+        if is_str(r.texts, notes[i].name, name) && notes[i].s == s && notes[i].e == e { return true }
     }
     false
 }
@@ -305,6 +308,7 @@ priv fn spring_ds_ref_like(defs: [SpringDef], name: str) -> bool {
 
 pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean], xml_nodes: Map<(str, str), u32>,
     files: Map<str, u32>, configs: [SpringConfig])
+    -> Map<u32, Vec<(str, str)>>
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let idx = sj_type_index(r)
@@ -338,9 +342,9 @@ pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean
         let notes = r.notes[fi]
         let bean_notes: Vec<u64> = []
         for ni in 0..notes.len() {
-            let row = notes[ni].clone()
-            if row.name == "Qualifier" {
-                let (vals, _) = spring_ds_values(r, fi.to_u32(), row.clone(), ["value", "name"])?
+            let row = notes[ni]
+            if is_str(r.texts, row.name, "Qualifier") {
+                let (vals, _) = spring_ds_values(r, fi.to_u32(), row, ["value", "name"])?
                 let (mt, mm) = spring_ds_note_method(r, fi.to_u32(), row.s, row.e)
                 if mt != grafel.types.NONE && spring_ds_has_note(r, fi.to_u32(), row.s, row.e, "Bean") {
                     let list = method_quals.get_cloned((mt, mm)) ?? []
@@ -364,8 +368,8 @@ pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean
                         }
                     }
                 }
-            } else if row.name == "Value" {
-                let vals = spring_ds_raw_strings(r, fi.to_u32(), row.clone(), ["value"])?
+            } else if is_str(r.texts, row.name, "Value") {
+                let vals = spring_ds_raw_strings(r, fi.to_u32(), row, ["value"])?
                 let owner = spring_ds_owner_type(r, fi.to_u32(), row.s, row.e)
                 if owner != grafel.types.NONE {
                     let node = plan.typ[owner.to_u64()]
@@ -375,7 +379,7 @@ pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean
                         if !spring_secret_key(k.clone()) { spring_ds_fact_add(mut facts, node, "datasource-key", k.clone()) }
                     }
                 }
-            } else if row.name == "Bean" {
+            } else if is_str(r.texts, row.name, "Bean") {
                 bean_notes.push(ni)
             }
         }
@@ -403,13 +407,13 @@ pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean
             }
         }
         for bi in 0..bean_notes.len() {
-            let row = notes[bean_notes[bi]].clone()
+            let row = notes[bean_notes[bi]]
             let (mt, mm) = spring_ds_note_method(r, fi.to_u32(), row.s, row.e)
             if mt == grafel.types.NONE { continue }
             let mx = m_row(r, mt.to_u64(), mm.to_u64())
             let method_name = get(r.texts, mx.name)
             let ret = get(r.texts, mx.ret)
-            let names = spring_ds_bean_names(r, fi.to_u32(), row.clone(), method_name.clone())?
+            let names = spring_ds_bean_names(r, fi.to_u32(), row, method_name.clone())?
             if names.len() == 0 { continue }
             let aliases = method_quals.get_cloned((mt, mm)) ?? []
             let method_node = plan.method[mt.to_u64()][mm.to_u64()]
@@ -510,5 +514,5 @@ pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean
             }
         }
     }
-    spring_ds_insert_facts(mut r.texts, mut w, facts)
+    facts
 }

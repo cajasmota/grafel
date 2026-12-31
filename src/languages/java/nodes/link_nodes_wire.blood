@@ -1,8 +1,9 @@
 /// Reads the notes, strings and numbers of a lean record from its bytes.
 namespace grafel.resolve.jlean
 
-fn note_of_row(row: NoteRow) -> grafel.emit.Note fails { grafel.wire.Corrupt } {
-    grafel.emit.Note { name: row.name.clone(), args: grafel.extract.common.parse_note_args(row.args)?, s: row.s, e: row.e, line: row.line }
+fn note_of_row(r: R, row: NoteRow) -> grafel.emit.Note fails { grafel.wire.Corrupt } {
+    let args = get_bytes(r.texts, row.args)
+    grafel.emit.Note { name: get(r.texts, row.name).clone(), args: grafel.extract.common.parse_note_args(args.view_of())?, s: row.s, e: row.e, line: row.line }
 }
 
 fn no_body_note(args: [(str, Vec<u8>)]) -> bool {
@@ -18,13 +19,24 @@ fn notes_no_body(notes: [grafel.emit.Note]) -> bool {
 }
 
 fn notes_at(r: R, fi: u32, s: u32, e: u32) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {
+    notes_range(r, fi, s, e, [], false)?
+}
+
+fn notes_at_rules(r: R, fi: u32, s: u32, e: u32, relevant: Map<str, bool>) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {
+    notes_range(r, fi, s, e, relevant, true)?
+}
+
+fn notes_range(r: R, fi: u32, s: u32, e: u32, relevant: Map<str, bool>, filter: bool) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {
     let out: Vec<grafel.emit.Note> = []
     if fi.to_u64() >= r.notes.len() { return out }
     let list = r.notes[fi.to_u64()]
     for i in 0..list.len() {
-        if list[i].name == "$$sql" { continue }
-        if list[i].s == s && list[i].e == e {
-            out.push(note_of_row(list[i].clone())?)
+        if list[i].s > e { break }
+        if list[i].s < s { continue }
+        if is_str(r.texts, list[i].name, "$$sql") { continue }
+        if list[i].e == e {
+            if filter && length(r.texts, list[i].args) == 0 && !grafel.linkrules.annotation_used(relevant, get(r.texts, list[i].name)) { continue }
+            out.push(note_of_row(r, list[i])?)
         }
     }
     out
@@ -53,6 +65,11 @@ priv fn class_notes_only(notes: [grafel.emit.Note]) -> Vec<grafel.emit.Note> {
 
 priv fn class_notes_at(r: R, fi: u32, s: u32, e: u32) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {
     let all = notes_at(r, fi, s, e)?
+    class_notes_only(all.view_of())
+}
+
+priv fn class_notes_at_rules(r: R, fi: u32, s: u32, e: u32, relevant: Map<str, bool>) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {
+    let all = notes_at_rules(r, fi, s, e, relevant)?
     class_notes_only(all.view_of())
 }
 

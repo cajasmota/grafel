@@ -30,14 +30,14 @@ priv fn annotated_tables(r: R, rules: [grafel.rules.Rule]) -> Map<u32, TableRef>
         let nty = f.nty.to_u64()
         let notes = r.notes[fi]
         for ni in 0..notes.len() {
-            let row = notes[ni].clone()
+            let row = notes[ni]
             for j in 0..nty {
                 let t = (f.ty.to_u64() + j).to_u32()
                 let x = t_at(r, t)
                 if x.s != row.s || x.e != row.e { continue }
                 for k in 0..rs.len() {
-                    if rs[k].ann != row.name { continue }
-                    let n = note_of_row(row.clone())?
+                    if !is_str(r.texts, row.name, rs[k].ann) { continue }
+                    let n = note_of_row(r, row)?
                     for a in 0..n.args.len() {
                         if n.args[a].0 != rs[k].key { continue }
                         let wt = empty_w()

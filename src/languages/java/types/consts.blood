@@ -23,15 +23,14 @@ fn consts(r: R, mut w: W, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Ve
         let l = p.at(0)
         let g = p.at(1)
         let a = consts(r, mut w, e[l.from..l.to], pos, false, d + 1)?
+        let .Some(x) = a else { return .None }
         let b = consts(r, mut w, e[g.from..g.to], pos, false, d + 1)?
-        if a is .Some(x) {
-            if b is .Some(y) {
-                if x.len() == 1 && y.len() == 1 {
-                    let left = x[0].clone()
-                    let right = y[0].clone()
-                    let out: Vec<str> = ["$left$right"]
-                    return .Some(out)
-                }
+        if b is .Some(y) {
+            if x.len() == 1 && y.len() == 1 {
+                let left = x[0].clone()
+                let right = y[0].clone()
+                let out: Vec<str> = ["$left$right"]
+                return .Some(out)
             }
         }
         return .None

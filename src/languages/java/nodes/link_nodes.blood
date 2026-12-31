@@ -67,6 +67,40 @@ priv fn lw_str(mut t: Texts, mut w: LW, s: str) -> u32 {
     lw_id(t, mut w, id)
 }
 
+/// Writes at `pos` by number, so a later rewrite from the start needs no seek.
+priv fn append_at(out: std.os.Fd, pos: u64, bytes: [u8]) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at: u64 = 0
+    while at < bytes.len() {
+        let n = std.sys.Fs.write_at(out, pos + at, bytes[at..bytes.len()])?
+        if n == 0 { break }
+        at += n
+    }
+    pos + at
+}
+
+/// Writes the pending bytes and keeps only the next small piece.
+priv fn append_tmp(out: std.os.Fd, pos: u64, mut w: LW) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    if w.buf.len() == 0 { return pos }
+    let next = append_at(out, pos, w.buf.view_of())?
+    w.buf.clear()
+    next
+}
+
+/// Reads back the bytes written so far, for the two facts passes that reorder whole records.
+priv fn load_whole(out: std.os.Fd, pos: u64, tmp: str, mut w: LW) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let next = append_tmp(out, pos, mut w)?
+    let raw = std.sys.Fs.read(tmp)?
+    w.buf = std.bytes.Bytes.from_vec(raw)
+    next
+}
+
+priv fn write_whole(out: std.os.Fd, mut w: LW) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.truncate(out, 0)?
+    let next = append_at(out, 0, w.buf.view_of())?
+    w.buf = std.bytes.Bytes.new()
+    next
+}
+
 /// A number that may be NONE: NONE is written 0, any other plus one.
 priv fn opt(v: u32) -> u64 { if v == NONE { 0 } else { v.to_u64() + 1 } }
 
@@ -156,14 +190,17 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     grafel.wire.check_facts(dir)?
-    let r = load(dir, move lib)?
-    let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
+    let nn = note_names(rules)
+    let r = load(dir, move lib, nn)?
+    let tmp = "$dir/lean.facts.tmp"
+    let out = std.sys.Fs.open(tmp.clone(), .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
     let w = LW { buf: std.bytes.Bytes.new(), num: [], strings: 0, nodes: 0, rules: [] }
     w.buf.push_str("GPLF")
     w.buf.push_u32_le(1)
     let sw = empty_w()
     let unk = grafel.lean.unknowns_new()
+    let out_pos: u64 = 0
     let counts: Map<str, u64> = []
     let (jobs, beans) = load_xml_inputs(dir)
     for job in move load_quartz_jobreg(dir) { jobs.push(move job) }
@@ -189,7 +226,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         job_paths.insert(path.clone(), true)
         jobs.push(QuartzXmlFact { path: path.clone(), job_class: "", cron: "", interval: "", properties: [] })
     }
-    let (plan, qfiles) = lean_declare(mut r, mut w, file_form, rules, mut sw, mut unk, mut counts, jobs.view_of())?
+    let (plan, qfiles) = lean_declare(mut r, mut w, out, mut out_pos, file_form, rules, mut sw, mut unk, mut counts, jobs.view_of())?
+    out_pos = append_tmp(out, out_pos, mut w)?
     let picked = choose_fallbacks(mut ctx, rules, r.files.len())
     ctx.picked = picked
     let meta = build_meta(r, rules, mut ctx, mut counts)?
@@ -217,12 +255,23 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
                 lean_merge(mut r.texts, mut w, slots[i].out[k], plan.file[fi], mut seen, mut unk, mut st)?
             }
         }
+        if w.buf.len() >= 262144 { out_pos = append_tmp(out, out_pos, mut w)? }
     }
-    lw_insert_facts(mut r.texts, mut w, unk)
-    spring_beans(mut r, mut w, plan, beans.view_of(), qfiles, configs.view_of())?
+    if grafel.lean.Unknowns.has_left(unk) {
+        // Left-out calls are inserted after their nodes, which needs the whole records again.
+        out_pos = load_whole(out, out_pos, tmp.clone(), mut w)?
+        lw_insert_facts(mut r.texts, mut w, unk)
+        out_pos = write_whole(out, mut w)?
+    }
+    let spring_facts = spring_beans(mut r, mut w, plan, beans.view_of(), qfiles, configs.view_of())?
+    if spring_facts.len() > 0 {
+        out_pos = load_whole(out, out_pos, tmp.clone(), mut w)?
+        spring_ds_insert_facts(mut r.texts, mut w, spring_facts)
+        out_pos = write_whole(out, mut w)?
+    }
     quartz_schedules(mut r, mut w, plan, jobs.view_of(), qfiles)?
     sql_schedules(mut r, mut w, plan, ctx.sql_jobs.view_of(), qfiles)?
-    std.sys.Fs.write_all(out, w.buf.view_of())?
+    out_pos = append_tmp(out, out_pos, mut w)?
     for i in 0..slots.len() {
         st.calls += slots[i].st.calls
         st.project += slots[i].st.project

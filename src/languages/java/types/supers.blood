@@ -9,13 +9,10 @@ fn nested(r: R, mut w: W, t: u32, name: str, d: u32) -> u32 {
         if loading { super_of(r, mut w, t) }
         let i = t.to_u64()
         let n = if loading { w.sup[i].len() } else { r.types[i].next_all.to_u64() }
-        let ups: Vec<u32> = []
         for k in 0..n {
             let p = if loading { w.sup[i][k].p } else { r.sup[r.types[i].sup.to_u64() + k].p }
-            if p != grafel.types.NONE { ups.push(p) }
-        }
-        for up in ups {
-            let id = nested(r, mut w, up, name, d + 1)
+            if p == grafel.types.NONE { continue }
+            let id = nested(r, mut w, p, name, d + 1)
             if id != grafel.types.NONE { return id }
         }
     }
@@ -27,23 +24,38 @@ fn super_of(r: R, mut w: W, t: u32) {
     let i = t.to_u64()
     if w.state[i] != 0 { return }
     w.state[i] = 1
-    let ext = t_parents(r, t)
     let tparams = t_tparams(r, t)
-    let file = r.types[i].file
-    let parent = r.types[i].parent
-    let out: Vec<grafel.types.Typ> = []
-    for e in ext { out.push(typ(r, mut w, e, file, parent, tparams)) }
+    let row = r.types[i]
+    let file = row.file
+    let parent = row.parent
+    let out: Vec<grafel.types.Typ> = Vec.with_capacity(row.next_all.to_u64())
+    for k in 0..row.next_all.to_u64() {
+        let e = get(r.texts, r.lists[row.ext.to_u64() + k])
+        out.push(typ(r, mut w, e, file, parent, tparams))
+    }
     w.sup[i] = out
     w.state[i] = 2
 }
 
 /// Go works these out on demand; its first demands come in this same order.
 fn fill_supers(mut r: R) {
+    compact_store(mut r)
+    let any = false
+    for t in 0..r.types.len() {
+        if r.types[t].next_all > 0 { any = true; break }
+    }
+    if !any { return }
     let w = empty_w()
+    std.Vec.reserve(mut w.state, r.types.len())
+    std.Vec.reserve(mut w.sup, r.types.len())
     for _ in 0..r.types.len() { w.state.push(0); w.sup.push([]) }
     for t in 0..r.types.len() { super_of(r, mut w, t.to_u32()) }
+    let total: u64 = 0
+    for t in 0..r.types.len() { total += w.sup[t].len() }
+    std.Vec.reserve(mut r.sup, total)
     for t in 0..r.types.len() {
         r.types[t].sup = r.sup.len().to_u32()
-        for x in w.sup[t] { r.sup.push(x.clone()) }
+        let list = std.mem.replace(mut w.sup[t], [])
+        for x in move list { r.sup.push(x) }
     }
 }

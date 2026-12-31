@@ -14,37 +14,13 @@ fn param_type(r: R, mut w: W, t: u32, m: u32, j: u64) -> grafel.types.Typ {
 @derive(Copy)
 struct Cand { t: u32, m: u32, level: u64 }
 
-fn candidates(r: R, ls: [grafel.types.Level], name: str, argc: Option<u64>) -> Vec<Cand> {
-    let c: Vec<Cand> = []
-    let id = find_str(r.texts, name)
-    if id == grafel.types.NONE { return c }
-    for l in 0..ls.len() {
-        let t = ls[l].t.to_u64()
-        for i in 0..m_count(r, t) {
-            let x = m_row(r, t, i)
-            if x.name != id || x.ret == 0 { continue }
-            if seen_params(r, c, x) { continue }
-            if argc is .Some(n) {
-                let np = x.npar.to_u64()
-                if np != n && !(m_varargs(r, x) && n + 1 >= np) { continue }
-            }
-            c.push(Cand { t: ls[l].t, m: i.to_u32(), level: l })
-        }
-    }
-    c
-}
-
 fn fit(r: R, mut w: W, a: grafel.types.Typ, want: grafel.types.Typ) -> i64 {
     if !a.known() || !want.known() { return 0 }
     if a.p == want.p && a.l == want.l && a.dim == want.dim { return 4 }
     if a.p == grafel.types.NONE && want.p == grafel.types.NONE && grafel.resolve.java.box(a.l) == grafel.resolve.java.box(want.l) && a.dim == want.dim { return 3 }
     if want.l == "java.lang.Object" { return 1 }
     if a.p != grafel.types.NONE {
-        let c = chain(r, mut w, a)
-        let ok = false
-        for i in 0..c.levels.len() { ok = ok || (c.levels[i].t == want.p && want.p != grafel.types.NONE) }
-        for i in 0..c.libs.len() { ok = ok || (c.libs[i].l == want.l && want.p == grafel.types.NONE) }
-        if ok { return 2 }
+        if fits_super(r, mut w, a, want) { return 2 }
         return 0 - 6
     }
     if a.l.starts_with("?.") || want.l.starts_with("?.") { return 0 }
@@ -69,24 +45,121 @@ fn score(r: R, mut w: W, h: Cand, b: [(str, grafel.types.Typ)], e: [u8], p: graf
 }
 
 fn find(r: R, mut w: W, ls: [grafel.types.Level], name: str, e: [u8], p: grafel.wire.Parts, argc: Option<u64>, pos: u32) -> Option<Found> fails { grafel.wire.Corrupt } {
-    let c = candidates(r, ls, name, argc)
-    if c.len() == 0 { return .None }
-    let best: u64 = 0
-    let tie = false
-    if c.len() > 1 {
-        let bs: i64 = 0 - 1073741824
-        for i in 0..c.len() {
-            let s = score(r, mut w, c[i], ls[c[i].level].bind, e, p, argc, pos)?
-            if s > bs {
-                best = i
-                bs = s
-                tie = false
-            } else if s == bs {
-                tie = true
+    let id = find_str(r.texts, name)
+    if id == grafel.types.NONE { return .None }
+    let first: Option<Cand> = .None
+    let c: Vec<Cand> = []
+    for l in 0..ls.len() {
+        let t = ls[l].t.to_u64()
+        for i in 0..m_count(r, t) {
+            let x = m_row(r, t, i)
+            if x.name != id || x.ret == 0 { continue }
+            if argc is .Some(n) {
+                let np = x.npar.to_u64()
+                if np != n && !(m_varargs(r, x) && n + 1 >= np) { continue }
+            }
+            let cand = Cand { t: ls[l].t, m: i.to_u32(), level: l }
+            if c.len() > 0 {
+                if seen_params(r, c, x) { continue }
+                c.push(cand)
+            } else if first is .Some(h) {
+                if m_same_params(r, m_row(r, h.t.to_u64(), h.m.to_u64()), x) { continue }
+                c.push(h)
+                c.push(cand)
+            } else {
+                first = .Some(cand)
             }
         }
     }
+    if c.len() == 0 {
+        let .Some(h) = first else { return .None }
+        return .Some(Found { t: h.t, m: h.m, bind: ls[h.level].bind.clone(), ambiguous: false })
+    }
+    let best: u64 = 0
+    let tie = false
+    let bs: i64 = 0 - 1073741824
+    for i in 0..c.len() {
+        let s = score(r, mut w, c[i], ls[c[i].level].bind, e, p, argc, pos)?
+        if s > bs {
+            best = i
+            bs = s
+            tie = false
+        } else if s == bs {
+            tie = true
+        }
+    }
     .Some(Found { t: c[best].t, m: c[best].m, bind: ls[c[best].level].bind.clone(), ambiguous: tie })
+}
+
+struct SupFind { hit: Option<Found>, libs: Vec<grafel.types.Typ>, many: bool }
+
+fn scan_call(r: R, mut w: W, t: grafel.types.Typ, name: str, argc: Option<u64>) -> SupFind {
+    let out = SupFind { hit: .None, libs: [], many: false }
+    let id = find_str(r.texts, name)
+    w.scan_q.clear()
+    w.scan_seen.clear()
+    w.scan_libs.clear()
+    w.scan_q.push(t.clone())
+    let first = Found { t: 0, m: 0, bind: [], ambiguous: false }
+    let has = false
+    let at: u64 = 0
+    while at < w.scan_q.len() {
+        let p = w.scan_q[at].p
+        if p == grafel.types.NONE {
+            if w.scan_q[at].l != "" {
+                let one = w.scan_q[at].clone()
+                w.scan_libs.push(one)
+            }
+            at += 1
+            continue
+        }
+        if w.scan_seen.contains(p) {
+            at += 1
+            continue
+        }
+        w.scan_seen.push(p)
+        let tparams: Vec<str> = []
+        if w.scan_q[at].a.len() > 0 { tparams = t_tparams(r, p) }
+        let b = grafel.resolve.java.bind(tparams, w.scan_q[at].a)
+        for k in 0..t_at(r, p).next_all.to_u64() {
+            let up = t_super(r, p, k)
+            w.scan_q.push(grafel.types.subst(up, b))
+        }
+        if id != grafel.types.NONE {
+            for i in 0..m_count(r, p.to_u64()) {
+                let x = m_row(r, p.to_u64(), i)
+                if x.name != id || x.ret == 0 { continue }
+                if argc is .Some(n) {
+                    let np = x.npar.to_u64()
+                    if np != n && !(m_varargs(r, x) && n + 1 >= np) { continue }
+                }
+                if has {
+                    if m_same_params(r, m_row(r, first.t.to_u64(), first.m.to_u64()), x) { continue }
+                    out.many = true
+                    return out
+                }
+                first = Found { t: p, m: i.to_u32(), bind: b.clone(), ambiguous: false }
+                has = true
+            }
+        }
+        at += 1
+    }
+    for i in 0..w.scan_libs.len() { out.libs.push(w.scan_libs[i].clone()) }
+    if has { out.hit = .Some(first) }
+    out
+}
+
+fn lookup(r: R, mut w: W, t: grafel.types.Typ, name: str, e: [u8], p: grafel.wire.Parts, argc: Option<u64>, pos: u32) -> Called fails { grafel.wire.Corrupt } {
+    if t.p == grafel.types.NONE {
+        let libs: Vec<grafel.types.Typ> = []
+        if t.l != "" { libs.push(t.clone()) }
+        return Called { hit: .None, libs }
+    }
+    let sc = scan_call(r, mut w, t, name, argc)
+    if !sc.many { return Called { hit: sc.hit, libs: sc.libs } }
+    let c = chain_levels(r, mut w, t)
+    let hit = find(r, mut w, c.levels, name, e, p, argc, pos)?
+    Called { hit, libs: c.libs }
 }
 
 fn ref_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { grafel.wire.Corrupt } {
@@ -98,9 +171,7 @@ fn ref_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called f
     if recv.len() == 0 { return Called { hit: .None, libs } }
     let t = infer(r, mut w, recv, pos)?
     if !t.known() || t.dim > 0 { return Called { hit: .None, libs } }
-    let c = chain(r, mut w, t)
-    let hit = find(r, mut w, c.levels, name, e, grafel.extract.common.no_parts(), .None, pos)?
-    Called { hit, libs: c.libs.clone() }
+    lookup(r, mut w, t, name, e, grafel.extract.common.no_parts(), .None, pos)?
 }
 
 fn call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { grafel.wire.Corrupt } {
@@ -113,16 +184,16 @@ fn call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails
     if recv.len() > 0 {
         let t = infer(r, mut w, recv, pos)?
         if !t.known() || t.dim > 0 { return Called { hit: .None, libs } }
-        let c = chain(r, mut w, t)
-        let hit = find(r, mut w, c.levels, name, e, p, argc, pos)?
-        return Called { hit, libs: c.libs.clone() }
+        return lookup(r, mut w, t, name, e, p, argc, pos)?
     }
     let t = type_at(r, w, pos)
     while t != grafel.types.NONE {
-        let c = chain(r, mut w, self_typ(r, t))
-        if find(r, mut w, c.levels, name, e, p, argc, pos)? is .Some(h) { return Called { hit: .Some(h), libs: [] } }
-        for i in 0..c.libs.len() { libs.push(c.libs[i].clone()) }
-        t = t_at(r, t).parent
+        let at = t_at(r, t)
+        let one = self_typ(r, t)
+        let got = lookup(r, mut w, one, name, e, p, argc, pos)?
+        if got.hit is .Some(h) { return Called { hit: .Some(h), libs: [] } }
+        for i in 0..got.libs.len() { libs.push(got.libs[i].clone()) }
+        t = at.parent
     }
     let owners: Vec<str> = []
     match f_static(r, w.fi, name) {
@@ -132,7 +203,7 @@ fn call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails
     for i in 0..owners.len() {
         let id = pick_fq(r, owners[i], w.fi)
         if id != grafel.types.NONE {
-            let c = chain(r, mut w, grafel.types.project(id, []))
+            let c = chain_levels(r, mut w, grafel.types.project(id, []))
             if find(r, mut w, c.levels, name, e, p, argc, pos)? is .Some(h) { return Called { hit: .Some(h), libs: [] } }
         } else {
             libs.push(grafel.types.library(owners[i], []))

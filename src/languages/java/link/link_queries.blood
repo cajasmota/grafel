@@ -22,7 +22,7 @@ priv fn collect_queries(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u
         let nty = f.nty.to_u64()
         let notes = r.notes[fi]
         for ni in 0..notes.len() {
-            let row = notes[ni].clone()
+            let row = notes[ni]
             let class_at: Option<u64> = .None
             for j in 0..nty {
                 let t = (f.ty.to_u64() + j).to_u32()
@@ -33,7 +33,7 @@ priv fn collect_queries(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u
             for ri in 0..rules.len() {
                 let ru = rules[ri]
                 if ru.on != "query" { continue }
-                let note = note_of_row(row.clone())?
+                let note = note_of_row(r, row)?
                 let got = query_of_note(r, fi.to_u32(), note, ru)?
                 if got is .Some(pair) {
                     let t = (f.ty.to_u64() + j).to_u32()

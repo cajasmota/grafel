@@ -2,7 +2,8 @@
 /// texts, and rows of numbers in flat lists (methods, fields and parameters in members.blood).
 namespace grafel.resolve.jlean
 
-struct NoteRow { name: str, args: Vec<u8>, s: u32, e: u32, line: u32 }
+@derive(Copy)
+struct NoteRow { name: u32, args: u32, s: u32, e: u32, line: u32 }
 
 struct R {
     lib: Map<str, grafel.rules.LibType>
@@ -36,9 +37,18 @@ struct W {
     locals: Map<str, Vec<grafel.wire.Row>>
     memo: Map<Vec<u8>, grafel.types.Typ>
     depth: u32
+    scan_q: Vec<grafel.types.Typ>
+    scan_seen: Vec<u32>
+    scan_libs: Vec<grafel.types.Typ>
 }
 
-fn empty_w() -> W { W { state: [], sup: [], fi: 0, locals: [], memo: [], depth: 0 } }
+fn empty_w() -> W { W { state: [], sup: [], fi: 0, locals: [], memo: [], depth: 0, scan_q: [], scan_seen: [], scan_libs: [] } }
+
+fn note_names(rules: [grafel.rules.Rule]) -> Map<str, bool> {
+    let names = grafel.linkrules.annotation_names(rules)
+    for n in ["Qualifier", "Value", "Bean", "$$sql", "$$android_layout"] { names.insert(n.clone(), true) }
+    names
+}
 
 fn add_local(mut w: W, x: grafel.wire.Row) {
     w.locals.push_entry(std.text.from_utf8_lossy(x.a), x.clone())
@@ -46,14 +56,14 @@ fn add_local(mut w: W, x: grafel.wire.Row) {
 
 fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
 
-fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+fn load(dir: str, move lib: Map<str, grafel.rules.LibType>, note_names: Map<str, bool>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let r = R { lib, texts: texts_new(), m: members_new(), notes: [], types: [], files: [], lists: [], sup: [], by_fq: [], kids: [] }
-    read_all(dir, mut r)?
+    read_all(dir, mut r, note_names)?
     fill_supers(mut r)
     r
 }
 
-priv fn read_all(dir: str, mut r: R) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+priv fn read_all(dir: str, mut r: R, note_names: Map<str, bool>) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let buf = std.bytes.Bytes.new()
@@ -63,11 +73,11 @@ priv fn read_all(dir: str, mut r: R) needs { std.sys.Fs } fails { std.sys.IoErro
     loop {
         let off = at
         if !grafel.resolve.java.read_frame(fd, mut at, mut buf)? { break }
-        load_rows(mut r, buf.view_of(), off, mut rows, mut spare)?
+        load_rows(mut r, buf.view_of(), off, mut rows, mut spare, note_names)?
     }
 }
 
-priv fn load_rows(mut r: R, body: [u8], off: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) fails { grafel.wire.Corrupt } {
+priv fn load_rows(mut r: R, body: [u8], off: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, note_names: Map<str, bool>) fails { grafel.wire.Corrupt } {
     let path = grafel.resolve.java.frame_rows(body, mut rows, mut spare)?
     rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
     let fi = r.files.len().to_u32()
@@ -94,11 +104,20 @@ priv fn load_rows(mut r: R, body: [u8], off: u64, mut rows: Vec<grafel.wire.Row>
     for x in file.stars { add_list(mut r, x) }
     let wild = r.lists.len().to_u32()
     for x in wild_static { add_list(mut r, x) }
-    let notes: Vec<NoteRow> = []
+    let nnotes: u64 = 0
     for i in 0..rows.len() {
-        if rows[i].k == 'A' {
-            notes.push(NoteRow { name: text(rows[i].a), args: rows[i].b.clone(), s: rows[i].s, e: rows[i].e, line: rows[i].l })
-        }
+        if rows[i].k != 'A' { continue }
+        let nm = text(rows[i].a)
+        if rows[i].b.len() > 0 || nm.starts_with("$$") || grafel.linkrules.annotation_used(note_names, nm) { nnotes += 1 }
+    }
+    let notes: Vec<NoteRow> = Vec.with_capacity(nnotes)
+    for i in 0..rows.len() {
+        if rows[i].k != 'A' { continue }
+        let nm = text(rows[i].a)
+        if !(rows[i].b.len() > 0 || nm.starts_with("$$") || grafel.linkrules.annotation_used(note_names, nm)) { continue }
+        let name = put_str(mut r.texts, nm)
+        let args = put_raw(mut r.texts, rows[i].b.view_of())
+        notes.push(NoteRow { name, args, s: rows[i].s, e: rows[i].e, line: rows[i].l })
     }
     r.notes.push(notes)
     let name = put_str(mut r.texts, path)

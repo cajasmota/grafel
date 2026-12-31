@@ -23,6 +23,8 @@ pub fn Unknowns.take(mut u: Unknowns, from: u32, name: str) -> bool {
     false
 }
 
+pub fn Unknowns.has_left(u: Unknowns) -> bool { u.left.len() > 0 }
+
 pub fn Unknowns.left_items(u: Unknowns) -> Vec<(u32, u64)> {
     let out: Vec<(u32, u64)> = []
     for k in u.left.keys_view() {

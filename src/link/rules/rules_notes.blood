@@ -25,6 +25,37 @@ pub fn arg_in_notes(notes: [grafel.emit.Note], annotation: str, key: str) -> Opt
     arg_of_note(notes[i], key)
 }
 
+/// Every annotation name a rule table can look at, in triggers, class tests or variable parts.
+pub fn annotation_names(rules: [grafel.rules.Rule]) -> Map<str, bool> {
+    let out: Map<str, bool> = []
+    for ri in 0..rules.len() {
+        let rule = rules[ri]
+        for i in 0..rule.triggers.len() {
+            let a = rule.triggers[i].annotation.clone()
+            if a != "" { out.insert(a, true) }
+        }
+        for i in 0..rule.class_any.len() {
+            let a = rule.class_any[i].clone()
+            if a != "" { out.insert(a, true) }
+        }
+        for i in 0..rule.class_none.len() {
+            let a = rule.class_none[i].clone()
+            if a != "" { out.insert(a, true) }
+        }
+        for i in 0..rule.vars.len() {
+            for j in 0..rule.vars[i].parts.len() {
+                let a = rule.vars[i].parts[j].annotation.clone()
+                if a != "" { out.insert(a, true) }
+            }
+        }
+    }
+    out
+}
+
+pub fn annotation_used(names: Map<str, bool>, name: str) -> bool {
+    names.contains(name.clone())
+}
+
 pub fn trigger_index(rule: grafel.rules.Rule, name: str) -> Option<u64> {
     for i in 0..rule.triggers.len() {
         if rule.triggers[i].annotation == name { return .Some(i) }

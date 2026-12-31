@@ -1,0 +1,27 @@
+/// Drops spare capacity in the last page of the paged tables, one page at a time.
+namespace grafel.resolve.jlean
+
+fn compact_store(mut r: R) {
+    trim_lists(mut r)
+    trim_methods(mut r)
+}
+
+fn trim_lists(mut r: R) {
+    let last = r.m.lists.pages.len()
+    if last == 0 { return }
+    let used = r.m.lists.n % PAGE
+    if used == 0 { return }
+    let fresh: Vec<u32> = Vec.with_capacity(used)
+    for i in 0..used { fresh.push(r.m.lists.pages[last - 1][i]) }
+    r.m.lists.pages[last - 1] = fresh
+}
+
+fn trim_methods(mut r: R) {
+    let last = r.m.methods.pages.len()
+    if last == 0 { return }
+    let used = r.m.methods.n % PAGE
+    if used == 0 { return }
+    let fresh: Vec<MRow> = Vec.with_capacity(used)
+    for i in 0..used { fresh.push(r.m.methods.pages[last - 1][i]) }
+    r.m.methods.pages[last - 1] = fresh
+}

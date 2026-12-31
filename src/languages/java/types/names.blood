@@ -69,9 +69,9 @@ fn is_tparam(r: R, t: u32, s: str) -> bool {
 fn named(r: R, mut w: W, s: str, fi: u32, at: u32, tparams: [str]) -> grafel.types.Typ {
     if s == "" || s == "var" { return grafel.types.unknown() }
     if grafel.resolve.java.is_primitive(s) { return grafel.types.library(s, []) }
-    let segs = s.split(".")
-    let first = segs[0].clone()
-    let dotted = segs.len() > 1
+    let dotted = s.contains(".")
+    let segs: Vec<str> = if dotted { s.split(".") } else { [] }
+    let first = if dotted { segs[0].clone() } else { s.clone() }
     if !dotted {
         for i in 0..tparams.len() {
             if tparams[i] == s { return grafel.types.Typ { v: s.clone() } }
@@ -125,13 +125,15 @@ fn named(r: R, mut w: W, s: str, fi: u32, at: u32, tparams: [str]) -> grafel.typ
             }
         }
     }
-    for i in 1..segs.len() {
-        let seg = segs[i].clone()
-        if id != grafel.types.NONE {
-            id = nested(r, mut w, id, seg, 0)
-            if id == grafel.types.NONE { return grafel.types.unknown() }
-        } else {
-            lib = "$lib.$seg"
+    if dotted {
+        for i in 1..segs.len() {
+            let seg = segs[i].clone()
+            if id != grafel.types.NONE {
+                id = nested(r, mut w, id, seg, 0)
+                if id == grafel.types.NONE { return grafel.types.unknown() }
+            } else {
+                lib = "$lib.$seg"
+            }
         }
     }
     if id != grafel.types.NONE { return grafel.types.project(id, []) }

@@ -26,8 +26,8 @@ priv fn lean_file_node(mut r: R, mut w: LW, path: str, file_form: u8, pkg: str, 
     lw_node(mut w, 2, file_form, owner, NONE, name, extra, 0, 0)
 }
 
-priv fn lean_declare(mut r: R, mut w: LW, file_form: u8, rules: [grafel.rules.Rule], mut sw: W, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>,
-    jobs: [QuartzXmlFact]) -> (LPlan, Map<str, u32>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_declare(mut r: R, mut w: LW, out: std.os.Fd, mut out_pos: u64, file_form: u8, rules: [grafel.rules.Rule], mut sw: W, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>,
+    jobs: [QuartzXmlFact]) -> (LPlan, Map<str, u32>) needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit, std.sys.IoError } {
     let p = LPlan { file: [], typ: [], method: [] }
     for _ in 0..r.types.len() {
         p.typ.push(NONE)
@@ -55,17 +55,21 @@ priv fn lean_declare(mut r: R, mut w: LW, file_form: u8, rules: [grafel.rules.Ru
         let sees = grafel.linkrules.sees_from(rules, f_imports(r, fi.to_u32()), f_stars(r, fi.to_u32()))
         let own: Vec<grafel.rules.Rule> = if sees { grafel.linkrules.rules_of_file(rules, f_imports(r, fi.to_u32()), f_stars(r, fi.to_u32())) } else { [] }
         let frules = if sees { own.view_of() } else { plain.view_of() }
+        let relevant = grafel.linkrules.annotation_names(frules)
+        seen.clear()
+        fields.clear()
         let first = r.files[fi].ty.to_u64()
         for t in first..first + r.files[fi].nty.to_u64() {
             if r.types[t].simple == 0 { continue }
-            lean_declare_type(mut r, mut w, mut p, fi, t, mut seen, mut fields, frules, mut sw, mut unk, mut counts)?
+            lean_declare_type(mut r, mut w, mut p, fi, t, mut seen, mut fields, frules, relevant, mut sw, mut unk, mut counts)?
         }
+        if w.buf.len() >= 262144 { out_pos = append_tmp(out, out_pos, mut w)? }
     }
     (p, qfiles)
 }
 
 priv fn lean_declare_type(mut r: R, mut w: LW, mut p: LPlan, fi: u64, t: u64, mut seen: Map<(u64, u64), u32>, mut fields: Map<u64, bool>,
-    rules: [grafel.rules.Rule], mut sw: W, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>)
+    rules: [grafel.rules.Rule], relevant: Map<str, bool>, mut sw: W, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     sw.fi = fi.to_u32()
@@ -102,7 +106,7 @@ priv fn lean_declare_type(mut r: R, mut w: LW, mut p: LPlan, fi: u64, t: u64, mu
     }
     p.typ[t] = n
     if made_type {
-        let fs = facts_of(r, mut sw, rules, fi.to_u32(), "class", t.to_u32(), grafel.types.NONE, "", mut counts)?
+        let fs = facts_of(r, mut sw, rules, relevant, fi.to_u32(), "class", t.to_u32(), grafel.types.NONE, "", mut counts)?
         for f in fs {
             let k = lw_str(mut r.texts, mut w, f.0)
             let v = lw_str(mut r.texts, mut w, f.1)
@@ -137,7 +141,7 @@ priv fn lean_declare_type(mut r: R, mut w: LW, mut p: LPlan, fi: u64, t: u64, mu
         }
         if made_method {
             grafel.lean.Unknowns.add(mut unk, get(r.texts, x.name))
-            let fs = facts_of(r, mut sw, rules, fi.to_u32(), "method", t.to_u32(), m.to_u32(), get(r.texts, x.name), mut counts)?
+            let fs = facts_of(r, mut sw, rules, relevant, fi.to_u32(), "method", t.to_u32(), m.to_u32(), get(r.texts, x.name), mut counts)?
             for f in fs {
                 let k = lw_str(mut r.texts, mut w, f.0)
                 let v = lw_str(mut r.texts, mut w, f.1)
@@ -209,12 +213,14 @@ priv fn lean_frame_rules(r: R, mut w: W, plan: LPlan, mut rows: Vec<grafel.wire.
         if r.types[t].simple != 0 { lean_supers(r, plan, t, mut o) }
     }
     lean_imports(r, w, plan, fid, mut o)
+    let relevant = grafel.linkrules.annotation_names(rules)
     let annotations: Vec<u64> = []
     for i in 0..rows.len() {
         let k = rows[i].k
         if k == 'A' {
             if !grafel.extract.common.bytes_eq(rows[i].a, std.bytes.of_str("$$sql"))
-                && !grafel.extract.common.bytes_eq(rows[i].a, std.bytes.of_str("$$android_layout")) { annotations.push(i) }
+                && !grafel.extract.common.bytes_eq(rows[i].a, std.bytes.of_str("$$android_layout"))
+                && grafel.linkrules.annotation_used(relevant, text(rows[i].a.clone())) { annotations.push(i) }
         } else if k == 'N' {
             if lean_owner(r, w, plan, rows[i].s) is .Some(from) {
                 let at = type_at(r, w, rows[i].s)

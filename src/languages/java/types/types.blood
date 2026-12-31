@@ -12,12 +12,95 @@ fn chain(r: R, mut w: W, t: grafel.types.Typ) -> grafel.types.Chain {
         if t.l != "" { libs.push(t.clone()) }
         return grafel.types.Chain { levels: [], libs }
     }
+    if t_at(r, t.p).next_all == 0 {
+        let levels: Vec<grafel.types.Level> = []
+        let libs: Vec<grafel.types.Typ> = []
+        return grafel.types.Chain { levels, libs }
+    }
+    let libs = scan_libs(r, mut w, t)
+    grafel.types.Chain { levels: [], libs }
+}
+
+fn scan_libs(r: R, mut w: W, t: grafel.types.Typ) -> Vec<grafel.types.Typ> {
+    w.scan_q.clear()
+    w.scan_seen.clear()
+    w.scan_libs.clear()
+    w.scan_q.push(t.clone())
+    let at: u64 = 0
+    while at < w.scan_q.len() {
+        let p = w.scan_q[at].p
+        if p == grafel.types.NONE {
+            if w.scan_q[at].l != "" {
+                let one = w.scan_q[at].clone()
+                w.scan_libs.push(one)
+            }
+            at += 1
+            continue
+        }
+        if w.scan_seen.contains(p) {
+            at += 1
+            continue
+        }
+        w.scan_seen.push(p)
+        let tparams: Vec<str> = []
+        if w.scan_q[at].a.len() > 0 { tparams = t_tparams(r, p) }
+        let b = grafel.resolve.java.bind(tparams, w.scan_q[at].a)
+        for k in 0..t_at(r, p).next_all.to_u64() {
+            let up = t_super(r, p, k)
+            w.scan_q.push(grafel.types.subst(up, b))
+        }
+        at += 1
+    }
+    let libs: Vec<grafel.types.Typ> = []
+    for i in 0..w.scan_libs.len() { libs.push(w.scan_libs[i].clone()) }
+    libs
+}
+
+fn fits_super(r: R, mut w: W, a: grafel.types.Typ, want: grafel.types.Typ) -> bool {
+    w.scan_q.clear()
+    w.scan_seen.clear()
+    w.scan_q.push(a.clone())
+    let at: u64 = 0
+    while at < w.scan_q.len() {
+        let p = w.scan_q[at].p
+        if p == grafel.types.NONE {
+            if want.p == grafel.types.NONE && want.l != "" && w.scan_q[at].l == want.l { return true }
+            at += 1
+            continue
+        }
+        if w.scan_seen.contains(p) {
+            at += 1
+            continue
+        }
+        w.scan_seen.push(p)
+        if want.p != grafel.types.NONE && p == want.p { return true }
+        let tparams: Vec<str> = []
+        if w.scan_q[at].a.len() > 0 { tparams = t_tparams(r, p) }
+        let b = grafel.resolve.java.bind(tparams, w.scan_q[at].a)
+        for k in 0..t_at(r, p).next_all.to_u64() {
+            let up = t_super(r, p, k)
+            w.scan_q.push(grafel.types.subst(up, b))
+        }
+        at += 1
+    }
+    false
+}
+
+fn chain_levels(r: R, mut w: W, t: grafel.types.Typ) -> grafel.types.Chain {
+    if t.p == grafel.types.NONE { return chain(r, mut w, t) }
     walk(r, t)
 }
 
 fn walk(r: R, t: grafel.types.Typ) -> grafel.types.Chain {
     let levels: Vec<grafel.types.Level> = []
     let libs: Vec<grafel.types.Typ> = []
+    if t_at(r, t.p).next_all == 0 {
+        let tparams: Vec<str> = []
+        if t.a.len() > 0 { tparams = t_tparams(r, t.p) }
+        let b = grafel.resolve.java.bind(tparams, t.a)
+        levels.push(grafel.types.Level { t: t.p, bind: b })
+        return grafel.types.Chain { levels, libs }
+    }
     let seen: Vec<u32> = []
     let q: Vec<grafel.types.Typ> = [t.clone()]
     let at: u64 = 0
@@ -97,15 +180,36 @@ fn field_type(r: R, mut w: W, t: u32, f: u64) -> grafel.types.Typ {
 }
 
 fn field(r: R, mut w: W, t: grafel.types.Typ, name: str) -> Option<FieldAt> {
-    let c = chain(r, mut w, t)
-    for i in 0..c.levels.len() {
-        let owner = c.levels[i].t
-        if field_index(r, owner, name) is .Some(f) {
-            let o = owner.to_u64()
-            if f_row(r, o, f).typ == 0 { return .Some(FieldAt { typ: grafel.types.project(owner, []), t: owner, f }) }
-            let found = field_type(r, mut w, owner, f)
-            return .Some(FieldAt { typ: grafel.types.subst(found, c.levels[i].bind), t: owner, f })
+    if t.p == grafel.types.NONE { return .None }
+    w.scan_q.clear()
+    w.scan_seen.clear()
+    w.scan_q.push(t.clone())
+    let at: u64 = 0
+    while at < w.scan_q.len() {
+        let p = w.scan_q[at].p
+        if p == grafel.types.NONE {
+            at += 1
+            continue
         }
+        if w.scan_seen.contains(p) {
+            at += 1
+            continue
+        }
+        w.scan_seen.push(p)
+        let tparams: Vec<str> = []
+        if w.scan_q[at].a.len() > 0 { tparams = t_tparams(r, p) }
+        let b = grafel.resolve.java.bind(tparams, w.scan_q[at].a)
+        for k in 0..t_at(r, p).next_all.to_u64() {
+            let up = t_super(r, p, k)
+            w.scan_q.push(grafel.types.subst(up, b))
+        }
+        if field_index(r, p, name) is .Some(f) {
+            let o = p.to_u64()
+            if f_row(r, o, f).typ == 0 { return .Some(FieldAt { typ: grafel.types.project(p, []), t: p, f }) }
+            let found = field_type(r, mut w, p, f)
+            return .Some(FieldAt { typ: grafel.types.subst(found, b), t: p, f })
+        }
+        at += 1
     }
     .None
 }

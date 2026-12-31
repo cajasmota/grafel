@@ -31,14 +31,6 @@ fn t_has_tparam(r: R, t: u32, s: str) -> bool {
     false
 }
 
-/// The written parents, those of `extends` first.
-fn t_parents(r: R, t: u32) -> Vec<str> {
-    let x = t_at(r, t)
-    let out: Vec<str> = []
-    for i in 0..x.next_all.to_u64() { out.push(get(r.texts, r.lists[x.ext.to_u64() + i])) }
-    out
-}
-
 fn t_super(r: R, t: u32, k: u64) -> grafel.types.Typ { r.sup[t_at(r, t).sup.to_u64() + k].clone() }
 
 fn kid(r: R, t: u32, name: str) -> Option<u32> {

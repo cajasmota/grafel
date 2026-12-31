@@ -87,7 +87,7 @@ priv fn receiver_tables(r: R, mut w: W, x: grafel.wire.Row, p: grafel.wire.Parts
     if !rt.known() || rt.dim > 0 { return }
     rd_add(mut tables, typ_row_table(ctx, rt.clone()))
     if rt.p == grafel.types.NONE { return }
-    let ch = chain(r, mut w, rt)
+    let ch = chain_levels(r, mut w, rt)
     for i in 0..ch.levels.len() {
         match ctx.row_tables.get_cloned(ch.levels[i].t) {
             .Some(name) => rd_add(mut tables, name),
