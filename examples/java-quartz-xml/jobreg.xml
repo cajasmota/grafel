@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<namespaces>
+  <namespace name="default">
+    <jobs>
+      <job name="NightlyShop" class="com.example.jobs.ReportJob"/>
+      <job name="MissingMethod" class="com.example.jobs.NoHandlerJob"/>
+      <job name="UnknownClassJob" class="com.example.jobs.MissingClassJob"/>
+      <job name="PlaceholderJob" class="${job.class}"/>
+      <job name="ReportJob" class="com.example.jobs.CleanupJob"/>
+      <!-- <job name="CommentJob" class="com.example.jobs.ReportJob"/> -->
+    </jobs>
+  </namespace>
+</namespaces>

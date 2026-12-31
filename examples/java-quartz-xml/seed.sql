@@ -19,3 +19,8 @@ CREATE TABLE Custom_Scheduled_Jobs (
 INSERT INTO Custom_Scheduled_Jobs (JobName, CronExpression) VALUES ('PollJob', '0 0 10 * * *');
 INSERT INTO Project_Job_Schedule (JobName, CronExpression) VALUES ('CleanupJob', 'not a real cron schedule value');
 INSERT INTO Ignored_Scheduled_Jobs (JobName, CronExpression) VALUES ('ReportJob', '0 0 11 * * *');
+INSERT INTO Project_Job_Schedule (JobName, CronExpression) VALUES ('NightlyShop', '0 0 2 * * *');
+INSERT INTO Project_Job_Schedule (JobName, CronExpression) VALUES ('UnknownJobName', '0 0 13 * * *');
+INSERT INTO Project_Job_Schedule (JobName, CronExpression) VALUES ('MissingMethod', '0 0 12 * * *');
+INSERT INTO Project_Job_Schedule (JobName, CronExpression) VALUES ('UnknownClassJob', '0 0 14 * * *');
+INSERT INTO Project_Job_Schedule (JobName, CronExpression) VALUES ('ReportJob', '0 0 40 * * *');

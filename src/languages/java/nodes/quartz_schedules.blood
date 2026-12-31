@@ -23,6 +23,33 @@ priv fn quartz_link_emit(mut t: Texts, mut w: LW, from: u32, to: u32, line: u32)
     grafel.wire.put_uvarint(mut w.buf, line.to_u64())
 }
 
+priv fn quartz_map_emit(mut t: Texts, mut w: LW, from: u32, to: u32, line: u32) fails { grafel.emit.BadEmit } {
+    let rid = lw_rule(mut t, mut w, "jobreg-xml-job")?
+    w.buf.push_byte('L')
+    grafel.wire.put_uvarint(mut w.buf, from.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, 9)
+    grafel.wire.put_uvarint(mut w.buf, 16 + rid.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, to.to_u64() * 2)
+    grafel.wire.put_uvarint(mut w.buf, line.to_u64())
+}
+
+priv fn quartz_jobreg_name(job: QuartzXmlFact) -> str {
+    for p in job.properties {
+        if p.0 == "jobreg-job-name" { return p.1.clone() }
+    }
+    ""
+}
+
+priv fn quartz_jobreg_line(job: QuartzXmlFact) -> u32 {
+    for p in job.properties {
+        if p.0 != "jobreg-job-line" { continue }
+        let n = try { std.text.parse_u64(p.1.clone())? } catch { _ => 0 }
+        if n > 4294967295 { return 0 }
+        return n.to_u32()
+    }
+    0
+}
+
 /// The project type with exactly this qualified name, or NONE when absent or ambiguous.
 priv fn quartz_type(r: R, fq: str) -> u32 {
     let ids = fq_ids(r, fq)
@@ -84,7 +111,30 @@ priv fn quartz_target(r: R, plan: LPlan, job: QuartzXmlFact) -> u32 {
 
 priv fn quartz_schedules(mut r: R, mut w: LW, plan: LPlan, jobs: [QuartzXmlFact], qfiles: Map<str, u32>) fails { grafel.emit.BadEmit } {
     let seen: Map<(str, str), u32> = []
+    let jobreg_seen: Map<(str, str), bool> = []
+    let has_jobreg = false
     for job in jobs {
+        if quartz_jobreg_name(job) != "" { has_jobreg = true }
+    }
+    let idx = if has_jobreg { sj_type_index(r) } else { SjTypeIndex { exact: [], loose: [] } }
+    for job in jobs {
+        let name = quartz_jobreg_name(job.clone())
+        if name != "" {
+            let key = (job.path.clone(), name.clone())
+            if jobreg_seen.contains(key.clone()) { continue }
+            jobreg_seen.insert(key, true)
+            let file = qfiles.get_cloned(job.path.clone()) ?? NONE
+            let line = quartz_jobreg_line(job.clone())
+            let name_id = lw_str(mut r.texts, mut w, name.clone())
+            let node = lw_node(mut w, 10, 0, NONE, file, name_id, NONE, line, 0)
+            spring_node_fact(mut r.texts, mut w, "name", name.clone())
+            spring_node_fact(mut r.texts, mut w, "class", job.job_class.clone())
+            let target = spring_type_node(r, plan, idx, job.job_class.clone())
+            if target != NONE {
+                quartz_map_emit(mut r.texts, mut w, node, target, line)?
+            }
+            continue
+        }
         let file = qfiles.get_cloned(job.path.clone()) ?? NONE
         let target = quartz_target(r, plan, job)
         for name in [job.cron.clone(), job.interval.clone()] {
@@ -101,6 +151,211 @@ priv fn quartz_schedules(mut r: R, mut w: LW, plan: LPlan, jobs: [QuartzXmlFact]
             if target != NONE && from != NONE {
                 quartz_link_emit(mut r.texts, mut w, from, target, 0)?
             }
+        }
+    }
+}
+
+priv fn sql_method_of(r: R, t: u32, name: str, depth: u32) -> Option<(u32, u32)> {
+    if t == NONE || t == grafel.types.NONE || depth > 32 || name == "" { return .None }
+    let total: u64 = 0
+    let one: u32 = NONE
+    let zero_count: u64 = 0
+    let zero: u32 = NONE
+    let exec_count: u64 = 0
+    let exec_one: u32 = NONE
+    for m in 0..m_count(r, t.to_u64()) {
+        let row = m_row(r, t.to_u64(), m)
+        if row.ret == 0 || get(r.texts, row.name) != name { continue }
+        total += 1
+        one = m.to_u32()
+        if row.npar == 0 {
+            zero_count += 1
+            zero = m.to_u32()
+        }
+        if name == "execute" && param_type_name(r, t, m.to_u32(), 0) == "JobExecutionContext" {
+            exec_count += 1
+            exec_one = m.to_u32()
+        }
+    }
+    if total == 1 { return .Some((t, one)) }
+    if total > 1 {
+        if zero_count == 1 { return .Some((t, zero)) }
+        if name == "execute" && exec_count == 1 { return .Some((t, exec_one)) }
+        return .Some((NONE, 0))
+    }
+    let up = superclass_of(r, t)
+    if up == grafel.types.NONE { return .None }
+    sql_method_of(r, up, name, depth + 1)
+}
+
+priv fn sql_default_method(r: R, t: u32) -> Option<(u32, u32)> {
+    match sql_method_of(r, t, "run", 0) {
+        .Some(v) => .Some(v),
+        .None => sql_method_of(r, t, "execute", 0),
+    }
+}
+
+priv struct SjTypeIndex { exact: Map<str, u64>, loose: Map<str, u64> }
+
+priv fn sj_index_add(mut m: Map<str, u64>, key: str, id: u32) {
+    if m.get_cloned(key.clone()) is .Some(_) {
+        let _ = m.modify(key.clone(), { v => v = 0 })
+        return
+    }
+    m.insert(key.clone(), id.to_u64() + 1)
+}
+
+priv fn sj_type_index(r: R) -> SjTypeIndex {
+    let exact: Map<str, u64> = []
+    let loose: Map<str, u64> = []
+    for t in 0..r.types.len() {
+        if r.types[t].simple == 0 { continue }
+        let name = get(r.texts, r.types[t].simple)
+        sj_index_add(mut exact, name.clone(), t.to_u32())
+        sj_index_add(mut loose, grafel.syntax.ascii_lower(name), t.to_u32())
+    }
+    SjTypeIndex { exact, loose }
+}
+
+priv fn sql_find_type(r: R, idx: SjTypeIndex, s: str) -> u32 {
+    if s == "" { return NONE }
+    let ids = fq_ids(r, s)
+    if ids.len() == 1 { return ids[0] }
+    if ids.len() > 1 { return NONE }
+    if idx.exact.get_cloned(s.clone()) is .Some(v) {
+        if v == 0 { return NONE }
+        return (v - 1).to_u32()
+    }
+    if idx.loose.get_cloned(grafel.syntax.ascii_lower(s.clone())) is .Some(v) {
+        if v == 0 { return NONE }
+        return (v - 1).to_u32()
+    }
+    NONE
+}
+
+priv fn sql_last_pos(s: str, ch: u8) -> Option<u64> {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s.byte(i) == ch { return .Some(i) }
+    }
+    .None
+}
+
+priv fn sql_name_parts(r: R, idx: SjTypeIndex, name: str) -> Option<(u32, str)> {
+    let whole = sql_find_type(r, idx, name.clone())
+    if whole != NONE { return .Some((whole, "".clone())) }
+    let hash = match sql_last_pos(name.clone(), '#') {
+        .Some(i) => i,
+        .None => match sql_last_pos(name.clone(), ':') {
+            .Some(i) => if i > 0 && name.byte(i - 1) == ':' { i - 1 } else { i },
+            .None => name.len(),
+        },
+    }
+    if hash < name.len() {
+        let cls = name[0..hash].trim().clone()
+        let meth = name[hash + 1..name.len()].trim().clone()
+        if meth.starts_with(":") { meth = meth[1..meth.len()].clone() }
+        let t = sql_find_type(r, idx, cls)
+        if t != NONE { return .Some((t, meth)) }
+    }
+    if sql_last_pos(name.clone(), '.') is .Some(i) {
+        let cls = name[0..i].trim().clone()
+        let meth = name[i + 1..name.len()].trim().clone()
+        let t = sql_find_type(r, idx, cls)
+        if t != NONE && meth != "" { return .Some((t, meth)) }
+    }
+    .None
+}
+
+fn sql_hit_target(plan: LPlan, hit: (u32, u32)) -> u32 {
+    if hit.0 == NONE { return NONE }
+    let ti = hit.0.to_u64()
+    if ti >= plan.method.len() || hit.1.to_u64() >= plan.method[ti].len() { return NONE }
+    plan.method[ti][hit.1.to_u64()]
+}
+
+fn sql_named_method_target(r: R, plan: LPlan, t: u32, name: str) -> u32 {
+    match sql_method_of(r, t, name, 0) {
+        .Some(hit) => sql_hit_target(plan, hit),
+        .None => NONE,
+    }
+}
+
+fn sql_target(r: R, plan: LPlan, job_name: str, idx: SjTypeIndex) -> u32 {
+    let .Some(parts) = sql_name_parts(r, idx, job_name.trim().clone()) else { return NONE }
+    let found: Option<(u32, u32)> = if parts.1 == "" {
+        sql_default_method(r, parts.0)
+    } else {
+        sql_method_of(r, parts.0, parts.1.clone(), 0)
+    }
+    let .Some(hit) = found else { return NONE }
+    sql_hit_target(plan, hit)
+}
+
+fn sql_registry_target(r: R, plan: LPlan, idx: SjTypeIndex, job: SqlScheduledJob) -> u32 {
+    let t = sql_find_type(r, idx, job.registry_class.clone())
+    if t == NONE { return NONE }
+    if job.method != "" {
+        if job.method == SJ_BAD_METHOD { return NONE }
+        return sql_named_method_target(r, plan, t, job.method.clone())
+    }
+    for name in ["execute".clone(), "run".clone(), "handle".clone()] {
+        match sql_method_of(r, t, name, 0) {
+            .Some(hit) => return sql_hit_target(plan, hit),
+            .None => {}
+        }
+    }
+    NONE
+}
+
+fn sql_target_job(r: R, plan: LPlan, idx: SjTypeIndex, job: SqlScheduledJob) -> u32 {
+    if job.registry_class != "" { return sql_registry_target(r, plan, idx, job) }
+    if job.method != "" {
+        if job.method == SJ_BAD_METHOD { return NONE }
+        let .Some(parts) = sql_name_parts(r, idx, job.job_name.trim().clone()) else { return NONE }
+        return sql_named_method_target(r, plan, parts.0, job.method.clone())
+    }
+    sql_target(r, plan, job.job_name.clone(), idx)
+}
+
+priv fn sql_link_emit(mut t: Texts, mut w: LW, from: u32, to: u32, line: u32) fails { grafel.emit.BadEmit } {
+    let rid = lw_rule(mut t, mut w, "sql-scheduled-job")?
+    w.buf.push_byte('L')
+    grafel.wire.put_uvarint(mut w.buf, from.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, 18)
+    grafel.wire.put_uvarint(mut w.buf, 16 + rid.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, to.to_u64() * 2)
+    grafel.wire.put_uvarint(mut w.buf, line.to_u64())
+}
+
+pub fn sql_schedules(mut r: R, mut w: LW, plan: LPlan, jobs: [SqlScheduledJob], qfiles: Map<str, u32>) fails { grafel.emit.BadEmit } {
+    if jobs.len() == 0 { return }
+    let idx = sj_type_index(r)
+    let seen: Map<(str, str), u32> = []
+    let targets: Map<str, u32> = []
+    for job in jobs {
+        let file = qfiles.get_cloned(job.path.clone()) ?? NONE
+        let cache_key = "${job.job_name}\t${job.registry_class}\t${job.method}"
+        let target = match targets.get_cloned(cache_key.clone()) {
+            .Some(t) => t,
+            .None => {
+                let t = sql_target_job(r, plan, idx, job.clone())
+                targets.insert(cache_key, t)
+                t
+            },
+        }
+        let key = (job.when.clone(), job.job_name.clone())
+        let from = match seen.get_cloned(key.clone()) {
+            .Some(n) => n,
+            .None => {
+                let n = quartz_schedule_emit(mut r.texts, mut w, job.when.clone(), job.job_name.clone(), file)
+                seen.insert(key, n)
+                n
+            },
+        }
+        if target != NONE && from != NONE {
+            sql_link_emit(mut r.texts, mut w, from, target, job.line)?
         }
     }
 }

@@ -14,3 +14,11 @@ reached from: 0 endpoints, 0 queues, 3 schedules; 0 files; 0 tests
 $ find "0 0 7 * * *"
 1 entity named 0 0 7 * * *
 0 0 7 * * *  schedule  unknown.xml:0
+$ impact ReportJob.run
+ReportJob.run  com/example/jobs/ReportJob.java:4
+  triggered by schedule 0 15 * * * *  jobreg.properties:0
+  triggered by schedule 45000  jobreg.properties:0
+  triggered by schedule 0 20 * * * *  jobs.jobreg:0
+  triggered by schedule 0 0 1 * * *  jobs.jobreg:0
+  triggered by schedule 0 0 2 * * *  seed.sql:0
+reached from: 0 endpoints, 0 queues, 5 schedules; 0 files; 0 tests

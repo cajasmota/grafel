@@ -61,9 +61,25 @@ pub fn load_quartz_jobreg(dir: str) -> Vec<QuartzXmlFact> needs { std.sys.Fs } {
     let out: Vec<QuartzXmlFact> = []
     for rel in names {
         let low = grafel.syntax.ascii_lower(rel.clone())
-        if low.ends_with(".xml") { continue }
         let full = if root == "" { rel.clone() } else { "$root/$rel" }
         let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
+        if low.ends_with(".xml") {
+            let jobs = grafel.extract.java.parse_quartz_jobreg_xml(raw.view_of())
+            for job in move jobs {
+                let props: Vec<(str, str)> = [
+                    ("jobreg-job-name".clone(), job.name),
+                    ("jobreg-job-line".clone(), "${job.line}"),
+                ]
+                out.push(QuartzXmlFact {
+                    path: rel.clone(),
+                    job_class: job.job_class,
+                    cron: "",
+                    interval: "",
+                    properties: props,
+                })
+            }
+            continue
+        }
         let jobs = grafel.extract.java.parse_quartz_jobreg(raw.view_of())
         for job in move jobs {
             out.push(QuartzXmlFact {

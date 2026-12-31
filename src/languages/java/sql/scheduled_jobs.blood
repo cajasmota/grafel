@@ -6,12 +6,18 @@ pub struct SqlScheduledJob {
     pub job_name: str
     pub when: str
     pub line: u32
+    pub method: str
+    pub registry_class: str
 }
 
 priv const SJ_IDENT: u8 = 1
 priv const SJ_STR: u8 = 2
 priv const SJ_NUM: u8 = 3
 priv const SJ_PUNCT: u8 = 4
+
+priv const SJ_REG_PREFIX: str = "~jobreg-job~"
+priv const SJ_AMBIG: str = "~ambiguous~"
+priv const SJ_BAD_METHOD: str = "~dynamic-method~"
 
 priv struct SjTok { kind: u8, text: str, line: u32 }
 priv struct SjVal { ok: bool, text: str }
@@ -342,6 +348,8 @@ priv fn sj_expr(toks: [SjTok], r: (u64, u64)) -> SjVal {
 
 priv fn sj_col_kind(col: str) -> u8 {
     let n = sj_norm(col)
+    if n == "method" || n == "handlermethod" || n == "jobmethod" || n == "executemethod"
+        || n == "runmethod" || n == "targetmethod" { return 5 }
     if n == "jobname" || n == "name" || n == "job" || n == "jobclass" || n == "classname" || n == "class"
         || n == "handler" || n == "handlername" || n == "handlerclass" || n == "taskname" || n == "task"
         || n == "bean" || n == "beanid" || n == "beanname" || n == "jobid" { return 1 }
@@ -368,9 +376,16 @@ priv fn sj_job_priority(col: str) -> u32 {
     4
 }
 
-priv fn sj_add(job: str, when: str, path: str, line: u32, mut out: Vec<SqlScheduledJob>) {
+priv fn sj_add(job: str, when: str, method: str, path: str, line: u32, mut out: Vec<SqlScheduledJob>) {
     if when == "" { return }
-    out.push(SqlScheduledJob { path: path.clone(), job_name: job.clone(), when: when.clone(), line })
+    out.push(SqlScheduledJob {
+        path: path.clone(),
+        job_name: job.clone(),
+        when: when.clone(),
+        line,
+        method: method.clone(),
+        registry_class: "",
+    })
 }
 
 priv fn sj_row_named(toks: [SjTok], ranges: [ (u64, u64) ], cols: [str], path: str, line: u32, mut out: Vec<SqlScheduledJob>) {
@@ -391,6 +406,14 @@ priv fn sj_row_named(toks: [SjTok], ranges: [ (u64, u64) ], cols: [str], path: s
     let jv = vals[ji].clone()
     if !sj_job_ok(jv.clone()) { return }
     let job = jv.text.trim().clone()
+    let method = ""
+    let method_seen = false
+    for i in 0..cols.len() {
+        if sj_col_kind(cols[i].clone()) != 5 || method_seen { continue }
+        method_seen = true
+        let v = vals[i].clone()
+        if v.ok && sj_job_ok(v.clone()) { method = v.text.trim().clone() } else { method = SJ_BAD_METHOD.clone() }
+    }
     for i in 0..cols.len() {
         let k = sj_col_kind(cols[i].clone())
         if k != 2 && k != 3 && k != 4 { continue }
@@ -398,12 +421,12 @@ priv fn sj_row_named(toks: [SjTok], ranges: [ (u64, u64) ], cols: [str], path: s
         if !v.ok { continue }
         let txt = v.text.trim().clone()
         if k == 2 {
-            if sj_cron_text(txt.clone()) { sj_add(job.clone(), txt, path.clone(), line, mut out) }
+            if sj_cron_text(txt.clone()) { sj_add(job.clone(), txt, method.clone(), path.clone(), line, mut out) }
         } else if k == 3 {
-            if sj_interval_text(txt.clone()) { sj_add(job.clone(), txt, path.clone(), line, mut out) }
+            if sj_interval_text(txt.clone()) { sj_add(job.clone(), txt, method.clone(), path.clone(), line, mut out) }
         } else {
-            if sj_cron_text(txt.clone()) { sj_add(job.clone(), txt.clone(), path.clone(), line, mut out) }
-            else if sj_interval_text(txt.clone()) { sj_add(job.clone(), txt, path.clone(), line, mut out) }
+            if sj_cron_text(txt.clone()) { sj_add(job.clone(), txt.clone(), method.clone(), path.clone(), line, mut out) }
+            else if sj_interval_text(txt.clone()) { sj_add(job.clone(), txt, method.clone(), path.clone(), line, mut out) }
         }
     }
 }
@@ -418,9 +441,9 @@ priv fn sj_row_guess(toks: [SjTok], ranges: [(u64, u64)], path: str, line: u32, 
     let b = vals[at + 1].clone()
     if !a.ok || !b.ok { return }
     if sj_job_ok(a.clone()) && !sj_when_text(a.text.trim()) && sj_when_text(b.text.trim()) {
-        sj_add(a.text.trim().clone(), b.text.trim().clone(), path.clone(), line, mut out)
+        sj_add(a.text.trim().clone(), b.text.trim().clone(), "".clone(), path.clone(), line, mut out)
     } else if sj_job_ok(b.clone()) && !sj_when_text(b.text.trim()) && sj_when_text(a.text.trim()) {
-        sj_add(b.text.trim().clone(), a.text.trim().clone(), path.clone(), line, mut out)
+        sj_add(b.text.trim().clone(), a.text.trim().clone(), "".clone(), path.clone(), line, mut out)
     }
 }
 
@@ -456,6 +479,7 @@ priv fn sj_is_target(table: str, targets: [str]) -> bool {
     let key = sj_norm(grafel.text.after_last(table.clone(), '.'))
     if key == "" { return false }
     for t in targets {
+        if t.starts_with(SJ_REG_PREFIX.clone()) { continue }
         if sj_norm(grafel.text.after_last(t.clone(), '.')) == key { return true }
     }
     false
@@ -529,7 +553,17 @@ pub fn sql_scheduled_jobs(path: str, text: str, targets: [str], mut out: Vec<Sql
     if toks.len() == 0 { return }
     let tables: Map<str, Vec<str>> = []
     sj_collect_tables(toks.view_of(), mut tables)
+    let start = out.len()
     sj_scan_inserts(toks.view_of(), path, targets, tables, mut out)
+    if out.len() > start {
+        let reg = sj_registry(targets)
+        if reg.len() > 0 {
+            for i in start..out.len() {
+                let cls = sj_registry_class(reg, out[i].job_name.clone())
+                if cls != "" { out[i].registry_class = cls }
+            }
+        }
+    }
 }
 
 fn sj_sep(line: str, flat: bool) -> Option<u64> {
@@ -587,15 +621,60 @@ fn sj_scan_config(text: str, flat: bool, mut out: Vec<str>) {
     }
 }
 
+priv fn sj_reg_entry(name: str, job_class: str) -> str {
+    "~jobreg-job~$name=$job_class"
+}
+
+priv fn sj_reg_decode(t: str) -> Option<(str, str)> {
+    if !t.starts_with(SJ_REG_PREFIX.clone()) { return .None }
+    let rest = t[SJ_REG_PREFIX.len()..t.len()].clone()
+    let eq = rest.len()
+    for i in 0..rest.len() {
+        if rest.byte(i) == '=' { eq = i; break }
+    }
+    if eq >= rest.len() { return .None }
+    .Some((rest[0..eq].clone(), rest[eq + 1..rest.len()].clone()))
+}
+
+priv fn sj_registry(targets: [str]) -> Map<str, str> {
+    let m: Map<str, str> = []
+    for t in targets {
+        match sj_reg_decode(t) {
+            .Some(pair) => {
+                let name = pair.0
+                let cls = pair.1
+                match m.get_cloned(name.clone()) {
+                    .Some(old) => if old != cls { m.insert(name, SJ_AMBIG.clone()) },
+                    .None => m.insert(name, cls),
+                }
+            },
+            .None => {}
+        }
+    }
+    m
+}
+
+priv fn sj_registry_class(reg: Map<str, str>, name: str) -> str {
+    match reg.get_cloned(name) {
+        .Some(cls) => cls,
+        .None => "",
+    }
+}
+
 /// The scheduled jobs table names of the project: Project_Job_Schedule and any literal configured table.
 pub fn scheduled_table_names(root: str, names: [str]) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = ["Project_Job_Schedule".clone()]
     let cands: Vec<str> = []
+    let xmls: Vec<str> = []
     for rel in names {
         let low = grafel.syntax.ascii_lower(rel.clone())
         if low.starts_with("node_modules/") || low.starts_with("vendor/")
             || low.contains("/node_modules/") || low.contains("/vendor/") { continue }
         let base = grafel.text.after_last(low.clone(), '/')
+        if low.ends_with(".xml") && (base == "jobreg" || base.starts_with("jobreg.")) {
+            xmls.push(rel.clone())
+            continue
+        }
         let ext = low.ends_with(".properties") || low.ends_with(".yml") || low.ends_with(".yaml")
         if !ext { continue }
         let cfg = base.starts_with("application") || base.starts_with("bootstrap")
@@ -611,172 +690,14 @@ pub fn scheduled_table_names(root: str, names: [str]) -> Vec<str> needs { std.sy
         let flat = grafel.syntax.ascii_lower(rel.clone()).ends_with(".properties")
         sj_scan_config(body, flat, mut out)
     }
+    xmls.sort_by { a, b => a.cmp(b) }
+    for rel in xmls {
+        let full = if root == "" { rel.clone() } else { "$root/$rel" }
+        let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
+        let jobs = grafel.extract.java.parse_quartz_jobreg_xml(raw.view_of())
+        for job in move jobs {
+            out.push(sj_reg_entry(job.name, job.job_class))
+        }
+    }
     out
-}
-
-priv fn sql_method_of(r: R, t: u32, name: str, depth: u32) -> Option<(u32, u32)> {
-    if t == NONE || t == grafel.types.NONE || depth > 32 || name == "" { return .None }
-    let total: u64 = 0
-    let one: u32 = NONE
-    let zero_count: u64 = 0
-    let zero: u32 = NONE
-    let exec_count: u64 = 0
-    let exec_one: u32 = NONE
-    for m in 0..m_count(r, t.to_u64()) {
-        let row = m_row(r, t.to_u64(), m)
-        if row.ret == 0 || get(r.texts, row.name) != name { continue }
-        total += 1
-        one = m.to_u32()
-        if row.npar == 0 {
-            zero_count += 1
-            zero = m.to_u32()
-        }
-        if name == "execute" && param_type_name(r, t, m.to_u32(), 0) == "JobExecutionContext" {
-            exec_count += 1
-            exec_one = m.to_u32()
-        }
-    }
-    if total == 1 { return .Some((t, one)) }
-    if total > 1 {
-        if zero_count == 1 { return .Some((t, zero)) }
-        if name == "execute" && exec_count == 1 { return .Some((t, exec_one)) }
-        return .Some((NONE, 0))
-    }
-    let up = superclass_of(r, t)
-    if up == grafel.types.NONE { return .None }
-    sql_method_of(r, up, name, depth + 1)
-}
-
-priv fn sql_default_method(r: R, t: u32) -> Option<(u32, u32)> {
-    match sql_method_of(r, t, "run", 0) {
-        .Some(v) => .Some(v),
-        .None => sql_method_of(r, t, "execute", 0),
-    }
-}
-
-priv struct SjTypeIndex { exact: Map<str, u64>, loose: Map<str, u64> }
-
-priv fn sj_index_add(mut m: Map<str, u64>, key: str, id: u32) {
-    if m.get_cloned(key.clone()) is .Some(_) {
-        let _ = m.modify(key.clone(), { v => v = 0 })
-        return
-    }
-    m.insert(key.clone(), id.to_u64() + 1)
-}
-
-priv fn sj_type_index(r: R) -> SjTypeIndex {
-    let exact: Map<str, u64> = []
-    let loose: Map<str, u64> = []
-    for t in 0..r.types.len() {
-        if r.types[t].simple == 0 { continue }
-        let name = get(r.texts, r.types[t].simple)
-        sj_index_add(mut exact, name.clone(), t.to_u32())
-        sj_index_add(mut loose, grafel.syntax.ascii_lower(name), t.to_u32())
-    }
-    SjTypeIndex { exact, loose }
-}
-
-priv fn sql_find_type(r: R, idx: SjTypeIndex, s: str) -> u32 {
-    if s == "" { return NONE }
-    let ids = fq_ids(r, s)
-    if ids.len() == 1 { return ids[0] }
-    if ids.len() > 1 { return NONE }
-    if idx.exact.get_cloned(s.clone()) is .Some(v) {
-        if v == 0 { return NONE }
-        return (v - 1).to_u32()
-    }
-    if idx.loose.get_cloned(grafel.syntax.ascii_lower(s.clone())) is .Some(v) {
-        if v == 0 { return NONE }
-        return (v - 1).to_u32()
-    }
-    NONE
-}
-
-priv fn sql_last_pos(s: str, ch: u8) -> Option<u64> {
-    let i = s.len()
-    while i > 0 {
-        i -= 1
-        if s.byte(i) == ch { return .Some(i) }
-    }
-    .None
-}
-
-priv fn sql_name_parts(r: R, idx: SjTypeIndex, name: str) -> Option<(u32, str)> {
-    let whole = sql_find_type(r, idx, name.clone())
-    if whole != NONE { return .Some((whole, "".clone())) }
-    let hash = match sql_last_pos(name.clone(), '#') {
-        .Some(i) => i,
-        .None => match sql_last_pos(name.clone(), ':') {
-            .Some(i) => if i > 0 && name.byte(i - 1) == ':' { i - 1 } else { i },
-            .None => name.len(),
-        },
-    }
-    if hash < name.len() {
-        let cls = name[0..hash].trim().clone()
-        let meth = name[hash + 1..name.len()].trim().clone()
-        if meth.starts_with(":") { meth = meth[1..meth.len()].clone() }
-        let t = sql_find_type(r, idx, cls)
-        if t != NONE { return .Some((t, meth)) }
-    }
-    if sql_last_pos(name.clone(), '.') is .Some(i) {
-        let cls = name[0..i].trim().clone()
-        let meth = name[i + 1..name.len()].trim().clone()
-        let t = sql_find_type(r, idx, cls)
-        if t != NONE && meth != "" { return .Some((t, meth)) }
-    }
-    .None
-}
-
-fn sql_target(r: R, plan: LPlan, job_name: str, idx: SjTypeIndex) -> u32 {
-    let .Some(parts) = sql_name_parts(r, idx, job_name.trim().clone()) else { return NONE }
-    let found: Option<(u32, u32)> = if parts.1 == "" {
-        sql_default_method(r, parts.0)
-    } else {
-        sql_method_of(r, parts.0, parts.1.clone(), 0)
-    }
-    let .Some(hit) = found else { return NONE }
-    if hit.0 == NONE { return NONE }
-    let ti = hit.0.to_u64()
-    if ti >= plan.method.len() || hit.1.to_u64() >= plan.method[ti].len() { return NONE }
-    plan.method[ti][hit.1.to_u64()]
-}
-
-priv fn sql_link_emit(mut t: Texts, mut w: LW, from: u32, to: u32, line: u32) fails { grafel.emit.BadEmit } {
-    let rid = lw_rule(mut t, mut w, "sql-scheduled-job")?
-    w.buf.push_byte('L')
-    grafel.wire.put_uvarint(mut w.buf, from.to_u64())
-    grafel.wire.put_uvarint(mut w.buf, 18)
-    grafel.wire.put_uvarint(mut w.buf, 16 + rid.to_u64())
-    grafel.wire.put_uvarint(mut w.buf, to.to_u64() * 2)
-    grafel.wire.put_uvarint(mut w.buf, line.to_u64())
-}
-
-pub fn sql_schedules(mut r: R, mut w: LW, plan: LPlan, jobs: [SqlScheduledJob], qfiles: Map<str, u32>) fails { grafel.emit.BadEmit } {
-    if jobs.len() == 0 { return }
-    let idx = sj_type_index(r)
-    let seen: Map<(str, str), u32> = []
-    let targets: Map<str, u32> = []
-    for job in jobs {
-        let file = qfiles.get_cloned(job.path.clone()) ?? NONE
-        let target = match targets.get_cloned(job.job_name.clone()) {
-            .Some(t) => t,
-            .None => {
-                let t = sql_target(r, plan, job.job_name.clone(), idx)
-                targets.insert(job.job_name.clone(), t)
-                t
-            },
-        }
-        let key = (job.when.clone(), job.job_name.clone())
-        let from = match seen.get_cloned(key.clone()) {
-            .Some(n) => n,
-            .None => {
-                let n = quartz_schedule_emit(mut r.texts, mut w, job.when.clone(), job.job_name.clone(), file)
-                seen.insert(key, n)
-                n
-            },
-        }
-        if target != NONE && from != NONE {
-            sql_link_emit(mut r.texts, mut w, from, target, job.line)?
-        }
-    }
 }

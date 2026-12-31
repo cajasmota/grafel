@@ -1,5 +1,6 @@
 0 0 1 * * * -TRIGGERS-> ReportJob.run  :0
 0 0 10 * * * -TRIGGERS-> PollJob.execute  :19
+0 0 2 * * * -TRIGGERS-> ReportJob.run  :22
 0 0 3 * * * -TRIGGERS-> CleanupJob.run  :8
 0 0 3 * * * -TRIGGERS-> PollJob.execute  :0
 0 0 4 * * * -TRIGGERS-> CleanupJob.execute  :0
@@ -12,16 +13,25 @@ CleanupJob -IMPLEMENTS-> outside ext:org.quartz.Job  :7
 CleanupJob.java -IMPORTS-> outside ext:org.quartz.Job  :1
 CleanupJob.java -IMPORTS-> outside ext:org.quartz.JobExecutionContext  :1
 CleanupJob.java -IMPORTS-> outside ext:org.quartz.JobExecutionException  :1
+MissingMethod -MAPS_TO-> NoHandlerJob  :6
+NightlyShop -MAPS_TO-> ReportJob  :5
 PollJob -IMPLEMENTS-> outside ext:org.quartz.Job  :7
 PollJob.java -IMPORTS-> outside ext:org.quartz.Job  :1
 PollJob.java -IMPORTS-> outside ext:org.quartz.JobExecutionContext  :1
 PollJob.java -IMPORTS-> outside ext:org.quartz.JobExecutionException  :1
+ReportJob -MAPS_TO-> CleanupJob  :9
+ReportJob -MAPS_TO-> PollJob  :5
 fact 0 0 1 * * * job-class = com.example.jobs.ReportJob
 fact 0 0 10 * * * job-class = PollJob
+fact 0 0 12 * * * job-class = MissingMethod
+fact 0 0 13 * * * job-class = UnknownJobName
+fact 0 0 14 * * * job-class = UnknownClassJob
+fact 0 0 2 * * * job-class = NightlyShop
 fact 0 0 3 * * * job-class = CleanupJob
 fact 0 0 3 * * * job-class = com.example.jobs.CleanupJob
 fact 0 0 3 * * * job-class = com.example.jobs.PollJob
 fact 0 0 4 * * * job-class = com.example.jobs.CleanupJob
+fact 0 0 40 * * * job-class = ReportJob
 fact 0 0 7 * * * job-class = com.example.jobs.UnknownJob
 fact 0 0 8 * * * job-class = com.example.jobs.CleanupJob
 fact 0 0 9 * * * job-class = com.example.jobs.CleanupJob
@@ -30,10 +40,23 @@ fact 0 20 * * * * job-class = com.example.jobs.ReportJob
 fact 120000 job-class = CleanupJob
 fact 30000 job-class = com.example.jobs.PollJob
 fact 45000 job-class = com.example.jobs.ReportJob
+fact MissingMethod class = com.example.jobs.NoHandlerJob
+fact MissingMethod name = MissingMethod
+fact NightlyShop class = com.example.jobs.ReportJob
+fact NightlyShop name = NightlyShop
+fact ReportJob class = com.example.jobs.CleanupJob
+fact ReportJob class = com.example.jobs.PollJob
+fact ReportJob name = ReportJob
+fact ReportJob name = ReportJob
+fact UnknownClassJob class = com.example.jobs.MissingClassJob
+fact UnknownClassJob name = UnknownClassJob
 file CleanupJob.java  -:0  [com.example.jobs]
+file NoHandlerJob.java  -:0  [com.example.jobs]
 file PollJob.java  -:0  [com.example.jobs]
 file ReportJob.java  -:0  [com.example.jobs]
+file jobreg.conflict.xml  -:0
 file jobreg.properties  -:0
+file jobreg.xml  -:0
 file dynamic-method.xml  -:0
 file execute-method.xml  -:0
 file interval.xml  -:0
@@ -46,14 +69,25 @@ file unknown.xml  -:0
 function CleanupJob.execute  com/example/jobs/CleanupJob.java:8  [JobExecutionContext]
 function CleanupJob.run  com/example/jobs/CleanupJob.java:12
 function CleanupJob.run  com/example/jobs/CleanupJob.java:15  [String]
+function NoHandlerJob.other  com/example/jobs/NoHandlerJob.java:4
 function PollJob.execute  com/example/jobs/PollJob.java:8  [JobExecutionContext]
 function ReportJob.run  com/example/jobs/ReportJob.java:4
+job MissingMethod  jobreg.xml:6
+job NightlyShop  jobreg.xml:5
+job ReportJob  jobreg.conflict.xml:5
+job ReportJob  jobreg.xml:9
+job UnknownClassJob  jobreg.xml:7
 schedule 0 0 1 * * *  jobs.jobreg:0
 schedule 0 0 10 * * *  seed.sql:0
+schedule 0 0 12 * * *  seed.sql:0
+schedule 0 0 13 * * *  seed.sql:0
+schedule 0 0 14 * * *  seed.sql:0
+schedule 0 0 2 * * *  seed.sql:0
 schedule 0 0 3 * * *  jobs.xml:0
 schedule 0 0 3 * * *  jobs2.xml:0
 schedule 0 0 3 * * *  seed.sql:0
 schedule 0 0 4 * * *  execute-method.xml:0
+schedule 0 0 40 * * *  seed.sql:0
 schedule 0 0 7 * * *  unknown.xml:0
 schedule 0 0 8 * * *  missing.xml:0
 schedule 0 0 9 * * *  dynamic-method.xml:0
@@ -73,5 +107,6 @@ table Ignored_Scheduled_Jobs  -:0
 table Other_Jobs  -:0
 table Project_Job_Schedule  -:0
 type CleanupJob  com/example/jobs/CleanupJob.java:7
+type NoHandlerJob  com/example/jobs/NoHandlerJob.java:3
 type PollJob  com/example/jobs/PollJob.java:7
 type ReportJob  com/example/jobs/ReportJob.java:3
