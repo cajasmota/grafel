@@ -1,0 +1,18 @@
+$ callers shop_help
+4 callers of shop_help
+shop_direct  function  sites/all/modules/custom/shop/shop.module:55
+shop_trigger  function  sites/all/modules/custom/shop/shop.module:20   may call
+shop_invoke_shop  function  sites/all/modules/custom/shop/shop.module:24   may call
+shop_upper_trigger  function  sites/all/modules/custom/shop/shop.module:40   may call
+$ callers shop_user_login
+1 caller of shop_user_login
+shop_user_invoke  function  sites/all/modules/custom/shop/shop.module:32   may call
+$ callers other_user_login
+1 caller of other_user_login
+shop_user_invoke  function  sites/all/modules/custom/shop/shop.module:32   may call
+$ callers other_init
+1 caller of other_init
+shop_init_trigger  function  sites/all/modules/custom/shop/shop.module:36   may call
+$ find http:GET:/shop/help
+1 entity named http:GET:/shop/help
+http:GET:/shop/help  endpoint  sites/all/modules/custom/shop/shop.module:10

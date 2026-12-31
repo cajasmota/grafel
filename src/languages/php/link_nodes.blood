@@ -30,6 +30,7 @@ priv struct Decl {
     iface_targets: Map<str, Vec<u32>>
     order: Vec<u32>
     node_path: NodePaths
+    hook_fns: Map<str, Vec<(str, u32)>>
 }
 
 priv struct Rel { owner: u32, full: str, line: u32, kind: u8 }
@@ -88,12 +89,6 @@ priv fn declare_files(dir: str, infos: [ModuleInfo], mut f: grafel.lean.Facts) -
 
 priv fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
 
-priv fn add_fact(mut facts: Map<(u32, str), Vec<str>>, node: u32, key: str, val: str) {
-    let k = (node, key.clone())
-    if !facts.modify(k, { v => if !v.contains(val.clone()) { v.push(val.clone()) } }) {
-        facts.insert((node, key.clone()), [val.clone()])
-    }
-}
 priv fn put_facts(mut f: grafel.lean.Facts, facts: Map<(u32, str), Vec<str>>) {
     for k in facts.keys_view() {
         let vals = facts.get_cloned(k.clone()) ?? []
@@ -165,6 +160,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let iface_declared: Map<str, Vec<(u32, u32)>> = []
     let type_order: Vec<u32> = []
     let node_path = NodePaths.new()
+    let hook_fns: Map<str, Vec<(str, u32)>> = []
     let entities: Map<str, EntityTable> = []
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -281,12 +277,13 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                     let m = process_marks.get_cloned((x.s, x.e)); if m is .Some(mk) && mk.0 == "public" && (simple.starts_with("test") || mk.1) && grafel.files.is_test(path.clone()) && test_class(types.view_of(), type_bases, by_full, owner) { add_fact(mut facts, node, "test-entry", "phpunit") }
                 } else {
                     let ns = namespace_at(spans.view_of(), x.s)
-                    let full = if ns == "" { simple.clone() } else { "$ns\\$simple" }
+                    let full = grafel.syntax.ascii_lower(if ns == "" { simple.clone() } else { "$ns\\$simple" })
                     if !fns.contains(full.clone()) { fns.insert(full, node) }
                     match hook_of(path.clone(), simple.clone(), mods, hooks) {
                         .Some(h) => {
                             grafel.lean.Facts.node_fact(mut f, node, h.0.clone(), h.1.clone())
                             grafel.linkrules.hit_rule(mut counts, h.2.clone())
+                            add_hook_fn(mut hook_fns, simple.clone(), h.1, node)
                         },
                         .None => {},
                     }
@@ -467,12 +464,12 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     }
     for imp in move pending {
         let module = imp.1.clone()
-        let target: Option<u32> = if imp.3 == "function" { fns.get_cloned(module.clone()) }
+        let target: Option<u32> = if imp.3 == "function" { fns.get_cloned(grafel.syntax.ascii_lower(module.clone())) }
             else if imp.3 == "const" { .None }
             else {
                 match by_full.get_cloned(module.clone()) {
                     .Some(t) => .Some(t),
-                    .None => fns.get_cloned(module.clone()),
+                    .None => fns.get_cloned(grafel.syntax.ascii_lower(module.clone())),
                 }
             }
         match target {
@@ -506,7 +503,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let iface_targets = grafel.resolve.php.build_iface_targets(iface_declared, type_bases, type_impls, by_full, type_kinds)
     (Decl { by_full, methods, fns, type_at, fn_nodes, names: type_names, lines: type_lines, kinds: type_kinds,
         bases: type_bases, trait_users, traits: type_traits, trait_rules, trait_aliases,
-        props: prop_values, prop_types, static_props, returns, method_static, method_self, iface_targets, order: type_order, node_path }, entities)
+        props: prop_values, prop_types, static_props, returns, method_static, method_self, iface_targets, order: type_order, node_path, hook_fns }, entities)
 }
 priv fn test_class(types: [Ty], bases: Map<u32, Vec<str>>, by_full: Map<str, u32>, owner: u32) -> bool {
     if type_kind(types, owner) != "class" { return false }; let cur = owner; for _ in 0..8 {
@@ -533,10 +530,10 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
     let recv = x.b[r0.from..r0.to].clone()
     let called = text(x.b[r1.from..r1.to].to_vec())
     if recv.len() == 0 {
-        let full = resolve_fn(raw_name.clone(), imports, fn_imports, ns)
+        let full = grafel.syntax.ascii_lower(resolve_fn(raw_name.clone(), imports, fn_imports, ns))
         let target: Option<u32> = decl.fns.get_cloned(full)
-        if target is .None && raw_name.byte(0) != '\\' && !raw_name.contains("\\") && !fn_imports.contains(import_key(ns.clone(), raw_name.clone())) {
-            target = decl.fns.get_cloned(raw_name.clone())
+        if target is .None && raw_name.byte(0) != '\\' && !raw_name.contains("\\") && !fn_imports.contains(fn_import_key(ns.clone(), raw_name.clone())) {
+            target = decl.fns.get_cloned(grafel.syntax.ascii_lower(raw_name.clone()))
         }
         match target {
             .Some(t) => {
@@ -679,7 +676,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
             if rows[i].k != 'I' { continue }
             let key = import_key(namespace_at(spans.view_of(), rows[i].s), text(rows[i].a.clone()))
             let kind = text(rows[i].c.clone())
-            if kind == "function" { fn_imports.insert(key, text(rows[i].b.clone())) }
+            if kind == "function" { fn_imports.insert(grafel.syntax.ascii_lower(key.clone()), text(rows[i].b.clone())) }
             else if kind != "const" { imports.insert(key, text(rows[i].b.clone())) }
         }
         let types: Vec<Ty> = []

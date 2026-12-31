@@ -1,0 +1,61 @@
+endpoint http:GET:/shop/help  sites/all/modules/custom/shop/shop.module:10  [drupal-menu]
+fact other.module module = Other
+fact other.module module-core = 7.x
+fact other_help hook = help
+fact other_init hook = init
+fact other_user_login hook = user_login
+fact shop.module module = Shop
+fact shop.module module-core = 7.x
+fact shop_access hook = access
+fact shop_alias_upper_trigger calls left out = 1
+fact shop_help hook = help
+fact shop_lookalikes calls left out = 3
+fact shop_menu hook = menu
+fact shop_user_login hook = user_login
+file bootstrap.php  -:0
+file imported.php  -:0  [ShopImport]
+file module.inc  -:0
+file other.module  -:0
+file shop.module  -:0
+function module_invoke_all  includes/module.inc:2
+function other_help  sites/all/modules/custom/other/other.module:2
+function other_help_lookalike  sites/all/modules/custom/other/other.module:5
+function other_init  sites/all/modules/custom/other/other.module:4
+function other_user_login  sites/all/modules/custom/other/other.module:3
+function shop_access  sites/all/modules/custom/shop/shop.module:18
+function shop_alias_trigger  sites/all/modules/custom/shop/imported.php:6
+function shop_alias_upper_trigger  sites/all/modules/custom/shop/imported.php:10
+function shop_direct  sites/all/modules/custom/shop/shop.module:55
+function shop_help  sites/all/modules/custom/shop/shop.module:2
+function shop_help_extra  sites/all/modules/custom/shop/shop.module:5
+function shop_help_page  sites/all/modules/custom/shop/shop.module:17
+function shop_init  scripts/bootstrap.php:2
+function shop_init_trigger  sites/all/modules/custom/shop/shop.module:36
+function shop_invoke_other  sites/all/modules/custom/shop/shop.module:28
+function shop_invoke_shop  sites/all/modules/custom/shop/shop.module:24
+function shop_login  sites/all/modules/custom/shop/shop.module:4
+function shop_lookalikes  sites/all/modules/custom/shop/shop.module:44  [;]
+function shop_menu  sites/all/modules/custom/shop/shop.module:8
+function shop_trigger  sites/all/modules/custom/shop/shop.module:20
+function shop_upper_missing  sites/all/modules/custom/shop/shop.module:59
+function shop_upper_trigger  sites/all/modules/custom/shop/shop.module:40
+function shop_user_invoke  sites/all/modules/custom/shop/shop.module:32
+function shop_user_login  sites/all/modules/custom/shop/shop.module:3
+function wrong_help  sites/all/modules/custom/shop/shop.module:6
+imported.php -IMPORTS-> outside ext:Lib\module_invoke_all  :4
+shop_access -IMPLEMENTS-> http:GET:/shop/help  :10
+shop_alias_trigger -CALLS-> outside ?module_invoke_all  :7
+shop_direct -CALLS-> shop_help  :56
+shop_help_page -IMPLEMENTS-> http:GET:/shop/help  :10
+shop_init_trigger -MAY_CALL-> other_init  :37
+shop_invoke_other -MAY_CALL-> other_help  :29
+shop_invoke_shop -MAY_CALL-> shop_help  :25
+shop_lookalikes -CALLS-> module_invoke_all  :46
+shop_lookalikes -CALLS-> outside ?module_invoke_all  :50
+shop_trigger -MAY_CALL-> other_help  :21
+shop_trigger -MAY_CALL-> shop_help  :21
+shop_upper_missing -CALLS-> module_invoke_all  :60
+shop_upper_trigger -MAY_CALL-> other_help  :41
+shop_upper_trigger -MAY_CALL-> shop_help  :41
+shop_user_invoke -MAY_CALL-> other_user_login  :33
+shop_user_invoke -MAY_CALL-> shop_user_login  :33

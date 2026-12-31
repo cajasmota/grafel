@@ -20,7 +20,7 @@ pub fn callable_function(raw: str, decl: Decl, imports: Map<str, str>, fn_import
     let _ = imports
     let _ = fn_imports
     let _ = ns
-    decl.fns.get_cloned(call_bare(name))
+    decl.fns.get_cloned(grafel.syntax.ascii_lower(call_bare(name)))
 }
 
 priv fn callable_fixture(path: str) -> bool {
@@ -70,9 +70,9 @@ priv fn callable_dispatch(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Ro
     let low = grafel.syntax.ascii_lower(called.clone())
     if low != "call_user_func" && low != "call_user_func_array" { return false }
     let raw = text(x.a.clone())
-    let full = resolve_fn(raw.clone(), imports, fn_imports, ns.clone())
-    if decl.fns.contains(full.clone()) || decl.fns.contains(called.clone()) { return false }
-    if raw.len() > 0 && raw.byte(0) != '\\' && !raw.contains("\\") && fn_imports.contains(import_key(ns.clone(), raw.clone())) {
+    let full = grafel.syntax.ascii_lower(resolve_fn(raw.clone(), imports, fn_imports, ns.clone()))
+    if decl.fns.contains(full.clone()) || decl.fns.contains(low.clone()) { return false }
+    if raw.len() > 0 && raw.byte(0) != '\\' && !raw.contains("\\") && fn_imports.contains(fn_import_key(ns.clone(), raw.clone())) {
         return false
     }
     st.calls += 1
@@ -110,6 +110,7 @@ pub fn callable_link(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, de
     tables: Map<u32, ModelRef>, mut model_seen: Map<(u32, u32, u8), bool>, mut model_counts: Map<str, u64>,
     services: Map<str, u32>, service_call: ServiceCall, facade: FacadeState, mut seen_shared: Map<(u8, str), u32>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if hook_dispatch(mut f, from, x.clone(), decl, imports, fn_imports, ns, mut unk, mut st)? { return }
     if callable_dispatch(mut f, from, x.clone(), decl, imports, fn_imports, ns, types, mut unk, mut st)? { return }
     link_call(mut f, from, x, decl, imports, fn_imports, ns, types, vars, mut unk, mut st,
         tables, mut model_seen, mut model_counts, services, service_call, facade, mut seen_shared)?

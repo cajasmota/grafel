@@ -20,10 +20,10 @@ priv fn prop_type(raw: str, imports: Map<str, str>, ns: str, types: [Ty], owner:
 
 pub fn function_node(raw_name: str, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> {
     if raw_name == "" { return .None }
-    let full = resolve_fn(raw_name.clone(), imports, fn_imports, ns)
+    let full = grafel.syntax.ascii_lower(resolve_fn(raw_name.clone(), imports, fn_imports, ns))
     let target: Option<u32> = decl.fns.get_cloned(full)
-    if target is .None && raw_name.byte(0) != '\\' && !raw_name.contains("\\") && !fn_imports.contains(import_key(ns.clone(), raw_name.clone())) {
-        return decl.fns.get_cloned(raw_name.clone())
+    if target is .None && raw_name.byte(0) != '\\' && !raw_name.contains("\\") && !fn_imports.contains(fn_import_key(ns.clone(), raw_name.clone())) {
+        return decl.fns.get_cloned(grafel.syntax.ascii_lower(raw_name.clone()))
     }
     target
 }

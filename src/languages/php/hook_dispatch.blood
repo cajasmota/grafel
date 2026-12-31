@@ -1,0 +1,78 @@
+/// Drupal 7 literal hook dispatch calls: module_invoke_all, module_invoke and user_module_invoke.
+namespace grafel.resolve.php
+
+priv fn ci_word(b: [u8], word: str) -> bool {
+    if b.len() != word.len() { return false }
+    for i in 0..b.len() {
+        let c = b[i]
+        let lc = if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+        if lc != word.byte(i) { return false }
+    }
+    true
+}
+
+priv fn imported_function(raw: str, fn_imports: Map<str, str>, ns: str) -> bool {
+    raw.len() > 0 && raw.byte(0) != '\\' && !raw.contains("\\") && fn_imports.contains(fn_import_key(ns, raw))
+}
+
+priv fn is_project_function(raw: str, decl: Decl, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str) -> bool {
+    let full = grafel.syntax.ascii_lower(resolve_fn(raw.clone(), imports, fn_imports, ns.clone()))
+    if decl.fns.contains(full) { return true }
+    raw.len() > 0 && raw.byte(0) != '\\' && !raw.contains("\\") && !imported_function(raw.clone(), fn_imports, ns) &&
+        decl.fns.contains(grafel.syntax.ascii_lower(raw))
+}
+
+/// Handles a literal hook dispatch row; true when the call was one and is consumed.
+pub fn hook_dispatch(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
+    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str,
+    mut unk: grafel.lean.Unknowns, mut st: Stats) -> bool fails { grafel.wire.Corrupt } {
+    if x.k != 'C' { return false }
+    let b = x.a.view_of()
+    let start: u64 = if b.len() > 0 && b[0] == '\\' { 1 } else { 0 }
+    let name = b[start..b.len()]
+    let kind = if ci_word(name, "module_invoke_all") { "all" }
+        else if ci_word(name, "module_invoke") { "invoke" }
+        else if ci_word(name, "user_module_invoke") { "user" }
+        else { "" }
+    if kind == "" { return false }
+    let raw = text(x.a.clone())
+    if imported_function(raw.clone(), fn_imports, ns.clone()) { return false }
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 2 { return false }
+    let r0 = p.at(0)
+    if x.b[r0.from..r0.to].len() != 0 { return false }
+    let call = read_call(x.c.clone())?
+    let hook = ""
+    let module = ""
+    if kind == "all" {
+        if call.args.len() >= 1 && call.args[0].tag == 'S' { hook = call.args[0].text.clone() }
+    } else if kind == "invoke" {
+        if call.args.len() >= 2 && call.args[0].tag == 'S' && call.args[1].tag == 'S' {
+            module = call.args[0].text.clone()
+            hook = call.args[1].text.clone()
+        }
+    } else {
+        if call.args.len() >= 1 && call.args[0].tag == 'S' { hook = "user_${call.args[0].text}" }
+    }
+    let matched: Vec<(str, u32)> = []
+    if hook != "" && (kind != "invoke" || module != "") {
+        let targets = decl.hook_fns.get_cloned(hook.clone()) ?? []
+        for t in targets {
+            if kind == "invoke" && t.0 != module { continue }
+            matched.push(t.clone())
+        }
+    }
+    if matched.len() == 0 && is_project_function(raw, decl, imports, fn_imports, ns) { return false }
+    st.calls += 1
+    let linked = false
+    for t in matched {
+        grafel.extract.common.link_node(mut f, from, t.1, 10, 2, x.l)
+        linked = true
+    }
+    if linked {
+        st.project += 1
+    } else {
+        unresolved_call(mut f, from, x.l, "", mut unk, mut st)
+    }
+    true
+}

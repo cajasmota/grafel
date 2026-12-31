@@ -1,0 +1,5 @@
+<?php
+function other_help() {}
+function other_user_login($account) {}
+function other_init() {}
+function other_help_lookalike() {}

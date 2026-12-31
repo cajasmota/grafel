@@ -1,0 +1,61 @@
+<?php
+function shop_help() {}
+function shop_user_login($account) {}
+function shop_login($account) {}
+function shop_help_extra() {}
+function wrong_help() {}
+
+function shop_menu() {
+  $items = array();
+  $items['shop/help'] = array(
+    'title' => 'Help',
+    'page callback' => 'shop_help_page',
+    'access callback' => 'shop_access',
+  );
+  return $items;
+}
+function shop_help_page() {}
+function shop_access() { return true; }
+
+function shop_trigger() {
+  module_invoke_all('help');
+}
+
+function shop_invoke_shop() {
+  module_invoke('shop', 'help');
+}
+
+function shop_invoke_other() {
+  module_invoke('other', 'help');
+}
+
+function shop_user_invoke($account) {
+  user_module_invoke('login', $account);
+}
+
+function shop_init_trigger() {
+  module_invoke_all('init');
+}
+
+function shop_upper_trigger() {
+  MODULE_INVOKE_ALL('help');
+}
+
+function shop_lookalikes($hook, $client) {
+  module_invoke('missing', 'help');
+  module_invoke_all($hook);
+  module_invoke('shop', $hook);
+  module_invoke_all('help' . '');
+  my_module_invoke_all('help');
+  $client->module_invoke_all('help');
+  // module_invoke_all('help');
+  $text = "module_invoke_all('help')";
+}
+
+function shop_direct() {
+  shop_help();
+}
+
+function shop_upper_missing() {
+  MODULE_INVOKE_ALL('nothing');
+}
