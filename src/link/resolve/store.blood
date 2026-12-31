@@ -19,6 +19,8 @@ struct R {
     by_fq: Map<u32, u32>
     /// Nested types, by parent * 2^32 + simple name.
     kids: Map<u64, u32>
+    /// Each type's method positions, by method name and then declaration order.
+    by_name: Vec<u32>
 }
 
 /// A type. Its parents are `next` texts written with `extends`, then the others: `next_all` from `ext`. Its type
@@ -40,14 +42,50 @@ struct W {
     scan_q: Vec<grafel.types.Typ>
     scan_seen: Vec<u32>
     scan_libs: Vec<grafel.types.Typ>
+    scan_memo: Map<(u64, u64), ScanMemo>
+    field_miss: Map<(u64, u64), bool>
+    chain_memo: Map<u32, Vec<grafel.types.Typ>>
+    typ_memo: Map<(u64, u64), grafel.types.Typ>
+    scan_fi: u32
 }
 
-fn empty_w() -> W { W { state: [], sup: [], fi: 0, locals: [], memo: [], depth: 0, scan_q: [], scan_seen: [], scan_libs: [] } }
+fn empty_w() -> W { W { state: [], sup: [], fi: 0, locals: [], memo: [], depth: 0, scan_q: [], scan_seen: [], scan_libs: [], scan_memo: [], field_miss: [], chain_memo: [], typ_memo: [], scan_fi: 4294967295 } }
 
 fn note_names(rules: [grafel.rules.Rule]) -> Map<str, bool> {
     let names = grafel.linkrules.annotation_names(rules)
     for n in ["Qualifier", "Value", "Bean", "$$sql", "$$android_layout"] { names.insert(n.clone(), true) }
     names
+}
+
+/// The latest local row of `name` around `pos`; rows of one name are sorted by start.
+fn wire_local_visible(locals: Map<str, Vec<grafel.wire.Row>>, name: str, pos: u32) -> Option<grafel.wire.Row> {
+    match locals.get_view(name) {
+        .None => .None,
+        .Some(ls) => {
+            let a = 0u64
+            let b = ls.len()
+            while a < b {
+                let mid = (a + b) / 2
+                if ls[mid].s <= pos { a = mid + 1 } else { b = mid }
+            }
+            let i = a
+            while i > 0 {
+                i -= 1
+                if ls[i].s <= pos && pos < ls[i].e { return .Some(ls[i].clone()) }
+            }
+            .None
+        }
+    }
+}
+
+fn clear_w_memo(mut w: W) {
+    if w.scan_fi != w.fi {
+        w.scan_memo.clear()
+        w.field_miss.clear()
+        w.chain_memo.clear()
+        w.typ_memo.clear()
+        w.scan_fi = w.fi
+    }
 }
 
 fn add_local(mut w: W, x: grafel.wire.Row) {
@@ -57,8 +95,9 @@ fn add_local(mut w: W, x: grafel.wire.Row) {
 fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
 
 fn load(dir: str, move lib: Map<str, grafel.rules.LibType>, note_names: Map<str, bool>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let r = R { lib, texts: texts_new(), m: members_new(), notes: [], types: [], files: [], lists: [], sup: [], by_fq: [], kids: [] }
+    let r = R { lib, texts: texts_new(), m: members_new(), notes: [], types: [], files: [], lists: [], sup: [], by_fq: [], kids: [], by_name: [] }
     read_all(dir, mut r, note_names)?
+    index_methods(mut r)
     fill_supers(mut r)
     r
 }
@@ -188,35 +227,44 @@ priv fn inner_of(r: R, first: u32, p: u32) -> u32 {
 /// The members, parents and type parameters of the types of one file. Their rows come in the order of the file,
 /// nested types between them, so each type takes its own in turn: its rows are then side by side.
 priv fn add_members(mut r: R, first: u32, rows: [grafel.wire.Row]) {
-    let owner: Vec<u32> = Vec.with_capacity(rows.len())
+    let ntypes = r.types.len() - first.to_u64()
+    let owned: Vec<Vec<u64>> = []
+    for _ in 0..ntypes { owned.push([]) }
     let generic: Vec<u64> = []
+    let owner: Vec<u32> = Vec.with_capacity(rows.len())
     for i in 0..rows.len() {
         let k = rows[i].k
         if k == 'G' { generic.push(i) }
-        owner.push(if k == 'X' || k == 'Y' || k == 'M' || k == 'F' || k == 'D' { inner_of(r, first, rows[i].s) } else { grafel.types.NONE })
+        let o = if k == 'X' || k == 'Y' || k == 'M' || k == 'F' || k == 'D' { inner_of(r, first, rows[i].s) } else { grafel.types.NONE }
+        owner.push(o)
+        if o != grafel.types.NONE { owned[(o - first).to_u64()].push(i) }
     }
     for at in first..r.types.len().to_u32() {
         let t = at.to_u64()
+        let mine_rows = owned[(at - first).to_u64()].view_of()
         let extends: Vec<u32> = []
         let others: Vec<u32> = []
         let finals: Map<str, bool> = []
-        for i in 0..rows.len() {
-            if owner[i] == at && rows[i].k == 'D' { finals.insert(text(rows[i].a), true) }
+        let has_final = schedules_any(rows, mine_rows)
+        for k in 0..mine_rows.len() {
+            let i = mine_rows[k]
+            if rows[i].k == 'D' { finals.insert(text(rows[i].a), true) }
         }
-        for i in 0..rows.len() {
-            if owner[i] != at { continue }
-            let k = rows[i].k
-            if k == 'X' {
+        for k in 0..mine_rows.len() {
+            let i = mine_rows[k]
+            let key = rows[i].k
+            if key == 'X' {
                 extends.push(put_str(mut r.texts, text(rows[i].a)))
-            } else if k == 'Y' {
+            } else if key == 'Y' {
                 others.push(put_str(mut r.texts, text(rows[i].a)))
-            } else if k == 'M' {
+            } else if key == 'M' {
                 add_method(mut r, rows, generic, i)
-            } else if k == 'F' {
+            } else if key == 'F' {
                 let name = put_str(mut r.texts, text(rows[i].a))
                 let typ = put_str(mut r.texts, text(rows[i].b))
                 let init = put_raw(mut r.texts, rows[i].c.view_of())
-                r.m.fields.push(FRow { name, typ, init, is_final: finals.contains(text(rows[i].a)) })
+                let is_final = if has_final { finals.contains(text(rows[i].a)) } else { false }
+                r.m.fields.push(FRow { name, typ, init, is_final })
             }
         }
         r.types[t].ext = r.lists.len().to_u32()
@@ -226,16 +274,23 @@ priv fn add_members(mut r: R, first: u32, rows: [grafel.wire.Row]) {
         r.types[t].next = extends.len().to_u32()
         r.types[t].next_all = (extends.len() + others.len()).to_u32()
         r.types[t].tp = r.lists.len().to_u32()
-        let mine: Vec<u64> = []
-        for g in generic {
-            if r.types[t].s == rows[g].s && r.types[t].e == rows[g].e { mine.push(g) }
+        if generic.len() > 0 {
+            let mine: Vec<u64> = []
+            for g in generic {
+                if r.types[t].s == rows[g].s && r.types[t].e == rows[g].e { mine.push(g) }
+            }
+            for g in mine { add_list(mut r, text(rows[g].a)) }
+            for g in mine { add_list(mut r, text(rows[g].b)) }
+            r.types[t].ntp = mine.len().to_u32()
         }
-        for g in mine { add_list(mut r, text(rows[g].a)) }
-        for g in mine { add_list(mut r, text(rows[g].b)) }
-        r.types[t].ntp = mine.len().to_u32()
         r.m.m_from.push(methods_len(r.m.methods).to_u32())
         r.m.f_from.push(r.m.fields.len().to_u32())
     }
+}
+
+priv fn schedules_any(rows: [grafel.wire.Row], mine: [u64]) -> bool {
+    for k in 0..mine.len() { if rows[mine[k]].k == 'D' { return true } }
+    false
 }
 
 priv fn add_method(mut r: R, rows: [grafel.wire.Row], generic: [u64], i: u64) {

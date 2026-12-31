@@ -37,6 +37,13 @@ fn typ(r: R, mut w: W, s: str, fi: u32, at: u32, tparams: [str]) -> grafel.types
             .None => grafel.types.unknown(),
         }
     }
+    let cache = tparams.len() == 0 && fi == w.fi
+    let cid = if cache { find_str(r.texts, s0.clone()) } else { grafel.types.NONE }
+    let ckey = (fi.to_u64() * 4294967296 + at.to_u64(), cid.to_u64())
+    if cid != grafel.types.NONE {
+        clear_w_memo(mut w)
+        if w.typ_memo.get_cloned(ckey) is .Some(hit) { return hit }
+    }
     let dim: u32 = 0
     while s0.ends_with("[]") || s0.ends_with("...") {
         dim += 1
@@ -59,6 +66,7 @@ fn typ(r: R, mut w: W, s: str, fi: u32, at: u32, tparams: [str]) -> grafel.types
     let t = named(r, mut w, s0, fi, at, tparams)
     t.dim = dim
     t.a = args
+    if cid != grafel.types.NONE { w.typ_memo.insert(ckey, t.clone()) }
     t
 }
 

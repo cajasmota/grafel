@@ -6,6 +6,14 @@ fn remember(r: R, mut w: W, key: Vec<u8>, t: grafel.types.Typ) {
 
 fn infer(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || w.depth > 60 { return grafel.types.unknown() }
+    if e[0] == 'k' {
+        w.depth += 1
+        let raw = infer1(r, mut w, e, pos)?
+        let at = type_at(r, w, pos)
+        let t = bound(r, mut w, move raw, at)
+        w.depth -= 1
+        return t
+    }
     let key = grafel.extract.common.memo_key(e, pos)
     if w.memo.get_cloned(key) is .Some(t) { return t }
     remember(r, mut w, key, grafel.types.unknown())

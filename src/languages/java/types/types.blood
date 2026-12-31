@@ -6,6 +6,18 @@ struct Called { hit: Option<Found>, libs: Vec<grafel.types.Typ> }
 
 struct FieldAt { typ: grafel.types.Typ, t: u32, f: u64 }
 
+fn push_supers(r: R, mut w: W, p: u32, at: u64) {
+    let n = t_at(r, p).next_all.to_u64()
+    if w.scan_q[at].a.len() == 0 {
+        for k in 0..n { w.scan_q.push(t_super(r, p, k)) }
+        return
+    }
+    let a = w.scan_q[at].a.clone()
+    let tparams = t_tparams(r, p)
+    let b = grafel.resolve.java.bind(tparams, a)
+    for k in 0..n { w.scan_q.push(grafel.types.subst(t_super(r, p, k), b)) }
+}
+
 fn chain(r: R, mut w: W, t: grafel.types.Typ) -> grafel.types.Chain {
     if t.p == grafel.types.NONE {
         let libs: Vec<grafel.types.Typ> = []
@@ -16,6 +28,13 @@ fn chain(r: R, mut w: W, t: grafel.types.Typ) -> grafel.types.Chain {
         let levels: Vec<grafel.types.Level> = []
         let libs: Vec<grafel.types.Typ> = []
         return grafel.types.Chain { levels, libs }
+    }
+    if t.a.len() == 0 {
+        clear_w_memo(mut w)
+        if w.chain_memo.get_cloned(t.p) is .Some(libs) { return grafel.types.Chain { levels: [], libs } }
+        let libs = scan_libs(r, mut w, t)
+        w.chain_memo.insert(t.p, libs.clone())
+        return grafel.types.Chain { levels: [], libs }
     }
     let libs = scan_libs(r, mut w, t)
     grafel.types.Chain { levels: [], libs }
@@ -42,13 +61,7 @@ fn scan_libs(r: R, mut w: W, t: grafel.types.Typ) -> Vec<grafel.types.Typ> {
             continue
         }
         w.scan_seen.push(p)
-        let tparams: Vec<str> = []
-        if w.scan_q[at].a.len() > 0 { tparams = t_tparams(r, p) }
-        let b = grafel.resolve.java.bind(tparams, w.scan_q[at].a)
-        for k in 0..t_at(r, p).next_all.to_u64() {
-            let up = t_super(r, p, k)
-            w.scan_q.push(grafel.types.subst(up, b))
-        }
+        push_supers(r, mut w, p, at)
         at += 1
     }
     let libs: Vec<grafel.types.Typ> = []
@@ -74,13 +87,7 @@ fn fits_super(r: R, mut w: W, a: grafel.types.Typ, want: grafel.types.Typ) -> bo
         }
         w.scan_seen.push(p)
         if want.p != grafel.types.NONE && p == want.p { return true }
-        let tparams: Vec<str> = []
-        if w.scan_q[at].a.len() > 0 { tparams = t_tparams(r, p) }
-        let b = grafel.resolve.java.bind(tparams, w.scan_q[at].a)
-        for k in 0..t_at(r, p).next_all.to_u64() {
-            let up = t_super(r, p, k)
-            w.scan_q.push(grafel.types.subst(up, b))
-        }
+        push_supers(r, mut w, p, at)
         at += 1
     }
     false
@@ -146,12 +153,14 @@ fn lib_method(r: R, t: grafel.types.Typ, name: str, d: u32) -> Option<grafel.typ
 
 fn self_typ(r: R, t: u32) -> grafel.types.Typ {
     let a: Vec<grafel.types.Typ> = []
+    if t_at(r, t).ntp == 0 { return grafel.types.project(t, a) }
     for x in t_tparams(r, t) { a.push(grafel.types.Typ { v: x.clone() }) }
     grafel.types.project(t, a)
 }
 
 fn field_index(r: R, t: u32, name: str) -> Option<u64> {
     let i = t.to_u64()
+    if f_count(r, t.to_u64()) == 0 { return .None }
     let id = find_str(r.texts, name)
     if id == grafel.types.NONE { return .None }
     for f in 0..f_count(r, i) {
@@ -181,6 +190,12 @@ fn field_type(r: R, mut w: W, t: u32, f: u64) -> grafel.types.Typ {
 
 fn field(r: R, mut w: W, t: grafel.types.Typ, name: str) -> Option<FieldAt> {
     if t.p == grafel.types.NONE { return .None }
+    let cache = t.a.len() == 0
+    let key_id = if cache { find_str(r.texts, name) } else { grafel.types.NONE }
+    if cache {
+        clear_w_memo(mut w)
+        if key_id != grafel.types.NONE && w.field_miss.contains((t.p.to_u64(), key_id.to_u64())) { return .None }
+    }
     w.scan_q.clear()
     w.scan_seen.clear()
     w.scan_q.push(t.clone())
@@ -196,21 +211,19 @@ fn field(r: R, mut w: W, t: grafel.types.Typ, name: str) -> Option<FieldAt> {
             continue
         }
         w.scan_seen.push(p)
-        let tparams: Vec<str> = []
-        if w.scan_q[at].a.len() > 0 { tparams = t_tparams(r, p) }
-        let b = grafel.resolve.java.bind(tparams, w.scan_q[at].a)
-        for k in 0..t_at(r, p).next_all.to_u64() {
-            let up = t_super(r, p, k)
-            w.scan_q.push(grafel.types.subst(up, b))
-        }
         if field_index(r, p, name) is .Some(f) {
             let o = p.to_u64()
             if f_row(r, o, f).typ == 0 { return .Some(FieldAt { typ: grafel.types.project(p, []), t: p, f }) }
+            let tparams: Vec<str> = []
+            if w.scan_q[at].a.len() > 0 { tparams = t_tparams(r, p) }
+            let b = grafel.resolve.java.bind(tparams, w.scan_q[at].a)
             let found = field_type(r, mut w, p, f)
             return .Some(FieldAt { typ: grafel.types.subst(found, b), t: p, f })
         }
+        push_supers(r, mut w, p, at)
         at += 1
     }
+    if cache && key_id != grafel.types.NONE { w.field_miss.insert((t.p.to_u64(), key_id.to_u64()), true) }
     .None
 }
 
@@ -258,7 +271,7 @@ fn elem(r: R, mut w: W, move t: grafel.types.Typ) -> grafel.types.Typ {
 }
 
 fn local(r: R, mut w: W, name: str, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
-    let .Some(x) = grafel.extract.common.visible(w.locals, name, pos) else { return .None }
+    let .Some(x) = wire_local_visible(w.locals, name, pos) else { return .None }
     let at = type_at(r, w, x.s)
     // A field of a nested class hides a local declared outside it.
     let t = type_at(r, w, pos)

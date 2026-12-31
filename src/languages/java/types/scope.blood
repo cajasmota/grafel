@@ -2,21 +2,36 @@ namespace grafel.resolve.jlean
 
 fn type_at(r: R, w: W, p: u32) -> u32 {
     let f = f_at(r, w.fi)
-    let i = f.ty + f.nty
-    while i > f.ty {
+    let base = f.ty.to_u64()
+    let a = base
+    let b = base + f.nty.to_u64()
+    while a < b {
+        let mid = (a + b) / 2
+        if t_at(r, mid.to_u32()).s <= p { a = mid + 1 } else { b = mid }
+    }
+    let i = a
+    while i > base {
         i -= 1
-        let t = t_at(r, i)
-        if t.s <= p && p < t.e { return i }
+        let t = t_at(r, i.to_u32())
+        if t.s <= p && p < t.e { return i.to_u32() }
     }
     grafel.types.NONE
 }
 
 fn method_in(r: R, t: u32, p: u32) -> u32 {
     let i = t.to_u64()
-    for m in 0..m_count(r, i) {
-        let x = m_row(r, i, m)
-        if x.s <= p && p < x.e { return m.to_u32() }
+    let a = 0u64
+    let b = m_count(r, i)
+    let lo = a
+    let hi = b
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if m_row(r, i, mid).s <= p { lo = mid + 1 } else { hi = mid }
     }
+    if lo == 0 { return grafel.types.NONE }
+    let m = lo - 1
+    let x = m_row(r, i, m)
+    if x.s <= p && p < x.e { return m.to_u32() }
     grafel.types.NONE
 }
 

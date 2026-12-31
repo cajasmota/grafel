@@ -76,23 +76,25 @@ pub fn facts_for<A: AsksValue>(rules: [grafel.rules.Rule], kind: str, decl_notes
                 hit_rule(mut counts, rule.id.clone())
             }
         }
-        for ri in 0..rules.len() {
-            let rule = rules[ri]
-            if rule.on != "class" || rule.inherit != "methods" { continue }
-            if !class_ok(rule, class_notes, class_names, class_name) { continue }
-            for ni in 0..class_notes.len() {
-                let cnote = class_notes[ni]
-                let .Some(ti) = trigger_index(rule, cnote.name) else { continue }
-                let extra: Vec<(str, str)> = []
-                if emit_facts_of_rule(rule, ti, cnote, class_notes, class_notes, mut extra, const_of, param_type, asks)? {
-                    hit_rule(mut counts, rule.id.clone())
-                }
-                for i in 0..extra.len() {
-                    let has = false
-                    for k in 0..out.len() {
-                        if out[k].0 == extra[i].0 { has = true }
+        if class_notes.len() > 0 {
+            for ri in 0..rules.len() {
+                let rule = rules[ri]
+                if rule.on != "class" || rule.inherit != "methods" { continue }
+                if !class_ok(rule, class_notes, class_names, class_name) { continue }
+                for ni in 0..class_notes.len() {
+                    let cnote = class_notes[ni]
+                    let .Some(ti) = trigger_index(rule, cnote.name) else { continue }
+                    let extra: Vec<(str, str)> = []
+                    if emit_facts_of_rule(rule, ti, cnote, class_notes, class_notes, mut extra, const_of, param_type, asks)? {
+                        hit_rule(mut counts, rule.id.clone())
                     }
-                    if !has { one_fact(mut out, extra[i].0.clone(), extra[i].1.clone()) }
+                    for i in 0..extra.len() {
+                        let has = false
+                        for k in 0..out.len() {
+                            if out[k].0 == extra[i].0 { has = true }
+                        }
+                        if !has { one_fact(mut out, extra[i].0.clone(), extra[i].1.clone()) }
+                    }
                 }
             }
         }

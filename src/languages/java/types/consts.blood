@@ -2,8 +2,21 @@ namespace grafel.resolve.jlean
 
 fn consts(r: R, mut w: W, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
-    let p = grafel.wire.split(e)?
     let tag = e[0]
+    if tag == 'v' || tag == 'f' {
+        if is_enum {
+            let p = grafel.wire.split(e)?
+            if p.len() == 0 { return .None }
+            let last = p.at(p.len() - 1)
+            let out: Vec<str> = [text(e[last.from..last.to])]
+            return .Some(out)
+        }
+        let .Some(f) = expr_field(r, mut w, e, pos)? else { return .None }
+        if !f_row(r, f.t.to_u64(), f.f).is_final { return .None }
+        return field_value(r, mut w, f, d)?
+    }
+    if tag != 'S' && tag != '[' && tag != '+' && tag != 'k' { return .None }
+    let p = grafel.wire.split(e)?
     if tag == 'S' {
         let out: Vec<str> = []
         let first = if p.len() == 0 { grafel.wire.Span { from: 0, to: 0 } } else { p.at(0) }
@@ -43,27 +56,28 @@ fn consts(r: R, mut w: W, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Ve
         }
         return .None
     }
-    if tag != 'v' && tag != 'f' { return .None }
-    if is_enum {
-        let last = p.at(p.len() - 1)
-        let out: Vec<str> = [text(e[last.from..last.to])]
-        return .Some(out)
-    }
-    let .Some(f) = expr_field(r, mut w, e, pos)? else { return .None }
-    if !f_row(r, f.t.to_u64(), f.f).is_final { return .None }
-    return field_value(r, mut w, f, d)?
+    .None
 }
 
 fn expr_field(r: R, mut w: W, e: [u8], pos: u32) -> Option<FieldAt> fails { grafel.wire.Corrupt } {
     if e.len() == 0 { return .None }
     let tag = e[0]
     if tag != 'v' && tag != 'f' { return .None }
+    if tag == 'v' && e.len() > 1 {
+        let at: u64 = 1
+        let s = grafel.wire.get_str(e, mut at)?
+        if at == e.len() {
+            let name = text(e[s.from..s.to])
+            if wire_local_visible(w.locals, name.clone(), pos) is .Some(_) { return .None }
+            return constant_field(r, mut w, name, pos)
+        }
+    }
     let p = grafel.wire.split(e)?
     if p.len() == 0 { return .None }
     let last = p.at(p.len() - 1)
     let name = text(e[last.from..last.to])
     if tag == 'v' {
-        if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(_) { return .None }
+        if wire_local_visible(w.locals, name.clone(), pos) is .Some(_) { return .None }
         return constant_field(r, mut w, name, pos)
     }
     if p.len() < 2 { return .None }

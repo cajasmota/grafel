@@ -329,8 +329,10 @@ fn table_without_schema(name: str) -> str {
 
 /// Whether a rule for calls knows this name: only then are a call's arguments worth reading.
 pub fn call_rule_named(rules: [grafel.rules.Rule], name: str) -> bool {
-    for i in 0..rules.len() {
-        if rules[i].on == "call" && (rules[i].call_method == name || grafel.text.in_list(rules[i].methods, name)) { return true }
+    for rule in rules {
+        if rule.on != "call" { continue }
+        if rule.call_method == name { return true }
+        if rule.methods.len() > 0 && grafel.text.in_list(rule.methods, name) { return true }
     }
     false
 }

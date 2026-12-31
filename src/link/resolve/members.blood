@@ -59,5 +59,51 @@ fn m_same_params(r: R, a: MRow, b: MRow) -> bool {
     true
 }
 
+/// Fills the per-type method positions sorted by name, keeping declaration order within a name.
+fn index_methods(mut r: R) {
+    r.by_name = Vec.with_capacity(r.m.methods.n)
+    for t in 0..r.m.m_from.len() - 1 {
+        let n = (r.m.m_from[t + 1] - r.m.m_from[t]).to_u64()
+        if n == 0 { continue }
+        if n == 1 { r.by_name.push(0); continue }
+        let ord: Vec<u32> = Vec.with_capacity(n)
+        for i in 0..n { ord.push(i.to_u32()) }
+        ord.sort_by { a, b =>
+            let ra = m_row(r, t, a.to_u64())
+            let rb = m_row(r, t, b.to_u64())
+            ra.name.cmp(rb.name).then(a.cmp(b))
+        }
+        for x in ord { r.by_name.push(x) }
+    }
+}
+
+fn m_name_range(r: R, t: u64, id: u32) -> (u64, u64) {
+    let base = r.m.m_from[t].to_u64()
+    let n = (r.m.m_from[t + 1] - r.m.m_from[t]).to_u64()
+    let a = 0u64
+    let b = n
+    let lo = a
+    let hi = b
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let i = r.by_name[base + mid].to_u64()
+        if m_row(r, t, i).name < id { lo = mid + 1 } else { hi = mid }
+    }
+    let lo = lo
+    let hi = lo
+    let end = n
+    while hi < end {
+        let i = r.by_name[base + hi].to_u64()
+        if m_row(r, t, i).name != id { break }
+        hi += 1
+    }
+    (lo, hi)
+}
+
+fn m_sorted(r: R, t: u64, k: u64) -> (u64, MRow) {
+    let i = r.by_name[r.m.m_from[t].to_u64() + k].to_u64()
+    (i, m_row(r, t, i))
+}
+
 fn f_count(r: R, t: u64) -> u64 { (r.m.f_from[t + 1] - r.m.f_from[t]).to_u64() }
 fn f_row(r: R, t: u64, f: u64) -> FRow { r.m.fields[r.m.f_from[t].to_u64() + f] }

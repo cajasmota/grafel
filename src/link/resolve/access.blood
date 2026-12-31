@@ -85,6 +85,14 @@ priv fn paired(r: R, from: u32, n: u32, name: str) -> Option<str> {
 fn f_import(r: R, fi: u32, name: str) -> Option<str> { paired(r, f_at(r, fi).imp, f_at(r, fi).nimp, name) }
 
 fn f_static(r: R, fi: u32, name: str) -> Option<str> { paired(r, f_at(r, fi).st, f_at(r, fi).nst, name) }
+fn f_static_id(r: R, fi: u32, id: u32) -> Option<str> {
+    if id == grafel.types.NONE { return .None }
+    let f = f_at(r, fi)
+    for i in 0..f.nst.to_u64() {
+        if r.lists[f.st.to_u64() + 2 * i] == id { return .Some(get(r.texts, r.lists[f.st.to_u64() + 2 * i + 1])) }
+    }
+    .None
+}
 
 fn f_imports(r: R, fi: u32) -> Vec<str> {
     let f = f_at(r, fi)

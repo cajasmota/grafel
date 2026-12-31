@@ -7,7 +7,8 @@ and peak RSS, then edits one file with a comment and indexes again, then appends
 a class to that file and indexes again. For each phase it prints wall time, CPU
 time, peak RSS and the sha256 of syntax.facts and of the canonical graph rows.
 Exit nonzero when an output hash differs from EXPECTED, when measured resolve
-java CPU is slower than the baseline CPU (with a small noise margin), or when
+java CPU is slower than the baseline CPU (with a small noise margin), when
+--max-ratio RATIO is given and measured CPU is above baseline * RATIO, or when
 peak RSS is above the baseline peak (with a small noise margin)."""
 import argparse
 import hashlib
@@ -167,7 +168,7 @@ def measure(base):
     return measured, hashes
 
 
-def failures_for(measured, hashes, max_mb=None):
+def failures_for(measured, hashes, max_mb=None, max_ratio=None):
     failed = []
     for phase, (want_facts, want_graph, base_cpu, base_mb) in EXPECTED.items():
         fh, gh = hashes[phase]
@@ -180,6 +181,12 @@ def failures_for(measured, hashes, max_mb=None):
             failed.append(
                 f"{phase}: measured resolve java cpu {cpu:.2f} s is slower than "
                 f"baseline cpu {base_cpu:.2f} s (limit {base_cpu * CPU_MARGIN:.3f} s)"
+            )
+        if max_ratio is not None and cpu > base_cpu * max_ratio:
+            failed.append(
+                f"{phase}: measured resolve java cpu {cpu:.2f} s is above "
+                f"{max_ratio} of baseline cpu {base_cpu:.2f} s "
+                f"(limit {base_cpu * max_ratio:.3f} s)"
             )
         if peak > base_mb * MB_MARGIN:
             failed.append(
@@ -198,7 +205,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--max-mb", type=int, default=None, metavar="MB",
                         help="exit nonzero when any phase peak RSS exceeds MB")
+    parser.add_argument("--max-ratio", type=float, default=None, metavar="RATIO",
+                        help="exit nonzero when any phase resolve java CPU is above baseline CPU * RATIO")
     args = parser.parse_args()
+    if args.max_ratio is not None and args.max_ratio <= 0:
+        sys.exit("--max-ratio must be positive")
     with tempfile.TemporaryDirectory() as d:
         measured, hashes = measure(Path(d))
     for phase in EXPECTED:
@@ -209,7 +220,7 @@ def main():
             f"peak rss {peak} MB, facts {fh}, graph {gh}",
             flush=True,
         )
-    failed = failures_for(measured, hashes, args.max_mb)
+    failed = failures_for(measured, hashes, args.max_mb, args.max_ratio)
     if failed:
         sys.exit("\n".join(failed))
 

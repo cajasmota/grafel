@@ -35,6 +35,25 @@ priv fn slot_of(t: Texts, s: str) -> u64 {
     at
 }
 
+priv fn is_span(t: Texts, id: u32, b: [u8], from: u64, to: u64) -> bool {
+    let a = t.from[id.to_u64()].to_u64()
+    if t.from[id.to_u64() + 1].to_u64() - a != to - from { return false }
+    let tb = t.bytes.view_of()
+    for i in 0..to - from {
+        if tb[a + i] != b[from + i] { return false }
+    }
+    true
+}
+
+/// The number of the text in `b[from..to]`, without making a `str` of it.
+fn find_bytes(t: Texts, b: [u8], from: u64, to: u64) -> u32 {
+    let mask = t.slots.len() - 1
+    let at = grafel.wire.fnv_of(b[from..to]) & mask
+    let i = at
+    while t.slots[i] != 0 && !is_span(t, t.slots[i] - 1, b, from, to) { i = (i + 1) & mask }
+    if t.slots[i] == 0 { grafel.types.NONE } else { t.slots[i] - 1 }
+}
+
 /// The number of `s`, or NONE when no declaration and no earlier call has put it.
 fn find_str(t: Texts, s: str) -> u32 {
     let at = slot_of(t, s)
