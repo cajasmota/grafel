@@ -710,7 +710,7 @@ pub fn ef_call_op(r: R, mut w: W, fi: u32, x: grafel.wire.Row, from: u32, cfg: g
         if grafel.text.in_list(model.names.entry_methods, name.clone()) {
             let key = fi.to_u64() * 4294967296 + x.s.to_u64()
             if model.state_writes.get_cloned(key) is .Some(sw) && p.len() >= 3 {
-                if sw.prop == model.names.state_prop && ef_write_state(sw.target.clone(), model.names.clone()) {
+                if sw.prop == model.names.state_prop && ef_write_state(sw.target.clone(), model.names) {
                     let a = p.at(2)
                     let aspan = arg_span(call, a)?
                     let arg = call[aspan.from..aspan.to]
