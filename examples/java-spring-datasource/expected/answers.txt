@@ -1,0 +1,58 @@
+$ show shopDb
+shopDb  beans.xml:5
+facts:
+  bean = shopDb
+  class = com.example.boot.Setup
+  datasource = primaryDataSource
+  datasource-key = url;driverClassName;qualifier;monkey
+  property = url;driverClassName;qualifier;monkey
+  ref = primaryDataSource
+5      <bean id="shopDb" class="com.example.boot.Setup">
+$ pack shopDb --lines 40
+anchor  shopDb  beans.xml:5
+facts:
+  bean = shopDb
+  class = com.example.boot.Setup
+  datasource = primaryDataSource
+  datasource-key = url;driverClassName;qualifier;monkey
+  property = url;driverClassName;qualifier;monkey
+  ref = primaryDataSource
+body 1 line shown; 0 lines not shown
+5      <bean id="shopDb" class="com.example.boot.Setup">
+inbound: 0 callers
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 0 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ show "0 0 4 * * *"
+0 0 4 * * *  jobs.xml
+facts:
+  job-class = com.example.boot.Setup
+$ pack "0 0 4 * * *" --lines 40
+anchor  0 0 4 * * *  jobs.xml
+facts:
+  job-class = com.example.boot.Setup
+body 0 lines shown; 0 lines not shown
+inbound: 0 callers
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 0 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ pack "0 0 4 * * *" --lines 6
+anchor  0 0 4 * * *  jobs.xml
+facts:
+  job-class = com.example.boot.Setup
+body 0 lines shown; 0 lines not shown
+inbound: 0 callers
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ pack "0 0 4 * * *" --lines 2
+anchor  0 0 4 * * *  jobs.xml
+not included: full flow, cycles and whole modules graph; 0 more callers left out; 1 more facts left out
+$ pack shopDb --lines 7
+anchor  shopDb  beans.xml:5
+body 0 lines shown; 1 line not shown
+inbound: 0 callers
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 0 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out; 6 more facts left out

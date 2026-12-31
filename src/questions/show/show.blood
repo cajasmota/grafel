@@ -647,6 +647,7 @@ priv fn show_table(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
 priv fn show_other(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let _ = show_put(mut c, show_place(e.clone()))
+    show_node_facts(mut c, db, e.clone())?
     if e.file == "" || e.line == 0 { return }
     if c.left == 0 { return }
     let src = show_get_source(mut c, e.file.clone())
@@ -692,6 +693,7 @@ priv fn show_unanswered(mut c: ShowCtx, db: bloody.sqlite.Db, eps: Vec<i64>, _wa
     }
     let words = grafel.db_read.endpoint_words(epname.clone())
     let _ = show_put(mut c, epname)
+    show_endpoint_facts(mut c, db, eps.clone())?
     if !show_put(mut c, "nothing in this repository answers $words".clone()) { return }
     let seen: Map<i64, bool> = []
     let askers: Vec<grafel.db_read.Ent> = []
@@ -767,6 +769,7 @@ pub fn show_answer(dir: str, raw: str, budget: u64, grep: str, has_grep: bool, f
                 show_unanswered(mut c, db, eps, text.clone())?
                 return grafel.answers.Text { text: std.text.join(c.lines, "\n"), bad: false }
             }
+            show_endpoint_facts(mut c, db, eps.clone())?
             for h in hs { found.push(h.clone()) }
         }
     }

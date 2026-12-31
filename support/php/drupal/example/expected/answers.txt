@@ -26,3 +26,24 @@ admin
 editor
 $ roles 'unknown permission'
 no literal Features role grants for unknown permission
+$ show http:GET:/shop/orders
+facts:
+  access-arguments = manage orders
+2 entities named http:GET:/shop/orders
+shop_orders_page  function  sites/all/modules/custom/shop/shop.module:42
+_shop_access  function  sites/all/modules/custom/shop/shop.module:44
+shop_orders_page  sites/all/modules/custom/shop/shop.module:42
+called by none
+42  function shop_orders_page() {}
+uses: none
+$ pack http:GET:/shop/orders --lines 40
+anchor  http:GET:/shop/orders  sites/all/modules/custom/shop/shop.module:11
+facts:
+  access-arguments = manage orders
+body 1 line shown; 0 lines not shown
+11    $items['shop/orders'] = array(
+inbound: 0 callers
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 0 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out

@@ -1,0 +1,53 @@
+/// Sorted literal facts of non-code entities, shared by show and pack.
+namespace grafel.questions
+
+/// Whether a node kind is a non-code entity whose facts are shown.
+fn entity_fact_kind(kind: str) -> bool {
+    kind == "route" || kind == "endpoint" || kind == "job" || kind == "machine" || kind == "schedule" || kind == "gateway"
+}
+
+/// The facts beside one node, sorted by key then value.
+fn entity_facts(db: bloody.sqlite.Db, id: i64) -> Vec<(str, str)>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select distinct key, value from fact where subject = ?1 and seq < 0 order by key, value")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let out: Vec<(str, str)> = []
+    while s.step()? {
+        out.push((s.column_text(0)?.clone(), s.column_text(1)?.clone()))
+    }
+    out
+}
+
+/// The lines of one facts block: its title, then one line per fact.
+fn fact_block(facts: Vec<(str, str)>) -> Vec<str> {
+    let out: Vec<str> = []
+    if facts.len() == 0 { return out }
+    out.push("facts:".clone())
+    for kv in facts { out.push("  ${kv.0} = ${kv.1.replace("\n", "; ")}") }
+    out
+}
+
+fn show_facts_lines(mut c: ShowCtx, lines: Vec<str>) {
+    for l in lines {
+        if !show_put(mut c, l.clone()) { return }
+    }
+}
+
+fn show_node_facts(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if !entity_fact_kind(e.kind.clone()) { return }
+    show_facts_lines(mut c, fact_block(entity_facts(db, e.id)?))
+}
+
+fn show_endpoint_facts(mut c: ShowCtx, db: bloody.sqlite.Db, eps: Vec<i64>)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let facts: Vec<(str, str)> = []
+    for id in eps {
+        for kv in entity_facts(db, id.clone())? {
+            if !facts.contains(kv.clone()) { facts.push(kv.clone()) }
+        }
+    }
+    facts.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
+    show_facts_lines(mut c, fact_block(facts))
+}

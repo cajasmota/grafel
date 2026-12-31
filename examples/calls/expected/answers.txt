@@ -514,3 +514,24 @@ main  function  py/handler.py:13
 Bus  type  go/cmd/a/main.go:20
 Listener  type  java/src/main/java/com/acme/Listener.java:7
 (find has no argument "kind"; it takes name, limit)
+$ show GoA
+GoA  infra/app.ts:25
+facts:
+  app = infra/app.ts
+  app_stages = -
+  path = Shop/GoA
+  vars = QUEUE_URL=Shop/Orders.queueUrl; TABLE=Shop/Table.tableName
+25  new lambda.Function(stack, 'GoA', { runtime: lambda.Runtime.PROVIDED_AL2023, handler: 'bootstrap', code: lambda.Code.fromAsset('../go/cmd/a'), environment: { QUEUE_URL: orders.queueUrl, TABLE: table.tableName } });
+$ pack GoA --lines 12
+anchor  GoA  infra/app.ts:25
+facts:
+  app = infra/app.ts
+  app_stages = -
+  path = Shop/GoA
+  vars = QUEUE_URL=Shop/Orders.queueUrl; TABLE=Shop/Table.tableName
+body 0 lines shown; 1 line not shown
+inbound: 0 callers
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 0 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out

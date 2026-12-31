@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans https://www.springframework.org/schema/beans/spring-beans.xsd">
+    <bean id="shopDb" class="com.example.boot.Setup">
+        <property name="url" value="jdbc:postgresql://db/shop"/>
+        <property name="driverClassName" value="${jdbc.driver}"/>
+        <property name="password" value="shop-secret-never-print"/>
+        <property name="qualifier" ref="primaryDataSource"/>
+        <property name="monkey" value="lookalike-not-a-secret"/>
+    </bean>
+</beans>

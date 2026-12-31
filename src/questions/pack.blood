@@ -98,8 +98,9 @@ priv fn pack_tests_line(tests: Vec<(Vec<u8>, str)>, cap: u64) -> str {
     "tests: $joined"
 }
 
-priv fn pack_not_included(callers: u64, callees: u64, tests: u64) -> str {
+priv fn pack_not_included(callers: u64, callees: u64, tests: u64, facts: u64) -> str {
     let out = "not included: full flow, cycles and whole modules graph; ${callers} more callers left out".clone()
+    if facts > 0 { out = "${out}; ${facts} more facts left out" }
     if callees > 0 { out = "${out}; ${callees} more callees left out" }
     if tests > 0 { out = "${out}; ${tests} more tests left out" }
     out
@@ -118,6 +119,9 @@ pub fn pack_answer(dir: str, name: str, lines: u64) -> grafel.answers.Text
     let budget = lines - out.len()
     if budget == 0 { return grafel.answers.Text { text: std.text.join(out, "\n"), bad: false } }
     let root = found[0].clone()
+    let node_facts: Vec<(str, str)> = if entity_fact_kind(root.kind.clone()) { entity_facts(db, root.id)? } else { [] }
+    let fact_count = node_facts.len()
+    let fact_lines = fact_block(node_facts)
     let own = if root.field { "" } else { grafel.db_read.own_name(db, root.id)? }
     let callers = if root.field { [] } else { grafel.db_read.callers(db, root.id)? }
     let callees = if root.field { [] } else { grafel.db_read.callees(db, root.id)? }
@@ -142,11 +146,16 @@ pub fn pack_answer(dir: str, name: str, lines: u64) -> grafel.answers.Text
     let tests_left_all = impact.tests.len() - tests_shown
     if budget >= 7 {
         let extra = budget - 7
-        let body_show = {
-            let cap = if body_all.len() < PACK_BODY_MAX { body_all.len() } else { PACK_BODY_MAX }
+        let fact_show = {
+            let cap = fact_lines.len()
             if cap < extra { cap } else { extra }
         }
-        let left1 = extra - body_show
+        let left0 = extra - fact_show
+        let body_show = {
+            let cap = if body_all.len() < PACK_BODY_MAX { body_all.len() } else { PACK_BODY_MAX }
+            if cap < left0 { cap } else { left0 }
+        }
+        let left1 = left0 - body_show
         let in_show = {
             let cap = if callers.len() < PACK_CAP { callers.len() } else { PACK_CAP }
             if cap < left1 { cap } else { left1 }
@@ -158,7 +167,9 @@ pub fn pack_answer(dir: str, name: str, lines: u64) -> grafel.answers.Text
         }
         let in_left = callers.len() - in_show
         let out_left = callees.len() - out_show
+        let fact_left = if fact_show == 0 { fact_count } else { fact_lines.len() - fact_show }
         out.push(anchor.clone())
+        for i in 0..fact_show { out.push(fact_lines[i].clone()) }
         out.push(pack_body_line(body_show, body_total))
         for i in 0..body_show { out.push(body_all[i].clone()) }
         out.push(in_line.clone())
@@ -167,17 +178,23 @@ pub fn pack_answer(dir: str, name: str, lines: u64) -> grafel.answers.Text
         for i in 0..out_show { out.push("  ${grafel.db_read.ent_line(callees[i].clone())}") }
         out.push(imp_line.clone())
         out.push(tests_line.clone())
-        out.push(pack_not_included(in_left, out_left, tests_left_all))
+        out.push(pack_not_included(in_left, out_left, tests_left_all, fact_left))
     } else {
         let short = budget - 1
+        let fact_show = if fact_lines.len() > 0 && short >= 2 {
+            let room = short - 1
+            if fact_lines.len() < room { fact_lines.len() } else { room }
+        } else { 0 }
         if short >= 1 { out.push(anchor.clone()) }
-        if short >= 2 { out.push(pack_body_line(0, body_total)) }
-        if short >= 3 { out.push(in_line.clone()) }
-        if short >= 4 { out.push(out_line.clone()) }
-        if short >= 5 { out.push(imp_line.clone()) }
-        if short >= 6 { out.push(tests_line.clone()) }
-        let tests_left = if short >= 6 { tests_left_all } else { impact.tests.len() }
-        out.push(pack_not_included(callers.len(), callees.len(), tests_left))
+        for i in 0..fact_show { out.push(fact_lines[i].clone()) }
+        if short >= 2 + fact_show { out.push(pack_body_line(0, body_total)) }
+        if short >= 3 + fact_show { out.push(in_line.clone()) }
+        if short >= 4 + fact_show { out.push(out_line.clone()) }
+        if short >= 5 + fact_show { out.push(imp_line.clone()) }
+        if short >= 6 + fact_show { out.push(tests_line.clone()) }
+        let tests_left = if short >= 6 + fact_show { tests_left_all } else { impact.tests.len() }
+        let fact_left = if fact_show == 0 { fact_count } else { fact_lines.len() - fact_show }
+        out.push(pack_not_included(callers.len(), callees.len(), tests_left, fact_left))
     }
     grafel.answers.Text { text: std.text.join(out, "\n"), bad: false }
 }

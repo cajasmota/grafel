@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<job-scheduling-data>
+  <schedule>
+    <job>
+      <name>shopSync</name>
+      <job-class>com.example.boot.Setup</job-class>
+    </job>
+    <trigger>
+      <cron>
+        <name>shopSyncCron</name>
+        <job-name>shopSync</job-name>
+        <cron-expression>0 0 4 * * *</cron-expression>
+      </cron>
+    </trigger>
+  </schedule>
+</job-scheduling-data>
