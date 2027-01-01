@@ -1,8 +1,25 @@
 /// Finds the data stores and tables that the calls of a file name, and what writes to them.
 namespace grafel.resolve.typescript
 
+fn add_entity_name(mut names: Map<str, TableRef>, name: str, tr: TableRef) {
+    if name == "" { return }
+    match names.get_cloned(name.clone()) {
+        .Some(old) => {
+            if old.name != tr.name {
+                names.insert(name.clone(), TableRef { name: "\x1f".clone(), rule: "".clone(), line: 0 })
+            }
+        },
+        .None => { names.insert(name.clone(), tr.clone()) }
+    }
+}
+
+fn add_entity_names(mut names: Map<str, TableRef>, tname: str, tr: TableRef) {
+    add_entity_name(mut names, tr.name.clone(), tr.clone())
+    add_entity_name(mut names, tname.clone(), tr.clone())
+}
+
 fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> DataMeta fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
-    let meta = DataMeta { tables: [], repos: [], classes: [], decorators: [], sql: SqlMeta { wraps: [] }, repo: RepoWrapMeta { wraps: [] }, coll: CollMeta { patterns: [], wraps: [] } }
+    let meta = DataMeta { tables: [], names: [], repos: [], classes: [], decorators: [], sql: SqlMeta { wraps: [] }, repo: RepoWrapMeta { wraps: [] }, coll: CollMeta { patterns: [], wraps: [] } }
     let ignored: Map<str, u64> = []
     for i in 0..rules.len() {
         let ru = rules[i]
@@ -59,7 +76,9 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -
                 for ai in 0..applied.ents.len() {
                     let e = applied.ents[ai]
                     if e.kind == 9 && !meta.tables.contains(tid) {
-                        meta.tables.insert(tid, TableRef { name: e.name.clone(), rule: e.rule.clone(), line: e.line })
+                        let tr = TableRef { name: e.name.clone(), rule: e.rule.clone(), line: e.line }
+                        meta.tables.insert(tid, tr.clone())
+                        add_entity_names(mut meta.names, tname.clone(), tr)
                     }
                 }
             }
@@ -82,7 +101,9 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -
                             }
                             let name = grafel.linkrules.template(em.name.clone(), sets)
                             if name != "" {
-                                meta.tables.insert(tid, TableRef { name: name.clone(), rule: ru.id.clone(), line: notes[ni].line })
+                                let tr = TableRef { name: name.clone(), rule: ru.id.clone(), line: notes[ni].line }
+                                meta.tables.insert(tid, tr.clone())
+                                add_entity_names(mut meta.names, tname.clone(), tr)
                                 grafel.linkrules.hit_rule(mut counts, ru.id.clone())
                                 done = true
                                 break
@@ -154,6 +175,21 @@ fn expr_datastore(mut r: R, meta: DataMeta, e: [u8], pos: u32) -> Option<TableRe
                 .Some(tr) => return .Some(tr),
                 .None => {}
             }
+        }
+    }
+    if e[0] == 'S' || e[0] == 'v' || e[0] == 'f' || e[0] == '+' || e[0] == 'A' {
+        match consts(mut r, e, pos, 0)? {
+            .Some(vs) => {
+                for i in 0..vs.len() {
+                    match meta.names.get_cloned(vs[i].clone()) {
+                        .Some(tr) => {
+                            if tr.name != "\x1f" { return .Some(tr) }
+                        },
+                        .None => {}
+                    }
+                }
+            },
+            .None => {}
         }
     }
     .None

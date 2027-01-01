@@ -33,6 +33,37 @@ export class OrdersService {
   async incrementOne() { return this.orders.increment({ id: 1 }, 'total', 1); }
   async managerSave() { return this.manager.save(Order, new Order()); }
   async rawSql() { return this.orders.query('select * from orders'); }
+  async queryBuilderDelete() {
+    return this.orders.createQueryBuilder('o').delete().where('o.id = :id', { id: 1 }).execute();
+  }
+  async queryBuilderUpdate() {
+    return this.dataSource.createQueryBuilder().update(Order).set({ total: 1 }).execute();
+  }
+  async queryBuilderFrom() {
+    return this.dataSource.createQueryBuilder().delete().from(Order).execute();
+  }
+  async queryBuilderInsert() {
+    return this.dataSource.createQueryBuilder().insert().into(Order).values({ total: 1 }).execute();
+  }
+  async queryBuilderManagerRead() {
+    return this.manager.createQueryBuilder(Order, 'o').where('o.id = :id', { id: 1 }).getMany();
+  }
+  async queryBuilderKept() {
+    const query = this.dataSource.createQueryBuilder().delete();
+    return query.from(Order).execute();
+  }
+  async queryBuilderString() {
+    return this.dataSource.createQueryBuilder().delete().from('orders').execute();
+  }
+  async queryBuilderSelectFrom() {
+    return this.dataSource.createQueryBuilder().from(Order, 'o').getMany();
+  }
+  async queryBuilderDeleteLimit() {
+    return this.dataSource.createQueryBuilder().delete().from(Order).limit(1).returning('*').execute();
+  }
+  async queryBuilderUnknown() {
+    return this.dataSource.createQueryBuilder().delete().from('missing').execute();
+  }
 }
 
 @Injectable()

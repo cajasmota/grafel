@@ -43,9 +43,33 @@
     "getRawMany": "Promise<Array<any>>"
     "getRawOne": "Promise<any>"
     "getCount": "Promise<number>"
-    "delete": "typeorm.UpdateQueryBuilder<E>"
+    "delete": "typeorm.DeleteQueryBuilder<E>"
     "update": "typeorm.UpdateQueryBuilder<E>"
+    "insert": "typeorm.InsertQueryBuilder<E>"
     "set": "typeorm.UpdateQueryBuilder<E>"
+    "execute": "Promise<any>"
+"typeorm.UpdateQueryBuilder":
+  params:
+    - "E"
+  methods:
+    "set": "typeorm.UpdateQueryBuilder<E>"
+    "where": "typeorm.UpdateQueryBuilder<E>"
+    "andWhere": "typeorm.UpdateQueryBuilder<E>"
+    "execute": "Promise<any>"
+"typeorm.DeleteQueryBuilder":
+  params:
+    - "E"
+  methods:
+    "from": "typeorm.DeleteQueryBuilder<$T>"
+    "where": "typeorm.DeleteQueryBuilder<E>"
+    "andWhere": "typeorm.DeleteQueryBuilder<E>"
+    "execute": "Promise<any>"
+"typeorm.InsertQueryBuilder":
+  params:
+    - "E"
+  methods:
+    "into": "typeorm.InsertQueryBuilder<$T>"
+    "values": "typeorm.InsertQueryBuilder<E>"
     "execute": "Promise<any>"
 "typeorm.EntityManager":
   methods:
@@ -65,7 +89,7 @@
     "findAndCount": "Promise<any>"
     "count": "Promise<number>"
     "exists": "Promise<boolean>"
-    "createQueryBuilder": "typeorm.SelectQueryBuilder<any>"
+    "createQueryBuilder": "typeorm.SelectQueryBuilder<$T>"
     "getRepository": "typeorm.Repository<$T>"
     "query": "Promise<any>"
     "transaction": "Promise<any>|typeorm.EntityManager"
@@ -77,6 +101,7 @@
     "query": "Promise<any>"
     "transaction": "Promise<any>|typeorm.EntityManager"
     "createQueryRunner": "typeorm.QueryRunner"
+    "createQueryBuilder": "typeorm.SelectQueryBuilder<$T>"
 "typeorm.QueryRunner":
   members: {manager: "typeorm.EntityManager"}
   methods:

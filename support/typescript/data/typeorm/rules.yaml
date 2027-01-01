@@ -14,7 +14,19 @@
   on: call
   repositories: {Repository: 0, EntityManager: 0}
   writes: [save, insert, update, upsert, delete, remove, softDelete, softRemove, increment, decrement, restore, recover, clear]
-  neither: [create, merge, getId, hasId, metadata, target, extend, getRepository]
+  neither: [create, merge, getId, hasId, metadata, target, extend, getRepository, createQueryBuilder]
+
+- id: typeorm-query-builder-delete
+  on: call
+  repositories: {DeleteQueryBuilder: 0}
+  writes: [from]
+  neither: [where, andWhere, orderBy, execute, limit, returning, useTransaction]
+
+- id: typeorm-query-builder
+  on: call
+  repositories: {SelectQueryBuilder: 0, UpdateQueryBuilder: 0, InsertQueryBuilder: 0}
+  writes: [delete, update, insert, into, softDelete]
+  neither: [where, andWhere, leftJoinAndSelect, orderBy, set, values, execute, limit, returning, useTransaction, orIgnore, orUpdate]
 
 # SQL passed to the query of a DataSource, manager, query runner or repository reads and writes the tables it names.
 - id: typeorm-sql-reads
