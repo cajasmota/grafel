@@ -293,7 +293,7 @@ fn parse_sql_file(rel: str, body: str) -> SqlParsed {
     let names_map: Map<str, str> = []
     let jobs: Vec<SqlScheduledJob> = []
     if body != "" {
-        sql_script_names(body.clone(), mut names_map)
+        sql_script_names(body, mut names_map)
         sql_job_rows(rel, body, mut jobs)
     }
     let names: Vec<(str, str)> = []

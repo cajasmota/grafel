@@ -16,7 +16,13 @@ pub enum SqlScriptOp { Part(SqlPart), Drop(SqlDrop) }
 struct SqlScriptState {
     ops: Vec<SqlScriptOp>,
     temps: Map<str, bool>,
+    outside_reads: Map<str, bool>,
+    outside_writes: Map<str, bool>,
+    outside_keys: Map<str, Vec<str>>,
 }
+
+/// One statement of SQL text, as a byte range and the number of newlines before it.
+pub struct SqlChunk { pub from: u64, pub to: u64, pub line: u32 }
 
 /// The parts of an SQL script in text order, then its outside statements when they use tables.
 pub fn sql_script(text: str) -> Vec<SqlPart> {
@@ -43,15 +49,455 @@ pub fn sql_script(text: str) -> Vec<SqlPart> {
     parts
 }
 
+/// Splits SQL text into statements at a semicolon outside quotes, comments, dollar bodies and brackets.
+pub fn sql_chunks(text: str) -> Vec<SqlChunk> {
+    let out: Vec<SqlChunk> = []
+    let ctx = sql_row_ctx()
+    let n = text.len()
+    let i: u64 = 0
+    let line: u32 = 0
+    let start: u64 = 0
+    let start_line: u32 = 0
+    let depth: u64 = 0
+    while i < n {
+        let c = text.byte(i)
+        if c == '\n' { line += 1; sql_row_feed(mut ctx, c); i += 1; continue }
+        if c == '-' && i + 1 < n && text.byte(i + 1) == '-' {
+            sql_row_break(mut ctx)
+            i += 2
+            while i < n && text.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        if sql_hash_comment(text, i) {
+            sql_row_break(mut ctx)
+            i += 1
+            while i < n && text.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        if c == '/' && i + 1 < n && text.byte(i + 1) == '*' {
+            sql_row_break(mut ctx)
+            i += 2
+            while i < n && !(text.byte(i) == '*' && i + 1 < n && text.byte(i + 1) == '/') {
+                if text.byte(i) == '\n' { line += 1 }
+                i += 1
+            }
+            if i < n { i += 2 }
+            continue
+        }
+        if c == '\'' {
+            sql_row_feed(mut ctx, ' ')
+            let esc = sql_quote_escapes(text, i, sql_row_in_values(ctx))
+            i += 1
+            while i < n {
+                let x = text.byte(i)
+                if esc && x == '\\' && i + 1 < n {
+                    if text.byte(i + 1) == '\n' { line += 1 }
+                    i += 2
+                    continue
+                }
+                if x == '\n' { line += 1 }
+                if x == '\'' {
+                    if i + 1 < n && text.byte(i + 1) == '\'' { i += 2; continue }
+                    i += 1
+                    break
+                }
+                i += 1
+            }
+            continue
+        }
+        if c == '"' || c == '`' {
+            sql_row_feed(mut ctx, ' ')
+            let q = c
+            i += 1
+            while i < n && text.byte(i) != q {
+                if text.byte(i) == '\n' { line += 1 }
+                i += 1
+            }
+            if i < n { i += 1 }
+            continue
+        }
+        if c == '[' {
+            sql_row_feed(mut ctx, ' ')
+            i += 1
+            while i < n && text.byte(i) != ']' {
+                if text.byte(i) == '\n' { line += 1 }
+                i += 1
+            }
+            if i < n { i += 1 }
+            continue
+        }
+        if c == '$' {
+            let te = sql_dollar_tag_end(text, i)
+            if te > i {
+                let tag = text[i..te].clone()
+                let close = sql_find_dollar_close(text, te, tag)
+                if close > 0 {
+                    sql_row_feed(mut ctx, ' ')
+                    let k = te
+                    while k < close {
+                        if text.byte(k) == '\n' { line += 1 }
+                        k += 1
+                    }
+                    i = close
+                    continue
+                }
+            }
+        }
+        if c == '(' { sql_row_feed(mut ctx, c); depth += 1; i += 1; continue }
+        if c == ')' { sql_row_feed(mut ctx, c); if depth > 0 { depth -= 1 }; i += 1; continue }
+        if c == ';' && depth == 0 {
+            sql_row_feed(mut ctx, c)
+            out.push(SqlChunk { from: start, to: i + 1, line: start_line })
+            i += 1
+            start = i
+            start_line = line
+            continue
+        }
+        sql_row_feed(mut ctx, c)
+        i += 1
+    }
+    if start < n { out.push(SqlChunk { from: start, to: n, line: start_line }) }
+    out
+}
+
+/// A `#` of MySQL opens a comment when a blank, another `#` or the end follows; `#>`, `#>>` and `#-` are operators of PostgreSQL, `#name` a table.
+pub fn sql_hash_comment(s: str, i: u64) -> bool {
+    if s.byte(i) != '#' { return false }
+    if i + 1 >= s.len() { return true }
+    let c = s.byte(i + 1)
+    c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '#'
+}
+
+/// Skips blanks and SQL comments from at, before to.
+pub fn sql_skip_space(text: str, at: u64, to: u64) -> u64 {
+    let i = at
+    while i < to {
+        let c = text.byte(i)
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' { i += 1; continue }
+        if c == '-' && i + 1 < to && text.byte(i + 1) == '-' {
+            i += 2
+            while i < to && text.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        if sql_hash_comment(text, i) {
+            i += 1
+            while i < to && text.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        if c == '/' && i + 1 < to && text.byte(i + 1) == '*' {
+            i += 2
+            while i + 1 < to && !(text.byte(i) == '*' && text.byte(i + 1) == '/') { i += 1 }
+            if i + 1 < to { i += 2 } else { i = to }
+            continue
+        }
+        break
+    }
+    i
+}
+
+/// The number of newlines in text[from..to].
+pub fn sql_newlines(text: str, from: u64, to: u64) -> u32 {
+    let n: u32 = 0
+    let i = from
+    while i < to {
+        if text.byte(i) == '\n' { n += 1 }
+        i += 1
+    }
+    n
+}
+
+fn sql_word_char(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        || c == '_' || c == '$' || c == '@'
+}
+
+fn sql_skip_quoted(text: str, at: u64, to: u64, q: u8) -> u64 {
+    let i = at + 1
+    while i < to && text.byte(i) != q { i += 1 }
+    if i < to { i + 1 } else { to }
+}
+
+fn sql_skip_bracket(text: str, at: u64, to: u64) -> u64 {
+    let i = at + 1
+    while i < to && text.byte(i) != ']' { i += 1 }
+    if i < to { i + 1 } else { to }
+}
+
+fn sql_find_dollar_close_in(s: str, from: u64, tag: str, to: u64) -> u64 {
+    let m = tag.len()
+    let i = from
+    while i + m <= to {
+        if s.byte(i) == '$' {
+            let ok = true
+            for k in 1..m {
+                if s.byte(i + k) != tag.byte(k) { ok = false; break }
+            }
+            if ok { return i + m }
+        }
+        i += 1
+    }
+    0
+}
+
+/// The byte after the VALUES keyword when text[from..to] is an INSERT ... VALUES statement; 0 otherwise.
+pub fn sql_insert_values_end(text: str, from: u64, to: u64) -> u64 {
+    let i = sql_skip_space(text, from, to)
+    if i >= to || !sql_word_char(text.byte(i)) || (text.byte(i) >= '0' && text.byte(i) <= '9') { return 0 }
+    let ws = i
+    while i < to && sql_word_char(text.byte(i)) { i += 1 }
+    if !sql_eq_ci(text[ws..i], "insert") && !sql_eq_ci(text[ws..i], "replace") { return 0 }
+    let depth: u64 = 0
+    let seen_into = false
+    let prev_dot = false
+    while i < to {
+        let c = text.byte(i)
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' { i += 1; continue }
+        if c == '-' && i + 1 < to && text.byte(i + 1) == '-' {
+            i += 2
+            while i < to && text.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        if sql_hash_comment(text, i) {
+            i += 1
+            while i < to && text.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        if c == '/' && i + 1 < to && text.byte(i + 1) == '*' {
+            i += 2
+            while i + 1 < to && !(text.byte(i) == '*' && text.byte(i + 1) == '/') { i += 1 }
+            if i + 1 < to { i += 2 } else { i = to }
+            continue
+        }
+        if c == '\'' { i = sql_single_end(text, i, to, sql_quote_escapes(text, i, false)); prev_dot = false; continue }
+        if c == '"' || c == '`' { i = sql_skip_quoted(text, i, to, c); prev_dot = false; continue }
+        if c == '[' { i = sql_skip_bracket(text, i, to); prev_dot = false; continue }
+        if c == '$' {
+            let te = sql_dollar_tag_end(text, i)
+            if te > i {
+                let tag = text[i..te].clone()
+                let close = sql_find_dollar_close_in(text, te, tag, to)
+                if close > 0 { i = close; prev_dot = false; continue }
+            }
+        }
+        if c == '(' { depth += 1; prev_dot = false; i += 1; continue }
+        if c == ')' { if depth > 0 { depth -= 1 }; prev_dot = false; i += 1; continue }
+        if c == '.' { prev_dot = true; i += 1; continue }
+        if sql_word_char(c) && !(c >= '0' && c <= '9') {
+            let start = i
+            while i < to && sql_word_char(text.byte(i)) { i += 1 }
+            let w = text[start..i]
+            if depth == 0 && !prev_dot {
+                if sql_eq_ci(w.clone(), "into") {
+                    seen_into = true
+                } else if seen_into && sql_eq_ci(w.clone(), "values") {
+                    return i
+                }
+            }
+            prev_dot = false
+            continue
+        }
+        if c >= '0' && c <= '9' {
+            while i < to && sql_word_char(text.byte(i)) { i += 1 }
+            prev_dot = false
+            continue
+        }
+        prev_dot = false
+        i += 1
+    }
+    0
+}
+
+/// The byte after the closing bracket of the parenthesized row that starts at start.
+pub fn sql_row_end(text: str, start: u64, to: u64) -> u64 {
+    let i = start
+    let depth: u64 = 0
+    while i < to {
+        let c = text.byte(i)
+        if c == '-' && i + 1 < to && text.byte(i + 1) == '-' {
+            i += 2
+            while i < to && text.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        if sql_hash_comment(text, i) {
+            i += 1
+            while i < to && text.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        if c == '/' && i + 1 < to && text.byte(i + 1) == '*' {
+            i += 2
+            while i + 1 < to && !(text.byte(i) == '*' && text.byte(i + 1) == '/') { i += 1 }
+            if i + 1 < to { i += 2 } else { i = to }
+            continue
+        }
+        if c == '\'' { i = sql_single_end(text, i, to, true); continue }
+        if c == '"' || c == '`' { i = sql_skip_quoted(text, i, to, c); continue }
+        if c == '[' { i = sql_skip_bracket(text, i, to); continue }
+        if c == '$' {
+            let te = sql_dollar_tag_end(text, i)
+            if te > i {
+                let tag = text[i..te].clone()
+                let close = sql_find_dollar_close_in(text, te, tag, to)
+                if close > 0 { i = close; continue }
+            }
+        }
+        if c == '(' { depth += 1; i += 1; continue }
+        if c == ')' {
+            if depth > 0 { depth -= 1 }
+            i += 1
+            if depth == 0 { return i }
+            continue
+        }
+        i += 1
+    }
+    to
+}
+
+/// Whether any string literal in text[from..to] has between min and max whitespace-separated fields.
+pub fn sql_row_has_string_fields(text: str, from: u64, to: u64, min: u32, max: u32) -> bool {
+    let i = from
+    while i < to {
+        let c = text.byte(i)
+        if c == '-' && i + 1 < to && text.byte(i + 1) == '-' {
+            i += 2
+            while i < to && text.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        if sql_hash_comment(text, i) {
+            i += 1
+            while i < to && text.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        if c == '/' && i + 1 < to && text.byte(i + 1) == '*' {
+            i += 2
+            while i + 1 < to && !(text.byte(i) == '*' && text.byte(i + 1) == '/') { i += 1 }
+            if i + 1 < to { i += 2 } else { i = to }
+            continue
+        }
+        if c == '\'' {
+            i += 1
+            let fields: u32 = 0
+            let in_word = false
+            while i < to {
+                let x = text.byte(i)
+                if x == '\\' && i + 1 < to { i += 2; continue }
+                if x == '\'' {
+                    if i + 1 < to && text.byte(i + 1) == '\'' { i += 2; continue }
+                    i += 1
+                    break
+                }
+                if x == ' ' || x == '\t' || x == '\r' || x == '\n' {
+                    in_word = false
+                } else if !in_word {
+                    fields += 1
+                    in_word = true
+                }
+                i += 1
+            }
+            if fields >= min && fields <= max { return true }
+            continue
+        }
+        if c == '"' || c == '`' { i = sql_skip_quoted(text, i, to, c); continue }
+        if c == '[' { i = sql_skip_bracket(text, i, to); continue }
+        i += 1
+    }
+    false
+}
+
+fn sql_dollar_tag_end(s: str, at: u64) -> u64 {
+    let n = s.len()
+    if at >= n || s.byte(at) != '$' { return at }
+    let j = at + 1
+    while j < n {
+        let c = s.byte(j)
+        if c == '$' { return j + 1 }
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+        if !ok { return at }
+        j += 1
+    }
+    at
+}
+
+fn sql_find_dollar_close(s: str, from: u64, tag: str) -> u64 {
+    let n = s.len()
+    let m = tag.len()
+    let i = from
+    while i + m <= n {
+        if s.byte(i) == '$' {
+            let ok = true
+            for k in 1..m {
+                if s.byte(i + k) != tag.byte(k) { ok = false; break }
+            }
+            if ok { return i + m }
+        }
+        i += 1
+    }
+    0
+}
+
+priv fn sql_script_insert_chunk(text: str, ch: SqlChunk, ve: u64, mut st: SqlScriptState) {
+    let (head_toks, head_lines) = sql_tokens(text[ch.from..ve])
+    for k in 0..head_lines.len() { head_lines[k] += ch.line }
+    let uses: Vec<SqlUse> = []
+    let ctes: Map<str, bool> = []
+    if head_toks.len() > 0 && sql_is_statement_word(head_toks[0].clone()) {
+        let stop = sql_stmt_end(head_toks.view_of(), 0, head_toks.len())
+        sql_stmt(head_toks.view_of(), head_lines.view_of(), 0, stop, mut ctes, mut uses)
+    }
+    let cursor = ve
+    let nl = sql_newlines(text, ch.from, ve)
+    while cursor < ch.to {
+        let next = sql_skip_space(text, cursor, ch.to)
+        nl += sql_newlines(text, cursor, next)
+        cursor = next
+        if cursor >= ch.to || text.byte(cursor) != '(' { break }
+        let row_start = cursor
+        let row_end = sql_row_end(text, row_start, ch.to)
+        if row_end <= row_start { cursor = ch.to; break }
+        let (rtoks, rlines) = sql_tokens_rows(text[row_start..row_end])
+        let offset = ch.line + nl
+        for k in 0..rlines.len() { rlines[k] += offset }
+        if rtoks.len() > 0 {
+            sql_query(rtoks.view_of(), rlines.view_of(), 0, rtoks.len(), mut ctes, mut uses)
+        }
+        nl += sql_newlines(text, row_start, row_end)
+        cursor = row_end
+        let after = sql_skip_space(text, cursor, ch.to)
+        nl += sql_newlines(text, cursor, after)
+        cursor = after
+        if cursor < ch.to && text.byte(cursor) == ',' {
+            cursor += 1
+            continue
+        }
+        break
+    }
+    if cursor < ch.to {
+        let (ttoks, tlines) = sql_tokens(text[cursor..ch.to])
+        let offset = ch.line + nl
+        for k in 0..tlines.len() { tlines[k] += offset }
+        if ttoks.len() > 0 {
+            sql_query(ttoks.view_of(), tlines.view_of(), 0, ttoks.len(), mut ctes, mut uses)
+        }
+    }
+    if head_toks.len() > 0 { sql_script_add_outside(mut st, uses, head_lines[0]) }
+}
+
 /// The script's created things, its statements that use tables, and its table drops, in text order.
 pub fn sql_script_ops(text: str) -> Vec<SqlScriptOp> {
-    let (toks, lines) = sql_tokens(text)
-    let st = SqlScriptState { ops: [], temps: [] }
-    let i: u64 = 0
-    let n = toks.len()
-    while i < n {
-        if toks[i] == ";" { i += 1; continue }
-        i = sql_script_step(toks.view_of(), lines.view_of(), i, n, mut st)
+    let st = SqlScriptState { ops: [], temps: [], outside_reads: [], outside_writes: [], outside_keys: [] }
+    for ch in sql_chunks(text) {
+        let ve = sql_insert_values_end(text, ch.from, ch.to)
+        if ve > 0 {
+            sql_script_insert_chunk(text, ch, ve, mut st)
+            continue
+        }
+        let (toks, lines) = sql_tokens(text[ch.from..ch.to])
+        for k in 0..lines.len() { lines[k] += ch.line }
+        let i: u64 = 0
+        let n = toks.len()
+        while i < n {
+            if toks[i] == ";" { i += 1; continue }
+            i = sql_script_step(toks.view_of(), lines.view_of(), i, n, mut st)
+        }
     }
     st.ops
 }
@@ -91,6 +537,7 @@ fn sql_script_collect_drops(toks: [str], lines: [u32], start: u64, stop: u64, mu
         let line = lines[at]
         let (name, next) = sql_name(toks, at)
         if name != "" && !sql_script_is_temp(st.temps, name.clone()) {
+            sql_script_drop_seen(mut st, name.clone())
             st.ops.push(SqlScriptOp.Drop(SqlDrop { name, line }))
         }
         at = next
@@ -316,8 +763,37 @@ fn sql_script_is_temp(temps: Map<str, bool>, name: str) -> bool {
     false
 }
 
+fn sql_script_drop_seen(mut st: SqlScriptState, name: str) {
+    let base = grafel.syntax.ascii_lower(grafel.text.after_last(name.clone(), '.'))
+    let keys = match st.outside_keys.get_cloned(base.clone()) {
+        .Some(v) => v,
+        .None => return,
+    }
+    for k in keys {
+        let _ = st.outside_reads.remove(k.clone())
+        let _ = st.outside_writes.remove(k.clone())
+    }
+    let _ = st.outside_keys.remove(base)
+}
+
 fn sql_script_add_outside(mut st: SqlScriptState, uses: Vec<SqlUse>, line: u32) {
     let kept = sql_script_filter(st.temps, uses)
-    if kept.len() == 0 { return }
-    st.ops.push(SqlScriptOp.Part(SqlPart { made: .None, name: "", line, uses: kept }))
+    let fresh: Vec<SqlUse> = []
+    for u in kept {
+        let had_read = st.outside_reads.contains(u.table.clone())
+        let had_write = st.outside_writes.contains(u.table.clone())
+        let seen = if u.write { had_write } else { had_read }
+        if seen { continue }
+        let full = u.table.clone()
+        if !had_read && !had_write {
+            let base = grafel.syntax.ascii_lower(grafel.text.after_last(full.clone(), '.'))
+            let ks = st.outside_keys.get_cloned(base.clone()) ?? []
+            ks.push(full)
+            st.outside_keys.insert(base, ks)
+        }
+        if u.write { st.outside_writes.insert(u.table.clone(), true) } else { st.outside_reads.insert(u.table.clone(), true) }
+        fresh.push(u.clone())
+    }
+    if fresh.len() == 0 { return }
+    st.ops.push(SqlScriptOp.Part(SqlPart { made: .None, name: "", line, uses: fresh }))
 }

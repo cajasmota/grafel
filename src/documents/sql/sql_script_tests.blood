@@ -77,3 +77,35 @@ create view v as select * from x;"
     let _ = sql_script("create table t (id int references")
     let _ = sql_script("create function f() as $$$$\nselect * from")
 }
+
+test "many tables and drops are read" {
+    let b = std.bytes.Bytes.new()
+    for i in 0..8000 {
+        b.push_str("create table s.t$i (id int);\ninsert into other.t$i values (1);\ndrop table s.t$i;\n")
+    }
+    let drops: u32 = 0
+    let tables: u32 = 0
+    for op in sql_script_ops(b.into_str_lossy()) {
+        if op is .Drop(_) { drops += 1 }
+        else if op is .Part(p) { if p.made is .Some(.Table) { tables += 1 } }
+    }
+    assert drops == 8000 && tables == 8000
+}
+
+test "a backslash escapes only in INSERT rows and E texts" {
+    let query = r#"select replace(t.body,'\','') as body from shop.snapshot;
+create table after_query (id int);"#
+    assert sql_script_show(sql_script(query)) == "Table after_query 1 [] | None  0 [shop.snapshot read 0;] | "
+
+    let row = r#"INSERT INTO a VALUES ('it\'s; (x'),('b');
+CREATE TABLE after_a (id INT);"#
+    assert sql_script_show(sql_script(row)) == "Table after_a 1 [] | "
+
+    let select = r#"INSERT INTO a SELECT replace(x,'\','') FROM b;
+CREATE TABLE after_b (id INT);"#
+    assert sql_script_show(sql_script(select)) == "Table after_b 1 [] | None  0 [b read 0;] | "
+
+    let etext = r#"select E'it\'s' as x from shop.snapshot;
+create table after_e (id int);"#
+    assert sql_script_show(sql_script(etext)) == "Table after_e 1 [] | None  0 [shop.snapshot read 0;] | "
+}

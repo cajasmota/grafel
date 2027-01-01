@@ -309,7 +309,7 @@ priv fn judge(root: str, mut sc: Scan, bare: str) needs { std.sys.Env, std.sys.P
 }
 
 priv fn digest_or_none(path: str) -> [u8; 32] needs { std.sys.Fs } {
-    try { std.crypto.sha256(std.sys.Fs.read(path)?.view_of()) } catch { std.sys.IoError { .. } => [0; 32] }
+    try { grafel.facts.digest_of(path)? } catch { std.sys.IoError { .. } => [0; 32] }
 }
 
 /// The `.gitignore` files above the root that apply to it: of each folder up to the one that holds `.git`, present or not.

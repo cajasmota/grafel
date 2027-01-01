@@ -465,21 +465,37 @@ pub fn sql_take_qname(toks: [str], start: u64) -> (str, str, u64) {
 }
 
 fn sql_tokens(s: str) -> (Vec<str>, Vec<u32>) {
+    sql_tokens_in(s, false)
+}
+
+fn sql_tokens_rows(s: str) -> (Vec<str>, Vec<u32>) {
+    sql_tokens_in(s, true)
+}
+
+fn sql_tokens_in(s: str, rows: bool) -> (Vec<str>, Vec<u32>) {
     let out: Vec<str> = []
     let lines: Vec<u32> = []
+    let ctx = sql_row_ctx()
     let i: u64 = 0
     let line: u32 = 0
     let n = s.len()
     while i < n {
         let c = s.byte(i)
-        if c == ' ' || c == '\t' || c == '\r' { i += 1; continue }
-        if c == '\n' { line += 1; i += 1; continue }
+        if c == ' ' || c == '\t' || c == '\r' { sql_row_feed(mut ctx, c); i += 1; continue }
+        if c == '\n' { line += 1; sql_row_feed(mut ctx, c); i += 1; continue }
         if c == '-' && i + 1 < n && s.byte(i + 1) == '-' {
+            sql_row_break(mut ctx)
             i += 2
             while i < n && s.byte(i) != '\n' { i += 1 }
             continue
         }
+        if sql_hash_comment(s, i) {
+            sql_row_break(mut ctx)
+            while i < n && s.byte(i) != '\n' { i += 1 }
+            continue
+        }
         if c == '/' && i + 1 < n && s.byte(i + 1) == '*' {
+            sql_row_break(mut ctx)
             i += 2
             while i + 1 < n && !(s.byte(i) == '*' && s.byte(i + 1) == '/') {
                 if s.byte(i) == '\n' { line += 1 }
@@ -489,10 +505,17 @@ fn sql_tokens(s: str) -> (Vec<str>, Vec<u32>) {
             continue
         }
         if c == '\'' {
+            sql_row_feed(mut ctx, ' ')
+            let esc = sql_quote_escapes(s, i, rows || sql_row_in_values(ctx))
             let start = i
             let tok_line = line
             i += 1
             while i < n {
+                if esc && s.byte(i) == '\\' && i + 1 < n {
+                    if s.byte(i + 1) == '\n' { line += 1 }
+                    i += 2
+                    continue
+                }
                 if s.byte(i) == '\n' { line += 1 }
                 if s.byte(i) == '\'' {
                     if i + 1 < n && s.byte(i + 1) == '\'' { i += 2; continue }
@@ -506,6 +529,7 @@ fn sql_tokens(s: str) -> (Vec<str>, Vec<u32>) {
             continue
         }
         if c == '"' || c == '`' {
+            sql_row_feed(mut ctx, ' ')
             let q = c
             let tok_line = line
             i += 1
@@ -520,6 +544,7 @@ fn sql_tokens(s: str) -> (Vec<str>, Vec<u32>) {
             continue
         }
         if c == '[' {
+            sql_row_feed(mut ctx, ' ')
             let tok_line = line
             i += 1
             let start = i
@@ -533,6 +558,7 @@ fn sql_tokens(s: str) -> (Vec<str>, Vec<u32>) {
             continue
         }
         if c == '(' || c == ')' || c == ',' || c == ';' || c == '.' {
+            sql_row_feed(mut ctx, c)
             out.push(s[i..i + 1].clone())
             lines.push(line)
             i += 1
@@ -544,6 +570,7 @@ fn sql_tokens(s: str) -> (Vec<str>, Vec<u32>) {
             let x = s.byte(i)
             if x == ' ' || x == '\t' || x == '\r' || x == '\n' || x == '(' || x == ')' || x == ','
                 || x == ';' || x == '.' || x == '"' || x == '`' || x == '[' || x == '\'' { break }
+            sql_row_feed(mut ctx, x)
             i += 1
         }
         out.push(s[start..i].clone())

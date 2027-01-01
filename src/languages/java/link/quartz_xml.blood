@@ -62,12 +62,471 @@ priv fn quartz_names(run: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
+priv const LARGE_XML_BYTES: u64 = 262144
+
+fn xml_tag_end(b: [u8], at: u64) -> u64 {
+    let i = at + 1
+    let quote: u8 = 0
+    while i < b.len() {
+        let c = b[i]
+        if quote != 0 {
+            if c == quote { quote = 0 }
+        } else if c == '"' || c == '\'' {
+            quote = c
+        } else if c == '>' {
+            return i + 1
+        }
+        i += 1
+    }
+    b.len()
+}
+
+fn xml_self_closing(b: [u8], tag_end: u64) -> bool {
+    let i = tag_end - 1
+    while i > 0 {
+        let c = b[i - 1]
+        if c == '>' { return false }
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' { i -= 1; continue }
+        return c == '/'
+    }
+    false
+}
+
+fn xml_skip_meta(b: [u8], at: u64) -> u64 {
+    let n = b.len()
+    if at + 3 < n && b[at + 1] == '!' && b[at + 2] == '-' && b[at + 3] == '-' {
+        let i = at + 4
+        while i + 2 < n && !(b[i] == '-' && b[i + 1] == '-' && b[i + 2] == '>') { i += 1 }
+        if i + 2 < n { return i + 3 }
+        return n
+    }
+    if at + 1 < n && b[at + 1] == '?' {
+        let i = at + 2
+        while i + 1 < n && !(b[i] == '?' && b[i + 1] == '>') { i += 1 }
+        if i + 1 < n { return i + 2 }
+        return n
+    }
+    if at + 8 < n && b[at + 1] == '!' && b[at + 2] == '[' && b[at + 3] == 'C'
+        && b[at + 4] == 'D' && b[at + 5] == 'A' && b[at + 6] == 'T' && b[at + 7] == 'A'
+        && b[at + 8] == '[' {
+        let i = at + 9
+        while i + 2 < n && !(b[i] == ']' && b[i + 1] == ']' && b[i + 2] == '>') { i += 1 }
+        if i + 2 < n { return i + 3 }
+        return n
+    }
+    if at + 1 < n && b[at + 1] == '!' {
+        let i = at + 2
+        let depth: u32 = 0
+        let quote: u8 = 0
+        while i < n {
+            let c = b[i]
+            if quote != 0 {
+                if c == quote { quote = 0 }
+            } else if c == '"' || c == '\'' {
+                quote = c
+            } else if c == '[' {
+                depth += 1
+            } else if c == ']' {
+                if depth > 0 { depth -= 1 }
+            } else if c == '>' && depth == 0 {
+                return i + 1
+            }
+            i += 1
+        }
+        return n
+    }
+    at + 1
+}
+
+fn xml_count_nl(b: [u8], from: u64, to: u64) -> u32 {
+    let n: u32 = 0
+    let i = from
+    while i < to {
+        if b[i] == '\n' { n += 1 }
+        i += 1
+    }
+    n
+}
+
+/// Parses a large beans file by its direct children, so the tree of one child is freed before the next opens.
+priv fn encode_large_beans(rel: str, raw: [u8], mut jobs: Vec<QuartzXmlFact>, mut beans: Vec<SpringXmlBean>,
+    mut extra: grafel.extract.java.JobXmlParsed, mut config_locs: Vec<str>)
+{
+    let n = raw.len()
+    let mut_i: u64 = 0
+    if n >= 3 && raw[0] == 239 && raw[1] == 187 && raw[2] == 191 { mut_i = 3 }
+    let root_start: u64 = 0
+    let root_end: u64 = 0
+    while mut_i < n {
+        while mut_i < n && (raw[mut_i] == ' ' || raw[mut_i] == '\t' || raw[mut_i] == '\r' || raw[mut_i] == '\n') { mut_i += 1 }
+        if mut_i >= n || raw[mut_i] != '<' { return }
+        let c1 = if mut_i + 1 < n { raw[mut_i + 1] } else { 0 }
+        if c1 == '!' || c1 == '?' {
+            mut_i = xml_skip_meta(raw, mut_i)
+            continue
+        }
+        if c1 == '/' { return }
+        if root_start == 0 { root_start = mut_i + 1 } else { break }
+        root_end = xml_tag_end(raw, mut_i)
+        break
+    }
+    if root_start == 0 || root_end == 0 { return }
+    let root_self = xml_self_closing(raw, root_end)
+    // Root attributes can hold a job too.
+    let root_tag = std.bytes.Bytes.new()
+    if root_self {
+        root_tag.push_bytes(raw[root_start - 1..root_end])
+    } else {
+        root_tag.push_bytes(raw[root_start - 1..root_end - 1])
+        root_tag.push_str("/>")
+    }
+    let root_tree = read_xml_tree(root_tag.view_of())
+    if root_tree is .Some(rt) {
+        let parsed = grafel.extract.java.parse_job_xml_tree(rt)
+        for j in parsed.jobs { extra.jobs.push(j.clone()) }
+        for e in parsed.entries { extra.entries.push(e.clone()) }
+    }
+    if root_self { return }
+    let children: Vec<(u64, u32)> = []
+    let mut_i = root_end
+    let line: u32 = 1 + xml_count_nl(raw, 0, root_end)
+    let closed_root = false
+    while mut_i < n {
+        while mut_i < n && raw[mut_i] != '<' {
+            if raw[mut_i] == '\n' { line += 1 }
+            mut_i += 1
+        }
+        if mut_i >= n || mut_i + 1 >= n { break }
+        let c1 = raw[mut_i + 1]
+        if c1 == '/' {
+            let ce = xml_tag_end(raw, mut_i)
+            if ce > mut_i { closed_root = true }
+            break
+        }
+        if c1 == '!' || c1 == '?' {
+            let next = xml_skip_meta(raw, mut_i)
+            line += xml_count_nl(raw, mut_i, next)
+            mut_i = next
+            continue
+        }
+        let start = mut_i
+        let start_line = line
+        let e = xml_tag_end(raw, mut_i)
+        if e <= mut_i || e > n { return }
+        if xml_self_closing(raw, e) {
+            line += xml_count_nl(raw, start, e)
+            mut_i = e
+            children.push((start, start_line))
+            children.push((e, 0))
+            // Range end is moved to the pair below; self-closing children need both positions.
+            continue
+        }
+        let mut_j = e
+        let depth: u32 = 1
+        let child_end: u64 = 0
+        while mut_j < n {
+            while mut_j < n && raw[mut_j] != '<' {
+                mut_j += 1
+            }
+            if mut_j >= n || mut_j + 1 >= n { break }
+            let d1 = raw[mut_j + 1]
+            if d1 == '!' || d1 == '?' {
+                mut_j = xml_skip_meta(raw, mut_j)
+                continue
+            }
+            if d1 == '/' {
+                let ce = xml_tag_end(raw, mut_j)
+                if ce <= mut_j { break }
+                mut_j = ce
+                depth -= 1
+                if depth == 0 { child_end = ce; break }
+                continue
+            }
+            let oe = xml_tag_end(raw, mut_j)
+            if oe <= mut_j || oe > n { break }
+            if !xml_self_closing(raw, oe) { depth += 1 }
+            mut_j = oe
+        }
+        if child_end == 0 { return }
+        // Count newlines inside the child for the next child's start line.
+        line += xml_count_nl(raw, start, child_end)
+        mut_i = child_end
+        children.push((start, start_line))
+        children.push((child_end, 0))
+    }
+    let _ = closed_root
+    let _ = line
+    let k: u64 = 0
+    while k + 1 < children.len() {
+        let from = children[k].0
+        let to = children[k + 1].0
+        let start_line = children[k].1
+        k += 2
+        let wrapped = std.bytes.Bytes.new()
+        wrapped.push_str("<beans>")
+        wrapped.push_bytes(raw[from..to])
+        wrapped.push_str("</beans>")
+        let tree = read_xml_tree(wrapped.view_of())
+        let .Some(t) = tree else { return }
+        let offset = start_line - 1
+        let (got_beans, got_locs) = spring_parse_tree(t, rel.clone())
+        for loc in got_locs {
+            if !config_locs.contains(loc.clone()) { config_locs.push(loc.clone()) }
+        }
+        for b in got_beans {
+            let bean = b.clone()
+            bean.line += offset
+            beans.push(bean)
+        }
+        let parsed = grafel.extract.java.parse_job_xml_tree(t)
+        for j in parsed.jobs {
+            let job = j.clone()
+            job.line += offset
+            extra.jobs.push(job)
+        }
+        for e in parsed.entries {
+            let entry = e.clone()
+            entry.line += offset
+            extra.entries.push(entry)
+        }
+    }
+}
+
+priv fn xml_space(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+/// Whether a text can name a Java class: its last part begins with a capital letter. `data` is a word of a data file.
+priv fn xml_class_like(v: str) -> bool {
+    let last = grafel.text.after_last(grafel.text.after_last(std.text.trim(v), '.'), '$')
+    last.len() > 0 && last.byte(0) >= 'A' && last.byte(0) <= 'Z'
+}
+
+priv fn xml_tag_wanted(tag: [u8]) -> bool {
+    let n = tag.len()
+    if n < 3 || tag[0] != '<' { return false }
+    if tag[1] == '/' || tag[1] == '!' || tag[1] == '?' { return false }
+    let i: u64 = 1
+    while i < n && !xml_space(tag[i]) && tag[i] != '>' && tag[i] != '/' { i += 1 }
+    let has_name = false
+    let has_class = false
+    let has_target = false
+    let has_when = false
+    while i < n {
+        while i < n && xml_space(tag[i]) { i += 1 }
+        if i >= n || tag[i] == '>' || tag[i] == '/' { break }
+        let ks = i
+        while i < n && !xml_space(tag[i]) && tag[i] != '=' && tag[i] != '>' && tag[i] != '/' { i += 1 }
+        if i == ks { i += 1; continue }
+        let key = std.text.from_utf8_lossy(tag[ks..i])
+        while i < n && xml_space(tag[i]) { i += 1 }
+        let value = ""
+        if i < n && tag[i] == '=' {
+            i += 1
+            while i < n && xml_space(tag[i]) { i += 1 }
+            if i < n && (tag[i] == '"' || tag[i] == '\'') {
+                let q = tag[i]
+                i += 1
+                let vs = i
+                while i < n && tag[i] != q { i += 1 }
+                value = std.text.from_utf8_lossy(tag[vs..i])
+                if i < n { i += 1 }
+            } else {
+                let vs = i
+                while i < n && !xml_space(tag[i]) && tag[i] != '>' { i += 1 }
+                value = std.text.from_utf8_lossy(tag[vs..i])
+            }
+        }
+        let field = grafel.extract.java.job_xml_entry_field(key.clone())
+        let literal = value != "" && grafel.extract.java.job_target_literal(value.clone())
+        if literal && field == 1 && xml_class_like(value.clone()) { has_class = true }
+        else if literal && field == 2 { has_name = true }
+        let jf = grafel.extract.java.js_field(key.clone())
+        if literal && (field == 1 || field == 2 || jf == 1 || jf == 2) { has_target = true }
+        if value != "" && grafel.extract.java.job_interval_key(key.clone())
+            && grafel.extract.java.job_interval_text(value.clone()) { has_when = true }
+        if value != "" && grafel.extract.java.job_cron_text(value.clone()) { has_when = true }
+    }
+    (has_name && has_class) || (has_target && has_when)
+}
+
+priv fn xml_scan_wanted(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let chunk = std.bytes.Bytes.new()
+    let tag = std.bytes.Bytes.new()
+    let state: u8 = 0
+    let quote: u8 = 0
+    let closing = false
+    let seen_root = false
+    let bang_kind: u8 = 0
+    let dashes: u8 = 0
+    let brackets: u8 = 0
+    let prev_q = false
+    let decl_depth: u32 = 0
+    let at: u64 = 0
+    loop {
+        chunk.clear()
+        let got = std.sys.Fs.read_at(fd, at, 65536, mut chunk)?
+        if got == 0 { break }
+        at += got
+        let b = chunk.view_of()
+        for idx in 0..b.len() {
+            let c = b[idx]
+            if state == 0 {
+                if c == '<' {
+                    tag.clear()
+                    tag.push_byte('<')
+                    state = 1
+                    quote = 0
+                    closing = false
+                }
+                continue
+            }
+            if state == 1 {
+                if tag.len() == 1 {
+                    if c == '!' {
+                        tag.push_byte(c)
+                        state = 2
+                        bang_kind = 0
+                        continue
+                    }
+                    if c == '?' {
+                        tag.push_byte(c)
+                        state = 5
+                        prev_q = true
+                        continue
+                    }
+                    if c == '/' { closing = true }
+                }
+                if quote != 0 {
+                    tag.push_byte(c)
+                    if c == quote { quote = 0 }
+                } else if c == '"' || c == '\'' {
+                    quote = c
+                    tag.push_byte(c)
+                } else if c == '>' {
+                    tag.push_byte(c)
+                    if !closing {
+                        if !seen_root {
+                            seen_root = true
+                            if spring_root(tag.view_of()) || grafel.extract.java.quartz_root(tag.view_of()) {
+                                return true
+                            }
+                        }
+                        if xml_tag_wanted(tag.view_of()) { return true }
+                    }
+                    state = 0
+                } else {
+                    tag.push_byte(c)
+                }
+                continue
+            }
+            if state == 2 {
+                tag.push_byte(c)
+                let m = tag.len()
+                if m == 3 {
+                    if c == '-' { bang_kind = 1 }
+                    else if c == '[' { bang_kind = 2 }
+                    else {
+                        state = 6
+                        quote = 0
+                        decl_depth = 0
+                        if c == '>' { state = 0 }
+                        tag.clear()
+                    }
+                } else if bang_kind == 1 {
+                    if m == 4 {
+                        if c == '-' {
+                            state = 3
+                            dashes = 0
+                        } else {
+                            state = 6
+                            quote = 0
+                            decl_depth = 0
+                        }
+                        tag.clear()
+                    }
+                } else if bang_kind == 2 {
+                    let ok = (m == 4 && c == 'C') || (m == 5 && c == 'D') || (m == 6 && c == 'A')
+                        || (m == 7 && c == 'T') || (m == 8 && c == 'A') || (m == 9 && c == '[')
+                    if !ok {
+                        state = 6
+                        quote = 0
+                        decl_depth = 0
+                        tag.clear()
+                    } else if m == 9 {
+                        state = 4
+                        brackets = 0
+                        tag.clear()
+                    }
+                }
+                continue
+            }
+            if state == 3 {
+                if c == '-' {
+                    if dashes < 2 { dashes += 1 }
+                } else if c == '>' && dashes >= 2 {
+                    state = 0
+                    dashes = 0
+                } else {
+                    dashes = 0
+                }
+                continue
+            }
+            if state == 4 {
+                if c == ']' {
+                    if brackets < 2 { brackets += 1 }
+                } else if c == '>' && brackets >= 2 {
+                    state = 0
+                    brackets = 0
+                } else {
+                    brackets = 0
+                }
+                continue
+            }
+            if state == 5 {
+                if prev_q && c == '>' {
+                    state = 0
+                    prev_q = false
+                } else {
+                    prev_q = c == '?'
+                }
+                continue
+            }
+            if quote != 0 {
+                if c == quote { quote = 0 }
+            } else if c == '"' || c == '\'' {
+                quote = c
+            } else if c == '[' {
+                decl_depth += 1
+            } else if c == ']' {
+                if decl_depth > 0 { decl_depth -= 1 }
+            } else if c == '>' && decl_depth == 0 {
+                state = 0
+            }
+        }
+    }
+    false
+}
+
+priv fn xml_file_wanted(path: str) -> bool needs { std.sys.Fs } {
+    try { xml_scan_wanted(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn read_xml_tree(raw: [u8]) -> Option<grafel.documents.Tree> {
+    try { .Some(grafel.documents.read_xml(raw)?) } catch { grafel.documents.Bad { .. } => .None }
+}
+
 /// The Quartz jobs, Spring beans, attribute jobs and entries of one XML file, as bytes to keep.
 priv fn encode_xml_inputs(rel: str, raw: [u8]) -> Vec<u8> {
     let jobs: Vec<QuartzXmlFact> = []
     let beans: Vec<SpringXmlBean> = []
     let config_locs: Vec<str> = []
-    if grafel.extract.java.quartz_root(raw) {
+    let extra = grafel.extract.java.JobXmlParsed { jobs: [], entries: [] }
+    if spring_root(raw) && raw.len() > LARGE_XML_BYTES {
+        encode_large_beans(rel, raw, mut jobs, mut beans, mut extra, mut config_locs)
+    } else if grafel.extract.java.quartz_root(raw) {
         let parsed = grafel.extract.java.parse_quartz_xml(raw)
         for job in move parsed {
             jobs.push(QuartzXmlFact {
@@ -78,12 +537,20 @@ priv fn encode_xml_inputs(rel: str, raw: [u8]) -> Vec<u8> {
                 properties: job.properties,
             })
         }
+        let tree = read_xml_tree(raw)
+        if tree is .Some(t) { extra = grafel.extract.java.parse_job_xml_tree(t) }
     } else if spring_root(raw) {
-        let (b, l) = spring_parse(raw, rel)
-        beans = b
-        config_locs = l
+        let tree = read_xml_tree(raw)
+        if tree is .Some(t) {
+            let (b, l) = spring_parse_tree(t, rel.clone())
+            beans = b
+            config_locs = l
+            extra = grafel.extract.java.parse_job_xml_tree(t)
+        }
+    } else {
+        let tree = read_xml_tree(raw)
+        if tree is .Some(t) { extra = grafel.extract.java.parse_job_xml_tree(t) }
     }
-    let extra = grafel.extract.java.parse_job_xml(raw)
     if jobs.len() == 0 && beans.len() == 0 && config_locs.len() == 0 && extra.jobs.len() == 0 && extra.entries.len() == 0 { return [] }
     let b = std.bytes.Bytes.new()
     grafel.wire.put_uvarint(mut b, jobs.len())
@@ -205,13 +672,18 @@ pub fn load_xml_inputs(dir: str, opens: str = "")
             .Gone => continue,
             .Hit { data } => data,
             .Miss { stamp } => {
+                if !xml_file_wanted(full.clone()) {
+                    let nothing: Vec<u8> = []
+                    kept.put(rel.clone(), stamp, nothing)
+                    continue
+                }
                 grafel.opens.note(opens.clone(), "java-xml", full.clone())
                 let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
                 let made = encode_xml_inputs(rel.clone(), raw.view_of())
                 let out = made.clone()
                 kept.put(rel.clone(), stamp, made)
                 out
-            },
+            }
         }
         add_xml_inputs(rel.clone(), data.view_of(), mut jobs, mut beans, mut attr_jobs, mut entries, mut config_locs)
     }

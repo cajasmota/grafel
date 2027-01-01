@@ -32,25 +32,37 @@ priv fn sj_norm(s: str) -> str {
 }
 
 priv fn sj_tokens(s: str) -> Vec<SjTok> {
+    sj_tokens_in(s, false)
+}
+
+priv fn sj_tokens_rows(s: str) -> Vec<SjTok> {
+    sj_tokens_in(s, true)
+}
+
+priv fn sj_tokens_in(s: str, rows: bool) -> Vec<SjTok> {
     let out: Vec<SjTok> = []
+    let ctx = grafel.documents.sql_row_ctx()
     let i: u64 = 0
     let line: u32 = 1
     let n = s.len()
     while i < n {
         let c = s.byte(i)
-        if c == ' ' || c == '\t' || c == '\r' { i += 1; continue }
-        if c == '\n' { line += 1; i += 1; continue }
+        if c == ' ' || c == '\t' || c == '\r' { grafel.documents.sql_row_feed(mut ctx, c); i += 1; continue }
+        if c == '\n' { line += 1; grafel.documents.sql_row_feed(mut ctx, c); i += 1; continue }
         if c == '-' && i + 1 < n && s.byte(i + 1) == '-' {
+            grafel.documents.sql_row_break(mut ctx)
             i += 2
             while i < n && s.byte(i) != '\n' { i += 1 }
             continue
         }
-        if c == '#' {
+        if grafel.documents.sql_hash_comment(s, i) {
+            grafel.documents.sql_row_break(mut ctx)
             i += 1
             while i < n && s.byte(i) != '\n' { i += 1 }
             continue
         }
         if c == '/' && i + 1 < n && s.byte(i + 1) == '*' {
+            grafel.documents.sql_row_break(mut ctx)
             i += 2
             while i + 1 < n && !(s.byte(i) == '*' && s.byte(i + 1) == '/') {
                 if s.byte(i) == '\n' { line += 1 }
@@ -60,11 +72,20 @@ priv fn sj_tokens(s: str) -> Vec<SjTok> {
             continue
         }
         if c == '\'' {
+            grafel.documents.sql_row_feed(mut ctx, ' ')
+            let esc = grafel.documents.sql_quote_escapes(s, i, rows || grafel.documents.sql_row_in_values(ctx))
             let start_line = line
             i += 1
             let b = std.bytes.Bytes.new()
             while i < n {
                 let x = s.byte(i)
+                if esc && x == '\\' && i + 1 < n {
+                    let nx = s.byte(i + 1)
+                    if nx == '\n' { line += 1 }
+                    b.push_byte(nx)
+                    i += 2
+                    continue
+                }
                 if x == '\n' { line += 1 }
                 if x == '\'' {
                     if i + 1 < n && s.byte(i + 1) == '\'' {
@@ -82,6 +103,7 @@ priv fn sj_tokens(s: str) -> Vec<SjTok> {
             continue
         }
         if c == '"' || c == '`' || c == '[' {
+            grafel.documents.sql_row_feed(mut ctx, ' ')
             let q: u8 = if c == '[' { ']' } else { c }
             let start_line = line
             i += 1
@@ -96,6 +118,7 @@ priv fn sj_tokens(s: str) -> Vec<SjTok> {
             continue
         }
         if c == '(' || c == ')' || c == ',' || c == ';' || c == '.' {
+            grafel.documents.sql_row_feed(mut ctx, c)
             out.push(SjTok { kind: SJ_PUNCT, text: s[i..i + 1].clone(), line })
             i += 1
             continue
@@ -108,9 +131,10 @@ priv fn sj_tokens(s: str) -> Vec<SjTok> {
                 || x == ';' || x == '.' || x == '"' || x == '`' || x == '[' || x == ']' || x == '\'' {
                 break
             }
+            grafel.documents.sql_row_feed(mut ctx, x)
             i += 1
         }
-        if i == start { i += 1; continue }
+        if i == start { grafel.documents.sql_row_feed(mut ctx, s.byte(i)); i += 1; continue }
         let tok = s[start..i].clone()
         let kind: u8 = if grafel.extract.java.job_all_digits(tok.clone()) { SJ_NUM } else { SJ_IDENT }
         out.push(SjTok { kind, text: tok, line: start_line })
@@ -427,8 +451,7 @@ priv fn sj_col_names(toks: [SjTok], ranges: [(u64, u64)]) -> Vec<str> {
     out
 }
 
-priv fn sj_insert_at(toks: [SjTok], start: u64, tables: Map<str, Vec<str>>,
-    mut out: Vec<SqlScheduledJob>) -> u64 {
+priv fn sj_insert_head(toks: [SjTok], start: u64) -> (str, Vec<str>, u64) {
     let mut_i = start + 1
     let n = toks.len()
     while mut_i < n {
@@ -445,7 +468,7 @@ priv fn sj_insert_at(toks: [SjTok], start: u64, tables: Map<str, Vec<str>>,
     }
     while mut_i < n && (sj_is_word(toks[mut_i], "only") || sj_is_word(toks[mut_i], "table")) { mut_i += 1 }
     let (table, next) = sj_qname(toks, mut_i)
-    if table == "" { return sj_stmt_end(toks, start) }
+    if table == "" { return ("", [], 0) }
     mut_i = next
     if mut_i + 1 < n && sj_is_word(toks[mut_i], "as") { mut_i += 2 }
     let cols: Vec<str> = []
@@ -458,8 +481,16 @@ priv fn sj_insert_at(toks: [SjTok], start: u64, tables: Map<str, Vec<str>>,
         for c in sj_col_names(toks, ranges) { cols.push(c.clone()) }
         mut_i = after
     }
-    if mut_i >= n || !sj_is_word(toks[mut_i], "values") { return sj_stmt_end(toks, start) }
-    mut_i += 1
+    if mut_i >= n || !sj_is_word(toks[mut_i], "values") { return ("", [], 0) }
+    (table, cols, mut_i + 1)
+}
+
+priv fn sj_insert_at(toks: [SjTok], start: u64, tables: Map<str, Vec<str>>,
+    mut out: Vec<SqlScheduledJob>) -> u64 {
+    let (table, cols, after_values) = sj_insert_head(toks, start)
+    if after_values == 0 { return sj_stmt_end(toks, start) }
+    let n = toks.len()
+    let mut_i = after_values
     while mut_i < n && toks[mut_i].text == "(" {
         let (ranges, after) = sj_paren_items(toks, mut_i)
         let line = toks[mut_i].line
@@ -488,10 +519,109 @@ priv fn sj_scan_inserts(toks: [SjTok], path: str, tables: Map<str, Vec<str>>, mu
     }
 }
 
+priv fn sj_starts_word(text: str, from: u64, to: u64, word: str) -> bool {
+    let i = grafel.documents.sql_skip_space(text, from, to)
+    let m = word.len()
+    if i + m > to { return false }
+    for k in 0..m {
+        if grafel.documents.sql_ascii_lower(text.byte(i + k)) != grafel.documents.sql_ascii_lower(word.byte(k)) {
+            return false
+        }
+    }
+    if i + m < to {
+        let c = text.byte(i + m)
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' {
+            return false
+        }
+    }
+    true
+}
+
+fn sj_has_word_ci(s: str, from: u64, to: u64, word: str) -> bool {
+    let m = word.len()
+    if m == 0 || to < from + m { return false }
+    let i = from
+    while i + m <= to {
+        let ok = true
+        for k in 0..m {
+            if grafel.documents.sql_ascii_lower(s.byte(i + k)) != grafel.documents.sql_ascii_lower(word.byte(k)) {
+                ok = false
+                break
+            }
+        }
+        if ok { return true }
+        i += 1
+    }
+    false
+}
+
+priv fn sj_stream_values(text: str, ch: grafel.documents.SqlChunk, ve: u64, path: str,
+    tables: Map<str, Vec<str>>, mut out: Vec<SqlScheduledJob>) {
+    let head = sj_tokens(text[ch.from..ve])
+    if head.len() == 0 { return }
+    let (table, cols, after_values) = sj_insert_head(head.view_of(), 0)
+    if after_values == 0 { return }
+    let has_interval = false
+    if cols.len() > 0 {
+        for c in cols.view_of() { if sj_col_kind(c.clone()) == 3 { has_interval = true } }
+    } else {
+        let known = tables.get_cloned(sj_norm(table.clone()))
+        if known is .Some(tc) {
+            for c in tc { if sj_col_kind(c) == 3 { has_interval = true } }
+        }
+    }
+    let cursor = ve
+    let line_before = ch.line + grafel.documents.sql_newlines(text, ch.from, ve)
+    while cursor < ch.to {
+        let next = grafel.documents.sql_skip_space(text, cursor, ch.to)
+        line_before += grafel.documents.sql_newlines(text, cursor, next)
+        cursor = next
+        if cursor >= ch.to || text.byte(cursor) != '(' { break }
+        let row_start = cursor
+        let row_end = grafel.documents.sql_row_end(text, row_start, ch.to)
+        if row_end <= row_start { cursor = ch.to; break }
+        let need = has_interval
+            || grafel.documents.sql_row_has_string_fields(text, row_start, row_end, 5, 7)
+        if need {
+            let rtoks = sj_tokens_rows(text[row_start..row_end])
+            if rtoks.len() > 0 {
+                let (ranges, _) = sj_paren_items(rtoks.view_of(), 0)
+                sj_row(rtoks.view_of(), ranges, cols.clone(), table.clone(), tables,
+                    path.clone(), 1 + line_before, mut out)
+            }
+        }
+        line_before += grafel.documents.sql_newlines(text, row_start, row_end)
+        cursor = row_end
+        let after_space = grafel.documents.sql_skip_space(text, cursor, ch.to)
+        line_before += grafel.documents.sql_newlines(text, cursor, after_space)
+        cursor = after_space
+        if cursor < ch.to && text.byte(cursor) == ',' {
+            cursor += 1
+            continue
+        }
+        break
+    }
+}
+
 pub fn sql_job_rows(path: str, text: str, mut out: Vec<SqlScheduledJob>) {
-    let toks = sj_tokens(text)
-    if toks.len() == 0 { return }
+    let chunks = grafel.documents.sql_chunks(text)
     let tables: Map<str, Vec<str>> = []
-    sj_collect_tables(toks.view_of(), mut tables)
-    sj_scan_inserts(toks.view_of(), path, tables, mut out)
+    for ch in chunks {
+        if !sj_starts_word(text, ch.from, ch.to, "create") { continue }
+        let toks = sj_tokens(text[ch.from..ch.to])
+        if toks.len() == 0 { continue }
+        sj_collect_tables(toks.view_of(), mut tables)
+    }
+    for ch in chunks {
+        if !sj_has_word_ci(text, ch.from, ch.to, "insert") { continue }
+        let ve = grafel.documents.sql_insert_values_end(text, ch.from, ch.to)
+        if ve > 0 {
+            sj_stream_values(text, ch, ve, path.clone(), tables, mut out)
+            continue
+        }
+        let toks = sj_tokens(text[ch.from..ch.to])
+        if toks.len() == 0 { continue }
+        for k in 0..toks.len() { toks[k].line += ch.line }
+        sj_scan_inserts(toks.view_of(), path, tables, mut out)
+    }
 }

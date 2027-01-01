@@ -225,7 +225,7 @@ priv fn js_norm(s: str) -> str {
     b.into_str_lossy()
 }
 
-priv fn js_field(seg: str) -> u8 {
+pub fn js_field(seg: str) -> u8 {
     let n = js_norm(seg)
     if n == "method" || n.ends_with("method") { return 5 }
     if n == "class" || n.ends_with("class") || n == "type" || n == "jobtype" || n == "impl" || n == "jobimpl" {
@@ -235,6 +235,17 @@ priv fn js_field(seg: str) -> u8 {
         || n == "bean" || n == "task" || n == "taskname" || n == "beanid" || n == "jobid" || n == "id" {
         return 2
     }
+    0
+}
+
+/// The field an XML entry attribute name names: 1 class, 2 name, 0 other.
+pub fn job_xml_entry_field(name: str) -> u8 {
+    let n = js_norm(name)
+    if n == "class" || n == "jobclass" || n == "classname" || n == "jobclassname"
+        || n == "handlerclass" {
+        return 1
+    }
+    if n == "name" || n == "jobname" { return 2 }
     0
 }
 
@@ -536,18 +547,17 @@ priv fn js_xml_element(t: grafel.documents.Tree, node: u32, mut out: JobXmlParse
         let attr = key[1..key.len()].clone()
         let val = std.text.trim(grafel.documents.text(t, c))
         if val == "" { continue }
-        let norm = js_norm(attr.clone())
         let field = js_field(attr.clone())
+        let entry_field = job_xml_entry_field(attr.clone())
         if field == 5 {
             method = val.clone()
             has_method = true
             continue
         }
-        if norm == "name" || norm == "jobname" {
+        if entry_field == 2 {
             if name_attr == "" && job_target_literal(val.clone()) { name_attr = val.clone() }
         }
-        if norm == "class" || norm == "jobclass" || norm == "classname" || norm == "jobclassname"
-            || norm == "handlerclass" {
+        if entry_field == 1 {
             class_seen = true
             if class_attr == "" && job_target_literal(val.clone()) { class_attr = val.clone() }
         }
@@ -586,6 +596,12 @@ priv fn js_xml_element(t: grafel.documents.Tree, node: u32, mut out: JobXmlParse
     }
 }
 
+pub fn parse_job_xml_tree(t: grafel.documents.Tree) -> JobXmlParsed {
+    let out = JobXmlParsed { jobs: [], entries: [] }
+    js_xml_walk(t, 0, mut out)
+    out
+}
+
 pub fn parse_job_xml(bytes: [u8]) -> JobXmlParsed {
     let none = JobXmlParsed { jobs: [], entries: [] }
     let tree: Option<grafel.documents.Tree> = try {
@@ -597,7 +613,5 @@ pub fn parse_job_xml(bytes: [u8]) -> JobXmlParsed {
         .Some(v) => v,
         .None => return none,
     }
-    let out = JobXmlParsed { jobs: [], entries: [] }
-    js_xml_walk(t, 0, mut out)
-    out
+    parse_job_xml_tree(t)
 }

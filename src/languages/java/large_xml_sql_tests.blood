@@ -1,0 +1,182 @@
+namespace grafel.resolve.jlean
+
+priv fn large_repeat(prefix: str, row: str, size: u64, suffix: str) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str(prefix)
+    while b.len() < size { b.push_str(row) }
+    b.push_str(suffix)
+    b.into_str_lossy()
+}
+
+test "large XML data and SQL script keep the graph right and large beans are found" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("lxj")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("lxj", tmp)?
+        for i in 0..50 {
+            let pkg = "p${i % 5}"
+            lab.write("src/com/example/$pkg/C$i.java",
+                "package com.example.$pkg;\npublic class C$i {\n    public static class H$i {}\n    int m(int x) { return x + $i; }\n}\n")?
+        }
+        let xml = large_repeat("<?xml version=\"1.0\"?>\n<dataset>\n",
+            "  <row><id>1</id><name>some data value</name><payload>1234567890</payload></row>\n",
+            12 * 1024 * 1024, "</dataset>\n")
+        lab.write("data.xml", xml)?
+        let sql = large_repeat("CREATE TABLE early_t (id INT);\nINSERT INTO rows_t (id, note) VALUES (1, 'a;b');\n",
+            "INSERT INTO rows_t (id, note) VALUES (2, 'plain row text');\n",
+            8 * 1024 * 1024, "CREATE TABLE late_t (id INT);\n")
+        lab.write("data.sql", sql)?
+        let beans_prefix = "<?xml version=\"1.0\"?>\n<beans>\n"
+        for i in 0..20 {
+            beans_prefix = "$beans_prefix  <bean id=\"bean$i\" class=\"com.example.p${i % 5}.C$i\"/>\n"
+        }
+        let beans = large_repeat(beans_prefix,
+            "  <row><id>1</id><name>some data value</name></row>\n", 1024 * 1024, "</beans>\n")
+        lab.write("beans.xml", beans)?
+        let opens = "${lab.home}/opens"
+        std.sys.Fs.make_dir_all(lab.home.clone())?
+        std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
+        let _ = lab.index_opens(opens.clone())?
+        let graph = lab.dump()?
+        assert graph.contains("data.sql -CREATES-> early_t")
+        assert graph.contains("data.sql -CREATES-> late_t")
+        assert graph.contains("data.sql -WRITES-> rows_t")
+        assert graph.contains("table early_t") && graph.contains("table late_t")
+        assert !graph.contains("file data.xml")
+        assert !grafel.testkit.read_file(opens.clone())?.contains("data.xml")
+        assert graph.contains("file beans.xml")
+        assert graph.contains("bean0 -MAPS_TO-> C0")
+        assert graph.contains("bean19 -MAPS_TO-> C19")
+    }
+}
+
+test "XML config timer keeps its schedule" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("lxcfg")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("lxcfg", tmp)?
+        lab.write("com/example/jobs/PollJob.java",
+            "package com.example.jobs;\npublic class PollJob {\n    public void execute() {}\n}\n")?
+        lab.write("config.xml",
+            "<?xml version=\"1.0\"?>\n<config>\n  <timer cron=\"0 0 3 * * *\" job-class=\"com.example.jobs.PollJob\" method=\"execute\"/>\n</config>\n")?
+        let _ = lab.index()?
+        let graph = lab.dump()?
+        assert graph.contains("0 0 3 * * * -TRIGGERS-> PollJob.execute")
+    }
+}
+
+test "XML beans after a long comment are found" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("lxbean")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("lxbean", tmp)?
+        lab.write("com/example/jobs/PollJob.java",
+            "package com.example.jobs;\npublic class PollJob {\n    public void execute() {}\n}\n")?
+        let comment = large_repeat("<!--", "x", 100 * 1024, "-->")
+        lab.write("late-beans.xml",
+            "<?xml version=\"1.0\"?>\n$comment\n<beans><bean id=\"lateBean\" class=\"com.example.jobs.PollJob\"/></beans>\n")?
+        let _ = lab.index()?
+        let graph = lab.dump()?
+        assert graph.contains("lateBean -MAPS_TO-> PollJob")
+    }
+}
+
+test "XML tag across a 64 KB piece border is read" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("lxborder")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("lxborder", tmp)?
+        lab.write("com/example/jobs/PollJob.java",
+            "package com.example.jobs;\npublic class PollJob {\n    public void execute() {}\n}\n")?
+        let head = "<?xml version=\"1.0\"?>\n<config>\n<!--"
+        let pad_len = 65536 - 2 - head.len() - 3
+        let pad = large_repeat("", "x", pad_len, "")
+        let tail = "<timer cron=\"0 5 4 * * *\" job-class=\"com.example.jobs.PollJob\" method=\"execute\"/>\n</config>\n"
+        lab.write("border.xml", "$head$pad-->$tail")?
+        let _ = lab.index()?
+        let graph = lab.dump()?
+        assert graph.contains("0 5 4 * * * -TRIGGERS-> PollJob.execute")
+    }
+}
+
+test "one INSERT of many rows gives the schedule of a row in its middle" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("lxrows")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("lxrows", tmp)?
+        lab.write("com/example/jobs/PollJob.java",
+            "package com.example.jobs;\npublic class PollJob {\n    public void execute() {}\n}\n")?
+        let plain = "('it''s (a) \\\\ text;', 'none', 'run'),"
+        let sql = large_repeat("INSERT INTO night_work (JobClass, CronExpr, HandlerMethod) VALUES ", plain, 1024 * 1024,
+            "('com.example.jobs.PollJob', '0 5 4 * * *', 'execute'),")
+        lab.write("rows.sql", large_repeat(sql, plain, 2 * 1024 * 1024, "('last', 'none', 'run');\nCREATE TABLE after_rows (id INT);\n"))?
+        let _ = lab.index()?
+        let graph = lab.dump()?
+        assert graph.contains("0 5 4 * * * -TRIGGERS-> PollJob.execute")
+        assert graph.contains("rows.sql -WRITES-> night_work")
+        assert graph.contains("rows.sql -CREATES-> after_rows")
+    }
+}
+
+test "a property-placeholder after a long comment still names its file" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("lxplace")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("lxplace", tmp)?
+        lab.write("com/example/Shop.java", "package com.example;\npublic class Shop {\n}\n")?
+        lab.write("shop.properties", "spring.datasource.url = jdbc:x\n")?
+        let comment = large_repeat("<!--", "x", 300 * 1024, "-->")
+        lab.write("context.xml",
+            "<?xml version=\"1.0\"?>\n$comment\n<beans><context:property-placeholder location=\"classpath:shop.properties\"/></beans>\n")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("fact shop.properties datasource-key = spring.datasource.url")
+    }
+}
+
+test "a backslash after a quote keeps reads in jrxml and sql and escaped row jobs" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("lxbs")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("lxbs", tmp)?
+        lab.write("com/example/jobs/PollJob.java",
+            "package com.example.jobs;\npublic class PollJob {\n    public void execute() {}\n}\n")?
+        lab.write("reports/report.jrxml",
+            "<?xml version=\"1.0\"?>\n<report>\n<queryString><![CDATA[select replace(t.body,'\\','') as body from shop.snapshot]]></queryString>\n</report>\n")?
+        lab.write("db/query.sql",
+            "select replace(t.body,'\\','') as body from shop.snapshot;\nCREATE TABLE after_query (id INT);\n")?
+        lab.write("db/row.sql",
+            "INSERT INTO night_work (JobClass, CronExpr, HandlerMethod) VALUES ('it\\'s; (x', 'none', 'run'), ('com.example.jobs.PollJob', '0 5 4 * * *', 'execute');\nCREATE TABLE after_a (id INT);\n")?
+        lab.write("db/select.sql",
+            "INSERT INTO a SELECT replace(x,'\\','') FROM b;\nCREATE TABLE after_b (id INT);\n")?
+        let _ = lab.index()?
+        let graph = lab.dump()?
+        assert graph.contains("report.jrxml -READS-> snapshot")
+        assert graph.contains("query.sql -READS-> snapshot")
+        assert graph.contains("query.sql -CREATES-> after_query")
+        assert graph.contains("row.sql -CREATES-> after_a")
+        assert graph.contains("0 5 4 * * * -TRIGGERS-> PollJob.execute")
+        assert graph.contains("select.sql -READS-> b")
+        assert graph.contains("select.sql -CREATES-> after_b")
+    }
+}
+
+test "a hash is a comment of MySQL and an operator of PostgreSQL" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("lxhash")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("lxhash", tmp)?
+        lab.write("com/example/Shop.java", "package com.example;\npublic class Shop {\n}\n")?
+        lab.write("my.sql", "# it's a comment; with one quote\nCREATE TABLE after_h (id INT);\n")?
+        lab.write("pg.sql", "INSERT INTO copy_t SELECT d #>> '{a,b}' FROM first_t; CREATE TABLE after_op (id INT);\n")?
+        lab.write("rows.xml", "<rows><row name=\"item\" class=\"data\"/></rows>\n")?
+        let opens = "${lab.home}/opens"
+        std.sys.Fs.make_dir_all(lab.home.clone())?
+        std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
+        let _ = lab.index_opens(opens.clone())?
+        let graph = lab.dump()?
+        assert graph.contains("my.sql -CREATES-> after_h")
+        assert graph.contains("pg.sql -READS-> first_t")
+        assert graph.contains("pg.sql -CREATES-> after_op")
+        assert !grafel.testkit.read_file(opens.clone())?.contains("rows.xml")
+    }
+}

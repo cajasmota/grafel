@@ -65,3 +65,9 @@ test "SQL uses leaves out the tables in which a database describes itself" {
 select * from sys.tables; select * from PG_CATALOG.pg_class; select * from systems.item"
     assert sql_test_show(sql_uses(text)) == "billing.claim read 0;systems.item read 1;"
 }
+
+test "SQL uses reads a backslash as plain text except in rows and E texts" {
+    assert sql_test_show(sql_uses(r#"select replace(t.body,'\','') as body from shop.snapshot; select * from after;"#)) == "shop.snapshot read 0;after read 0;"
+    assert sql_test_show(sql_uses(r#"INSERT INTO rows_t VALUES ('it\'s'); select * from b;"#)) == "rows_t write 0;b read 0;"
+    assert sql_test_show(sql_uses(r#"select E'it\'s' as x from e_t;"#)) == "e_t read 0;"
+}

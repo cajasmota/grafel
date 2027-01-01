@@ -88,17 +88,7 @@ priv fn spring_placeholder_walk(t: grafel.documents.Tree, node: u32, mut out: Ve
     }
 }
 
-priv fn spring_parse(bytes: [u8], path: str) -> (Vec<SpringXmlBean>, Vec<str>) {
-    if !spring_root(bytes) { return ([], []) }
-    let tree: Option<grafel.documents.Tree> = try {
-        .Some(grafel.documents.read_xml(bytes)?)
-    } catch {
-        grafel.documents.Bad { .. } => .None,
-    }
-    let t = match tree {
-        .Some(v) => v,
-        .None => return ([], []),
-    }
+pub fn spring_parse_tree(t: grafel.documents.Tree, path: str) -> (Vec<SpringXmlBean>, Vec<str>) {
     let tops = grafel.documents.children(t, 0)
     if tops.len() != 1 { return ([], []) }
     let root = tops[0]
