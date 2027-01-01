@@ -1,8 +1,56 @@
+AdminRoot.ambiguous -CREATES-> RealmAdminResource  :28
+AdminRoot.ambiguous -CREATES-> RealmsAdminResource  :27
+AdminRoot.getKeys -CREATES-> KeysResourceImpl  :17
+AdminRoot.getRealms -CREATES-> RealmsAdminResource  :8
+AdminRoot.getSharedA -CREATES-> SharedResource  :11
+AdminRoot.getSharedB -CREATES-> SharedResource  :14
+DirectResource.go -IMPLEMENTS-> http:GET:/admin/direct/go  :6
 ItemResource.add -IMPLEMENTS-> http:POST:/items  :11
 ItemResource.get -IMPLEMENTS-> http:GET:/items/{id}  :7
+KeysResourceImpl -IMPLEMENTS-> KeysResource  :3
+KeysResourceImpl.listKeys -IMPLEMENTS-> http:GET:/admin/keys/list  :6
+RealmAdminResource.listClients -IMPLEMENTS-> http:GET:/admin/realms/{realm}/clients  :6
+RealmsAdminResource.getRealm -CREATES-> RealmAdminResource  :8
+SharedResource.ping -IMPLEMENTS-> http:GET:/admin/shared-a/ping  :6
+SharedResource.ping -IMPLEMENTS-> http:GET:/admin/shared-b/ping  :6
+endpoint http:GET:/admin/direct/go  com/example/jaxrs/DirectResource.java:6  [jaxrs-endpoint]
+endpoint http:GET:/admin/keys/list  com/example/jaxrs/KeysResource.java:6  [jaxrs-endpoint]
+endpoint http:GET:/admin/realms/{realm}/clients  com/example/jaxrs/RealmAdminResource.java:6  [jaxrs-endpoint]
+endpoint http:GET:/admin/shared-a/ping  com/example/jaxrs/SharedResource.java:6  [jaxrs-endpoint]
+endpoint http:GET:/admin/shared-b/ping  com/example/jaxrs/SharedResource.java:6  [jaxrs-endpoint]
 endpoint http:GET:/items/{id}  com/example/jaxrs/ItemResource.java:7  [jaxrs-endpoint]
 endpoint http:POST:/items  com/example/jaxrs/ItemResource.java:11  [jaxrs-endpoint]
+file AdminRoot.java  -:0  [com.example.jaxrs]
+file DirectResource.java  -:0  [com.example.jaxrs]
 file ItemResource.java  -:0  [com.example.jaxrs]
+file KeysResource.java  -:0  [com.example.jaxrs]
+file KeysResourceImpl.java  -:0  [com.example.jaxrs]
+file OrphanResource.java  -:0  [com.example.jaxrs]
+file RealmAdminResource.java  -:0  [com.example.jaxrs]
+file RealmsAdminResource.java  -:0  [com.example.jaxrs]
+file SharedResource.java  -:0  [com.example.jaxrs]
+function AdminRoot.ambiguous  com/example/jaxrs/AdminRoot.java:25  [boolean]
+function AdminRoot.direct  com/example/jaxrs/AdminRoot.java:19
+function AdminRoot.getKeys  com/example/jaxrs/AdminRoot.java:16
+function AdminRoot.getRealms  com/example/jaxrs/AdminRoot.java:7
+function AdminRoot.getSharedA  com/example/jaxrs/AdminRoot.java:10
+function AdminRoot.getSharedB  com/example/jaxrs/AdminRoot.java:13
+function AdminRoot.self  com/example/jaxrs/AdminRoot.java:22
+function DirectResource.go  com/example/jaxrs/DirectResource.java:6
 function ItemResource.add  com/example/jaxrs/ItemResource.java:11  [String]
 function ItemResource.get  com/example/jaxrs/ItemResource.java:7  [String]
+function KeysResource.listKeys  com/example/jaxrs/KeysResource.java:6
+function KeysResourceImpl.listKeys  com/example/jaxrs/KeysResourceImpl.java:4
+function OrphanResource.hidden  com/example/jaxrs/OrphanResource.java:6
+function RealmAdminResource.listClients  com/example/jaxrs/RealmAdminResource.java:6
+function RealmsAdminResource.getRealm  com/example/jaxrs/RealmsAdminResource.java:6  [String]
+function SharedResource.ping  com/example/jaxrs/SharedResource.java:6
+type AdminRoot  com/example/jaxrs/AdminRoot.java:5
+type DirectResource  com/example/jaxrs/DirectResource.java:5
 type ItemResource  com/example/jaxrs/ItemResource.java:5
+type KeysResource  com/example/jaxrs/KeysResource.java:5
+type KeysResourceImpl  com/example/jaxrs/KeysResourceImpl.java:3
+type OrphanResource  com/example/jaxrs/OrphanResource.java:5
+type RealmAdminResource  com/example/jaxrs/RealmAdminResource.java:5
+type RealmsAdminResource  com/example/jaxrs/RealmsAdminResource.java:5
+type SharedResource  com/example/jaxrs/SharedResource.java:5

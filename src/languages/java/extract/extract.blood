@@ -129,6 +129,7 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
     let loops: Vec<u32> = [p.kind_id("for_statement")?, p.kind_id("enhanced_for_statement")?,
         p.kind_id("while_statement")?, p.kind_id("do_statement")?]
     grafel.extract.common.add_loops(loops, t, mut out)
+    add_return_news(ids, t, src, mut out)
     out
 }
 

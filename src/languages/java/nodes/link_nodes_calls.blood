@@ -641,6 +641,7 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     fix_applied(meta.ctx, mut shaped)
     let _ = grafel.linkout.apply_applied(mut o, shaped)
+    apply_sub_ways(r, mut w, plan, rules, shape, ready.clone(), mine.view_of(), class_notes.view_of(), t, mi, kind, meta, mut o, mut counts)?
     let _ = path
     if kind != "field" || !has_field_type { return 0 }
     let ok = false

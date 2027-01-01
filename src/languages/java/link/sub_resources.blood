@@ -1,0 +1,390 @@
+/// Sub-resources: a method with @Path and no HTTP verb leads to the class it returns.
+namespace grafel.resolve.jlean
+
+pub struct SubWay { path: str, handler: u32 }
+pub struct SubCfg { ann: str, ways: Map<u32, Vec<SubWay>> }
+
+pub fn no_sub_cfg() -> SubCfg { SubCfg { ann: "", ways: [] } }
+
+priv struct EndRule { rule: grafel.rules.Rule, class_ann: str, method_ann: str }
+
+fn endpoint_class_rule(rules: [grafel.rules.Rule]) -> Option<EndRule> {
+    for i in 0..rules.len() {
+        let ru = rules[i]
+        if ru.on != "method" || ru.class_any.len() == 0 || ru.triggers.len() == 0 { continue }
+        let emits = false
+        for e in ru.emit {
+            if e.kind == "http_endpoint_definition" && e.link == "IMPLEMENTS" && e.fact == "" { emits = true }
+        }
+        if !emits { continue }
+        for vi in 0..ru.vars.len() {
+            let v = ru.vars[vi]
+            if !v.path || v.parts.len() < 2 { continue }
+            let class_ann = ""
+            let method_ann = ""
+            for p in 0..v.parts.len() {
+                let part = v.parts[p]
+                if part.on_class && part.annotation != "" && part.args.len() > 0 {
+                    class_ann = part.annotation.clone()
+                } else if !part.on_class && part.annotation != "" && part.args.len() > 0 {
+                    method_ann = part.annotation.clone()
+                }
+            }
+            if class_ann == "" || method_ann == "" { continue }
+            let is_verb = false
+            for ti in 0..ru.triggers.len() {
+                if ru.triggers[ti].annotation == method_ann { is_verb = true }
+            }
+            if is_verb { continue }
+            let has_class = false
+            for a in ru.class_any {
+                if a == class_ann { has_class = true }
+            }
+            if !has_class { continue }
+            return .Some(EndRule { rule: ru.clone(), class_ann, method_ann })
+        }
+    }
+    .None
+}
+
+fn is_trigger(rule: grafel.rules.Rule, name: str) -> bool {
+    for i in 0..rule.triggers.len() {
+        if rule.triggers[i].annotation == name { return true }
+    }
+    false
+}
+
+fn notes_at_exact(r: R, fi: u32, s: u32, e: u32) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {
+    let out: Vec<grafel.emit.Note> = []
+    if fi.to_u64() >= r.notes.len() { return out }
+    let list = r.notes[fi.to_u64()]
+    let a: u64 = 0
+    let b = list.len()
+    while a < b {
+        let mid = (a + b) / 2
+        if list[mid].s < s { a = mid + 1 } else { b = mid }
+    }
+    let i = a
+    while i < list.len() && list[i].s == s {
+        if list[i].e == e && !is_str(r.texts, list[i].name, "$$sql") { out.push(note_of_row(r, list[i])?) }
+        i += 1
+    }
+    out
+}
+
+fn note_values(r: R, mut w: W, note: grafel.emit.Note, key: str, pos: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    let .Some(e) = grafel.linkrules.arg_of_note(note, key) else { return .None }
+    w.locals.clear()
+    w.memo.clear()
+    consts(r, mut w, e, pos, false, 0)?
+}
+
+fn returned_new_key(t: u32, m: u32) -> u64 { t.to_u64() * 4294967296 + m.to_u64() }
+
+/// The classes that the methods of files with `@Path` create in their `return`; no other file is read.
+fn collect_returned_news(dir: str, r: R, ann: str) -> Map<u64, Vec<str>>
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let out: Map<u64, Vec<str>> = []
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.new()
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let w = empty_w()
+    for fi in 0..r.files.len() {
+        if fi >= r.notes.len() { continue }
+        let named = false
+        for n in 0..r.notes[fi].len() {
+            if is_str(r.texts, r.notes[fi][n].name, ann) { named = true; break }
+        }
+        if !named { continue }
+        let at = r.files[fi].off
+        if !grafel.resolve.java.read_frame(fd, mut at, mut buf)? { continue }
+        let _ = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
+        w.fi = fi.to_u32()
+        for i in 0..rows.len() {
+            if rows[i].k != 'R' { continue }
+            let (t, m) = method_at(r, w, rows[i].s, false)
+            if t == grafel.types.NONE || m == grafel.types.NONE { continue }
+            let name = text(rows[i].a.clone())
+            if name == "" { continue }
+            let key = returned_new_key(t, m)
+            let list = out.get_cloned(key) ?? []
+            if !list.contains(name.clone()) {
+                list.push(name.clone())
+                out.insert(key, move list)
+            }
+        }
+    }
+    out
+}
+
+fn class_excluded(r: R, er: EndRule, t: u32) -> bool fails { grafel.wire.Corrupt } {
+    let fi = r.types[t.to_u64()].file
+    let x = t_at(r, t)
+    let cn = notes_at_exact(r, fi, x.s, x.e)?
+    for n in cn {
+        if grafel.text.in_list(er.rule.class_none, n.name.clone()) { return true }
+    }
+    false
+}
+
+fn has_resource_annotations(r: R, er: EndRule, t: u32) -> bool fails { grafel.wire.Corrupt } {
+    let fi = r.types[t.to_u64()].file
+    let x = t_at(r, t)
+    let cn = notes_at_exact(r, fi, x.s, x.e)?
+    if grafel.linkrules.has_note(cn.view_of(), er.class_ann.clone()) { return true }
+    for m in 0..m_count(r, t.to_u64()) {
+        let mx = m_row(r, t.to_u64(), m)
+        let mn = notes_at_exact(r, fi, mx.s, mx.e)?
+        for n in mn {
+            if n.name == er.method_ann || is_trigger(er.rule, n.name.clone()) { return true }
+        }
+    }
+    false
+}
+
+fn same_params(r: R, a: MRow, b: MRow) -> bool {
+    if a.npar != b.npar { return false }
+    for i in 0..a.npar.to_u64() {
+        let pa = get(r.texts, m_param(r, a, i))
+        let pb = get(r.texts, m_param(r, b, i))
+        if grafel.linkrules.simple_type_name(pa) != grafel.linkrules.simple_type_name(pb) { return false }
+    }
+    true
+}
+
+fn find_method_named(r: R, t: u32, id: u32, sig: MRow) -> Option<u32> {
+    let (lo, hi) = m_name_range(r, t.to_u64(), id)
+    for k in lo..hi {
+        let (i, x) = m_sorted(r, t.to_u64(), k)
+        if same_params(r, x, sig) { return .Some(i.to_u32()) }
+    }
+    .None
+}
+
+/// The method of `handler` that overrides method `m` of `owner`, else the owner's own method.
+fn find_override(r: R, handler: u32, owner: u32, m: u32) -> (u32, u32) {
+    let sig = m_row(r, owner.to_u64(), m.to_u64())
+    let q: Vec<u32> = [handler]
+    let seen: Vec<u32> = []
+    let at: u64 = 0
+    while at < q.len() {
+        let t = q[at]
+        at += 1
+        if seen.contains(t) { continue }
+        seen.push(t)
+        let skip = handler != owner && (t == owner || t_kind_is(r, t, "interface"))
+        if !skip {
+            if find_method_named(r, t, sig.name, sig) is .Some(mm) { return (t, mm) }
+        }
+        let row = t_at(r, t)
+        for k in 0..row.next_all.to_u64() {
+            let p = r.sup[row.sup.to_u64() + k].p
+            if p != grafel.types.NONE && !seen.contains(p) { q.push(p) }
+        }
+    }
+    (owner, m)
+}
+
+fn implementations_of(r: R, iface: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let w = empty_w()
+    for i in 0..r.types.len() {
+        let t = i.to_u32()
+        if t == iface || r.types[i].simple == 0 { continue }
+        let kind = get(r.texts, r.types[i].kind)
+        if kind == "interface" || kind == "abstract" || kind == "annotation" { continue }
+        if fits_super(r, mut w, grafel.types.project(t, []), grafel.types.project(iface, [])) { out.push(t) }
+    }
+    out
+}
+
+priv struct RetTarget { owner: u32, handler: u32 }
+
+fn is_class_arg(t: grafel.types.Typ) -> bool {
+    t.p == grafel.types.NONE && t.a.len() == 1 && t.l.ends_with(".Class")
+}
+
+fn news_of(r: R, news: Map<u64, Vec<str>>, owner: u32, handler: u32, m: u32) -> (Vec<str>, u32) {
+    let k = returned_new_key(owner, m)
+    if news.get_cloned(k) is .Some(v) {
+        if v.len() > 0 { return (v, owner) }
+    }
+    let (bt, bm) = find_override(r, handler, owner, m)
+    if bt != owner || bm != m {
+        let k2 = returned_new_key(bt, bm)
+        if news.get_cloned(k2) is .Some(v) {
+            if v.len() > 0 { return (v, bt) }
+        }
+    }
+    ([], owner)
+}
+
+fn resolve_named(r: R, name: str, context: u32) -> Option<u32> {
+    let fi = r.types[context.to_u64()].file
+    let w = empty_w()
+    w.fi = fi
+    let t = typ(r, mut w, name.clone(), fi, context, [])
+    if t.p != grafel.types.NONE && t.dim == 0 && !anonymous(r, t.p) { .Some(t.p) } else { .None }
+}
+
+fn resolve_target(r: R, er: EndRule, owner: u32, handler: u32, m: u32, news: Map<u64, Vec<str>>) -> Option<RetTarget> fails { grafel.wire.Corrupt } {
+    let row = m_row(r, owner.to_u64(), m.to_u64())
+    let file = r.types[owner.to_u64()].file
+    let written = get(r.texts, row.ret)
+    let w = empty_w()
+    w.fi = file
+    let tparams = m_tparams(r, row)
+    let rt = typ(r, mut w, written, file, owner, tparams)
+    if is_class_arg(rt) { rt = rt.a[0].clone() }
+    let is_iface = rt.p != grafel.types.NONE && t_kind_is(r, rt.p, "interface")
+    let is_obj = rt.p == grafel.types.NONE && (rt.l == "java.lang.Object" || rt.l == "Object")
+    if rt.p != grafel.types.NONE && !is_iface && rt.dim == 0 {
+        if anonymous(r, rt.p) { return .None }
+        return .Some(RetTarget { owner: rt.p, handler: rt.p })
+    }
+    if !is_iface && !is_obj { return .None }
+    let (names, ctx) = news_of(r, news, owner, handler, m)
+    if names.len() == 1 {
+        let .Some(c) = resolve_named(r, names[0].clone(), ctx) else { return .None }
+        if is_iface {
+            let ann = if has_resource_annotations(r, er, rt.p)? { rt.p } else { c }
+            return .Some(RetTarget { owner: ann, handler: c })
+        }
+        return .Some(RetTarget { owner: c, handler: c })
+    }
+    if names.len() > 1 { return .None }
+    if is_iface {
+        let impls = implementations_of(r, rt.p)
+        if impls.len() != 1 { return .None }
+        let c = impls[0]
+        let ann = if has_resource_annotations(r, er, rt.p)? { rt.p } else { c }
+        return .Some(RetTarget { owner: ann, handler: c })
+    }
+    .None
+}
+
+fn in_u32(xs: [u32], v: u32) -> bool {
+    for x in xs { if x == v { return true } }
+    false
+}
+
+fn add_way(mut ways: Map<u32, Vec<SubWay>>, owner: u32, path: str, handler: u32) {
+    let list = ways.get_cloned(owner) ?? []
+    for w in list {
+        if w.path == path && w.handler == handler { return }
+    }
+    list.push(SubWay { path: path.clone(), handler })
+    ways.insert(owner, move list)
+}
+
+fn walk_resource(r: R, er: EndRule, news: Map<u64, Vec<str>>, client_only: Map<u32, bool>,
+    owner: u32, handler: u32, base: str, depth: u64, visited: [u32], mut ways: Map<u32, Vec<SubWay>>)
+    fails { grafel.wire.Corrupt }
+{
+    if depth >= 8 { return }
+    let fi = r.types[owner.to_u64()].file
+    let w = empty_w()
+    w.fi = fi
+    for m in 0..m_count(r, owner.to_u64()) {
+        let mx = m_row(r, owner.to_u64(), m)
+        let mn = notes_at_exact(r, fi, mx.s, mx.e)?
+        let path_note: Option<grafel.emit.Note> = .None
+        let has_verb = false
+        for n in mn {
+            if n.name == er.method_ann { path_note = .Some(n.clone()) }
+            if is_trigger(er.rule, n.name.clone()) { has_verb = true }
+        }
+        if has_verb { continue }
+        let .Some(pn) = path_note else { continue }
+        let .Some(vals) = note_values(r, mut w, pn, "value".clone(), mx.s)? else { continue }
+        let part = if vals.len() > 0 { vals[0].clone() } else { "" }
+        let next = grafel.resolve.java.join_path(base.clone(), part)
+        let .Some(target) = resolve_target(r, er, owner, handler, m.to_u32(), news)? else { continue }
+        if in_u32(visited, target.owner) || in_u32(visited, target.handler) { continue }
+        if client_only.contains(target.owner) || client_only.contains(target.handler) { continue }
+        if class_excluded(r, er, target.owner)? || class_excluded(r, er, target.handler)? { continue }
+        add_way(mut ways, target.owner, next.clone(), target.handler)
+        let nv: Vec<u32> = []
+        for v in visited { nv.push(v) }
+        nv.push(target.owner)
+        if target.handler != target.owner { nv.push(target.handler) }
+        walk_resource(r, er, news, client_only, target.owner, target.handler, next, depth + 1, nv, mut ways)?
+    }
+}
+
+pub fn build_sub_ways(dir: str, r: R, rules: [grafel.rules.Rule], client_only: Map<u32, bool>) -> SubCfg
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let .Some(er) = endpoint_class_rule(rules) else { return no_sub_cfg() }
+    let news = collect_returned_news(dir, r, er.method_ann.clone())?
+    let ways: Map<u32, Vec<SubWay>> = []
+    for i in 0..r.types.len() {
+        let t = i.to_u32()
+        if r.types[i].simple == 0 || client_only.contains(t) { continue }
+        let fi = r.types[i].file
+        let x = r.types[i]
+        let cn = notes_at_exact(r, fi, x.s, x.e)?
+        let .Some(ni) = grafel.linkrules.find_note(cn.view_of(), er.class_ann.clone()) else { continue }
+        let excluded = false
+        for n in cn {
+            if grafel.text.in_list(er.rule.class_none, n.name.clone()) { excluded = true }
+        }
+        if excluded { continue }
+        let w = empty_w()
+        w.fi = fi
+        let .Some(vals) = note_values(r, mut w, cn[ni].clone(), "value".clone(), x.s)? else { continue }
+        let part = if vals.len() > 0 { vals[0].clone() } else { "" }
+        let base = grafel.resolve.java.join_path("", part)
+        let visited: Vec<u32> = [t]
+        walk_resource(r, er, news, client_only, t, t, base, 0, visited, mut ways)?
+    }
+    SubCfg { ann: er.method_ann, ways }
+}
+
+/// Emits the endpoints of a sub-resource class through the rule of its parent resource.
+pub fn apply_sub_ways(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], shape: grafel.resolve.java.ShapeCfg,
+    ready: grafel.emit.Note, mine: [grafel.emit.Note], class_notes: [grafel.emit.Note],
+    t: u32, mi: u32, kind: str, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    if kind != "method" || mi == grafel.types.NONE || meta.sub_ann == "" { return }
+    let .Some(ways) = meta.sub_ways.get_cloned(t) else { return }
+    if ways.len() == 0 { return }
+    let x = t_at(r, t)
+    let class_name = get(r.texts, x.simple)
+    let class_names = super_names(r, t)
+    let pos = ready.s
+    let fi = w.fi
+    let asks = JavaAsks { r, meta, fi, pos, plan }
+    let hnode = plan.method[t.to_u64()][mi.to_u64()]
+    for wi in 0..ways.len() {
+        let way = ways[wi]
+        let link_from = hnode
+        let (ht, hm) = find_override(r, way.handler, t, mi)
+        if ht != grafel.types.NONE && hm != grafel.types.NONE {
+            link_from = plan.method[ht.to_u64()][hm.to_u64()]
+        }
+        let wn: Vec<grafel.emit.Note> = []
+        for ci in 0..class_notes.len() {
+            let n = class_notes[ci]
+            if n.name != meta.sub_ann { wn.push(n.clone()) }
+        }
+        let args: Vec<(str, Vec<u8>)> = []
+        args.push(("value".clone(), grafel.wire.op(83, [std.bytes.of_str(way.path.clone())])))
+        wn.push(grafel.emit.Note { name: meta.sub_ann.clone(), args, s: x.s, e: x.e, line: x.l })
+        let bad: Option<u64> = .None
+        let applied = grafel.linkrules.apply_annotation(rules, ready, mine, wn.view_of(), kind, link_from, class_names, class_name.clone(),
+            { e, en, take => try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
+            { j => param_type_name(r, t, mi, j) },
+            asks, mut counts)?
+        if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+        let shaped = grafel.resolve.java.shape_result(shape, ready, move applied,
+            { e, en, take => try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } }, mut counts)
+        if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+        fix_applied(meta.ctx, mut shaped)
+        let _ = grafel.linkout.apply_applied(mut o, shaped)
+    }
+}

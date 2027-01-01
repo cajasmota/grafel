@@ -19,7 +19,47 @@ priv fn one_slash(p: str) -> str {
     s
 }
 
-/// `http:<verb>:<path>` keeps `:id` and `*` as written; only repeated and last slashes are dropped.
+/// A path template `{name: regex}` becomes `{name}`; a plain `{name}` stays.
+priv fn plain_braces(p: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < p.len() {
+        let c = p.byte(i)
+        if c == '{' {
+            let depth: u64 = 1
+            let j = i + 1
+            let colon: Option<u64> = .None
+            while j < p.len() && depth > 0 {
+                let x = p.byte(j)
+                if x == '{' { depth += 1 }
+                else if x == '}' {
+                    depth -= 1
+                    if depth == 0 { break }
+                } else if x == ':' && depth == 1 && colon is .None {
+                    colon = .Some(j)
+                }
+                j += 1
+            }
+            if j < p.len() && depth == 0 {
+                if colon is .Some(ci) {
+                    let name = p[i + 1..ci].trim().clone()
+                    if name != "" {
+                        out.push_byte('{')
+                        out.push_str(name)
+                        out.push_byte('}')
+                        i = j + 1
+                        continue
+                    }
+                }
+            }
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+/// `http:<verb>:<path>` keeps `:id` and `*` as written; repeated and last slashes are dropped.
 fn endpoint_name(name: str) -> str {
     if !name.starts_with("http:") { return name.clone() }
     let cut: u64 = name.len()
@@ -30,8 +70,22 @@ fn endpoint_name(name: str) -> str {
     }
     if cut == name.len() { return name.clone() }
     let head = name[0..cut].clone()
-    let tail = one_slash(name[cut..name.len()].clone())
+    let tail = one_slash(plain_braces(name[cut..name.len()].clone()))
     "$head$tail"
+}
+
+/// Two path parts joined with one slash, with `{name: regex}` written `{name}`.
+pub fn join_path(base: str, part: str) -> str {
+    let pieces: Vec<str> = []
+    let both: Vec<str> = [base.clone(), part.clone()]
+    for side in both {
+        let s = plain_braces(side.clone())
+        for raw in s.split("/") {
+            if raw != "" { pieces.push(raw.clone()) }
+        }
+    }
+    if pieces.len() == 0 { return "/".clone() }
+    "/${std.text.join(pieces, "/")}"
 }
 
 /// What the Java rules of one file need from `shape_result`: plain endpoint paths and skip flags.

@@ -16,7 +16,7 @@ priv struct LPlan { file: Vec<u32>, typ: Vec<u32>, method: Vec<Vec<u32>> }
 
 priv struct TableRef { name: str, rule: str, line: u32 }
 
-priv struct Meta { tables: Map<u32, TableRef>, annotated: Map<u32, TableRef>, entities: Map<u32, str>, queries: Map<str, Vec<QueryText>>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, ctx: TableCtx, rule_sets: Map<str, Vec<grafel.rules.Rule>>, client_built: Map<u32, bool> = [], client_only: Map<u32, bool> = [], sql_call_methods: Vec<str> = [] }
+priv struct Meta { tables: Map<u32, TableRef>, annotated: Map<u32, TableRef>, entities: Map<u32, str>, queries: Map<str, Vec<QueryText>>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, ctx: TableCtx, rule_sets: Map<str, Vec<grafel.rules.Rule>>, client_built: Map<u32, bool> = [], client_only: Map<u32, bool> = [], sql_call_methods: Vec<str> = [], sub_ann: str = "", sub_ways: Map<u32, Vec<SubWay>> = [] }
 priv enum Fault { Fine, Io { path: str, kind: std.sys.IoKind }, Bad { at: u64 }, Refused { why: str } }
 
 priv const WORKERS: u64 = 3
@@ -235,8 +235,11 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let picked = choose_fallbacks(mut ctx, use_rules.view_of(), r.files.len())
     ctx.picked = picked
     let meta = build_meta(r, use_rules.view_of(), mut ctx, mut counts)?
+    let sub = build_sub_ways(dir, r, use_rules.view_of(), client_only)?
     meta.client_built = built
     meta.client_only = client_only
+    meta.sub_ann = sub.ann
+    meta.sub_ways = match sub.ways { w => w }
     let facts = "$dir/syntax.facts"
     let st = no_stats()
     st.rules = counts

@@ -3,6 +3,6 @@
   class_any: [Path]
   class_none: [RegisterRestClient, FeignClient, "__client"]
   annotations: {GET: {verb: GET}, POST: {verb: POST}, PUT: {verb: PUT}, DELETE: {verb: DELETE}, PATCH: {verb: PATCH}}
-  vars: {verb: {}, path: {join: path, parts: [{on: class, annotation: Path, args: [value]}, {annotation: Path, args: [value]}]}}
+  vars: {verb: {}, path: {join: path, parts: [{on: class, annotation: Path, args: [value]}, {annotation: Path, args: [value]}]}, plain_path: {optional: true}}
   emit:
     - {kind: http_endpoint_definition, name: "http:{verb}:{path}", in: IMPLEMENTS}

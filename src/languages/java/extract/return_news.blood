@@ -1,0 +1,58 @@
+/// Classes returned with `new` from a method, kept for sub-resource locators.
+namespace grafel.extract.java
+
+priv fn returned_new(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    if n == bloody.treesitter.NONE { return out }
+    let k = t.kind(n)
+    if k == ids.parenthesized {
+        let kids = named_all(t, n)
+        if kids.len() > 0 {
+            for x in returned_new(ids, t, src, kids[0]) { out.push(x.clone()) }
+        }
+    } else if k == ids.cast {
+        let kids = named_all(t, n)
+        if kids.len() > 0 {
+            for x in returned_new(ids, t, src, kids[kids.len() - 1]) { out.push(x.clone()) }
+        }
+    } else if k == ids.ternary {
+        let c = t.child(n, ids.f_consequence)
+        let a = t.child(n, ids.f_alternative)
+        if c != bloody.treesitter.NONE {
+            for x in returned_new(ids, t, src, c) { out.push(x.clone()) }
+        }
+        if a != bloody.treesitter.NONE {
+            for x in returned_new(ids, t, src, a) { out.push(x.clone()) }
+        }
+    } else if k == ids.object_creation {
+        let ty = t.child(n, ids.f_type)
+        if ty != bloody.treesitter.NONE { out.push(type_of(t, src, ty)) }
+    }
+    out
+}
+
+priv fn enclosing_method(t: bloody.treesitter.Tree, ids: Kinds, n: u32) -> u32 {
+    let p = t.parent(n)
+    while p != bloody.treesitter.NONE {
+        let k = t.kind(p)
+        if k == ids.method_decl { return p }
+        if k == ids.lambda_expression || k == ids.class_decl || k == ids.interface_decl
+            || k == ids.enum_decl || k == ids.record_decl { return bloody.treesitter.NONE }
+        p = t.parent(p)
+    }
+    bloody.treesitter.NONE
+}
+
+priv fn add_return_news(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
+    for n in 0..t.count() {
+        if t.kind(n) != ids.return_stmt { continue }
+        let kids = named_all(t, n)
+        if kids.len() == 0 { continue }
+        let m = enclosing_method(t, ids, n)
+        if m == bloody.treesitter.NONE { continue }
+        for ty in returned_new(ids, t, src, kids[0]) {
+            if ty.len() == 0 { continue }
+            out.push(grafel.wire.Row { k: 'R', s: t.start(m), e: t.end(m), l: t.line(n), el: 0, a: ty.clone(), b: [], c: [] })
+        }
+    }
+}
