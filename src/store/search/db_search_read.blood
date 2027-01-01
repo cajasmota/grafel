@@ -93,7 +93,8 @@ priv fn show_line(db: bloody.sqlite.Db, doc: u32) -> Option<str> needs { bloody.
     if q.step()? {
         let name = shown_from(db, q.column_i64(1), q.column_i64(2), q.column_text(0)?)?
         let path = if q.column_is_null(4) { "" } else { q.column_text(4)? }
-        out = .Some("$name  ${grafel.db_read.kind_name(q.column_i64(1).to_u8())}  $path:${q.column_i64(3)}")
+        let kind = grafel.db_read.kind_name(q.column_i64(1).to_u8())
+        out = if path == "" { .Some("$name  $kind") } else { .Some("$name  $kind  $path:${q.column_i64(3)}") }
     }
     out
 }

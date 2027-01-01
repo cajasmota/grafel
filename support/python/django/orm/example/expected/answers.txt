@@ -1,7 +1,7 @@
 $ show User
 User  users/models.py:19
-refers to User (to one) :23 mentor
-refers to User (to one) :24 sponsor
+refers to User (to one)  users/models.py:23 mentor
+refers to User (to one)  users/models.py:24 sponsor
 referred to by User (to one) users/models.py:23 mentor
 referred to by User (to one) users/models.py:24 sponsor
 referred to by Profile (to one) users/models.py:45 user
@@ -20,11 +20,11 @@ User.full_label  users/models.py:32
 ... 1 of 2 lines not shown; read users/models.py:33-33 (sampled body)
 $ show Profile
 Profile  users/models.py:44
-refers to Product (to one) :47 product
-refers to Tag (to one) :48 other_tag
-refers to User (to one) :45 user
-refers to Team (to one) :46 team
-refers to Tag (to one) :49 same_tag
+refers to Product (to one)  users/models.py:47 product
+refers to Tag (to one)  users/models.py:48 other_tag
+refers to User (to one)  users/models.py:45 user
+refers to Team (to one)  users/models.py:46 team
+refers to Tag (to one)  users/models.py:49 same_tag
 fields:
   user: -  users/models.py:45
   team: -  users/models.py:46
@@ -38,8 +38,8 @@ functions:
   none
 $ show Item
 Item  users/models.py:82
-refers to Tag (many to many) :83 tags
-refers to ItemTag (to many) :83 tags
+refers to Tag (many to many)  users/models.py:83 tags
+refers to ItemTag (to many)  users/models.py:83 tags
 referred to by ItemTag (to one) users/models.py:87 item
 fields:
   tags: -  users/models.py:83

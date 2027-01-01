@@ -21,3 +21,38 @@ priv fn show_match_lines(found: Vec<grafel.db_read.Ent>, text: str, budget: u64)
     }
     out
 }
+
+/// The same list for `show`, where a table names every place that declares it.
+priv fn show_match_lines_db(db: bloody.sqlite.Db, found: Vec<grafel.db_read.Ent>, text: str, budget: u64) -> Vec<str>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<str> = []
+    if budget == 0 { return out }
+    out.push("${found.len()} entities named $text".clone())
+    let i: u64 = 0
+    while i < found.len() {
+        let after = found.len() - i - 1
+        let reserve_more: u64 = if after > 0 { 1 } else { 0 }
+        if budget - out.len() <= reserve_more {
+            let more = found.len() - i
+            let s = if more == 1 { "and 1 more".clone() } else { "and $more more".clone() }
+            if out.len() < budget { out.push(s) } else if out.len() > 0 { out[out.len() - 1] = s }
+            return out
+        }
+        let e = found[i].clone()
+        if e.kind == "table" && e.file == "" {
+            let places = show_table_places(db, e.clone())?
+            if places.len() == 0 {
+                out.push("${e.name}  ${e.kind}".clone())
+            } else {
+                for p in places {
+                    if out.len() >= budget { break }
+                    out.push("${e.name}  ${e.kind}  $p".clone())
+                }
+            }
+        } else {
+            out.push("${e.name}  ${e.kind}  ${show_at(e)}".clone())
+        }
+        i += 1
+    }
+    out
+}

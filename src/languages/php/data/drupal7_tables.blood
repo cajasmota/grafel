@@ -107,7 +107,7 @@ pub fn strip_drupal_braces(raw: str) -> str {
 }
 
 /// Writes the table node of each schema table row in a hook_schema function.
-pub fn emit_schema_tables(mut f: grafel.lean.Facts, dir: str, paths: [str],
+pub fn emit_schema_tables(mut f: grafel.lean.Facts, dir: str, paths: [str], file_nodes: [u32],
     mods: Map<str, str>, cfg: Drupal7Cfg, mut seen: Map<(u8, str), u32>, mut counts: Map<str, u64>)
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
     if cfg.schema_suffix == "" || cfg.schema_rule == "" { return }
@@ -129,7 +129,11 @@ pub fn emit_schema_tables(mut f: grafel.lean.Facts, dir: str, paths: [str],
                     if x.k != 'K' || text(x.b.clone()) != target { continue }
                     let table = grafel.linkrules.table_plain(text(x.a.clone()).trim().clone())
                     if table == "" { continue }
-                    let _ = shared_table(mut f, mut seen, table, cfg.schema_rule.clone(), x.l)
+                    let node = shared_table(mut f, mut seen, table, cfg.schema_rule.clone(), x.l)
+                    let bound = grafel.lean.Facts.rule(mut f, cfg.schema_rule.clone())?
+                    if fi < file_nodes.len() {
+                        grafel.lean.Facts.link(mut f, file_nodes[fi], 5, bound, node.to_u64() * 2, x.l)
+                    }
                     grafel.linkrules.hit_rule(mut counts, cfg.schema_rule.clone())
                 }
             }

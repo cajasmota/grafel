@@ -1,0 +1,47 @@
+$ show claim
+claim  V1__claims.sql:1
+claim  V2__duplicate.sql:1
+writers:
+  none
+readers:
+V1__claims.sql  V1__claims.sql
+1  CREATE TABLE ods.claim (id int primary key, org int references ods.org(id));
+2  CREATE VIEW v_claim AS SELECT * FROM ods.claim;
+3  INSERT INTO claim_log SELECT * FROM ods.claim;
+V3__refresh.sql  V3__refresh.sql
+1  CREATE FUNCTION refresh_claims() RETURNS void LANGUAGE plpgsql AS $$
+2  BEGIN
+3    INSERT INTO claim_log SELECT * FROM claim;
+4  END $$;
+load  app/service.py:4
+5      with psycopg.connect("dbname=app") as conn:
+6          with conn.cursor() as cur:
+7              cur.execute("select * from claim")
+v_claim  (no source file)
+$ show org
+org
+writers:
+  none
+readers:
+V1__claims.sql  V1__claims.sql
+1  CREATE TABLE ods.claim (id int primary key, org int references ods.org(id));
+2  CREATE VIEW v_claim AS SELECT * FROM ods.claim;
+3  INSERT INTO claim_log SELECT * FROM ods.claim;
+$ show back
+back  Z3__recreate.sql:1
+writers:
+  none
+readers:
+  none
+$ show bad_table
+bad_table  bad_encoding.sql:2
+writers:
+  none
+readers:
+  none
+$ show v_claim
+v_claim  V1__claims.sql:2
+writers:
+  none
+readers:
+  none

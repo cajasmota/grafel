@@ -453,7 +453,6 @@ priv fn orm_table_pending(mut o: grafel.linkout.LOut, table: str, rule: str, lin
     o.ents.push(grafel.linkout.LEnt { kind: 9, shared: true, name: table.clone(), rule: rule.clone(), line })
     grafel.linkout.PENDING + at
 }
-
 priv fn add_table_link(mut o: grafel.linkout.LOut, from: u32, table: str, rule: str, tline: u32, kind: u8, line: u32) {
     let to = orm_table_pending(mut o, table, rule, tline)
     for i in 0..o.links.len() {
@@ -475,7 +474,8 @@ priv fn orm_type_links(r: R, p: Plan, fi: u32, orm: OrmData, mut o: grafel.linko
     if orm.cfgs.len() == 0 { return }
     for ai in 0..orm.assoc.len() {
         if orm.assoc[ai].file == fi {
-            let _ = orm_table_pending(mut o, orm.assoc[ai].name.clone(), orm.assoc[ai].rule.clone(), orm.assoc[ai].line)
+            let to = orm_table_pending(mut o, orm.assoc[ai].name.clone(), orm.assoc[ai].rule.clone(), orm.assoc[ai].line)
+            grafel.linkout.out_link(mut o, p.file[fi.to_u64()], to, 5, 16, orm.assoc[ai].line)
         }
     }
     for k in 0..r.p.files[fi.to_u64()].types.len() {

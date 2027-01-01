@@ -12,6 +12,8 @@ AddTag -CALLS-> outside ext:gorm.io/gorm.DB.Model  :88
 AddTag -WRITES-> article_tags  :88
 Address -EXTENDS-> outside ext:gorm.io/gorm.Model  :56
 Address -MAPS_TO-> addresses  :56
+Article -CREATES-> article_tags  :23
+Article -CREATES-> favorites  :22
 Article -EXTENDS-> outside ext:gorm.io/gorm.Model  :18
 Article -MAPS_TO-> articles  :18
 ArticleModel -EXTENDS-> outside ext:gorm.io/gorm.Model  :5
@@ -89,6 +91,7 @@ SaveFavorite -CALLS-> GetDB  :32
 SaveFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Save  :33
 SaveFavorite -WRITES-> favorite_models  :33
 SaveNote -CALLS-> outside ext:gorm.io/gorm.DB.Save  :84
+Tag -CREATES-> article_tags  :33
 Tag -EXTENDS-> outside ext:gorm.io/gorm.Model  :31
 Tag -MAPS_TO-> tags  :31
 TakeCurrent -CALLS-> outside ext:gorm.io/gorm.DB.Take  :71
@@ -98,6 +101,7 @@ UpdateFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Updates  :47
 UpdateFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Where  :47
 UpdateFavorite -CREATES-> FavoriteModel  :47
 UpdateFavorite -WRITES-> favorite_models  :47
+User -CREATES-> favorites  :15
 User -EXTENDS-> outside ext:gorm.io/gorm.Model  :11
 User -MAPS_TO-> users  :11
 VariableAssociation -CALLS-> outside ext:gorm.io/gorm.DB.Association  :124

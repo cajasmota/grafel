@@ -65,7 +65,7 @@ called by none
 uses: none
 note: broken.php has syntax errors, something may be missing
 $ show probe_table
-probe_table  line 3
+probe_table  Shadow.cs:3
 writers:
 ShadowQueries.SaveAll  Shadow.cs:17
 16  public class ShadowQueries(ShadowContext context) {

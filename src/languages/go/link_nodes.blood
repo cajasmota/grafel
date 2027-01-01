@@ -344,7 +344,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule]) -> Stats
     let p = lean_declare(r, mut f, mut unk)?
     lean_implements(mut r, p, mut f)
     let tables = tables0
-    add_table_nodes(mut f, r, mut tables)?
+    add_table_nodes(mut f, r, p, mut tables)?
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let st = Stats {}

@@ -782,7 +782,7 @@ pub fn lean_run(dir: str) -> Stats
     let model_tables = apply_model_tables(mut f, decl, model_sets.tables.view_of(), mut counts)?
     let d7 = drupal7_config(is_drupal7(infos.view_of()))?
     let seen_shared: Map<(u8, str), u32> = []
-    emit_schema_tables(mut f, dir.clone(), plan.paths.view_of(), mods, d7, mut seen_shared, mut counts)?
+    emit_schema_tables(mut f, dir.clone(), plan.paths.view_of(), plan.nodes.view_of(), mods, d7, mut seen_shared, mut counts)?
     let st = link_calls(dir.clone(), root.clone(), mut f, plan.nodes.view_of(), plan.paths.view_of(), decl,
         mods, hooks, rules.view_of(),
         class_rules.view_of(), fields.view_of(), model_sets.reads.view_of(), model_sets.writes.view_of(),

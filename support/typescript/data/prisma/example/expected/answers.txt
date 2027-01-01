@@ -1,7 +1,7 @@
 $ show Post
 2 entities named Post
 Post  type  prisma/schema.prisma:31
-Post  table  line 31
+Post  table  prisma/schema.prisma:31
 Post  prisma/schema.prisma:31
 refers to User (to one)  prisma/schema.prisma:34
 refers to Tag (many to many)  prisma/schema.prisma:36
@@ -13,7 +13,7 @@ functions:
 $ show Tag
 2 entities named Tag
 Tag  type  prisma/schema.prisma:39
-Tag  table  line 39
+Tag  table  prisma/schema.prisma:39
 Tag  prisma/schema.prisma:39
 refers to Post (many to many)  prisma/schema.prisma:41
 referred to by Post (many to many) prisma/schema.prisma:36
@@ -24,7 +24,7 @@ functions:
 $ show Trade
 2 entities named Trade
 Trade  type  prisma/schema.prisma:44
-Trade  table  line 44
+Trade  table  prisma/schema.prisma:44
 Trade  prisma/schema.prisma:44
 refers to User (to one)  prisma/schema.prisma:48
 refers to User (to one)  prisma/schema.prisma:49
@@ -35,7 +35,7 @@ functions:
 $ show Message
 2 entities named Message
 Message  type  prisma/message.prisma:1
-Message  table  line 1
+Message  table  prisma/message.prisma:1
 Message  prisma/message.prisma:1
 refers to User (to one)  prisma/message.prisma:4
 fields:
@@ -43,7 +43,7 @@ fields:
 functions:
   none
 $ show people
-people  line 4
+people  prisma/schema.prisma:21
 writers:
 removeUser  src/users.ts:5
 3  // A client made at the top of another file and imported here.

@@ -598,7 +598,14 @@ priv fn show_queue(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
 
 priv fn show_table(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
-    let _ = show_put(mut c, show_place(e.clone()))
+    let places = show_table_places(db, e.clone())?
+    if places.len() == 0 {
+        let _ = show_put(mut c, e.name.clone())
+    } else {
+        for p in places {
+            if !show_put(mut c, "${e.name}  $p".clone()) { return }
+        }
+    }
     show_relations(mut c, db, e.clone())?
     let writers = show_acts(db, e.id, "15", "0")?
     let readers = show_acts(db, e.id, "14", "0")?
@@ -745,7 +752,7 @@ pub fn show_answer(dir: str, raw: str, budget: u64, grep: str, has_grep: bool, f
     }
     if found.len() == 0 { return grafel.db_read.missing(dir, text) }
     if found.len() > 1 {
-        let matches = show_match_lines(found.clone(), text.clone(), c.left)
+        let matches = show_match_lines_db(db, found.clone(), text.clone(), c.left)?
         for l in matches { let _ = show_put(mut c, l) }
         if c.left == 0 { return grafel.answers.Text { text: std.text.join(c.lines, "\n"), bad: false } }
     }

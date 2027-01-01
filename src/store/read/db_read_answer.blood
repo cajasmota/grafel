@@ -23,7 +23,7 @@ pub fn ent_line(e: Ent) -> str {
         let line = "${base}  file  $path"
         if e.mark == "" { line } else { "${line}   ${e.mark}" }
     } else {
-        let line = "${e.name}  ${e.kind}  ${e.file}:${e.line}"
+        let line = if e.file == "" { "${e.name}  ${e.kind}" } else { "${e.name}  ${e.kind}  ${e.file}:${e.line}" }
         if e.mark == "" { line } else { "${line}   ${e.mark}" }
     }
 }

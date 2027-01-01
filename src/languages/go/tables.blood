@@ -263,31 +263,38 @@ fn build_tables(r: R, cfg: TableCfg, mut counts: Map<str, u64>) -> TableData fai
     data
 }
 
-fn add_table_nodes(mut f: grafel.lean.Facts, r: R, mut tables: TableData) fails { grafel.emit.BadEmit } {
+fn add_table_nodes(mut f: grafel.lean.Facts, r: R, p: LeanPlan, mut tables: TableData) fails { grafel.emit.BadEmit } {
     if tables.cfg.rule == "" || tables.models.len() == 0 { return }
     let rb = grafel.lean.Facts.rule(mut f, tables.cfg.rule.clone())?
     tables.rule_bound = rb
-    let seen: Map<str, bool> = []
     for ti in 0..r.types.len() {
         let t = ti.to_u32()
         let found = tables.models.get_cloned(t)
         if found is .None { continue }
         let .Some(info) = found else { continue }
-        if !seen.contains(info.table.clone()) {
-            seen.insert(info.table.clone(), true)
+        if !tables.nodes.contains(info.table.clone()) {
             let name = grafel.lean.Facts.str(mut f, info.table.clone())
             let rule = grafel.lean.Facts.str(mut f, info.rule.clone())
             let n = grafel.lean.Facts.node(mut f, 9, 0, grafel.types.NONE, grafel.types.NONE, name, rule, info.line, 0)
             tables.nodes.insert(info.table.clone(), n)
         }
+        let declared: Map<str, bool> = []
         for fi in 0..r.types[ti].fields.len() {
             let join = many2many_table(r.types[ti].fields[fi].tag.clone(), tables.cfg.tag.clone(), tables.cfg.join_key.clone())
-            if join == "" || seen.contains(join.clone()) { continue }
-            seen.insert(join.clone(), true)
-            let jname = grafel.lean.Facts.str(mut f, join.clone())
-            let jrule = grafel.lean.Facts.str(mut f, info.rule.clone())
-            let jn = grafel.lean.Facts.node(mut f, 9, 0, grafel.types.NONE, grafel.types.NONE, jname, jrule, r.types[ti].fields[fi].l, 0)
-            tables.nodes.insert(join, jn)
+            if join == "" || declared.contains(join.clone()) { continue }
+            declared.insert(join.clone(), true)
+            let jline = r.types[ti].fields[fi].l
+            let jn = match tables.nodes.get_cloned(join.clone()) {
+                .Some(n) => n,
+                .None => {
+                    let jname = grafel.lean.Facts.str(mut f, join.clone())
+                    let jrule = grafel.lean.Facts.str(mut f, info.rule.clone())
+                    let n = grafel.lean.Facts.node(mut f, 9, 0, grafel.types.NONE, grafel.types.NONE, jname, jrule, jline, 0)
+                    tables.nodes.insert(join, n)
+                    n
+                },
+            }
+            grafel.lean.Facts.link(mut f, p.typ[t.to_u64()], 5, rb, jn.to_u64() * 2, jline)
         }
     }
 }

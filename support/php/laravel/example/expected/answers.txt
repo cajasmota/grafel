@@ -1,7 +1,7 @@
 $ show Member
 Member  app/Models/Member.php:6
-refers to Giraffe (to one) :10
-refers to User (to one) :14
+refers to Giraffe (to one)  app/Models/Member.php:10
+refers to User (to one)  app/Models/Member.php:14
 refers to User (to one)  app/Models/HasTwoOwners.php:6  via HasTwoOwners
 refers to User (to one)  app/Models/HasTwoOwners.php:10  via HasTwoOwners
 referred to by Giraffe (to one) app/Models/Giraffe.php:18
@@ -28,8 +28,8 @@ Member.literalStatic  app/Models/Member.php:35
 ... 2 of 3 lines not shown; read app/Models/Member.php:36-37 (sampled body)
 $ show User
 User  app/Models/User.php:6
-refers to BlogPost (to many) :10
-refers to Giraffe (to one) :14
+refers to BlogPost (to many)  app/Models/User.php:10
+refers to Giraffe (to one)  app/Models/User.php:14
 referred to by BlogPost (to one) app/Models/BlogPost.php:10
 referred to by HasOwner (to one) app/Models/HasOwner.php:8  used by BlogPost, Giraffe
 referred to by HasTwoOwners (to one) app/Models/HasTwoOwners.php:6  used by Member

@@ -1,0 +1,41 @@
+/// A table declaration follows its model class in an edit, and goes with it.
+namespace grafel.steps
+
+test "a model class that declares a table moves its place and takes it away when gone" {
+    provide { std.sys.Host, bloody.sqlite.DbFlat } {
+        let tmp = std.test.TempDir.with_prefix("tbld")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("tbld", tmp)?
+        lab.fillers(12)?
+        lab.write("app/base.py", "from sqlalchemy.orm import DeclarativeBase\n\nclass Base(DeclarativeBase):\n    pass\n")?
+        lab.write("app/models.py", "from sqlalchemy import Column\nfrom sqlalchemy.orm import relationship\nfrom app.base import Base\n\nclass Tag(Base):\n    __tablename__ = \"tags\"\n    id = Column(\"id\")\n\nclass Order(Base):\n    __tablename__ = \"orders\"\n    id = Column(\"id\")\n    tags = relationship(\"Tag\", secondary=\"order_tags\")\n")?
+        lab.write("db/read.sql", "SELECT * FROM orders;\nSELECT * FROM order_tags;\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let n: Map<str, str> = []
+        n.insert("name", "orders".clone())
+        let before = grafel.questions.ask(lab.idx.clone(), "show".clone(), n.clone())
+        assert before.text.split("\n")[0] == "orders  app/models.py:9"
+        let t: Map<str, str> = []
+        t.insert("name", "order_tags".clone())
+        let before_t = grafel.questions.ask(lab.idx.clone(), "show".clone(), t.clone())
+        assert before_t.text.split("\n")[0] == "order_tags  app/models.py:9"
+        lab.write("app/models.py", "from sqlalchemy import Column\nfrom sqlalchemy.orm import relationship\nfrom app.base import Base\n\nclass Tag(Base):\n    __tablename__ = \"tags\"\n    id = Column(\"id\")\n")?
+        lab.write("app/moved.py", "from sqlalchemy import Column\nfrom sqlalchemy.orm import relationship\nfrom app.base import Base\nfrom app.models import Tag\n\nclass Order(Base):\n    __tablename__ = \"orders\"\n    id = Column(\"id\")\n    tags = relationship(\"Tag\", secondary=\"order_tags\")\n")?
+        lab.save("moved")?
+        let _ = lab.index()?
+        let moved = grafel.questions.ask(lab.idx.clone(), "show".clone(), n.clone())
+        assert moved.text.split("\n")[0] == "orders  app/moved.py:6"
+        let moved_t = grafel.questions.ask(lab.idx.clone(), "show".clone(), t.clone())
+        assert moved_t.text.split("\n")[0] == "order_tags  app/moved.py:6"
+        lab.same_as_fresh()?
+        lab.write("app/moved.py", "from sqlalchemy import Column\nfrom sqlalchemy.orm import relationship\nfrom app.base import Base\nfrom app.models import Tag\n")?
+        lab.save("deleted")?
+        let _ = lab.index()?
+        let gone = grafel.questions.ask(lab.idx.clone(), "show".clone(), n)
+        assert gone.text.split("\n")[0] == "orders"
+        let gone_t = grafel.questions.ask(lab.idx.clone(), "show".clone(), t)
+        assert gone_t.text.split("\n")[0] == "order_tags"
+        lab.same_as_fresh()?
+    }
+}

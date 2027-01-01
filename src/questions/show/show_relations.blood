@@ -143,14 +143,6 @@ fn show_rel_used_text(db: bloody.sqlite.Db, trait_id: i64) -> str
     "used by ${names[0]}, ${names[1]}, ${names[2]}, and ${names.len() - 3} more"
 }
 
-/// True for a type node without a body, whose relation lines carry the file that holds them.
-priv fn show_rel_type_file(db: bloody.sqlite.Db, id: i64) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = db.prepare("select 1 from node where id = ?1 and kind = 3 and form = 11 limit 1")?
-    defer s.finalize()?
-    s.bind_i64(1, id)?
-    s.step()?
-}
-
 fn show_rel_out_lines(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let lines: Vec<ShowRelLine> = []
@@ -164,7 +156,6 @@ fn show_rel_out_lines(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.En
     }
     if lines.len() == 0 { return }
     let rules = grafel.db_read.link_rules(db)?
-    let with_file = show_rel_type_file(db, e.id)?
     let i: u64 = 0
     while i < lines.len() {
         if i >= 10 || c.left == 0 {
@@ -177,14 +168,14 @@ fn show_rel_out_lines(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.En
         let rp = if role != "" { " ($role)".clone() } else { "".clone() }
         let line = if l.via != "" {
             "refers to ${r.ent.name}$rp  ${l.file}:${r.line}  via ${l.via}".clone()
-        } else if with_file && l.file != "" {
+        } else if l.file != "" {
             let field = show_rel_field(c, db, l.file.clone(), r.line)?
             let fp = if field != "" { " $field".clone() } else { "".clone() }
             "refers to ${r.ent.name}$rp  ${l.file}:${r.line}$fp".clone()
         } else {
             let field = show_rel_field(c, db, l.file.clone(), r.line)?
             let fp = if field != "" { " $field".clone() } else { "".clone() }
-            "refers to ${r.ent.name}$rp :${r.line}$fp".clone()
+            "refers to ${r.ent.name}$rp$fp".clone()
         }
         let _ = show_put(mut c, line)
         i += 1
@@ -208,10 +199,14 @@ fn show_rel_in_lines(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent
         let file = r.ent.file.clone()
         let field = show_rel_field(c, db, file.clone(), r.line)?
         let fp = if field != "" { " $field".clone() } else { "".clone() }
-        let at = if file != "" { "${file}:${r.line}".clone() } else { ":${r.line}".clone() }
+        let at = if file != "" { "${file}:${r.line}".clone() } else { "".clone() }
         let used = if show_rel_is_trait(db, r.ent.id)? { show_rel_used_text(db, r.ent.id)? } else { "" }
         let up = if used != "" { "  $used".clone() } else { "".clone() }
-        let line = "referred to by ${r.ent.name}$rp $at$fp$up".clone()
+        let line = if at != "" {
+            "referred to by ${r.ent.name}$rp $at$fp$up".clone()
+        } else {
+            "referred to by ${r.ent.name}$rp$fp$up".clone()
+        }
         let _ = show_put(mut c, line)
         i += 1
     }

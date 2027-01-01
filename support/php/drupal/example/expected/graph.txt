@@ -752,6 +752,9 @@ function wrong_form_alter  sites/all/modules/custom/shop/shop.module:300
 function wrong_help  sites/all/modules/custom/shop/includes/helpers.inc:4
 make_alt -CREATES-> AltRepo  :85
 own_query -CALLS-> db_query  :7
+shop.install -CREATES-> shop_item  :10
+shop.install -CREATES-> shop_order  :4
+shop.install -CREATES-> shop_stock  :15
 shop.routing.yml -MAY_CALL-> ShopController.access  :41
 shop_added_between_page -IMPLEMENTS-> http:GET:/shop/added_between  :174
 shop_after_page -IMPLEMENTS-> http:GET:/shop/after  :68

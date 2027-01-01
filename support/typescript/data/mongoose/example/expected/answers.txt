@@ -1,9 +1,9 @@
 $ show Owner
 Owner  src/owners.ts:6
-refers to Cat (to one) :8 cat
-refers to Cat (to one) :9 mainCat
-refers to Cat (to many) :11 many
-refers to Cat (to one) :12 namedRef
+refers to Cat (to one)  src/owners.ts:8 cat
+refers to Cat (to one)  src/owners.ts:9 mainCat
+refers to Cat (to many)  src/owners.ts:11 many
+refers to Cat (to one)  src/owners.ts:12 namedRef
 fields:
   name: -  src/owners.ts:7
   cat: -  src/owners.ts:8

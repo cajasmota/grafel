@@ -127,6 +127,8 @@ models.py -CALLS-> outside ext:sqlalchemy.ForeignKey.ForeignKey  :7
 models.py -CALLS-> outside ext:sqlalchemy.Table.Table  :7
 models.py -CALLS-> outside ext:sqlalchemy.orm.mapped_column.mapped_column  :36
 models.py -CALLS-> outside ext:sqlalchemy.orm.relationship.relationship  :18
+models.py -CREATES-> customer_assoc  :61
+models.py -CREATES-> tag_assoc  :7
 models.py -IMPORTS-> outside ext:flask_sqlalchemy  :1
 models.py -IMPORTS-> outside ext:sqlalchemy  :1
 models.py -IMPORTS-> outside ext:sqlalchemy.orm  :1
