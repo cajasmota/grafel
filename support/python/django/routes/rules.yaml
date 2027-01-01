@@ -1,0 +1,56 @@
+# URL patterns, includes, routers, class views and actions for Django URLconfs.
+- id: django-url-path
+  on: call
+  methods: [path]
+  emit:
+    - {fact: route-pattern, value: "style=path modules=django.urls field=urlpatterns root=ROOT_URLCONF settings=django.conf tag=django-url"}
+
+- id: django-url-re-path
+  on: call
+  methods: [re_path]
+  emit:
+    - {fact: route-pattern, value: "style=regex modules=django.urls field=urlpatterns root=ROOT_URLCONF settings=django.conf tag=django-url"}
+
+- id: django-url-legacy
+  on: call
+  methods: [url]
+  emit:
+    - {fact: route-pattern, value: "style=regex modules=django.conf.urls field=urlpatterns root=ROOT_URLCONF settings=django.conf tag=django-url"}
+
+- id: django-url-include
+  on: call
+  methods: [include]
+  emit:
+    - {fact: route-include, value: "modules=django.urls,django.conf.urls"}
+
+- id: django-url-router
+  on: call
+  methods: [DefaultRouter, SimpleRouter]
+  emit:
+    - {fact: route-router, value: "modules=rest_framework.routers attr=urls tag=django-router"}
+
+- id: django-url-register
+  on: call
+  methods: [register]
+  emit:
+    - {fact: route-register, value: "tag=django-router"}
+
+- id: django-url-class-view
+  on: call
+  methods: [as_view]
+  emit:
+    - {fact: route-class-view, value: "tag=django-url"}
+
+- id: django-url-action
+  on: method
+  annotations:
+    action: {}
+  emit:
+    - {fact: route-action, value: "detail=detail methods=methods path=url_path tag=django-action"}
+
+- id: django-url-api-view
+  on: method
+  annotations:
+    api_view: {}
+  emit:
+    - {fact: route-verbs, value: "arg=value"}

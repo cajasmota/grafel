@@ -1,0 +1,279 @@
+ItemViewSet -EXTENDS-> outside ext:ModelViewSet  :4
+ItemViewSet -IMPLEMENTS-> http:DELETE:/fifth/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:DELETE:/own/items/{pk}  :13
+ItemViewSet -IMPLEMENTS-> http:DELETE:/router/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:DELETE:/second/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:DELETE:/sixth/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:DELETE:/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:GET:/fifth/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:GET:/own/items/{pk}  :13
+ItemViewSet -IMPLEMENTS-> http:GET:/router/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:GET:/second/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:GET:/sixth/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:GET:/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:PATCH:/fifth/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:PATCH:/own/items/{pk}  :13
+ItemViewSet -IMPLEMENTS-> http:PATCH:/router/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:PATCH:/second/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:PATCH:/sixth/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:PATCH:/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:POST:/fifth/things  :11
+ItemViewSet -IMPLEMENTS-> http:POST:/own/items  :13
+ItemViewSet -IMPLEMENTS-> http:POST:/router/things  :11
+ItemViewSet -IMPLEMENTS-> http:POST:/second/things  :11
+ItemViewSet -IMPLEMENTS-> http:POST:/sixth/things  :11
+ItemViewSet -IMPLEMENTS-> http:POST:/things  :11
+ItemViewSet -IMPLEMENTS-> http:PUT:/fifth/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:PUT:/own/items/{pk}  :13
+ItemViewSet -IMPLEMENTS-> http:PUT:/router/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:PUT:/second/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:PUT:/sixth/things/{pk}  :11
+ItemViewSet -IMPLEMENTS-> http:PUT:/things/{pk}  :11
+ItemViewSet.list -IMPLEMENTS-> http:GET:/fifth/things  :11
+ItemViewSet.list -IMPLEMENTS-> http:GET:/own/items  :13
+ItemViewSet.list -IMPLEMENTS-> http:GET:/router/things  :11
+ItemViewSet.list -IMPLEMENTS-> http:GET:/second/things  :11
+ItemViewSet.list -IMPLEMENTS-> http:GET:/sixth/things  :11
+ItemViewSet.list -IMPLEMENTS-> http:GET:/things  :11
+LookViewSet -EXTENDS-> outside ext:viewsets.ModelViewSet  :4
+OwnRouter -EXTENDS-> outside ext:DefaultRouter  :6
+add_urls.py -CALLS-> outside ext:django.urls.path.path  :7
+add_urls.py -IMPORTS-> outside ext:django.urls  :1
+add_urls.py -IMPORTS-> routers.py  :1
+add_urls.py -IMPORTS-> views.py  :1
+alias_urls.py -CALLS-> outside ext:django.urls.path.path  :6
+alias_urls.py -IMPORTS-> outside ext:django.urls  :1
+alias_urls.py -IMPORTS-> views.py  :1
+append_urls.py -CALLS-> outside ext:django.urls.path.path  :6
+append_urls.py -CALLS-> outside ext:list.append  :7
+append_urls.py -IMPORTS-> outside ext:django.urls  :1
+append_urls.py -IMPORTS-> views.py  :1
+assign_urls.py -IMPORTS-> routers.py  :1
+direct_urls.py -CALLS-> outside ext:django.urls.include.include  :7
+direct_urls.py -CALLS-> outside ext:django.urls.path.path  :7
+direct_urls.py -IMPORTS-> outside ext:django.urls  :1
+direct_urls.py -IMPORTS-> routers.py  :1
+endpoint http:ANY:/all/fnuris  other_urls.py:17  [django-url]
+endpoint http:ANY:/all/one  other_urls.py:16  [django-url]
+endpoint http:ANY:/articles/feed  urls.py:38  [django-url]
+endpoint http:ANY:/base/shop/login  shop/urls.py:7  [django-url]
+endpoint http:ANY:/eighth/imported  shared_urls.py:6  [django-url]
+endpoint http:ANY:/fake/ok  fake_urls.py:12  [django-url]
+endpoint http:ANY:/first/alias  alias_urls.py:6  [django-url]
+endpoint http:ANY:/fn/login  urls.py:20  [django-url]
+endpoint http:ANY:/fourth/extended  extend_urls.py:6  [django-url]
+endpoint http:ANY:/fourth/more  extend_urls.py:7  [django-url]
+endpoint http:ANY:/legacy/login  urls.py:37  [django-url]
+endpoint http:ANY:/list/inline  urls.py:40  [django-url]
+endpoint http:ANY:/loop/a  loop_a.py:7  [django-url]
+endpoint http:ANY:/loop/b/b  loop_b.py:7  [django-url]
+endpoint http:ANY:/named/fnuris  other_urls.py:17  [django-url]
+endpoint http:ANY:/named/one  other_urls.py:16  [django-url]
+endpoint http:ANY:/other/login  shop/urls.py:7  [django-url]
+endpoint http:ANY:/second/added  add_urls.py:7  [django-url]
+endpoint http:ANY:/seventh/first  plus_urls.py:6  [django-url]
+endpoint http:ANY:/seventh/second  plus_urls.py:7  [django-url]
+endpoint http:ANY:/shop/login  shop/urls.py:7  [django-url]
+endpoint http:ANY:/third/appended  append_urls.py:6  [django-url]
+endpoint http:ANY:/third/extra  append_urls.py:7  [django-url]
+endpoint http:ANY:/tuple/login  shop/urls.py:7  [django-url]
+endpoint http:ANY:/v1/shop/login  shop/urls.py:7  [django-url]
+endpoint http:ANY:/wrong/fake  wrong_urls.py:17  [django-url]
+endpoint http:ANY:/{MOUNT_PATH}/shop/login  shop/urls.py:7  [django-url]
+endpoint http:DELETE:/fifth/things/{pk}  routers.py:11  [django-router]
+endpoint http:DELETE:/own/items/{pk}  routers.py:13  [django-router]
+endpoint http:DELETE:/router/things/{pk}  routers.py:11  [django-router]
+endpoint http:DELETE:/second/things/{pk}  routers.py:11  [django-router]
+endpoint http:DELETE:/sixth/things/{pk}  routers.py:11  [django-router]
+endpoint http:DELETE:/things/{pk}  routers.py:11  [django-router]
+endpoint http:GET:/fifth/things  routers.py:11  [django-router]
+endpoint http:GET:/fifth/things/{pk}  routers.py:11  [django-router]
+endpoint http:GET:/own/items  routers.py:13  [django-router]
+endpoint http:GET:/own/items/{pk}  routers.py:13  [django-router]
+endpoint http:GET:/router/things  routers.py:11  [django-router]
+endpoint http:GET:/router/things/{pk}  routers.py:11  [django-router]
+endpoint http:GET:/second/things  routers.py:11  [django-router]
+endpoint http:GET:/second/things/{pk}  routers.py:11  [django-router]
+endpoint http:GET:/sixth/things  routers.py:11  [django-router]
+endpoint http:GET:/sixth/things/{pk}  routers.py:11  [django-router]
+endpoint http:GET:/things  routers.py:11  [django-router]
+endpoint http:GET:/things/{pk}  routers.py:11  [django-router]
+endpoint http:PATCH:/fifth/things/{pk}  routers.py:11  [django-router]
+endpoint http:PATCH:/own/items/{pk}  routers.py:13  [django-router]
+endpoint http:PATCH:/router/things/{pk}  routers.py:11  [django-router]
+endpoint http:PATCH:/second/things/{pk}  routers.py:11  [django-router]
+endpoint http:PATCH:/sixth/things/{pk}  routers.py:11  [django-router]
+endpoint http:PATCH:/things/{pk}  routers.py:11  [django-router]
+endpoint http:POST:/fifth/things  routers.py:11  [django-router]
+endpoint http:POST:/own/items  routers.py:13  [django-router]
+endpoint http:POST:/router/things  routers.py:11  [django-router]
+endpoint http:POST:/second/things  routers.py:11  [django-router]
+endpoint http:POST:/sixth/things  routers.py:11  [django-router]
+endpoint http:POST:/things  routers.py:11  [django-router]
+endpoint http:PUT:/fifth/things/{pk}  routers.py:11  [django-router]
+endpoint http:PUT:/own/items/{pk}  routers.py:13  [django-router]
+endpoint http:PUT:/router/things/{pk}  routers.py:11  [django-router]
+endpoint http:PUT:/second/things/{pk}  routers.py:11  [django-router]
+endpoint http:PUT:/sixth/things/{pk}  routers.py:11  [django-router]
+endpoint http:PUT:/things/{pk}  routers.py:11  [django-router]
+extend_urls.py -CALLS-> outside ext:django.urls.path.path  :6
+extend_urls.py -CALLS-> outside ext:list.extend  :7
+extend_urls.py -IMPORTS-> outside ext:django.urls  :1
+extend_urls.py -IMPORTS-> views.py  :1
+fake_urls.py -CALLS-> outside ext:django.urls.path.path  :12
+fake_urls.py -CALLS-> url  :11
+fake_urls.py -IMPORTS-> outside ext:django.urls  :1
+fake_urls.py -IMPORTS-> views.py  :1
+feed -IMPLEMENTS-> http:ANY:/articles/feed  :38
+field DefaultRouter.urls: -  :1
+field add_urls.py.urlpatterns: -  :0
+field alias_urls.py._entries: -  :0
+field alias_urls.py.urlpatterns: -  :0
+field append_urls.py.urlpatterns: -  :0
+field assign_urls.py.urlpatterns: -  :0
+field direct_urls.py.urlpatterns: -  :0
+field extend_urls.py.urlpatterns: -  :0
+field fake_urls.py.urlpatterns: -  :0
+field loop_a.py.urlpatterns: -  :0
+field loop_b.py.urlpatterns: -  :0
+field other_urls.py._entries: -  :0
+field other_urls.py.urlpatterns: -  :0
+field plus_urls.py.urlpatterns: -  :0
+field routers.py.own_router: -  :0
+field routers.py.router: -  :0
+field settings.py.BASE_PATH: -  :0
+field settings.py.MOUNT_PATH: -  :0
+field settings.py.ROOT_URLCONF: -  :0
+field shared_urls.py.url_list: -  :0
+field urls.py._patterns: -  :0
+field urls.py.router: -  :0
+field urls.py.urlpatterns: -  :0
+field urls.py.urlpatterns: -  :0
+field urls.py.urlpatterns: -  :0
+field wrong_urls.py.urlpatterns: -  :0
+file __init__.py  -:0
+file __init__.py  -:0
+file add_urls.py  -:0
+file alias_urls.py  -:0
+file append_urls.py  -:0
+file assign_urls.py  -:0
+file direct_urls.py  -:0
+file extend_urls.py  -:0
+file fake_urls.py  -:0
+file loop_a.py  -:0
+file loop_b.py  -:0
+file other_urls.py  -:0
+file own_routers.py  -:0
+file plus_urls.py  -:0
+file routers.py  -:0
+file settings.py  -:0
+file shared_urls.py  -:0
+file urls.py  -:0
+file urls.py  -:0
+file urls.py  -:0
+file views.py  -:0
+file views.py  -:0
+file viewsets.py  -:0
+file wrong_urls.py  -:0
+function DefaultRouter.register  lookalike/own_routers.py:4
+function ItemViewSet.list  viewsets.py:5
+function LookViewSet.list  lookalike/views.py:5
+function build_paths  urls.py:27
+function feed  views.py:5
+function get_dynamic  urls.py:23
+function get_paths  urls.py:19
+function get_urls  other_urls.py:11
+function go  wrong_urls.py:11
+function home  views.py:1
+function login  views.py:9
+function other  views.py:13
+function url  fake_urls.py:6
+function url  wrong_urls.py:7
+get_dynamic -CALLS-> build_paths  :24
+get_paths -CALLS-> outside ext:django.urls.path.path  :20
+get_urls -CALLS-> outside ext:django.urls.path.path  :12
+go -IMPLEMENTS-> http:ANY:/wrong/fake  :17
+home -IMPLEMENTS-> http:ANY:/all/fnuris  :17
+home -IMPLEMENTS-> http:ANY:/all/one  :16
+home -IMPLEMENTS-> http:ANY:/eighth/imported  :6
+home -IMPLEMENTS-> http:ANY:/fake/ok  :12
+home -IMPLEMENTS-> http:ANY:/first/alias  :6
+home -IMPLEMENTS-> http:ANY:/fn/login  :20
+home -IMPLEMENTS-> http:ANY:/fourth/extended  :6
+home -IMPLEMENTS-> http:ANY:/fourth/more  :7
+home -IMPLEMENTS-> http:ANY:/legacy/login  :37
+home -IMPLEMENTS-> http:ANY:/list/inline  :40
+home -IMPLEMENTS-> http:ANY:/loop/a  :7
+home -IMPLEMENTS-> http:ANY:/loop/b/b  :7
+home -IMPLEMENTS-> http:ANY:/named/fnuris  :17
+home -IMPLEMENTS-> http:ANY:/named/one  :16
+home -IMPLEMENTS-> http:ANY:/second/added  :7
+home -IMPLEMENTS-> http:ANY:/seventh/first  :6
+home -IMPLEMENTS-> http:ANY:/seventh/second  :7
+home -IMPLEMENTS-> http:ANY:/third/appended  :6
+home -IMPLEMENTS-> http:ANY:/third/extra  :7
+login -IMPLEMENTS-> http:ANY:/base/shop/login  :7
+login -IMPLEMENTS-> http:ANY:/other/login  :7
+login -IMPLEMENTS-> http:ANY:/shop/login  :7
+login -IMPLEMENTS-> http:ANY:/tuple/login  :7
+login -IMPLEMENTS-> http:ANY:/v1/shop/login  :7
+login -IMPLEMENTS-> http:ANY:/{MOUNT_PATH}/shop/login  :7
+loop_a.py -CALLS-> outside ext:django.urls.include.include  :8
+loop_a.py -CALLS-> outside ext:django.urls.path.path  :7
+loop_a.py -IMPORTS-> outside ext:django.urls  :1
+loop_a.py -IMPORTS-> views.py  :1
+loop_b.py -CALLS-> outside ext:django.urls.include.include  :8
+loop_b.py -CALLS-> outside ext:django.urls.path.path  :7
+loop_b.py -IMPORTS-> outside ext:django.urls  :1
+loop_b.py -IMPORTS-> views.py  :1
+other_urls.py -CALLS-> outside ext:django.urls.path.path  :7
+other_urls.py -IMPORTS-> outside ext:django.urls  :1
+other_urls.py -IMPORTS-> views.py  :1
+plus_urls.py -CALLS-> outside ext:django.urls.path.path  :6
+plus_urls.py -IMPORTS-> outside ext:django.urls  :1
+plus_urls.py -IMPORTS-> views.py  :1
+routers.py -CALLS-> outside ?register  :11
+routers.py -CALLS-> outside ext:rest_framework.routers.DefaultRouter.DefaultRouter  :10
+routers.py -CALLS-> outside ext:rest_framework.routers.DefaultRouter.register  :13
+routers.py -CREATES-> OwnRouter  :12
+routers.py -IMPORTS-> outside ext:rest_framework.routers  :1
+routers.py -IMPORTS-> viewsets.py  :1
+settings.py -CALLS-> outside ext:os.environ.get  :4
+settings.py -IMPORTS-> outside ext:os  :1
+shared_urls.py -CALLS-> outside ext:django.urls.path.path  :6
+shared_urls.py -IMPORTS-> outside ext:django.urls  :1
+shared_urls.py -IMPORTS-> views.py  :1
+type DefaultRouter  lookalike/own_routers.py:1
+type ItemViewSet  viewsets.py:4
+type LookViewSet  lookalike/views.py:4
+type OwnRouter  routers.py:6
+urls.py -CALLS-> DefaultRouter.register  :6
+urls.py -CALLS-> get_dynamic  :42
+urls.py -CALLS-> get_paths  :41
+urls.py -CALLS-> outside ext:django.conf.urls.include.include  :15
+urls.py -CALLS-> outside ext:django.conf.urls.url.url  :37
+urls.py -CALLS-> outside ext:django.urls.path.path  :15
+urls.py -CALLS-> outside ext:django.urls.path.path  :7
+urls.py -CALLS-> outside ext:django.urls.re_path.re_path  :38
+urls.py -CALLS-> outside ext:str.format  :33
+urls.py -CREATES-> DefaultRouter  :5
+urls.py -IMPORTS-> outside ext:.  :1
+urls.py -IMPORTS-> outside ext:django.conf  :1
+urls.py -IMPORTS-> outside ext:django.conf.urls  :1
+urls.py -IMPORTS-> outside ext:django.contrib  :1
+urls.py -IMPORTS-> outside ext:django.urls  :1
+urls.py -IMPORTS-> outside ext:django.urls  :1
+urls.py -IMPORTS-> outside ext:os  :1
+urls.py -IMPORTS-> own_routers.py  :1
+urls.py -IMPORTS-> routers.py  :1
+urls.py -IMPORTS-> shared_urls.py  :1
+urls.py -IMPORTS-> views.py  :1
+urls.py -IMPORTS-> views.py  :1
+urls.py -IMPORTS-> views.py  :1
+views.py -IMPORTS-> outside ext:rest_framework  :1
+viewsets.py -IMPORTS-> outside ext:rest_framework.viewsets  :1
+wrong_urls.py -CALLS-> outside ext:django.urls.path.path  :17
+wrong_urls.py -CALLS-> outside ext:other.url.url  :16
+wrong_urls.py -IMPORTS-> outside ext:django.urls  :1
+wrong_urls.py -IMPORTS-> outside ext:other  :1
+wrong_urls.py -IMPORTS-> views.py  :1

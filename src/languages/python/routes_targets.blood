@@ -42,7 +42,8 @@ priv fn rt_resolve_function(mut r: R, fi: u32, e: [u8], pos: u32) -> Option<(u32
     .None
 }
 
-priv fn rt_api_view_verbs(mut r: R, t: u32, m: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+priv fn rt_api_view_verbs(mut r: R, rules: [grafel.rules.Rule], t: u32, m: u32, mut st: Stats) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    let .Some(cfg) = rt_verbs_cfg(rules) else { return .None }
     let file = r.p.types[t.to_u64()].file
     let ms = r.p.types[t.to_u64()].methods[m.to_u64()].s
     let me = r.p.types[t.to_u64()].methods[m.to_u64()].e
@@ -55,10 +56,11 @@ priv fn rt_api_view_verbs(mut r: R, t: u32, m: u32) -> Option<Vec<str>> fails { 
         if rows[i].k != 'A' || rows[i].s != ms || rows[i].e != me { continue }
         let note = grafel.extract.common.note_of(rows[i])?
         let nm = rt_imported_name(r, file, note.name.clone())
-        if nm != "api_view" { continue }
+        if nm != cfg.0 { continue }
+        grafel.linkrules.hit_rule(mut st.rules, cfg.2.clone())
         let vals: Vec<str> = []
         for arg in note.args {
-            if arg.0 == "value" {
+            if arg.0 == cfg.1 {
                 let got = rt_const_strings(mut r, arg.1, ms)?
                 for v in got { vals.push(grafel.syntax.ascii_upper(v)) }
             }
@@ -69,15 +71,38 @@ priv fn rt_api_view_verbs(mut r: R, t: u32, m: u32) -> Option<Vec<str>> fails { 
     out
 }
 
-priv fn rt_class_view_routes(mut r: R, p: Plan, cls: u32, full: str, fi: u32, line: u32, mut routes: Vec<RouteEnt>) fails { grafel.wire.Corrupt } {
+priv fn rt_class_view_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u32, full: str, fi: u32, line: u32, mut routes: Vec<RouteEnt>, mut st: Stats) fails { grafel.wire.Corrupt } {
+    let tag = rt_pattern_tag(rules)
+    let seen: Map<str, bool> = []
     let verbs: Vec<str> = ["get", "post", "put", "patch", "delete"]
     for v in verbs {
         let (hit, _) = find(mut r, grafel.types.project(cls, []), v.clone())?
         if hit is .Some(h) {
             let handler = p.fun[h.t.to_u64()][h.m.to_u64()]
-            let up = grafel.syntax.ascii_upper(v)
+            let up = grafel.syntax.ascii_upper(v.clone())
             let name = "http:$up:${rt_addr(full)}"
-            routes.push(RouteEnt { fi, shared: false, name, rule: "django-url", line, handler, link_line: line })
+            routes.push(RouteEnt { fi, shared: false, name, rule: tag.clone(), line, handler, link_line: line })
+            seen.insert(v.clone(), true)
+        }
+    }
+    let names = rt_viewset_names(mut r, cls)?
+    for ri in 0..rules.len() {
+        let rule = rules[ri]
+        if rule.on != "method" || rule.triggers.len() > 0 || rule.method_name.len() == 0 { continue }
+        let .Some((verb, _)) = rt_rule_http(rule.clone()) else { continue }
+        if !rt_rule_matches(rule.clone(), names.view_of()) { continue }
+        for k in 0..rule.method_name.len() {
+            let mn = rule.method_name[k].clone()
+            if seen.contains(mn.clone()) { continue }
+            let (hit, _) = find(mut r, grafel.types.project(cls, []), mn.clone())?
+            if hit is .Some(h) {
+                let handler = p.fun[h.t.to_u64()][h.m.to_u64()]
+                let up = grafel.syntax.ascii_upper(verb.clone())
+                let name = "http:$up:${rt_addr(full.clone())}"
+                routes.push(RouteEnt { fi, shared: false, name, rule: tag.clone(), line, handler, link_line: line })
+                seen.insert(mn, true)
+                grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
+            }
         }
     }
 }
@@ -152,7 +177,8 @@ priv fn rt_class_lookup(mut r: R, cls: u32) -> str fails { grafel.wire.Corrupt }
     "pk"
 }
 
-priv fn rt_action_routes(mut r: R, p: Plan, cls: u32, base: str, lookup: str, mut routes: Vec<RouteEnt>) fails { grafel.wire.Corrupt } {
+priv fn rt_action_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u32, base: str, lookup: str, mut routes: Vec<RouteEnt>, mut st: Stats) fails { grafel.wire.Corrupt } {
+    let .Some(cfg) = rt_action_cfg(rules) else { return }
     let file = r.p.types[cls.to_u64()].file
     let old = enter(mut r, file)?
     let rows: Vec<grafel.wire.Row> = []
@@ -168,21 +194,21 @@ priv fn rt_action_routes(mut r: R, p: Plan, cls: u32, base: str, lookup: str, mu
             if rows[i].k != 'A' || rows[i].s != ms || rows[i].e != me { continue }
             let note = grafel.extract.common.note_of(rows[i])?
             let nm = rt_imported_name(r, file, note.name.clone())
-            if nm != "action" { continue }
+            if nm != cfg.ann { continue }
             let nline = note.line
             let detail = true
             let verbs: Vec<str> = ["GET"]
             let url_path = mname.clone()
             for arg in note.args {
-                if arg.0 == "detail" { detail = rt_expr_flag(arg.1, true)? }
-                else if arg.0 == "methods" {
+                if arg.0 == cfg.detail { detail = rt_expr_flag(arg.1, true)? }
+                else if arg.0 == cfg.methods {
                     let got = rt_const_strings(mut r, arg.1, ms)?
                     if got.len() > 0 {
                         let vs: Vec<str> = []
                         for v in got { vs.push(grafel.syntax.ascii_upper(v)) }
                         verbs = vs
                     }
-                } else if arg.0 == "url_path" {
+                } else if arg.0 == cfg.path {
                     let got = rt_const_string(mut r, arg.1, ms)?
                     if got is .Some(x) && x != "" { url_path = x }
                 }
@@ -190,9 +216,10 @@ priv fn rt_action_routes(mut r: R, p: Plan, cls: u32, base: str, lookup: str, mu
             let p0 = base.clone()
             let p1 = if detail { rt_join(p0, "{${lookup}}") } else { p0 }
             let path = rt_join(p1, rt_regex_path(url_path))
+            grafel.linkrules.hit_rule(mut st.rules, cfg.rule.clone())
             for v in verbs {
                 let name = "http:$v:${rt_addr(path)}"
-                routes.push(RouteEnt { fi: file, shared: false, name, rule: "django-action", line: nline, handler, link_line: nline })
+                routes.push(RouteEnt { fi: file, shared: false, name, rule: cfg.tag.clone(), line: nline, handler, link_line: nline })
             }
         }
     }
@@ -224,21 +251,77 @@ priv fn rt_viewset_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u3
             seen.insert(aname, true)
             let full = if item { rt_join(base.clone(), "{${lookup}}") } else { base.clone() }
             let name = "http:$verb:${rt_addr(full)}"
-            routes.push(RouteEnt { fi: owner_fi, shared: false, name, rule: "django-router", line: reg_line, handler, link_line: reg_line })
+            routes.push(RouteEnt { fi: owner_fi, shared: false, name, rule: rt_router_tag(rules), line: reg_line, handler, link_line: reg_line })
             grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
         }
     }
-    rt_action_routes(mut r, p, cls, base, lookup, mut routes)?
+    rt_action_routes(mut r, p, rules, cls, base, lookup, mut routes, mut st)?
 }
 
-priv fn rt_router_init_ok(r: R, fi: u32, init: [u8]) -> bool fails { grafel.wire.Corrupt } {
+priv fn rt_router_base_ok(rules: [grafel.rules.Rule], lib: str, method: str) -> bool {
+    let simple = grafel.linkrules.simple_type_name(lib.clone())
+    for ri in 0..rules.len() {
+        let rule = rules[ri]
+        if rule.on != "call" { continue }
+        let .Some(val) = rt_rule_emit_fact(rule.clone(), "route-router".clone()) else { continue }
+        let names_ok = rt_rule_method(rule.clone(), method.clone()) || rt_rule_method(rule.clone(), simple.clone())
+        if !names_ok { continue }
+        let modules = match rt_meta(val.clone(), "modules".clone()) { .Some(x) => x, .None => "" }
+        if modules == "" { return true }
+        for m in modules.split(",") {
+            let p = "$m."
+            if lib == m.trim() || lib.starts_with(p) { return true }
+        }
+    }
+    false
+}
+
+priv fn rt_router_rule_id(rules: [grafel.rules.Rule], method: str) -> str {
+    for ri in 0..rules.len() {
+        let rule = rules[ri]
+        if rule.on != "call" { continue }
+        if rt_rule_emit_fact(rule.clone(), "route-router".clone()) is .None { continue }
+        if rt_rule_method(rule.clone(), method.clone()) { return rule.id.clone() }
+    }
+    ""
+}
+
+priv fn rt_router_init_ok(mut r: R, rules: [grafel.rules.Rule], fi: u32, init: [u8], pos: u32, mut st: Stats) -> bool fails { grafel.wire.Corrupt } {
     if init.len() == 0 || (init[0] != 'c' && init[0] != 'C') { return false }
-    let p = grafel.wire.split(init)?
-    if p.len() < 2 { return false }
-    let sp = p.at(1)
-    let written = std.text.from_utf8_lossy(init[sp.from..sp.to])
-    let name = grafel.linkrules.simple_type_name(rt_imported_name(r, fi, written))
-    name == "DefaultRouter" || name == "SimpleRouter"
+    if rt_call_import(r, fi, init)? is .Some(info) {
+        let imported = info.0.clone()
+        let module = info.1.clone()
+        let rid = rt_router_rule_id(rules, imported.clone())
+        if rid != "" && rt_router_base_ok(rules, module, imported) {
+            grafel.linkrules.hit_rule(mut st.rules, rid)
+            return true
+        }
+    }
+    let cls = grafel.types.NONE
+    let t = infer(mut r, init.clone(), pos)?
+    if t.p != grafel.types.NONE && r.p.types[t.p.to_u64()].kind == "class" {
+        cls = t.p
+    } else {
+        let .Some(call) = rt_parse_call(init.clone())? else { return false }
+        if call.recv.len() != 0 { return false }
+        let b = binding(r, fi, call.name.clone())
+        if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" {
+            let id = kid(r, module_of(r, b.f), b.name.clone())
+            if id != grafel.types.NONE && r.p.types[id.to_u64()].kind == "class" { cls = id }
+        }
+    }
+    if cls == grafel.types.NONE { return false }
+    let c = chain(mut r, grafel.types.project(cls, []))?
+    for i in 0..c.libs.len() {
+        let lib = c.libs[i].l.clone()
+        let simple = grafel.linkrules.simple_type_name(lib.clone())
+        if rt_router_base_ok(rules, lib.clone(), simple.clone()) {
+            let rid = rt_router_rule_id(rules, simple)
+            if rid != "" { grafel.linkrules.hit_rule(mut st.rules, rid) }
+            return true
+        }
+    }
+    false
 }
 
 priv fn rt_receiver_is_router(mut r: R, fi: u32, recv: [u8], var_name: str, pos: u32) -> bool fails { grafel.wire.Corrupt } {
@@ -269,8 +352,8 @@ priv fn rt_receiver_is_router(mut r: R, fi: u32, recv: [u8], var_name: str, pos:
 priv fn rt_process_router(mut r: R, p: Plan, rules: [grafel.rules.Rule], router_fi: u32, var_name: str, prefix: str,
     mut routes: Vec<RouteEnt>, mut st: Stats) fails { grafel.wire.Corrupt }
 {
-    let .Some((init, _)) = rt_module_field(r, router_fi, var_name) else { return }
-    if !rt_router_init_ok(r, router_fi, init)? { return }
+    let .Some((init, fs)) = rt_module_field(r, router_fi, var_name) else { return }
+    if !rt_router_init_ok(mut r, rules, router_fi, init, fs, mut st)? { return }
     let old = enter(mut r, router_fi)?
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
@@ -280,19 +363,20 @@ priv fn rt_process_router(mut r: R, p: Plan, rules: [grafel.rules.Rule], router_
         let call = rows[i].b.clone()
         let pos = rows[i].s
         let line = rows[i].l
-        let .Some((name, cp)) = rt_call_callee(r, router_fi, call)? else { continue }
-        if name != "register" || cp.len() < 4 { continue }
-        let recv = rt_expr_slice(call, cp, 0)
-        if !rt_receiver_is_router(mut r, router_fi, recv, var_name, pos)? { continue }
-        let parg = rt_expr_slice(call, cp, 2)
-        let varg = rt_expr_slice(call, cp, 3)
-        let .Some(reg_prefix) = rt_const_string(mut r, parg, pos)? else { st.unresolved += 1; continue }
+        let .Some(rc) = rt_parse_call(call)? else { continue }
+        let .Some(rid) = rt_register_rule(rules, rc.name.clone()) else { continue }
+        if rc.pos.len() < 2 { continue }
+        if !rt_receiver_is_router(mut r, router_fi, rc.recv.clone(), var_name, pos)? { continue }
+        grafel.linkrules.hit_rule(mut st.rules, rid)
+        let parg = rc.pos[0].clone()
+        let varg = rc.pos[1].clone()
+        let reg_prefix = rt_path_segment(mut r, rules, parg, pos, "regex".clone())?
         let typ = infer(mut r, varg, pos)?
         if typ.p == grafel.types.NONE || r.p.types[typ.p.to_u64()].kind != "class" {
             st.unresolved += 1
             continue
         }
-        let base = rt_join(prefix, rt_regex_path(reg_prefix))
+        let base = rt_join(prefix, reg_prefix)
         rt_viewset_routes(mut r, p, rules, typ.p, base, router_fi, line, mut routes, mut st)?
     }
     leave(mut r, old)
@@ -323,7 +407,7 @@ priv fn rt_router_ref(mut r: R, fi: u32, obj: [u8], pos: u32) -> Option<(u32, st
     .None
 }
 
-priv fn rt_mapping_routes(mut r: R, p: Plan, cls: u32, mapping: [u8], pos: u32, fi: u32, line: u32,
+priv fn rt_mapping_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u32, mapping: [u8], pos: u32, fi: u32, line: u32,
     full: str, mut routes: Vec<RouteEnt>, mut st: Stats) fails { grafel.wire.Corrupt }
 {
     if mapping.len() == 0 || mapping[0] != 'd' {
@@ -344,18 +428,19 @@ priv fn rt_mapping_routes(mut r: R, p: Plan, cls: u32, mapping: [u8], pos: u32, 
                 let handler = p.fun[h.t.to_u64()][h.m.to_u64()]
                 let up = grafel.syntax.ascii_upper(verb)
                 let name = "http:$up:${rt_addr(full)}"
-                routes.push(RouteEnt { fi, shared: false, name, rule: "django-url", line, handler, link_line: line })
+                routes.push(RouteEnt { fi, shared: false, name, rule: rt_pattern_tag(rules), line, handler, link_line: line })
             },
             .None => st.unresolved += 1,
         }
     }
 }
 
-priv fn rt_as_view_call(mut r: R, p: Plan, e: [u8], pos: u32, fi: u32, line: u32, full: str,
+priv fn rt_as_view_call(mut r: R, p: Plan, rules: [grafel.rules.Rule], e: [u8], pos: u32, fi: u32, line: u32, full: str,
     mut routes: Vec<RouteEnt>, mut st: Stats) -> bool fails { grafel.wire.Corrupt }
 {
     let .Some((name, parts)) = rt_call_callee(r, fi, e)? else { return false }
-    if name != "as_view" { return false }
+    let .Some(rid) = rt_as_view(rules, name) else { return false }
+    grafel.linkrules.hit_rule(mut st.rules, rid)
     let recv = rt_expr_slice(e, parts, 0)
     if recv.len() == 0 { st.unresolved += 1; return true }
     let typ = infer(mut r, recv, pos)?
@@ -366,15 +451,15 @@ priv fn rt_as_view_call(mut r: R, p: Plan, e: [u8], pos: u32, fi: u32, line: u32
     if parts.len() > 2 {
         let arg = rt_expr_slice(e, parts, 2)
         if arg.len() > 0 && arg[0] == 'd' {
-            rt_mapping_routes(mut r, p, typ.p, arg, pos, fi, line, full, mut routes, mut st)?
+            rt_mapping_routes(mut r, p, rules, typ.p, arg, pos, fi, line, full, mut routes, mut st)?
             return true
         }
     }
-    rt_class_view_routes(mut r, p, typ.p, full, fi, line, mut routes)?
+    rt_class_view_routes(mut r, p, rules, typ.p, full, fi, line, mut routes, mut st)?
     true
 }
 
-priv fn rt_variable_as_view(mut r: R, p: Plan, fi: u32, varg: [u8], pos: u32, line: u32, full: str,
+priv fn rt_variable_as_view(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, varg: [u8], pos: u32, line: u32, full: str,
     mut routes: Vec<RouteEnt>, mut st: Stats) -> bool fails { grafel.wire.Corrupt }
 {
     let _ = pos
@@ -388,98 +473,7 @@ priv fn rt_variable_as_view(mut r: R, p: Plan, fi: u32, varg: [u8], pos: u32, li
     let .Some((init, s)) = rt_module_field(r, b.f, b.name) else { return false }
     if init.len() == 0 || (init[0] != 'c' && init[0] != 'C') { return false }
     let old = enter(mut r, b.f)?
-    let handled = rt_as_view_call(mut r, p, init, s, b.f, line, full, mut routes, mut st)?
+    let handled = rt_as_view_call(mut r, p, rules, init, s, b.f, line, full, mut routes, mut st)?
     leave(mut r, old)
     handled
-}
-
-priv fn rt_include_target(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, prefix: str,
-    view: [u8], pos: u32, depth: u32, mut routes: Vec<RouteEnt>, mut st: Stats) fails { grafel.wire.Corrupt }
-{
-    let .Some((_, vp)) = rt_call_callee(r, fi, view)? else { return }
-    if vp.len() < 3 { return }
-    let target = rt_expr_slice(view, vp, 2)
-    if target.len() == 0 { return }
-    if target[0] == 'S' {
-        let .Some(spec) = rt_const_string(mut r, target, pos)? else { return }
-        let tf = module_file(r, fi, spec)
-        if tf != grafel.types.NONE {
-            rt_walk_urls(mut r, p, rules, tf, prefix, depth + 1, mut routes, mut st)?
-        } else {
-            st.unresolved += 1
-        }
-        return
-    }
-    if target[0] == 'f' {
-        let tp = grafel.wire.split(target)?
-        if tp.len() < 2 { return }
-        let sp = tp.at(1)
-        if std.text.from_utf8_lossy(target[sp.from..sp.to]) != "urls" { return }
-        let obj = rt_expr_slice(target, tp, 0)
-        match rt_router_ref(mut r, fi, obj, pos)? {
-            .Some(x) => rt_process_router(mut r, p, rules, x.0, x.1, prefix, mut routes, mut st)?,
-            .None => { st.unresolved += 1 },
-        }
-    }
-}
-
-priv fn rt_walk_pattern(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, prefix: str, pat: Vec<u8>,
-    pos: u32, line: u32, depth: u32, mut routes: Vec<RouteEnt>, mut st: Stats) fails { grafel.wire.Corrupt }
-{
-    let .Some((name, pp)) = rt_call_callee(r, fi, pat)? else { return }
-    if name != "path" && name != "re_path" { return }
-    if pp.len() < 4 { st.unresolved += 1; return }
-    let rarg = rt_expr_slice(pat, pp, 2)
-    let varg = rt_expr_slice(pat, pp, 3)
-    let .Some(raw) = rt_const_string(mut r, rarg, pos)? else { st.unresolved += 1; return }
-    let seg = if name == "re_path" { rt_regex_path(raw) } else { rt_django_path(raw) }
-    let full = rt_join(prefix, seg)
-    if rt_call_callee(r, fi, varg)? is .Some(cv) {
-        if cv.0 == "include" {
-            let p0 = rt_expr_slice(varg, cv.1, 0)
-            if p0.len() == 0 {
-                rt_include_target(mut r, p, rules, fi, full, varg, pos, depth, mut routes, mut st)?
-                return
-            }
-        }
-        if cv.0 == "as_view" {
-            let _ = rt_as_view_call(mut r, p, varg, pos, fi, line, full, mut routes, mut st)?
-            return
-        }
-    }
-    if rt_variable_as_view(mut r, p, fi, varg, pos, line, full, mut routes, mut st)? { return }
-    match rt_resolve_function(mut r, fi, varg, pos)? {
-        .Some(hm) => {
-            let handler = p.fun[hm.0.to_u64()][hm.1.to_u64()]
-            let av = rt_api_view_verbs(mut r, hm.0, hm.1)?
-            let vs: Vec<str> = match av {
-                .Some(v) => if v.len() > 0 { v } else { let one: Vec<str> = ["GET"]; one },
-                .None => { let one: Vec<str> = ["ANY"]; one },
-            }
-            for verb in vs {
-                let up = grafel.syntax.ascii_upper(verb)
-                let ep = "http:$up:${rt_addr(full)}"
-                routes.push(RouteEnt { fi, shared: false, name: ep, rule: "django-url", line, handler, link_line: line })
-            }
-        },
-        .None => { st.unresolved += 1 },
-    }
-}
-
-priv fn rt_walk_urls(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, prefix: str, depth: u32,
-    mut routes: Vec<RouteEnt>, mut st: Stats) fails { grafel.wire.Corrupt }
-{
-    if depth > 12 { return }
-    let .Some((init, _)) = rt_module_field(r, fi, "urlpatterns") else { return }
-    let old = enter(mut r, fi)?
-    let rows: Vec<grafel.wire.Row> = []
-    let spare: Vec<grafel.wire.Row> = []
-    let _ = rows_at(r.src, r.p.files[fi.to_u64()].off, mut rows, mut spare)?
-    let items = rt_url_items(init, rows)?
-    for i in 0..items.len() {
-        let pat = items[i].clone()
-        let (pos, line) = rt_row_for_call(rows, pat)
-        rt_walk_pattern(mut r, p, rules, fi, prefix, pat, pos, line, depth, mut routes, mut st)?
-    }
-    leave(mut r, old)
 }

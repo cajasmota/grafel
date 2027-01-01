@@ -581,9 +581,10 @@ priv fn rt_emit_boxes(mut ctx: RtCtx, mut out: Vec<RouteEnt>, mut seen: Map<(u32
 priv fn rt_routes_emit(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut ctx: RtCtx, mut st: Stats) -> Vec<RouteEnt> fails { grafel.wire.Corrupt } {
     let out: Vec<RouteEnt> = []
     let seen: Map<(u32, str, u32, str), bool> = []
-    let roots = rt_root_urls(mut r)?
+    let roots = rt_root_urls(mut r, rules)?
     for i in 0..roots.len() {
-        rt_walk_urls(mut r, p, rules, roots[i], "", 0, mut out, mut st)?
+        let stack: Vec<u32> = []
+        rt_walk_urls(mut r, p, rules, roots[i], "", 0, mut stack, mut out, mut st)?
     }
     for i in 0..out.len() {
         seen.insert((out[i].fi, out[i].name.clone(), out[i].handler, out[i].rule.clone()), true)
@@ -610,7 +611,7 @@ priv fn rt_routes_emit(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut ctx: R
             } else {
                 match rt_const_string(mut r, path_expr, pos)? {
                     .Some(raw) => {
-                        let path = rt_django_path(raw)
+                        let path = rt_brace_path(raw)
                         let verbs: Vec<str> = []
                         if methods_expr is .Some(mexpr) {
                             let got = rt_const_strings(mut r, mexpr, pos)?
@@ -684,7 +685,7 @@ priv fn rt_routes_emit(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut ctx: R
                         st.unresolved += 1
                     } else {
                         let raw = match raw_opt { .Some(x) => x, .None => "" }
-                        let path = rt_django_path(raw)
+                        let path = rt_brace_path(raw)
                         let verbs: Vec<str> = []
                         let has_methods = false
                         let m_arg = rt_meta_arg(call, val.clone(), "methods", "")

@@ -245,7 +245,7 @@ priv fn ch_walk_pattern(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut ctx: 
     let .Some(route_expr) = ch_rcall_arg(rc.clone(), 0, "route") else { st.unresolved += 1; return }
     let .Some(view_expr) = ch_rcall_arg(rc.clone(), 1, "view") else { st.unresolved += 1; return }
     let .Some(raw) = rt_const_string(mut r, route_expr, pos)? else { st.unresolved += 1; return }
-    let seg = if callee == "re_path" { rt_regex_path(raw) } else { rt_django_path(raw) }
+    let seg = if callee == "re_path" { rt_regex_path(raw) } else { rt_brace_path(raw) }
     let full = rt_join(prefix, seg)
     ch_walk_view(mut r, p, rules, mut ctx, fi, full, view_expr, pos, line, depth, mut stack, mut st)?
 }

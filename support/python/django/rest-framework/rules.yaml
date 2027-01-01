@@ -1,42 +1,42 @@
 # The standard actions of a viewset: a method that implements one is a collection or item route.
 - id: django-viewset-list
   on: method
-  implements: [ListModelMixin, ModelViewSet, ReadOnlyModelViewSet]
+  implements: [ListModelMixin, ModelViewSet, ReadOnlyModelViewSet, ListAPIView, ListCreateAPIView]
   method_name: list
   emit:
     - {fact: http, value: GET collection}
 
 - id: django-viewset-create
   on: method
-  implements: [CreateModelMixin, ModelViewSet]
+  implements: [CreateModelMixin, ModelViewSet, CreateAPIView, ListCreateAPIView]
   method_name: create
   emit:
     - {fact: http, value: POST collection}
 
 - id: django-viewset-retrieve
   on: method
-  implements: [RetrieveModelMixin, ModelViewSet, ReadOnlyModelViewSet]
+  implements: [RetrieveModelMixin, ModelViewSet, ReadOnlyModelViewSet, RetrieveAPIView, RetrieveUpdateAPIView, RetrieveDestroyAPIView, RetrieveUpdateDestroyAPIView]
   method_name: retrieve
   emit:
     - {fact: http, value: GET item}
 
 - id: django-viewset-update
   on: method
-  implements: [UpdateModelMixin, ModelViewSet]
+  implements: [UpdateModelMixin, ModelViewSet, UpdateAPIView, RetrieveUpdateAPIView, RetrieveUpdateDestroyAPIView]
   method_name: update
   emit:
     - {fact: http, value: PUT item}
 
 - id: django-viewset-partial-update
   on: method
-  implements: [UpdateModelMixin, ModelViewSet]
+  implements: [UpdateModelMixin, ModelViewSet, UpdateAPIView, RetrieveUpdateAPIView, RetrieveUpdateDestroyAPIView]
   method_name: partial_update
   emit:
     - {fact: http, value: PATCH item}
 
 - id: django-viewset-destroy
   on: method
-  implements: [DestroyModelMixin, ModelViewSet]
+  implements: [DestroyModelMixin, ModelViewSet, DestroyAPIView, RetrieveDestroyAPIView, RetrieveUpdateDestroyAPIView]
   method_name: destroy
   emit:
     - {fact: http, value: DELETE item}
