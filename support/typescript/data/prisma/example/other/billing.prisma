@@ -1,0 +1,10 @@
+// Two whole schemas in one folder, both with a model Person.
+model Person {
+  id    Int @id
+}
+
+model Invoice {
+  id       Int    @id
+  personId Int
+  person   Person @relation(fields: [personId], references: [id])
+}

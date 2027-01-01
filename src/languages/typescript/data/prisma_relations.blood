@@ -446,9 +446,15 @@ pub fn prisma_schema_add(mut outs: Vec<grafel.linkout.LOut>, mut files: Vec<u32>
     schemas: [PrismaFile], model_nodes: Vec<u32>)
 {
     let models: Vec<PrismaModel> = []
+    // One folder may hold several whole schemas with models of the same name: the own file comes first.
+    let in_file: Map<str, u64> = []
+    let file_of: Vec<u64> = []
     for si in 0..schemas.len() {
         let s = schemas[si]
         for mi in 0..s.models.len() {
+            let mk = "$si\x1f${s.models[mi].name}"
+            in_file.insert(mk, models.len())
+            file_of.push(si)
             models.push(s.models[mi].clone())
         }
     }
@@ -476,7 +482,10 @@ pub fn prisma_schema_add(mut outs: Vec<grafel.linkout.LOut>, mut files: Vec<u32>
         for fi in 0..m.fields.len() {
             let f = m.fields[fi]
             let key = "${m.folder}\x1f${f.target}"
-            let j = by_key.get_cloned(key) ?? -1
+            let j = match in_file.get_cloned("${file_of[i]}\x1f${f.target}") {
+                .Some(own) => own.to_i64(),
+                .None => by_key.get_cloned(key) ?? -1,
+            }
             if j < 0 { continue }
             let tj = j.to_u64()
             if !f.has_fields && opposite_has_fields(models, i, fi, tj, f.rel_name.clone()) { continue }
