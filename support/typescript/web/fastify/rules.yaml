@@ -1,0 +1,87 @@
+# Fastify route calls on an app or plugin value. The handler is the last argument.
+- id: fastify-route-get
+  on: call
+  method: get
+  modules: [fastify]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  vars:
+    verb: {default: GET}
+    path: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "{verb} {path}"}
+
+- id: fastify-route-post
+  on: call
+  method: post
+  modules: [fastify]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  vars:
+    verb: {default: POST}
+    path: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "{verb} {path}"}
+
+- id: fastify-route-put
+  on: call
+  method: put
+  modules: [fastify]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  vars:
+    verb: {default: PUT}
+    path: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "{verb} {path}"}
+
+- id: fastify-route-patch
+  on: call
+  method: patch
+  modules: [fastify]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  vars:
+    verb: {default: PATCH}
+    path: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "{verb} {path}"}
+
+- id: fastify-route-delete
+  on: call
+  method: delete
+  modules: [fastify]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  vars:
+    verb: {default: DELETE}
+    path: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "{verb} {path}"}
+
+- id: fastify-route-head
+  on: call
+  method: head
+  modules: [fastify]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  vars:
+    verb: {default: HEAD}
+    path: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "{verb} {path}"}
+
+- id: fastify-route-options
+  on: call
+  method: options
+  modules: [fastify]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  vars:
+    verb: {default: OPTIONS}
+    path: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "{verb} {path}"}
+
+# @fastify/autoload: the literal folder under `dir` gives each route file its address prefix.
+- id: fastify-autoload
+  on: call
+  method: register
+  modules: ["@fastify/autoload"]
+  vars:
+    dir: {default: dir}
+  emit:
+    - {fact: http-autoload, value: "{dir}"}

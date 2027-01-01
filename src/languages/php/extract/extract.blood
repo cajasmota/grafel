@@ -59,6 +59,8 @@ priv struct Ids {
     argument: u32
     array_creation_expression: u32
     array_element_initializer: u32
+    foreach_statement: u32
+    pair: u32
     string: u32
     encapsed_string: u32
     heredoc: u32
@@ -101,6 +103,7 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
     emit_calls(ids, t, src, mut out)
     emit_returned_calls(ids, t, src, mut out)
     emit_assign_vars(ids, t, src, mut out)
+    emit_foreach_rows(ids, t, src, mut out)
     emit_schema_rows(ids, t, src, mut out)
     emit_contract_rows(ids, t, src, mut out)
     out
@@ -163,6 +166,8 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         argument: p.kind_id("argument")?,
         array_creation_expression: p.kind_id("array_creation_expression")?,
         array_element_initializer: p.kind_id("array_element_initializer")?,
+        foreach_statement: p.kind_id("foreach_statement")?,
+        pair: p.kind_id("pair")?,
         string: p.kind_id("string")?,
         encapsed_string: p.kind_id("encapsed_string")?,
         heredoc: p.kind_id("heredoc")?,
@@ -733,6 +738,46 @@ priv fn emit_anonymous(ids: Ids, t: bloody.treesitter.Tree, mut out: Vec<grafel.
     }
 }
 
+/// A foreach over a literal array with a key and a value variable, for route templates.
+priv fn emit_foreach_rows(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
+    for n in 0..t.count() {
+        if t.kind(n) != ids.foreach_statement { continue }
+        let body = child_of_field(t, n, ids.f_body)
+        if body == NONE { continue }
+        let kids = t.named(n)
+        if kids.len() == 0 { continue }
+        let iterable = kids[0]
+        let pair_node = NONE
+        for c in kids { if t.kind(c) == ids.pair { pair_node = c; break } }
+        if pair_node == NONE { continue }
+        let pn = t.named(pair_node)
+        if pn.len() < 2 || t.kind(pn[0]) != ids.variable_name || t.kind(pn[1]) != ids.variable_name { continue }
+        let key = variable_name(t, src, pn[0])
+        let val = variable_name(t, src, pn[1])
+        if key.len() == 0 || val.len() == 0 { continue }
+        let e: Vec<u8> = []
+        if t.kind(iterable) == ids.array_creation_expression {
+            let expr = std.bytes.Bytes.new()
+            put_expr(ids, t, src, iterable, true, mut expr)
+            e = expr.into_vec()
+        } else if t.kind(iterable) == ids.variable_name {
+            let vn = variable_name(t, src, iterable)
+            let best: u32 = 0
+            let found = false
+            for r in out {
+                if r.k != 'V' || r.a != vn { continue }
+                if r.s > t.start(n) || t.start(n) > r.e { continue }
+                if !found || r.s >= best {
+                    found = true
+                    best = r.s
+                    if r.c.len() > 0 && r.c[0] == 'A' { e = r.c.clone() } else { e = [] }
+                }
+            }
+        }
+        if e.len() == 0 || e[0] != 'A' { continue }
+        out.push(grafel.wire.Row { k: 'O', s: t.start(body), e: t.end(body), l: t.line(n), el: 0, a: key, b: val, c: e })
+    }
+}
 
 priv fn emit_calls(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
     for n in 0..t.count() {

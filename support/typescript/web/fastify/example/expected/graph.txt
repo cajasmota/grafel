@@ -1,0 +1,140 @@
+MyApp -EXTENDS-> outside ext:FastifyInstance  :4
+app -CALLS-> outside ext:any.register  :7
+app -CALLS-> outside ext:any.register  :9
+app -CALLS-> outside ext:node:path.default.join  :10
+app -CALLS-> routesDir  :6
+app.ts -CALLS-> outside ext:fastify.FastifyInstance.get  :4
+app.ts -CALLS-> outside ext:fastify.FastifyInstance.get  :6
+app.ts -CALLS-> outside ext:fastify.default.Fastify  :3
+app.ts -CALLS-> outside ext:fastify.default.Fastify  :5
+app.ts -IMPORTS-> outside ext:@fastify/autoload  :1
+app.ts -IMPORTS-> outside ext:@fastify/autoload  :1
+app.ts -IMPORTS-> outside ext:@fastify/autoload  :1
+app.ts -IMPORTS-> outside ext:@fastify/autoload  :1
+app.ts -IMPORTS-> outside ext:@fastify/autoload  :1
+app.ts -IMPORTS-> outside ext:fastify  :1
+app.ts -IMPORTS-> outside ext:fastify  :1
+app.ts -IMPORTS-> outside ext:node:path  :1
+app.ts -IMPORTS-> outside ext:node:path  :1
+app.ts -IMPORTS-> outside ext:node:path  :1
+dotApp -CALLS-> outside ext:any.register  :4
+dotRoutes -CALLS-> outside ext:fastify.FastifyInstance.get  :4
+endpoint http:DELETE:/api/items/{id}  routes/api/items/index.ts:7  [fastify-route-delete]
+endpoint http:GET:/api  routes/api/index.ts:4  [fastify-route-get]
+endpoint http:GET:/api/items/{id}  routes/api/items/index.ts:4  [fastify-route-get]
+endpoint http:GET:/api/ping  dot/routes/api/ping.ts:4  [fastify-route-get]
+endpoint http:GET:/app-health  app.ts:6  [fastify-route-get]
+endpoint http:GET:/health  bare/app.ts:4  [fastify-route-get]
+endpoint http:GET:/items  norm/routes/items.ts:4  [fastify-route-get]
+endpoint http:GET:/orders/{id}  routes/api/server.js:4
+endpoint http:GET:/via-interface  routes/variants.ts:9  [fastify-route-get]
+endpoint http:GET:/via-provider  routes/variants.ts:13  [fastify-route-get]
+endpoint http:POST:/login  routes/home.ts:8  [fastify-route-post]
+endpoint http:POST:/via-factory  routes/variants.ts:17  [fastify-route-post]
+endpoint http:PUT:/via-lower  routes/lower.ts:4  [fastify-route-put]
+fact handler of GET /orders/{id} calls left out = 1
+field app.ts.app: -  :0
+field app.ts.app: -  :0
+field home.ts.cache: -  :0
+field home.ts.registry: -  :0
+field lower.ts.app: -  :0
+field server.js.app: -  :0
+field server.js.express: -  :0
+field variants.ts.app: -  :0
+file app.ts  -:0
+file app.ts  -:0
+file app.ts  -:0
+file app.ts  -:0
+file app.ts  -:0
+file app.ts  -:0
+file home.ts  -:0
+file index.ts  -:0
+file index.ts  -:0
+file index.ts  -:0
+file index.ts  -:0
+file items.ts  -:0
+file lower.ts  -:0
+file ping.ts  -:0
+file server.js  -:0
+file variants.ts  -:0
+function app  app.ts:8
+function app  plain/app.ts:5
+function cache.get  routes/home.ts:3
+function cacheRead  routes/home.ts:5
+function dotApp  dot/app.ts:3
+function dotRoutes  dot/routes/api/ping.ts:3
+function handler of DELETE /api/items/{id}  routes/api/items/index.ts:7
+function handler of GET /api  routes/api/index.ts:4
+function handler of GET /api/items/{id}  routes/api/items/index.ts:4
+function handler of GET /api/ping  dot/routes/api/ping.ts:4
+function handler of GET /app-health  app.ts:6
+function handler of GET /health  bare/app.ts:4
+function handler of GET /items  norm/routes/items.ts:4
+function handler of GET /orders/{id}  routes/api/server.js:4
+function handler of GET /via-interface  routes/variants.ts:9
+function handler of GET /via-provider  routes/variants.ts:13
+function handler of POST /login  routes/home.ts:8
+function handler of POST /via-factory  routes/variants.ts:17
+function handler of PUT /via-lower  routes/lower.ts:4
+function home  routes/home.ts:7
+function itemList  norm/routes/items.ts:3
+function itemRoutes  routes/api/items/index.ts:3
+function normApp  norm/app.ts:4
+function registry.get  routes/home.ts:4
+function routes  plain/routes/api/index.ts:3
+function routes  routes/api/index.ts:3
+function routesDir  plain/app.ts:3
+function viaInterface  routes/variants.ts:8
+function viaTypeProvider  routes/variants.ts:12
+function wrongApp  wrong/app.ts:4
+function wrongRoutes  wrong/routes/api/index.ts:3
+handler of DELETE /api/items/{id} -IMPLEMENTS-> http:DELETE:/api/items/{id}  :7
+handler of GET /api -IMPLEMENTS-> http:GET:/api  :4
+handler of GET /api/items/{id} -IMPLEMENTS-> http:GET:/api/items/{id}  :4
+handler of GET /api/ping -IMPLEMENTS-> http:GET:/api/ping  :4
+handler of GET /app-health -IMPLEMENTS-> http:GET:/app-health  :6
+handler of GET /health -IMPLEMENTS-> http:GET:/health  :4
+handler of GET /items -IMPLEMENTS-> http:GET:/items  :4
+handler of GET /orders/{id} -IMPLEMENTS-> http:GET:/orders/{id}  :4
+handler of GET /via-interface -IMPLEMENTS-> http:GET:/via-interface  :9
+handler of GET /via-provider -IMPLEMENTS-> http:GET:/via-provider  :13
+handler of POST /login -IMPLEMENTS-> http:POST:/login  :8
+handler of POST /via-factory -IMPLEMENTS-> http:POST:/via-factory  :17
+handler of PUT /via-lower -IMPLEMENTS-> http:PUT:/via-lower  :4
+home -CALLS-> cache.get  :9
+home -CALLS-> outside ext:fastify.FastifyInstance.post  :8
+home -CALLS-> registry.get  :10
+home -MAY_CALL-> cacheRead  :9
+home.ts -IMPORTS-> outside ext:fastify  :1
+index.ts -IMPORTS-> outside ext:fastify  :1
+index.ts -IMPORTS-> outside ext:fastify  :1
+index.ts -IMPORTS-> outside ext:fastify  :1
+index.ts -IMPORTS-> outside ext:fastify  :1
+itemList -CALLS-> outside ext:fastify.FastifyInstance.get  :4
+itemRoutes -CALLS-> outside ext:fastify.FastifyInstance.delete  :7
+itemRoutes -CALLS-> outside ext:fastify.FastifyInstance.get  :4
+items.ts -IMPORTS-> outside ext:fastify  :1
+lower.ts -CALLS-> outside ext:fastify.FastifyInstance.put  :4
+lower.ts -CALLS-> outside ext:fastify.default.fastify  :3
+lower.ts -IMPORTS-> outside ext:fastify  :1
+normApp -CALLS-> outside ext:any.register  :5
+normApp -CALLS-> outside ext:node:path.default.join  :5
+ping.ts -IMPORTS-> outside ext:fastify  :1
+routes -CALLS-> outside ext:fastify.FastifyInstance.get  :4
+routes -CALLS-> outside ext:fastify.FastifyInstance.get  :4
+server.js -CALLS-> outside ?get  :4
+server.js -CALLS-> outside ext:express  :3
+server.js -IMPORTS-> outside ext:express  :1
+type MyApp  routes/variants.ts:4
+type X  routes/variants.ts:6
+type cache  routes/home.ts:3
+type registry  routes/home.ts:4
+variants.ts -CALLS-> outside ext:fastify.FastifyInstance.post  :17
+variants.ts -CALLS-> outside ext:fastify.default.Fastify  :16
+variants.ts -IMPORTS-> outside ext:fastify  :1
+viaInterface -CALLS-> outside ext:fastify.FastifyInstance.get  :9
+viaTypeProvider -CALLS-> outside ext:fastify.FastifyInstance.get  :13
+viaTypeProvider -CALLS-> outside ext:fastify.FastifyInstance.withTypeProvider  :13
+wrongApp -CALLS-> outside ext:any.register  :5
+wrongApp -CALLS-> outside ext:node:path.default.join  :5
+wrongRoutes -CALLS-> outside ext:fastify.FastifyInstance.get  :4

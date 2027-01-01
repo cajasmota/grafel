@@ -12,6 +12,11 @@ pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8
     if n == NONE { return grafel.wire.op('?', []) }
     let k = t.kind(n)
     if is_string_node(ids, k) { return string_expr(ids, t, src, n) }
+    if k == ids.array_creation_expression {
+        let out = std.bytes.Bytes.new()
+        put_expr(ids, t, src, n, true, mut out)
+        return out.into_vec()
+    }
     if k == ids.parenthesized_expression {
         let inner = t.named(n)
         if inner.len() > 0 { return expr_of(ids, t, src, inner[0]) }

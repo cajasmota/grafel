@@ -1,0 +1,5 @@
+name: Fastify
+language: typescript
+type: web
+packages: [fastify]
+uses: []

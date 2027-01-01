@@ -61,6 +61,12 @@ linear struct R {
     component_libs: Vec<str>
     state_get_methods: Vec<str>
     nest_any_methods: Vec<str>
+    route_on: Map<u32, bool>
+    register_calls: Vec<(u32, Vec<u8>)>
+    route_project: Map<u32, str>
+    autoload_dirs: Vec<(str, str)>
+    autoload_projects: Vec<str>
+    route_handlers: Vec<RouteHandler>
 }
 
 fn close_r(move r: R) {
@@ -101,7 +107,7 @@ fn fact_values(rules: [grafel.rules.Rule], fact: str) -> Vec<str> {
     out
 }
 
-fn load(dir: str, move lib: Map<str, grafel.rules.LibType>, handlers: [str], verbs: [str], servers: [ServerKind], ssegs: [grafel.linkrules.RouteSeg]) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+fn load(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.LibType>, handlers: [str], verbs: [str], servers: [ServerKind], ssegs: [grafel.linkrules.RouteSeg]) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let raw_root = std.sys.Fs.read("$dir/src.path")?
     let root = std.text.from_utf8_lossy(raw_root.view_of()).trim().clone()
     let offers = grafel.values.load_offers("rules/needs/offers.json")?
@@ -113,13 +119,25 @@ fn load(dir: str, move lib: Map<str, grafel.rules.LibType>, handlers: [str], ver
         fi: 0, cur: grafel.types.NONE, rets: [], depth: 0, root: root, tsconfigs: [], meta: [],
         schema_defs: [], schema_read: [], schema_cands: [], model_resolved: [], nest: [], nest_dirs: [],
         world: world, stores: empty_stores(), component_libs: [], state_get_methods: [], nest_any_methods: [],
+        route_on: [], register_calls: [], route_project: [], autoload_dirs: [], autoload_projects: [], route_handlers: [],
     }
     errdefer close_r(move r)
     let at: u64 = 0
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
     let scache = grafel.resolve.typescript.new_server_cache()
-    while at < r.facts.len() { load_frame(mut r, offers, handlers, verbs, servers, ssegs, mut scache, mut at, mut rows, mut spare)? }
+    let rr = grafel.resolve.typescript.route_call_rules(rules)
+    let ar = grafel.resolve.typescript.autoload_rules(rules)
+    let pkgs = grafel.resolve.typescript.route_packages(rules)
+    let pcache = grafel.resolve.typescript.new_page_cache()
+    while at < r.facts.len() {
+        load_frame(mut r, offers, handlers, verbs, servers, ssegs, rr.view_of(), pkgs.view_of(), ar.view_of(),
+            mut scache, mut pcache, mut at, mut rows, mut spare)?
+    }
+    let (autoload_dirs, autoload_projects) = grafel.resolve.typescript.collect_autoload_dirs(r, rules)?
+    r.autoload_dirs = autoload_dirs
+    r.autoload_projects = autoload_projects
+    grafel.resolve.typescript.fix_route_handlers(mut r, rr.view_of())?
     r.tsconfigs = grafel.resolve.typescript.load_tsconfigs(r.root.clone(), r.p.by_path)
     grafel.resolve.typescript.candidate_drop_deferred(mut r, offers)?
     load_nest(mut r, r.world)?
@@ -137,7 +155,9 @@ fn rows_import_offer(rows: [grafel.wire.Row], of: grafel.values.OfferRule) -> bo
     false
 }
 fn load_frame(mut r: R, of: grafel.values.OfferRule, handlers: [str], verbs: [str], servers: [ServerKind], ssegs: [grafel.linkrules.RouteSeg],
-    mut scache: ServerCache, mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) needs { std.sys.Fs } fails { grafel.wire.Corrupt } {
+    route_rules: [grafel.rules.Rule], route_pkgs: [str], autoload: [grafel.rules.Rule],
+    mut scache: ServerCache, mut pcache: grafel.resolve.typescript.PageCache, mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>)
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let off = at
     let path = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
     rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
@@ -184,40 +204,84 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, handlers: [str], verbs: [st
     }
     for i in 0..rows.len() { if rows[i].k == 'E' { fm.exported.push((std.text.from_utf8_lossy(rows[i].a), rows[i].l)) } }
     let has_offer = rows_import_offer(rows.view_of(), of)
+    let route_active = grafel.resolve.typescript.route_project_active(r.root.clone(), path.clone(), route_pkgs, mut pcache)
     let router_names: Map<str, bool> = []
     if has_offer && fm.handlers.len() > 0 {
         router_names = grafel.resolve.typescript.candidate_router_names(rows.view_of(), of)?
+    }
+    let fi = r.p.files.len().to_u32()
+    let project = grafel.resolve.typescript.page_project_folder(r.root.clone(), grafel.files.parent(path.clone()), mut pcache)
+    r.route_project.insert(fi, project)
+    r.route_on.insert(fi, route_active)
+    if autoload.len() > 0 {
+        for i in 0..rows.len() {
+            let x = rows[i]
+            if x.k != 'C' { continue }
+            let method = std.text.from_utf8_lossy(x.a)
+            let hit = false
+            for rj in 0..autoload.len() {
+                let ru = autoload[rj]
+                if ru.call_method == method { hit = true }
+                for m in ru.methods { if m == method { hit = true } }
+            }
+            if hit { r.register_calls.push((fi, x.b.clone())) }
+        }
     }
     let kept: Vec<grafel.wire.Row> = []
     for i in 0..rows.len() {
         let x = rows[i].clone()
         if x.k == 'M' && std.text.from_utf8_lossy(x.a) == "grafel:handler" {
-            if !has_offer { continue }
+            if !has_offer && !route_active { continue }
             let method = ""
             let raw = ""
             let recv = ""
             for h in fm.handlers {
                 if h.0 == x.s && h.1 == x.e { method = h.2.clone(); raw = h.3.clone(); recv = h.4.clone(); break }
             }
-            let allowed = router_names.contains(recv.clone())
-            let deferred = !allowed && grafel.resolve.typescript.candidate_may_import(rows.view_of(), recv.clone())
-            let other = !allowed && !deferred && grafel.resolve.typescript.candidate_known_other(rows.view_of(), recv.clone(), of.clone())?
-            if raw == "" || (!allowed && !deferred && other) { continue }
-            match grafel.values.offer_handler_name(of, method, raw) {
-                .Some(label) => {
-                    if deferred { fm.defer.push((x.s, x.e, recv, label.clone())) }
-                    let y = x
-                    y.a = std.bytes.of_str(label)
-                    kept.push(y)
-                },
-                .None => {}
+            if has_offer {
+                let allowed = router_names.contains(recv.clone())
+                let deferred = !allowed && grafel.resolve.typescript.candidate_may_import(rows.view_of(), recv.clone())
+                let other = !allowed && !deferred && grafel.resolve.typescript.candidate_known_other(rows.view_of(), recv.clone(), of.clone())?
+                if raw == "" || (!allowed && !deferred && other) { continue }
+                match grafel.values.offer_handler_name(of, method, raw) {
+                    .Some(label) => {
+                        if deferred { fm.defer.push((x.s, x.e, recv, label.clone())) }
+                        let y = x
+                        y.a = std.bytes.of_str(label)
+                        kept.push(y)
+                    },
+                    .None => {}
+                }
+            } else {
+                let rule: Option<grafel.rules.Rule> = .None
+                for rj in 0..route_rules.len() {
+                    let ru = route_rules[rj]
+                    if ru.call_method == method || ru.methods.contains(method.clone()) { rule = .Some(ru.clone()); break }
+                }
+                let .Some(ru) = rule else { continue }
+                if raw == "" { continue }
+                let label = grafel.resolve.typescript.route_handler_label(ru, raw)
+                let cand_expr: Vec<u8> = []
+                let cand_pos: u32 = 0
+                let cand_span: u32 = 4294967295
+                for cr in rows {
+                    if cr.k != 'C' || std.text.from_utf8_lossy(cr.a) != method { continue }
+                    if cr.s <= x.s && x.e <= cr.e && cr.e - cr.s < cand_span {
+                        cand_span = cr.e - cr.s
+                        cand_expr = cr.b.clone()
+                        cand_pos = cr.s
+                    }
+                }
+                r.route_handlers.push(RouteHandler { fi, s: x.s, e: x.e, method: method.clone(), expr: cand_expr, pos: cand_pos })
+                let y = x
+                y.a = std.bytes.of_str(label)
+                kept.push(y)
             }
         } else {
             kept.push(x)
         }
     }
     rows = kept
-    let fi = r.p.files.len().to_u32()
     let file = grafel.types.File { path: path.clone(), off, pkg: "", imports: [], statics: [], exports: [], stars: [], types: [] }
     let mo = r.p.types.len().to_u32()
     r.p.types.push(grafel.types.Type { name: "", simple: "", fq: "", kind: "module", file: fi, parent: grafel.types.NONE, s: 0, e: grafel.types.NONE, l: 0, el: 0 })

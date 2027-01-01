@@ -1,0 +1,120 @@
+/// Match verbs and foreach literal arrays for PHP route calls.
+namespace grafel.resolve.php
+
+pub fn var_of(rule: grafel.rules.Rule, name: str) -> Option<grafel.rules.Var> {
+    for v in rule.vars { if v.name == name { return .Some(v.clone()) } }
+    .None
+}
+
+pub fn arg_index(rule: grafel.rules.Rule, name: str, dflt: u64) -> u64 {
+    match var_of(rule, name) {
+        .Some(v) => if v.has_arg { v.arg } else { dflt },
+        .None => dflt,
+    }
+}
+
+pub fn verb_of(rule: grafel.rules.Rule) -> str {
+    match var_of(rule, "verb") {
+        .Some(v) => if v.fallback != "" { grafel.syntax.ascii_upper(v.fallback.clone()) } else { grafel.syntax.ascii_upper(rule.call_method.clone()) },
+        .None => grafel.syntax.ascii_upper(rule.call_method.clone()),
+    }
+}
+
+pub fn scope_ok(rule: grafel.rules.Rule, raw: str, full: str, decl: Decl) -> bool {
+    if rule.call_type == "" { return false }
+    if full == rule.call_type { return true }
+    let tail = tail_of(raw.clone())
+    if full == raw && raw == tail_of(rule.call_type.clone()) && !decl.by_full.contains(full.clone()) { return true }
+    false
+}
+
+pub fn loop_pairs(e: WalkExpr) -> Vec<(str, WalkExpr)> {
+    let out: Vec<(str, WalkExpr)> = []
+    if e.tag != 'A' { return out }
+    for x in e.elems {
+        if x.tag == 'K' && x.elems.len() == 2 && x.elems[0].tag == 'S' {
+            out.push((x.elems[0].text.clone(), x.elems[1].clone()))
+        }
+    }
+    out
+}
+
+pub fn subst_expr(e: WalkExpr, key: str, val: str, kv: str, vv: WalkExpr) -> WalkExpr {
+    if e.tag == 'v' {
+        if e.text == key { return WalkExpr { tag: 'S', head: "", text: kv.clone(), elems: [], raw_from: e.raw_from, raw_to: e.raw_to } }
+        if e.text == val { return vv.clone() }
+        return e.clone()
+    }
+    if e.tag == 'T' {
+        let o = std.bytes.Bytes.new()
+        if e.elems.len() == 0 {
+            let done = false
+            for i in 0..e.text.len() {
+                if e.text.byte(i) == '?' && !done { o.push_str(kv.clone()); done = true } else { o.push_byte(e.text.byte(i)) }
+            }
+        } else {
+            let ki: u64 = 0
+            for i in 0..e.text.len() {
+                if ki < e.elems.len() && e.elems[ki].raw_from == i {
+                    let name = e.elems[ki].text.clone()
+                    if name == key { o.push_str(kv.clone()) }
+                    else if name != "" { o.push_byte('{'); o.push_str(name); o.push_byte('}') }
+                    else { o.push_byte('?') }
+                    ki += 1
+                } else {
+                    o.push_byte(e.text.byte(i))
+                }
+            }
+        }
+        return WalkExpr { tag: 'S', head: "", text: o.into_str_lossy(), elems: [], raw_from: e.raw_from, raw_to: e.raw_to }
+    }
+    if e.tag == 'A' || e.tag == 'K' || e.tag == '.' {
+        let elems: Vec<WalkExpr> = []
+        for x in e.elems { elems.push(subst_expr(x, key.clone(), val.clone(), kv.clone(), vv.clone())) }
+        return WalkExpr { tag: e.tag, head: e.head.clone(), text: e.text.clone(), elems, raw_from: e.raw_from, raw_to: e.raw_to }
+    }
+    e.clone()
+}
+
+pub fn subst_call(call: CallExpr, key: str, val: str, kv: str, vv: WalkExpr) -> CallExpr {
+    let args: Vec<WalkExpr> = []
+    for a in call.args { args.push(subst_expr(a, key.clone(), val.clone(), kv.clone(), vv.clone())) }
+    let chain: Vec<ChainCall> = []
+    for c in call.chain {
+        let ca: Vec<WalkExpr> = []
+        for a in c.args { ca.push(subst_expr(a, key.clone(), val.clone(), kv.clone(), vv.clone())) }
+        chain.push(ChainCall { name: c.name.clone(), args: ca })
+    }
+    CallExpr { args, chain }
+}
+
+pub fn rule_verbs(rule: grafel.rules.Rule, args: [WalkExpr]) -> Option<Vec<str>> {
+    match var_of(rule, "verbs") {
+        .Some(v) => {
+            if !v.has_arg { return .None }
+            let .Some(e) = arg_of(args, v.arg) else { return .None }
+            let .Some(list) = string_list(e) else { return .None }
+            let out: Vec<str> = []
+            for s in list {
+                let up = grafel.syntax.ascii_upper(s.trim().clone())
+                if up != "" && !out.contains(up.clone()) { out.push(up) }
+            }
+            if out.len() == 0 { return .None }
+            .Some(out)
+        },
+        .None => .Some([verb_of(rule)]),
+    }
+}
+
+
+priv fn expr_str(e: WalkExpr) -> Option<str> {
+    if e.tag == 'S' { return .Some(e.text.clone()) }
+    .None
+}
+
+priv fn trim_slashes(s: str) -> str {
+    let x = s.clone()
+    while x.starts_with("/") { x = x[1..x.len()].clone() }
+    while x.len() > 1 && x.ends_with("/") { x = x[0..x.len() - 1].clone() }
+    if x == "/" { "" } else { x }
+}

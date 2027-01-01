@@ -9,7 +9,6 @@
     handler: {arg: 1, take: name}
   emit:
     - {fact: http, value: "{verb} {path}"}
-
 - id: laravel-route-post
   on: call
   type: Illuminate\Support\Facades\Route
@@ -20,7 +19,6 @@
     handler: {arg: 1, take: name}
   emit:
     - {fact: http, value: "{verb} {path}"}
-
 - id: laravel-route-put
   on: call
   type: Illuminate\Support\Facades\Route
@@ -31,7 +29,6 @@
     handler: {arg: 1, take: name}
   emit:
     - {fact: http, value: "{verb} {path}"}
-
 - id: laravel-route-delete
   on: call
   type: Illuminate\Support\Facades\Route
@@ -42,7 +39,6 @@
     handler: {arg: 1, take: name}
   emit:
     - {fact: http, value: "{verb} {path}"}
-
 - id: laravel-route-patch
   on: call
   type: Illuminate\Support\Facades\Route
@@ -53,7 +49,16 @@
     handler: {arg: 1, take: name}
   emit:
     - {fact: http, value: "{verb} {path}"}
-
+- id: laravel-route-match
+  on: call
+  type: Illuminate\Support\Facades\Route
+  method: match
+  vars:
+    verbs: {arg: 0, take: string}
+    path: {arg: 1, take: string}
+    handler: {arg: 2, take: name}
+  emit:
+    - {fact: http, value: "{path}"}
 # Resource route calls expand into the standard controller actions with their paths and verbs.
 - id: laravel-route-resource
   on: call
@@ -65,7 +70,6 @@
     actions: {default: "index,create,store,show,edit,update,destroy"}
   emit:
     - {fact: "http-resource", value: "{path}"}
-
 - id: laravel-route-api-resource
   on: call
   type: Illuminate\Support\Facades\Route
@@ -130,45 +134,38 @@
   emit:
     - {fact: "model-relation", value: "to one"}
     - {fact: "model-relation-through", value: "to one"}
-
 - id: laravel-relation-has-many-through
   on: call
   method: hasManyThrough
   emit:
     - {fact: "model-relation", value: "to many"}
     - {fact: "model-relation-through", value: "to many"}
-
 - id: laravel-relation-morph-one
   on: call
   method: morphOne
   emit:
     - {fact: "model-relation", value: "to one"}
-
 - id: laravel-relation-morph-many
   on: call
   method: morphMany
   emit:
     - {fact: "model-relation", value: "to many"}
-
 - id: laravel-relation-morph-to-many
   on: call
   method: morphToMany
   emit:
     - {fact: "model-relation", value: "many to many"}
-
 - id: laravel-relation-morphed-by-many
   on: call
   method: morphedByMany
   emit:
     - {fact: "model-relation", value: "many to many"}
-
 # morphTo names no class: no link.
 - id: laravel-relation-morph-to
   on: call
   method: morphTo
   emit:
     - {fact: "model-relation", value: "polymorphic"}
-
 # Contract words: request validation, resources and middleware of Laravel endpoints.
 - id: laravel-contract
   on: call

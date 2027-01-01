@@ -1,7 +1,7 @@
 /// Route objects and JSX route elements of the object route tables.
 namespace grafel.resolve.typescript
 
-struct RouteObj { fields: Vec<(str, Vec<u8>)>, line: u32, pos: u32 }
+pub struct RouteObj { fields: Vec<(str, Vec<u8>)>, line: u32, pos: u32 }
 struct JsxObj { tag: Vec<u8>, fields: Vec<(str, Vec<u8>)>, children: Vec<u8>, line: u32, pos: u32 }
 
 @derive(Copy)
@@ -44,7 +44,7 @@ priv fn route_try_line(text: str) -> Option<u32> {
     route_u32(text)
 }
 
-priv fn route_obj_of(e: [u8], fb_line: u32, fb_pos: u32) -> Option<RouteObj> fails { grafel.wire.Corrupt } {
+pub fn route_obj_of(e: [u8], fb_line: u32, fb_pos: u32) -> Option<RouteObj> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || e[0] != 'o' { return .None }
     let parts = grafel.wire.split(e)?
     let n = parts.len()
@@ -100,7 +100,7 @@ priv fn route_jsx_of(e: [u8], fb_line: u32, fb_pos: u32) -> Option<JsxObj> fails
     .Some(JsxObj { tag: e[ts.from..ts.to].to_vec(), fields, children: e[ls.from..ls.to].to_vec(), line, pos })
 }
 
-priv fn route_field(fields: [(str, Vec<u8>)], key: str) -> Option<Vec<u8>> {
+pub fn route_field(fields: [(str, Vec<u8>)], key: str) -> Option<Vec<u8>> {
     if key == "" { return .None }
     for i in 0..fields.len() {
         if fields[i].0 == key { return .Some(fields[i].1.clone()) }

@@ -423,7 +423,9 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         let fnode = grafel.extract.common.field_child(t, n, ids.f_function)
         if fnode == bloody.treesitter.NONE || t.kind(fnode) != ids.member { continue }
         let obj = grafel.extract.common.field_child(t, fnode, ids.f_object)
-        if obj == bloody.treesitter.NONE || t.kind(obj) != ids.identifier { continue }
+        if obj == bloody.treesitter.NONE { continue }
+        let okind = t.kind(obj)
+        if okind != ids.identifier && okind != ids.call { continue }
         let prop = grafel.extract.common.field_child(t, fnode, ids.f_property)
         if prop == bloody.treesitter.NONE { continue }
         let args = grafel.extract.common.field_child(t, n, ids.f_arguments)

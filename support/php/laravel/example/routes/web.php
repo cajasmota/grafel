@@ -65,3 +65,28 @@ Route::put('/contracts', [ContractController::class, 'update'])->middleware(['au
 Route::get('/contracts/{id}', [ContractController::class, 'show'])->withoutMiddleware('web');
 Route::delete('/contracts/{id}', [ContractController::class, 'destroy'])->middleware('web')->withoutMiddleware('web');
 Route::get('/plain', [ContractController::class, 'plain']);
+Route::match(["GET", "PROPFIND", "QUERY"], "/logs", [UserController::class, "show"]);
+$endpointControllers = [
+    "logs" => FetchOverviewController::class,
+    "profile" => InheritedActionController::class,
+];
+foreach ($endpointControllers as $endpoint => $controller) {
+    Route::match(["GET"], "/{$endpoint}/{format?}", $controller);
+}
+$routesByName = $config['routes'];
+foreach ($routesByName as $name => $controllerClass) {
+    Route::match(["GET"], "/{$name}", $controllerClass);
+}
+
+$staleRoutes = ["old" => UserController::class];
+$staleRoutes = $config['routes'];
+foreach ($staleRoutes as $name => $controllerClass) {
+    Route::match(["GET"], "/{$name}", $controllerClass);
+}
+$versionedControllers = [
+    "orders" => UserController::class,
+];
+$ver = "v1";
+foreach ($versionedControllers as $resource => $controller) {
+    Route::match(["GET"], "/{$ver}/{$resource}", $controller);
+}

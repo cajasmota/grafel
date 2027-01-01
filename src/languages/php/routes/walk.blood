@@ -12,6 +12,17 @@ priv fn read_expr(b: [u8], base: u64, mut at: u64) -> WalkExpr fails { grafel.wi
     if tag == 'S' || tag == 'C' || tag == 'T' || tag == 'v' || tag == 'G' || tag == 'D' {
         let sp = grafel.wire.get_str(b, mut at)?
         text = std.text.from_utf8_slice(b[sp.from..sp.to]) ?? ""
+        if tag == 'T' {
+            let mp = grafel.wire.get_str(b, mut at)?
+            let meta = b[mp.from..mp.to]
+            let ma: u64 = 0
+            while ma < meta.len() {
+                let pos = grafel.wire.get_uvarint(meta, mut ma)?
+                let ns = grafel.wire.get_str(meta, mut ma)?
+                let name = std.text.from_utf8_lossy(meta[ns.from..ns.to])
+                elems.push(WalkExpr { tag: 'h', head: "", text: name, elems: [], raw_from: pos, raw_to: pos })
+            }
+        }
     } else if tag == 'O' {
         let sp1 = grafel.wire.get_str(b, mut at)?
         head = std.text.from_utf8_slice(b[sp1.from..sp1.to]) ?? ""

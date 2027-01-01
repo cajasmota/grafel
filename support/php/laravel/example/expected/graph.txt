@@ -93,6 +93,7 @@ FactoryLeaf.run -CALLS-> FactoryBase.make  :24
 FactoryLeaf.run -CALLS-> Repo.save  :24
 FactoryMid -EXTENDS-> FactoryBase  :13
 FetchOverviewController.__invoke -IMPLEMENTS-> http:GET:/api/overview  :40
+FetchOverviewController.__invoke -IMPLEMENTS-> http:GET:/logs/{format?}  :74
 FunctionPropCalls.imported -CALLS-> ResultRepo.save  :73
 FunctionPropCalls.imported -CALLS-> holderProvider  :73
 FunctionPropCalls.inherited -CALLS-> ResultRepo.save  :85
@@ -138,6 +139,7 @@ Indirect -REFERENCES-> User  :18
 InheritedActionController -EXTENDS-> InvokableBase  :4
 InvokableBase.__invoke -IMPLEMENTS-> http:GET:/api/profile  :44
 InvokableBase.__invoke -IMPLEMENTS-> http:GET:/inherited  :24
+InvokableBase.__invoke -IMPLEMENTS-> http:GET:/profile/{format?}  :74
 LateBase.make -CREATES-> LateBase  :35
 LateChild -EXTENDS-> LateBase  :45
 LateSibling -EXTENDS-> LateBase  :50
@@ -298,7 +300,10 @@ UserController.edit -IMPLEMENTS-> http:PATCH:/users/{id}  :18
 UserController.show -IMPLEMENTS-> http:GET:/api/me  :43
 UserController.show -IMPLEMENTS-> http:GET:/api/users  :39
 UserController.show -IMPLEMENTS-> http:GET:/from-variable  :50
+UserController.show -IMPLEMENTS-> http:GET:/logs  :68
 UserController.show -IMPLEMENTS-> http:GET:/users/{id}  :14
+UserController.show -IMPLEMENTS-> http:PROPFIND:/logs  :68
+UserController.show -IMPLEMENTS-> http:QUERY:/logs  :68
 UserController.store -IMPLEMENTS-> http:POST:/users  :15
 UserController.store -IMPLEMENTS-> http:POST:/v1/orders  :47
 UserController.update -IMPLEMENTS-> http:PUT:/users/{id}  :16
@@ -387,6 +392,8 @@ endpoint http:GET:/extra2  routes/extra2.php:5  [laravel-route-get]
 endpoint http:GET:/from-variable  routes/web.php:50  [laravel-route-get]
 endpoint http:GET:/inherited  routes/web.php:24  [laravel-route-get]
 endpoint http:GET:/inline  routes/web.php:25  [laravel-route-get]
+endpoint http:GET:/logs  routes/web.php:68  [laravel-route-match]
+endpoint http:GET:/logs/{format?}  routes/web.php:74  [laravel-route-match]
 endpoint http:GET:/missing  routes/web.php:20  [laravel-route-get]
 endpoint http:GET:/missing/create  routes/web.php:34  [laravel-route-resource]
 endpoint http:GET:/missing/{missing}  routes/web.php:34  [laravel-route-resource]
@@ -398,10 +405,12 @@ endpoint http:GET:/posts  routes/web.php:29  [laravel-route-resource]
 endpoint http:GET:/posts/create  routes/web.php:29  [laravel-route-resource]
 endpoint http:GET:/posts/{post}  routes/web.php:29  [laravel-route-resource]
 endpoint http:GET:/posts/{post}/edit  routes/web.php:29  [laravel-route-resource]
+endpoint http:GET:/profile/{format?}  routes/web.php:74  [laravel-route-match]
 endpoint http:GET:/tags  routes/web.php:30  [laravel-route-api-resource]
 endpoint http:GET:/tags/{tag}  routes/web.php:30  [laravel-route-api-resource]
 endpoint http:GET:/unknown-method  routes/web.php:21  [laravel-route-get]
 endpoint http:GET:/users/{id}  routes/web.php:14  [laravel-route-get]
+endpoint http:GET:/{ver}/orders  routes/web.php:91  [laravel-route-match]
 endpoint http:PATCH:/comments/{comment}  routes/web.php:31  [laravel-route-api-resource]
 endpoint http:PATCH:/missing/{missing}  routes/web.php:34  [laravel-route-resource]
 endpoint http:PATCH:/plain  routes/web.php:58  [laravel-route-patch]
@@ -413,11 +422,13 @@ endpoint http:POST:/missing  routes/web.php:34  [laravel-route-resource]
 endpoint http:POST:/posts  routes/web.php:29  [laravel-route-resource]
 endpoint http:POST:/users  routes/web.php:15  [laravel-route-post]
 endpoint http:POST:/v1/orders  routes/web.php:47  [laravel-route-post]
+endpoint http:PROPFIND:/logs  routes/web.php:68  [laravel-route-match]
 endpoint http:PUT:/comments/{comment}  routes/web.php:31  [laravel-route-api-resource]
 endpoint http:PUT:/contracts  routes/web.php:64  [laravel-route-put]
 endpoint http:PUT:/missing/{missing}  routes/web.php:34  [laravel-route-resource]
 endpoint http:PUT:/posts/{post}  routes/web.php:29  [laravel-route-resource]
 endpoint http:PUT:/users/{id}  routes/web.php:16  [laravel-route-put]
+endpoint http:QUERY:/logs  routes/web.php:68  [laravel-route-match]
 extra.php -IMPORTS-> ContractController  :2
 extra.php -IMPORTS-> outside ext:Illuminate\Support\Facades\Route  :3
 extra2.php -IMPORTS-> ContractController  :2
@@ -771,6 +782,8 @@ fact http:GET:/extra2 guard = api, throttle:60,1
 fact http:GET:/from-variable guard = web
 fact http:GET:/inherited guard = web
 fact http:GET:/inline guard = web
+fact http:GET:/logs guard = web
+fact http:GET:/logs/{format?} guard = web
 fact http:GET:/missing guard = web
 fact http:GET:/missing/create guard = web
 fact http:GET:/missing/{missing} guard = web
@@ -782,10 +795,12 @@ fact http:GET:/posts guard = web
 fact http:GET:/posts/create guard = web
 fact http:GET:/posts/{post} guard = web
 fact http:GET:/posts/{post}/edit guard = web
+fact http:GET:/profile/{format?} guard = web
 fact http:GET:/tags guard = web
 fact http:GET:/tags/{tag} guard = web
 fact http:GET:/unknown-method guard = web
 fact http:GET:/users/{id} guard = web
+fact http:GET:/{ver}/orders guard = web
 fact http:PATCH:/comments/{comment} guard = web
 fact http:PATCH:/missing/{missing} guard = web
 fact http:PATCH:/plain guard = web
@@ -797,11 +812,13 @@ fact http:POST:/missing guard = web
 fact http:POST:/posts guard = web
 fact http:POST:/users guard = web
 fact http:POST:/v1/orders guard = web, auth
+fact http:PROPFIND:/logs guard = web
 fact http:PUT:/comments/{comment} guard = web
 fact http:PUT:/contracts guard = web, can:update,book, throttle:60,1, verified, UserRequest::authorize
 fact http:PUT:/missing/{missing} guard = web
 fact http:PUT:/posts/{post} guard = web
 fact http:PUT:/users/{id} guard = web
+fact http:QUERY:/logs guard = web
 fact intersectionHolderProvider return-type = Holder&AltResultRepo
 fact intersectionProvider return-type = RepoService&AltService
 fact nullableHolderProvider return-type = ?Holder
@@ -811,7 +828,7 @@ fact repoProvider return-type = RepoService
 fact unionHolderProvider return-type = Holder|AltResultRepo
 fact unionProvider return-type = RepoService|AltService
 fact web.php calls left out = 2
-fact web.php calls left out = 59
+fact web.php calls left out = 64
 field BaseHolder.plain: -  :14
 field BaseHolder.repo: Repo  :13
 field BaseModel.table: -  :7

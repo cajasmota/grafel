@@ -24,6 +24,8 @@ pub fn world_paths(lang: str, dir: str, move paths: Vec<str>) -> WorldPaths need
     match lang {
         "python" => WorldPaths.Python(grafel.resolve.python.world_paths(move paths)),
         "typescript" => {
+            let changed = try { grafel.resolve.typescript.autoload_folders_changed(dir.clone())? } catch { _ => false }
+            if changed { fail grafel.world.Stop { why: "the folders of autoload changed" } }
             let raw = try {
                 std.sys.Fs.read("$dir/src.path")?
             } catch {

@@ -17,6 +17,7 @@ pub struct Kinds {
     this_kw: u32
     super_kw: u32
     member: u32
+    meta_property: u32
     subscript: u32
     await_expr: u32
     non_null: u32
@@ -124,6 +125,7 @@ pub fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoS
         this_kw: p.kind_or_none("this")?,
         super_kw: p.kind_or_none("super")?,
         member: p.kind_or_none("member_expression")?,
+        meta_property: p.kind_if_any("meta_property"),
         subscript: p.kind_or_none("subscript_expression")?,
         await_expr: p.kind_or_none("await_expression")?,
         non_null: p.kind_or_none("non_null_expression")?,
@@ -349,6 +351,7 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
     if k == ids.identifier || k == ids.shorthand { return grafel.wire.op('v', [txt(t, src, n)]) }
     if k == ids.this_kw { return b"t".to_vec() }
     if k == ids.super_kw { return b"s".to_vec() }
+    if k == ids.meta_property { return grafel.wire.op('v', [txt(t, src, n)]) }
     if k == ids.member {
         return grafel.wire.op('f', [sub(ids, t, src, n, ids.f_object, d), key_text(t, src, grafel.extract.common.field_child(t, n, ids.f_property))])
     }

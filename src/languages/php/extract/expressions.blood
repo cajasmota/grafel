@@ -232,12 +232,30 @@ pub fn string_literal(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) ->
     .Some(out.into_vec())
 }
 
-/// The text of a string with each interpolation as a hole (`?`).
-pub fn string_template(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Option<Vec<u8>> {
+priv fn hole_var(ids: Ids, t: bloody.treesitter.Tree, src: [u8], c: u32) -> Vec<u8> {
+    let _ = ids
+    let raw = txt(t, src, c)
+    let s = if raw.len() >= 2 && raw[0] == '{' && raw[raw.len() - 1] == '}' {
+        raw[1..raw.len() - 1].to_vec()
+    } else {
+        raw
+    }
+    let name = if s.len() > 0 && s[0] == '$' { s[1..s.len()].to_vec() } else { s }
+    if name.len() == 0 { return [] }
+    for b in name {
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+        if !ok { return [] }
+    }
+    name
+}
+
+/// The text of a string with each interpolation as a hole (`?`), and the hole positions and names.
+pub fn string_template(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Option<(Vec<u8>, Vec<u8>)> {
     if !is_string_node(ids, t.kind(n)) { return .None }
     let body = string_body(ids, t, n)
-    if body == NONE { return .Some([]) }
+    if body == NONE { return .Some(([], [])) }
     let out = std.bytes.Bytes.new()
+    let holes: Vec<(u64, Vec<u8>)> = []
     for c in t.named(body) {
         let ck = t.kind(c)
         if ck == ids.string_content || ck == ids.nowdoc_string {
@@ -245,10 +263,16 @@ pub fn string_template(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -
         } else if ck == ids.escape_sequence {
             if !append_escape(mut out, txt(t, src, c)) { out.push_byte('?') }
         } else {
+            holes.push((out.len(), hole_var(ids, t, src, c)))
             out.push_byte('?')
         }
     }
-    .Some(out.into_vec())
+    let meta = std.bytes.Bytes.new()
+    for h in holes {
+        grafel.wire.put_uvarint(mut meta, h.0)
+        grafel.wire.put_str(mut meta, h.1)
+    }
+    .Some((out.into_vec(), meta.into_vec()))
 }
 
 /// A string expression: S when literal, T when it has holes.
@@ -256,7 +280,7 @@ pub fn string_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Ve
     match string_literal(ids, t, src, n) {
         .Some(s) => grafel.wire.op('S', [s]),
         .None => match string_template(ids, t, src, n) {
-            .Some(s) => grafel.wire.op('T', [s]),
+            .Some((s, meta)) => grafel.wire.op('T', [s, meta]),
             .None => grafel.wire.op('?', []),
         },
     }

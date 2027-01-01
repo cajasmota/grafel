@@ -166,6 +166,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
     lean_framework(mut r, rules, p, rows, annotations, path, nest, mut walk.outs[oi], mut st.rules)?
     class_facts(mut r, mut f, p, rules, rows, annotations, mut st.rules)?
     route_links(mut r, p, fi, tables, path.clone(), servers, ssegs, mut cache, mut scache, mut walk.outs[oi], mut st.rules)?
+    grafel.resolve.typescript.route_call_links(mut r, p, rules, rows.view_of(), fi, mut walk.outs[oi], mut st)?
     route_object_links(mut r, p, tables, path.clone(), rows.view_of(), mut cache, mut walk, false, mut st)?
     if route_lazy_may(tables, rows.view_of()) { walk.lazy.push(fi) }
     route_template_navs(mut r, p, tables, rows.view_of(), path.clone(), pages, mut navs)?
@@ -199,7 +200,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let loaded_routes = grafel.resolve.typescript.read_type_tables("rules/typescript")?
     let server_handlers = grafel.resolve.typescript.server_handlers(loaded_routes)
     let server_verbs = grafel.resolve.typescript.server_verbs(loaded_routes)
-    let r = load(dir, move lib, server_handlers, server_verbs, loaded_routes.servers, loaded_routes.server_segments)?
+    let r = load(dir, rules, move lib, server_handlers, server_verbs, loaded_routes.servers, loaded_routes.server_segments)?
     defer close_r(move r)
     r.component_libs = fact_values(rules, "react-component-type")
     r.state_get_methods = fact_values(rules, "state-get-method")
@@ -213,7 +214,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     if ngrx_on { ngrx_add_effects(mut r, nrules)? }
     let plain: Vec<grafel.rules.Rule> = []
     for i in 0..rules.len() {
-        if !is_topic_call_rule(rules[i]) { plain.push(rules[i].clone()) }
+        if !is_topic_call_rule(rules[i]) && !grafel.resolve.typescript.is_route_rule(rules[i]) { plain.push(rules[i].clone()) }
     }
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
@@ -283,5 +284,10 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     st.left_out += left_out
     grafel.lean.Facts.left_out(mut f, unk)
     grafel.lean.Facts.flush(mut f, out, 1)?
+    if std.sys.Fs.exists("$dir/syntax.index")? {
+        let extra = std.bytes.Bytes.new()
+        for p in grafel.resolve.typescript.autoload_files(r, rules)? { extra.push_str("$p\n") }
+        std.sys.Fs.write("$dir/world.extra", extra.into_vec())?
+    }
     st
 }

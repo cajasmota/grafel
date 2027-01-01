@@ -1,0 +1,563 @@
+/// Route calls named by call rules, with reassembled autoload folder prefixes.
+namespace grafel.resolve.typescript
+
+pub struct RouteHandler { fi: u32, s: u32, e: u32, method: str, expr: Vec<u8>, pos: u32 }
+
+fn call_rule_method(rule: grafel.rules.Rule, method: str) -> bool {
+    if rule.call_method != "" && rule.call_method == method { return true }
+    for i in 0..rule.methods.len() { if rule.methods[i] == method { return true } }
+    false
+}
+
+pub fn route_call_rules(rules: [grafel.rules.Rule]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for i in 0..rules.len() {
+        let r = rules[i]
+        if r.on != "call" || r.route != "" || r.call_method == "" && r.methods.len() == 0 { continue }
+        let hit = false
+        for em in r.emit { if em.fact == "http" { hit = true } }
+        if hit { out.push(r.clone()) }
+    }
+    out
+}
+
+pub fn autoload_rules(rules: [grafel.rules.Rule]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for i in 0..rules.len() {
+        let r = rules[i]
+        if r.on != "call" || r.call_method == "" && r.methods.len() == 0 { continue }
+        let hit = false
+        for em in r.emit { if em.fact == "http-autoload" { hit = true } }
+        if hit { out.push(r.clone()) }
+    }
+    out
+}
+
+pub fn is_route_rule(rule: grafel.rules.Rule) -> bool {
+    if rule.on != "call" { return false }
+    let hit = false
+    for em in rule.emit {
+        if rule.route == "" && em.fact == "http" { hit = true }
+        if em.fact == "http-autoload" { hit = true }
+    }
+    hit
+}
+
+pub fn route_handler_label(rule: grafel.rules.Rule, raw: str) -> str {
+    let verb = route_rule_verb(rule)
+    let path = route_path_norm(raw)
+    "handler of $verb $path"
+}
+
+pub fn route_packages(rules: [grafel.rules.Rule]) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in route_call_rules(rules) {
+        for m in r.modules { if !out.contains(m.clone()) { out.push(m.clone()) } }
+    }
+    out
+}
+
+pub fn route_project_active(root: str, path: str, pkgs: [str], mut pcache: PageCache) -> bool needs { std.sys.Fs } {
+    page_project_has(root, grafel.files.parent(path), pkgs, "", mut pcache)
+}
+
+fn route_rule_verb(rule: grafel.rules.Rule) -> str {
+    let v = grafel.extract.common.rule_var_default(rule.clone(), "verb")
+    if v != "" { return grafel.syntax.ascii_upper(v) }
+    grafel.syntax.ascii_upper(rule.call_method)
+}
+
+fn rule_text(rule: grafel.rules.Rule, name: str) -> str {
+    grafel.extract.common.rule_var_default(rule, name)
+}
+
+priv fn push_dir_part(mut out: Vec<str>, part: str) {
+    if part == "" || part == "." { return }
+    if part == ".." {
+        if out.len() > 0 && out[out.len() - 1] != ".." {
+            let _ = out.pop() ?? ""
+        } else {
+            out.push("..".clone())
+        }
+        return
+    }
+    out.push(part.clone())
+}
+
+/// A literal folder path from a `dir` option, with `import.meta.dirname` as its base.
+fn autoload_dir_expr(e: [u8]) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let out: Vec<str> = []
+    if e[0] == 'S' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return .None }
+        let sp = p.at(0)
+        let s = std.text.from_utf8_lossy(e[sp.from..sp.to])
+        for part in s.split("/") { push_dir_part(mut out, part) }
+        if out.len() == 0 { return .None }
+        return .Some(out)
+    }
+    if e[0] != 'c' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 4 { return .None }
+    let mn = p.at(1)
+    let method = std.text.from_utf8_lossy(e[mn.from..mn.to])
+    if method != "join" && method != "resolve" { return .None }
+    for i in 2..p.len() {
+        let sp = p.at(i)
+        let a = e[sp.from..sp.to]
+        if a.len() == 0 { continue }
+        if a[0] == 'S' {
+            let q = grafel.wire.split(a)?
+            if q.len() < 1 { return .None }
+            let s = std.text.from_utf8_lossy(a[q.at(0).from..q.at(0).to])
+            for part in s.split("/") { push_dir_part(mut out, part) }
+        } else if !is_import_meta(a)? {
+            return .None
+        }
+    }
+    if out.len() == 0 { return .None }
+    .Some(out)
+}
+
+/// `import.meta.dirname` or `import.meta.url`: the folder of the file itself.
+fn is_import_meta(e: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'f' { return false }
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return false }
+    let n = p.at(1)
+    let prop = std.text.from_utf8_lossy(e[n.from..n.to])
+    if prop != "dirname" && prop != "url" { return false }
+    let o = p.at(0)
+    let obj = e[o.from..o.to]
+    if obj.len() == 0 || obj[0] != 'v' { return false }
+    let q = grafel.wire.split(obj)?
+    if q.len() < 1 { return false }
+    let qn = q.at(0)
+    std.text.from_utf8_lossy(obj[qn.from..qn.to]) == "import.meta"
+}
+
+fn call_module_in(e: [u8], imports: Map<str, grafel.types.Ref>) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'v' { return "" }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return "" }
+    let sp = p.at(0)
+    let name = std.text.from_utf8_lossy(e[sp.from..sp.to])
+    match imports.get_view(name.clone()) {
+        .Some(x) => return x.module.clone(),
+        .None => {}
+    }
+    ""
+}
+
+fn call_autoload_dirs(e: [u8], method_name: str, path: str, imports: Map<str, grafel.types.Ref>,
+    arules: [grafel.rules.Rule]) -> (bool, bool, Vec<str>) fails { grafel.wire.Corrupt } {
+    let out: Vec<str> = []
+    if e.len() == 0 || e[0] != 'c' { return (false, false, out) }
+    let p = grafel.wire.split(e)?
+    if p.len() < 4 { return (false, false, out) }
+    let a0 = p.at(2)
+    let a1 = p.at(3)
+    let mod = call_module_in(e[a0.from..a0.to], imports)?
+    if mod == "" { return (false, false, out) }
+    let hit = false
+    let unknown = false
+    for rj in 0..arules.len() {
+        let rule = arules[rj]
+        if !call_rule_method(rule.clone(), method_name.clone()) { continue }
+        if !rule.modules.contains(mod.clone()) { continue }
+        hit = true
+        let dir_key = rule_text(rule.clone(), "dir")
+        let key = if dir_key == "" { "dir".clone() } else { dir_key }
+        let .Some(obj) = route_obj_of(e[a1.from..a1.to], 0, 0)? else { unknown = true; continue }
+        let .Some(v) = route_field(obj.fields, key) else { unknown = true; continue }
+        let .Some(segs) = autoload_dir_expr(v.view_of())? else { unknown = true; continue }
+        let base = grafel.files.parent(path.clone())
+        let comps: Vec<str> = []
+        if base != "" { for part in base.split("/") { push_dir_part(mut comps, part) } }
+        for s in segs { push_dir_part(mut comps, s) }
+        if comps.len() == 0 { unknown = true; continue }
+        let full = std.text.join(comps, "/")
+        if !out.contains(full.clone()) { out.push(full) }
+    }
+    (hit, unknown, out)
+}
+
+/// Autoload registrations with a literal folder, as folder paths with their project, and the projects with one.
+pub fn collect_autoload_dirs(r: R, rules: [grafel.rules.Rule]) -> (Vec<(str, str)>, Vec<str>) fails { grafel.wire.Corrupt } {
+    let out: Vec<(str, str)> = []
+    let seen: Vec<str> = []
+    let arules = autoload_rules(rules)
+    if arules.len() == 0 { return (out, seen) }
+    for i in 0..r.register_calls.len() {
+        let fi = r.register_calls[i].0
+        let b = r.register_calls[i].1
+        if fi.to_u64() >= r.p.files.len() { continue }
+        let e = call_expr_of(b.view_of())?
+        if e.len() == 0 || e[0] != 'c' { continue }
+        let p = grafel.wire.split(e)?
+        if p.len() < 4 { continue }
+        let method_name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
+        let path = r.p.files[fi.to_u64()].path.clone()
+        let (hit, unknown, ds) = call_autoload_dirs(e, method_name, path, r.p.files[fi.to_u64()].imports, arules.view_of())?
+        let project = r.route_project.get_cloned(fi) ?? ""
+        if hit && unknown && !seen.contains(project.clone()) { seen.push(project.clone()) }
+        for k in 0..ds.len() {
+            let d = ds[k].clone()
+            if !out.contains((d.clone(), project.clone())) { out.push((d, project.clone())) }
+        }
+    }
+    out.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
+    seen.sort()
+    (out, seen)
+}
+
+fn frame_autoload_dirs(path: str, rows: [grafel.wire.Row], arules: [grafel.rules.Rule]) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let out: Vec<str> = []
+    if arules.len() == 0 { return out }
+    let imports: Map<str, grafel.types.Ref> = []
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.k == 'I' { grafel.extract.common.put_ref(mut imports, std.text.from_utf8_lossy(x.a), std.text.from_utf8_lossy(x.b), std.text.from_utf8_lossy(x.c)) }
+    }
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.k != 'C' { continue }
+        let e = call_expr_of(x.b.view_of())?
+        if e.len() == 0 || e[0] != 'c' { continue }
+        let p = grafel.wire.split(e)?
+        if p.len() < 4 { continue }
+        let method_name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
+        let (_, _, ds) = call_autoload_dirs(e, method_name, path.clone(), imports, arules)?
+        for d in ds { if !out.contains(d.clone()) { out.push(d.clone()) } }
+    }
+    out.sort()
+    out
+}
+
+fn frame_dirs(path: str, frame: [u8], arules: [grafel.rules.Rule]) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let at: u64 = 0
+    let _ps = grafel.wire.get_str(frame, mut at)?
+    grafel.wire.get_rows(frame, mut at, mut rows, mut spare)?
+    frame_autoload_dirs(path, rows.view_of(), arules)?
+}
+
+fn before_frames(path: str, wanted: Map<str, bool>) -> Map<str, Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    wanted_frames(path, wanted)?
+}
+
+fn wanted_frames(path: str, wanted: Map<str, bool>) -> Map<str, Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let out: Map<str, Vec<u8>> = []
+    if wanted.len() == 0 || !std.sys.Fs.exists(path.clone())? { return out }
+    let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
+    defer { let _ = try std.ReadMap.close(move m) }
+    let all = m.view_of()
+    let at: u64 = 0
+    while at + 4 <= all.len() {
+        let n = all[at].to_u64() + all[at + 1].to_u64() * 256 + all[at + 2].to_u64() * 65536 + all[at + 3].to_u64() * 16777216
+        let end = at + 4 + n
+        if end > all.len() { fail grafel.wire.Corrupt { at } }
+        let frame = all[at + 4..end]
+        let q: u64 = 0
+        let ps = grafel.wire.get_str(frame, mut q)?
+        let p = std.text.from_utf8_lossy(frame[ps.from..ps.to])
+        if wanted.contains(p.clone()) && !out.contains(p.clone()) { out.insert(p, frame.to_vec()) }
+        at = end
+    }
+    out
+}
+
+fn autoload_rules_for_check() -> Vec<grafel.rules.Rule> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let all: Vec<grafel.rules.Rule> = []
+    for e in std.sys.Fs.list("rules/typescript")? {
+        if e.name != "library.json" && e.name.ends_with(".json") {
+            for r in move grafel.rules.parse_rules(e.name, std.sys.Fs.read("rules/typescript/${e.name}")?)? { all.push(move r) }
+        }
+    }
+    autoload_rules(all.view_of())
+}
+
+/// Files with an autoload registration, for the small world of their route files.
+pub fn autoload_files(r: R, rules: [grafel.rules.Rule]) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let out: Vec<str> = []
+    let arules = autoload_rules(rules)
+    if arules.len() == 0 { return out }
+    for i in 0..r.register_calls.len() {
+        let fi = r.register_calls[i].0
+        let b = r.register_calls[i].1
+        if fi.to_u64() >= r.p.files.len() { continue }
+        let e = call_expr_of(b.view_of())?
+        if e.len() == 0 || e[0] != 'c' { continue }
+        let p = grafel.wire.split(e)?
+        if p.len() < 4 { continue }
+        let method_name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
+        let path = r.p.files[fi.to_u64()].path.clone()
+        let (hit, _, _) = call_autoload_dirs(e, method_name, path.clone(), r.p.files[fi.to_u64()].imports, arules.view_of())?
+        if hit && !out.contains(path.clone()) { out.push(path) }
+    }
+    out.sort()
+    out
+}
+
+/// Whether a changed TypeScript file with an autoload call gives other folders.
+pub fn autoload_folders_changed(dir: str) -> bool needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.world.Stop } {
+    let index = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => return false }
+    let raw = try { std.sys.Fs.read("$index/files.changed")? } catch { std.sys.IoError { .. } => return false }
+    let text = std.text.from_utf8_lossy(raw.view_of())
+    let regs: Map<str, bool> = []
+    let extra = try { std.sys.Fs.read("$dir/world.extra")? } catch { std.sys.IoError { .. } => [] }
+    for l in std.text.from_utf8_lossy(extra.view_of()).lines() {
+        if l != "" { regs.insert(l.clone(), true) }
+    }
+    let wanted: Map<str, bool> = []
+    for l in text.lines() {
+        let parts = l.split(" ")
+        if parts.len() < 3 || parts[1] != "typescript" || parts[0] != "file" { continue }
+        let p = ""
+        for k in 2..parts.len() { p = if k == 2 { parts[k].clone() } else { "$p ${parts[k]}" } }
+        if regs.contains(p.clone()) { wanted.insert(p, true) }
+    }
+    if wanted.len() == 0 { return false }
+    let arules = autoload_rules_for_check()?
+    if arules.len() == 0 { return false }
+    let olds = before_frames("$dir/facts.before", wanted)?
+    let news = wanted_frames("$dir/syntax.facts", wanted)?
+    for p in wanted.keys_view() {
+        let oldd = match olds.get_cloned(p.clone()) {
+            .Some(f) => frame_dirs(p.clone(), f.view_of(), arules.view_of())?,
+            .None => [],
+        }
+        let newd = match news.get_cloned(p.clone()) {
+            .Some(f) => frame_dirs(p.clone(), f.view_of(), arules.view_of())?,
+            .None => [],
+        }
+        if oldd != newd { return true }
+    }
+    false
+}
+
+fn route_prefix_for(r: R, fi: u32, path: str, project: str) -> Option<str> {
+    let best = ""
+    let found = false
+    for i in 0..r.autoload_dirs.len() {
+        let d = r.autoload_dirs[i].0
+        if d == "" || !path.starts_with("$d/") { continue }
+        if !found || d.len() > best.len() { best = d.clone(); found = true }
+    }
+    if !found {
+        let self_reg = false
+        for i in 0..r.register_calls.len() { if r.register_calls[i].0 == fi { self_reg = true; break } }
+        if !r.autoload_projects.contains(project.clone()) || self_reg { return .Some("/".clone()) }
+        return .None
+    }
+    let rest = path[best.len() + 1..path.len()]
+    let folder = grafel.files.parent(rest)
+    if folder == "" { .Some("/".clone()) } else { .Some("/$folder") }
+}
+
+priv fn drop_route_handler(mut r: R, fi: u32, s: u32, e: u32) {
+    if fi.to_u64() >= r.p.files.len() { return }
+    let types = r.p.files[fi.to_u64()].types.clone()
+    for k in 0..types.len() {
+        let t = types[k].to_u64()
+        let ms = r.p.types[t].methods.clone()
+        let keep: Vec<grafel.types.Method> = []
+        for m in ms {
+            if m.s == s && m.e == e && m.name.starts_with("handler of ") { continue }
+            keep.push(m.clone())
+        }
+        r.p.types[t].methods = keep
+    }
+}
+
+/// Keeps route handlers only for receivers of the rule's type, then names them after their full address.
+pub fn fix_route_handlers(mut r: R, route_rules: [grafel.rules.Rule]) fails { grafel.wire.Corrupt } {
+    let cands = r.route_handlers.clone()
+    for c in cands {
+        let allowed = false
+        if c.expr.len() > 0 && c.expr[0] == 'c' {
+            let bits = grafel.wire.split(c.expr.view_of())?
+            if bits.len() >= 4 {
+                let rv = bits.at(0)
+                let recv = c.expr[rv.from..rv.to]
+                let rule: Option<grafel.rules.Rule> = .None
+                for ri in 0..route_rules.len() {
+                    let ru = route_rules[ri]
+                    if call_rule_method(ru.clone(), c.method.clone()) { rule = .Some(ru.clone()); break }
+                }
+                if rule is .Some(ru) {
+                    let mark = enter(mut r, c.fi)?
+                    allowed = route_receiver_ok(mut r, ru, recv, c.pos)?
+                    leave(mut r, mark)
+                }
+            }
+        }
+        if !allowed { drop_route_handler(mut r, c.fi, c.s, c.e) }
+    }
+    let touched: Map<u32, bool> = []
+    for i in 0..r.route_handlers.len() { touched.insert(r.route_handlers[i].fi, true) }
+    for fi in 0..r.p.files.len() {
+        if !touched.contains(fi.to_u32()) { continue }
+        let active = match r.route_on.get_cloned(fi.to_u32()) { .Some(v) => v, .None => false }
+        if !active { continue }
+        let path = r.p.files[fi].path.clone()
+        let project = r.route_project.get_cloned(fi.to_u32()) ?? ""
+        let pre = route_prefix_for(r, fi.to_u32(), path, project)
+        let types = r.p.files[fi].types.clone()
+        for k in 0..types.len() {
+            let t = types[k].to_u64()
+            let old = r.p.types[t].methods.clone()
+            let keep: Vec<grafel.types.Method> = []
+            for m in old {
+                if m.name.starts_with("handler of ") && route_handler_cand(r, fi.to_u32(), m.s, m.e) {
+                    let .Some(pref) = pre else { continue }
+                    let body = m.name[11..m.name.len()]
+                    let split: u64 = body.len()
+                    for i in 0..body.len() { if body.byte(i) == ' ' { split = i; break } }
+                    let verb = body[0..split]
+                    let local = body[split + 1..body.len()]
+                    let nm = m.clone()
+                    nm.name = "handler of ${verb} ${route_join_prefix(pref.clone(), local.clone())}"
+                    keep.push(nm)
+                } else {
+                    keep.push(m.clone())
+                }
+            }
+            r.p.types[t].methods = keep
+        }
+    }
+}
+
+fn route_handler_cand(r: R, fi: u32, s: u32, e: u32) -> bool {
+    for i in 0..r.route_handlers.len() {
+        let c = r.route_handlers[i]
+        if c.fi == fi && c.s == s && c.e == e { return true }
+    }
+    false
+}
+
+fn route_type_ok(rule: grafel.rules.Rule, name: str) -> bool {
+    for i in 0..rule.receiver_types.len() {
+        let pat = rule.receiver_types[i]
+        if pat == "*" { return true }
+        if name == pat || grafel.linkrules.simple_type_name(name.clone()) == grafel.linkrules.simple_type_name(pat.clone()) { return true }
+        if grafel.linkrules.glob_match(pat, name.clone()) { return true }
+    }
+    false
+}
+
+fn route_receiver_ok(mut r: R, rule: grafel.rules.Rule, recv: [u8], pos: u32) -> bool fails { grafel.wire.Corrupt } {
+    if rule.receiver_types.len() == 0 { return true }
+    let t = infer(mut r, recv, pos)?
+    if t.l == "" && t.p == grafel.types.NONE { return false }
+    let c = chain(mut r, t)?
+    for i in 0..c.libs.len() {
+        if route_type_ok(rule.clone(), c.libs[i].l.clone()) { return true }
+    }
+    for i in 0..c.levels.len() {
+        let ty = r.p.types[c.levels[i].t.to_u64()]
+        if route_type_ok(rule.clone(), ty.name.clone()) { return true }
+    }
+    false
+}
+
+fn route_path_norm(raw: str) -> str {
+    let b = route_braces(raw.trim().clone())
+    let from: u64 = 0
+    let to = b.len()
+    while from < to && b.byte(from) == '/' { from += 1 }
+    while to > from && b.byte(to - 1) == '/' { to -= 1 }
+    if from >= to { return "/".clone() }
+    "/${b[from..to]}"
+}
+
+fn route_join_prefix(prefix: str, path: str) -> str {
+    if path == "/" { return prefix.clone() }
+    if prefix == "/" || prefix == "" { return path.clone() }
+    "$prefix$path"
+}
+
+fn route_handler_span(rows: [grafel.wire.Row], x: grafel.wire.Row) -> Option<(u32, u32)> {
+    for i in 0..rows.len() {
+        let r = rows[i]
+        if r.k != 'K' || std.text.from_utf8_lossy(r.a) != "handler" { continue }
+        if r.s >= x.s && r.e <= x.e { return .Some((r.s, r.e)) }
+    }
+    .None
+}
+
+fn route_find_method(mut r: R, p: Plan, fi: u32, s: u32, e: u32) -> Option<(u64, u64)> {
+    let types = r.p.files[fi.to_u64()].types.clone()
+    for k in 0..types.len() {
+        let t = types[k].to_u64()
+        for m in 0..r.p.types[t].methods.len() {
+            let me = r.p.types[t].methods[m]
+            if me.s == s && me.e == e { return .Some((t, m)) }
+        }
+    }
+    .None
+}
+
+fn route_handler_node(mut r: R, p: Plan, fi: u32, rows: [grafel.wire.Row], x: grafel.wire.Row, e: [u8], last: grafel.wire.Span) -> Option<u32> fails { grafel.wire.Corrupt } {
+    let arg = e[last.from..last.to]
+    if arg.len() > 0 && arg[0] == 'L' {
+        let .Some(sp) = route_handler_span(rows, x.clone()) else { return .None }
+        match route_find_method(mut r, p, fi, sp.0, sp.1) {
+            .Some(hm) => {
+                let t = hm.0
+                let m = hm.1
+                let id = p.fun[t][m]
+                return .Some(id)
+            },
+            .None => return .None,
+        }
+    }
+    handler_node(mut r, p, e, last, x.s)?
+}
+
+pub fn route_call_links(mut r: R, p: Plan, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], fi: u32,
+    mut o: grafel.linkout.LOut, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let active = match r.route_on.get_cloned(fi) { .Some(v) => v, .None => false }
+    if !active { return }
+    let rr = route_call_rules(rules)
+    if rr.len() == 0 { return }
+    let path = r.p.files[fi.to_u64()].path.clone()
+    let project = r.route_project.get_cloned(fi) ?? ""
+    let .Some(prefix) = route_prefix_for(r, fi, path, project) else { return }
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.k != 'C' { continue }
+        let method = std.text.from_utf8_lossy(x.a)
+        let e = call_expr_of(x.b.view_of())?
+        if e.len() == 0 || e[0] != 'c' { continue }
+        let bits = grafel.wire.split(e)?
+        if bits.len() < 4 { continue }
+        let recv = bits.at(0)
+        let mname = bits.at(1)
+        let called = std.text.from_utf8_lossy(e[mname.from..mname.to])
+        if called != method { continue }
+        for ri in 0..rr.len() {
+            let rule = rr[ri]
+            if !call_rule_method(rule.clone(), method.clone()) { continue }
+            if !route_receiver_ok(mut r, rule.clone(), e[recv.from..recv.to], x.s)? { continue }
+            let psp = bits.at(2)
+            let .Some(paths) = consts(mut r, e[psp.from..psp.to], x.s, 0)? else { continue }
+            if paths.len() == 0 { continue }
+            let raw_path = paths[0].clone()
+            if raw_path == "" { continue }
+            let last = bits.at(bits.len() - 1)
+            let .Some(handler) = route_handler_node(mut r, p, fi, rows, x.clone(), e, last)? else { continue }
+            let norm = route_path_norm(raw_path)
+            let full = route_join_prefix(prefix.clone(), norm)
+            let verb = route_rule_verb(rule.clone())
+            let ep_name = "http:$verb:$full"
+            let at = o.ents.len().to_u32()
+            o.ents.push(grafel.linkout.LEnt { kind: 7, shared: false, name: ep_name, rule: rule.id.clone(), line: x.l })
+            grafel.linkout.out_link(mut o, handler, grafel.linkout.PENDING + at, 4, 16, x.l)
+            grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
+        }
+    }
+}

@@ -29,3 +29,39 @@ test "an edit behind an export star matches a fresh index" {
         assert after.contains("PATCH -IMPLEMENTS-> http:PATCH:/api/projects")
     }
 }
+
+test "a changed autoload folder links TypeScript whole" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("autoload")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("autoload", tmp)?
+        lab.write("package.json", "{\"name\": \"api\", \"dependencies\": {\"fastify\": \"5.0.0\", \"@fastify/autoload\": \"5.0.0\"}}\n")?
+        lab.write("app.ts", "import fastifyAutoload from '@fastify/autoload';\nimport path from 'node:path';\n\nexport default async function app(fastify: any) {\n  await fastify.register(fastifyAutoload, { dir: path.join(import.meta.dirname, 'routes') });\n}\n")?
+        lab.write("routes/api/index.ts", "import type { FastifyInstance } from 'fastify';\n\nexport default async function routes(fastify: FastifyInstance) {\n  fastify.get('/', async () => ({ ok: true }));\n}\n")?
+        lab.write("other/v2/index.ts", "import type { FastifyInstance } from 'fastify';\n\nexport default async function routes(fastify: FastifyInstance) {\n  fastify.get('/', async () => ({ ok: true }));\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("endpoint http:GET:/api  routes/api/index.ts:4")
+        lab.write("routes/api/index.ts", "import type { FastifyInstance } from 'fastify';\n// changed\nexport default async function routes(fastify: FastifyInstance) {\n  fastify.get('/', async () => ({ ok: true }));\n}\n")?
+        lab.save("route")?
+        let small = lab.index()?
+        assert small.contains("typescript: linked 1 files in a world of")
+        assert !small.contains("linked whole")
+        assert lab.dump()?.contains("endpoint http:GET:/api  routes/api/index.ts:4")
+        lab.same_as_fresh()?
+        lab.write("app.ts", "import fastifyAutoload from '@fastify/autoload';\nimport path from 'node:path';\n\nexport default async function app(fastify: any) {\n  await fastify.register(fastifyAutoload, { dir: path.join(import.meta.dirname, 'other') });\n}\n")?
+        lab.save("folder")?
+        let log = lab.index()?
+        assert log.contains("typescript: linked whole: the folders of autoload changed")
+        let after = lab.dump()?
+        assert after.contains("endpoint http:GET:/v2  other/v2/index.ts:4")
+        assert !after.contains("endpoint http:GET:/api  ")
+        lab.same_as_fresh()?
+        lab.write("app.ts", "import fastifyAutoload from '@fastify/autoload';\nimport path from 'node:path';\n// a comment\nexport default async function app(fastify: any) {\n  await fastify.register(fastifyAutoload, { dir: path.join(import.meta.dirname, 'other') });\n}\n")?
+        lab.save("comment")?
+        let same = lab.index()?
+        assert !same.contains("the folders of autoload changed")
+        lab.same_as_fresh()?
+    }
+}

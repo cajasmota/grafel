@@ -1,7 +1,7 @@
 /// Links the calls of a file to the functions, topics and handlers they name.
 namespace grafel.resolve.typescript
 
-fn call_expr_of(b: [u8]) -> [u8] fails { grafel.wire.Corrupt } {
+pub fn call_expr_of(b: [u8]) -> [u8] fails { grafel.wire.Corrupt } {
     let inner = unwrapped(b)?
     let from = inner.from
     let to = inner.to
@@ -13,7 +13,7 @@ fn call_expr_of(b: [u8]) -> [u8] fails { grafel.wire.Corrupt } {
     b[from..to]
 }
 
-fn handler_node(mut r: R, p: Plan, e: [u8], sp: grafel.wire.Span, pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
+pub fn handler_node(mut r: R, p: Plan, e: [u8], sp: grafel.wire.Span, pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
     let ex = e[sp.from..sp.to]
     if ex.len() == 0 || ex[0] == '?' || ex[0] == 'L' { return .None }
     let b = grafel.wire.split(ex)?

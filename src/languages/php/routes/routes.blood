@@ -70,33 +70,6 @@ priv fn arg_of(args: [WalkExpr], i: u64) -> Option<WalkExpr> {
     .Some(args[i].clone())
 }
 
-priv fn var_of(rule: grafel.rules.Rule, name: str) -> Option<grafel.rules.Var> {
-    for v in rule.vars { if v.name == name { return .Some(v.clone()) } }
-    .None
-}
-
-priv fn arg_index(rule: grafel.rules.Rule, name: str, dflt: u64) -> u64 {
-    match var_of(rule, name) {
-        .Some(v) => if v.has_arg { v.arg } else { dflt },
-        .None => dflt,
-    }
-}
-
-priv fn verb_of(rule: grafel.rules.Rule) -> str {
-    match var_of(rule, "verb") {
-        .Some(v) => if v.fallback != "" { grafel.syntax.ascii_upper(v.fallback.clone()) } else { grafel.syntax.ascii_upper(rule.call_method.clone()) },
-        .None => grafel.syntax.ascii_upper(rule.call_method.clone()),
-    }
-}
-
-priv fn scope_ok(rule: grafel.rules.Rule, raw: str, full: str, decl: Decl) -> bool {
-    if rule.call_type == "" { return false }
-    if full == rule.call_type { return true }
-    let tail = tail_of(raw.clone())
-    if full == raw && raw == tail_of(rule.call_type.clone()) && !decl.by_full.contains(full.clone()) { return true }
-    false
-}
-
 priv fn handler_parts(e: WalkExpr) -> Option<Handler> {
     if e.tag == 'S' {
         let s = e.text.trim().clone()
@@ -148,11 +121,6 @@ priv fn dest(controller: str, method: str, imports: Map<str, str>, ns: str, decl
     }
 }
 
-priv fn expr_str(e: WalkExpr) -> Option<str> {
-    if e.tag == 'S' { return .Some(e.text.clone()) }
-    .None
-}
-
 priv fn string_list(e: WalkExpr) -> Option<Vec<str>> {
     if e.tag == 'S' { return .Some([e.text.clone()]) }
     if e.tag != 'A' { return .None }
@@ -185,13 +153,6 @@ priv fn arg_string_list(args: [WalkExpr]) -> Option<Vec<str>> {
         }
     }
     .Some(out)
-}
-
-priv fn trim_slashes(s: str) -> str {
-    let x = s.clone()
-    while x.starts_with("/") { x = x[1..x.len()].clone() }
-    while x.len() > 1 && x.ends_with("/") { x = x[0..x.len() - 1].clone() }
-    if x == "/" { "" } else { x }
 }
 
 priv fn singular(name: str) -> str {
@@ -605,6 +566,15 @@ pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], 
     file_path: str, mut ct: Contract)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let groups = file_groups(rows, decl, imports, spans, rules, ct.cv.clone())?
+    let loops: Vec<(u32, u32, str, str, Vec<(str, WalkExpr)>)> = []
+    for x in rows {
+        if x.k != 'O' { continue }
+        let at: u64 = 0
+        let arr = read_expr(x.c.view_of(), 0, mut at)?
+        let pairs = loop_pairs(arr)
+        if pairs.len() == 0 { continue }
+        loops.push((x.s, x.e, text(x.a.clone()), text(x.b.clone()), pairs))
+    }
     for x in rows {
         if x.k != 'R' { continue }
         let ns = namespace_at(spans, x.s)
@@ -624,27 +594,52 @@ pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], 
         for rule in rules {
             if rule.call_method != method { continue }
             if !scope_ok(rule, raw_scope.clone(), full.clone(), decl) { continue }
+            let call = read_call(x.c.view_of())?
             if rule_is_resource(rule) {
                 emit_resource(mut f, fid, x.clone(), rule.clone(), call.clone(), imports, ns.clone(), gprefix.clone(), decl,
                     mut seen, mut used, mut st, file_path.clone(), mut ct, adds.clone(), removes.clone())?
                 continue
             }
-            let args = call.args.view_of()
-            let pi = arg_index(rule, "path", 0)
-            let path = match arg_of(args, pi) {
-                .Some(a) => if a.tag == 'S' { a.text.clone() } else { "" },
-                .None => "",
+            let calls: Vec<CallExpr> = []
+            let mut_li: Option<u64> = .None
+            let mut_span: u32 = 4294967295
+            for i in 0..loops.len() {
+                if loops[i].0 <= x.s && x.e <= loops[i].1 {
+                    let d = loops[i].1 - loops[i].0
+                    if d < mut_span { mut_span = d; mut_li = .Some(i) }
+                }
             }
-            if path == "" { continue }
-            let full_path = join_route(gprefix.clone(), path.clone())
-            let verb = verb_of(rule)
-            let hi = arg_index(rule, "handler", 1)
-            let handler: Option<Handler> = match arg_of(args, hi) {
-                .Some(h) => handler_parts(h),
-                .None => .None,
+            match mut_li {
+                .Some(k) => {
+                    let lp = loops[k]
+                    for pr in lp.4 { calls.push(subst_call(call.clone(), lp.2.clone(), lp.3.clone(), pr.0.clone(), pr.1.clone())) }
+                },
+                .None => calls.push(call.clone()),
             }
-            emit_route(mut f, fid, rule.id.clone(), verb, full_path, handler, x.l, imports, ns.clone(), decl, false,
-                mut seen, mut used, mut st, file_path.clone(), mut ct, adds.clone(), removes.clone())?
+            for call in calls {
+                let args = call.args
+                let pi = arg_index(rule, "path", 0)
+                let path = match arg_of(args.view_of(), pi) {
+                    .Some(a) => if a.tag == 'S' { a.text.clone() } else { "" },
+                    .None => "",
+                }
+                if path == "" { continue }
+                let verbs = match rule_verbs(rule.clone(), args.view_of()) {
+                    .Some(v) => v,
+                    .None => continue,
+                }
+                let raw_full = join_route(gprefix.clone(), path.clone())
+                let full_path = if raw_full.len() > 0 && raw_full.byte(0) == '/' { raw_full.clone() } else { "/$raw_full" }
+                let hi = arg_index(rule, "handler", 1)
+                let handler: Option<Handler> = match arg_of(args.view_of(), hi) {
+                    .Some(h) => handler_parts(h),
+                    .None => .None,
+                }
+                for verb in verbs {
+                    emit_route(mut f, fid, rule.id.clone(), verb, full_path.clone(), handler.clone(), x.l, imports, ns.clone(), decl, false,
+                        mut seen, mut used, mut st, file_path.clone(), mut ct, adds.clone(), removes.clone())?
+                }
+            }
         }
     }
 }

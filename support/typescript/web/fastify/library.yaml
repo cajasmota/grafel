@@ -1,0 +1,12 @@
+"fastify.default":
+  methods:
+    "Fastify": "fastify.FastifyInstance"
+    "fastify": "fastify.FastifyInstance"
+"fastify.fastify":
+  methods:
+    "fastify": "fastify.FastifyInstance"
+"fastify.FastifyInstance":
+  methods:
+    "withTypeProvider": "fastify.FastifyInstance"
+"fastify.FastifyPluginAsync": {extends: ["fastify.FastifyInstance"]}
+"fastify.FastifyPluginAsyncTypebox": {extends: ["fastify.FastifyInstance"]}

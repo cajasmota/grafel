@@ -23,14 +23,14 @@ pub fn pages_of(names: [str]) -> Vec<str> {
 }
 
 /// Project files read while deciding whether a route table applies: each package.json and folder once.
-priv struct PageCache {
+pub struct PageCache {
     present: Map<str, bool>,
     deps: Map<str, Vec<str>>,
     dirs_seen: Map<str, bool>,
     dirs: Map<str, Vec<str>>,
 }
 
-priv fn new_page_cache() -> PageCache {
+pub fn new_page_cache() -> PageCache {
     PageCache { present: [], deps: [], dirs_seen: [], dirs: [] }
 }
 
@@ -72,7 +72,7 @@ priv fn page_pkg_names(raw: [u8]) -> Vec<str> {
 }
 
 /// Reads a folder's package.json once for the run; marks present whether the file was read.
-priv fn page_project_deps(root: str, folder: str, mut c: PageCache) -> Vec<str> needs { std.sys.Fs } {
+pub fn page_project_deps(root: str, folder: str, mut c: PageCache) -> Vec<str> needs { std.sys.Fs } {
     match c.present.get_cloned(folder.clone()) {
         .Some(_) => return c.deps.get_cloned(folder.clone()) ?? [],
         .None => {}
@@ -112,13 +112,32 @@ priv fn page_dir_names(root: str, folder: str, mut c: PageCache) -> Vec<str> nee
     out
 }
 
-priv fn page_dir_has(t: grafel.linkrules.RouteTable, root: str, d: str, mut c: PageCache) -> bool needs { std.sys.Fs } {
-    let ds = page_project_deps(root.clone(), d.clone(), mut c)
-    if ds.contains(t.package.clone()) { return true }
-    if t.config != "" {
-        for name in page_dir_names(root.clone(), d.clone(), mut c) {
-            if name.starts_with(t.config.clone()) { return true }
+/// The nearest folder at or above `folder` with a package.json; "" for the root or none.
+pub fn page_project_folder(root: str, folder: str, mut c: PageCache) -> str needs { std.sys.Fs } {
+    let d = folder.clone()
+    loop {
+        let _ = page_project_deps(root.clone(), d.clone(), mut c)
+        if c.present.get_cloned(d.clone()) ?? false { return d }
+        if d == "" { break }
+        d = grafel.files.parent(d)
+    }
+    ""
+}
+
+/// Whether the folder or a parent has a package.json dependency on one of `pkgs`, or a file named like `config`.
+pub fn page_project_has(root: str, folder: str, pkgs: [str], config: str, mut c: PageCache) -> bool needs { std.sys.Fs } {
+    if pkgs.len() == 0 && config == "" { return false }
+    let d = folder.clone()
+    loop {
+        let ds = page_project_deps(root.clone(), d.clone(), mut c)
+        for p in pkgs { if ds.contains(p.clone()) { return true } }
+        if config != "" {
+            for name in page_dir_names(root.clone(), d.clone(), mut c) {
+                if name.starts_with(config.clone()) { return true }
+            }
         }
+        if d == "" { break }
+        d = grafel.files.parent(d)
     }
     false
 }
@@ -136,13 +155,8 @@ priv fn page_table_in_project(t: grafel.linkrules.RouteTable, root: str, folder:
     if t.config != "" || page_table_has_page(t) {
         return grafel.linkrules.route_in_project(t, root, folder, mut rcache)
     }
-    let d = folder.clone()
-    loop {
-        if page_dir_has(t.clone(), root.clone(), d.clone(), mut c) { return true }
-        if d == "" { break }
-        d = grafel.files.parent(d)
-    }
-    false
+    let pkgs: Vec<str> = [t.package.clone()]
+    page_project_has(root, folder, pkgs.view_of(), t.config.clone(), mut c)
 }
 
 /// The navigation attributes the route tables name for the folder of this page, for files with or without tag names.
