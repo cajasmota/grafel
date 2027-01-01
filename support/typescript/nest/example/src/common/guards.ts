@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { AUDIT_KEY, MERGE_KEY, PAGE_KEY } from '../keys';
+import { AUDIT_KEY, MERGE_KEY, PAGE_KEY, ROLES_KEY } from '../keys';
 
 @Injectable()
 export class PageGuard implements CanActivate {
@@ -46,5 +46,23 @@ export class ClassGuard implements CanActivate {
 
 @Injectable()
 export class ApiGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean { return true; }
+}
+
+@Injectable()
+export class BaseGuard {
+  constructor(protected reflector: Reflector) {}
+  roles(context: ExecutionContext) {
+    return this.reflector.getAllAndOverride(ROLES_KEY, [context.getHandler(), context.getClass()]);
+  }
+}
+
+@Injectable()
+export class RolesGuard extends BaseGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean { return true; }
+}
+
+@Injectable()
+export class AuditGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean { return true; }
 }

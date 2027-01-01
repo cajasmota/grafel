@@ -1,18 +1,24 @@
 AlphaGuard -IMPLEMENTS-> outside ext:CanActivate  :33
 ApiGuard -IMPLEMENTS-> outside ext:CanActivate  :48
+AuditGuard -IMPLEMENTS-> outside ext:CanActivate  :66
 AuditInterceptor -IMPLEMENTS-> outside ext:NestInterceptor  :24
 AuditInterceptor.intercept -CALLS-> outside ext:@nestjs/common.ExecutionContext.getHandler  :27
 AuditInterceptor.intercept -CALLS-> outside ext:@nestjs/core.Reflector.getAllAndOverride  :27
 AuditInterceptor.intercept -CALLS-> outside ext:any.handle  :28
+AuditPage -CALLS-> Composed  :13
 Audited -CALLS-> outside ext:@nestjs/common.SetMetadata.SetMetadata  :8
+BaseGuard.roles -CALLS-> outside ext:@nestjs/common.ExecutionContext.getClass  :56
+BaseGuard.roles -CALLS-> outside ext:@nestjs/common.ExecutionContext.getHandler  :56
+BaseGuard.roles -CALLS-> outside ext:@nestjs/core.Reflector.getAllAndOverride  :56
 BetaGuard -IMPLEMENTS-> outside ext:CanActivate  :38
 CatsController.inherit -CALLS-> outside ext:@nestjs/common.Get.Get  :13
 CatsController.inherit -IMPLEMENTS-> http:GET:/cats/inherit  :14
 CatsController.list -CALLS-> RequirePage  :8
 CatsController.list -CALLS-> outside ext:@nestjs/common.Get.Get  :7
 CatsController.list -IMPLEMENTS-> http:GET:/cats  :9
-ClassController.list -CALLS-> outside ext:@nestjs/common.Get.Get  :30
-ClassController.list -IMPLEMENTS-> http:GET:/class  :31
+CatsOnly -CALLS-> RequirePage  :11
+ClassController.list -CALLS-> outside ext:@nestjs/common.Get.Get  :46
+ClassController.list -IMPLEMENTS-> http:GET:/class  :47
 ClassGuard -IMPLEMENTS-> outside ext:CanActivate  :43
 Composed -CALLS-> RequirePage  :7
 Composed -CALLS-> outside ext:@nestjs/common.UseGuards.UseGuards  :7
@@ -28,11 +34,23 @@ GuardController.composed -IMPLEMENTS-> http:GET:/guard/composed  :13
 GuardController.direct -CALLS-> outside ext:@nestjs/common.Get.Get  :22
 GuardController.direct -CALLS-> outside ext:@nestjs/common.SetMetadata.SetMetadata  :23
 GuardController.direct -IMPLEMENTS-> http:GET:/guard/direct  :24
+GuardController.noValue -CALLS-> Composed  :39
+GuardController.noValue -CALLS-> outside ext:@nestjs/common.Get.Get  :38
+GuardController.noValue -IMPLEMENTS-> http:GET:/guard/no-value  :40
 GuardController.open -CALLS-> outside ext:@nestjs/common.Get.Get  :19
 GuardController.open -IMPLEMENTS-> http:GET:/guard/open  :20
+GuardController.roles -CALLS-> Roles  :27
+GuardController.roles -CALLS-> outside ext:@nestjs/common.Get.Get  :26
+GuardController.roles -IMPLEMENTS-> http:GET:/guard/roles  :28
 GuardController.use -CALLS-> outside ext:@nestjs/common.Get.Get  :7
 GuardController.use -CALLS-> outside ext:@nestjs/common.UseGuards.UseGuards  :8
 GuardController.use -IMPLEMENTS-> http:GET:/guard/use  :9
+GuardController.wrapped -CALLS-> CatsOnly  :31
+GuardController.wrapped -CALLS-> outside ext:@nestjs/common.Get.Get  :30
+GuardController.wrapped -IMPLEMENTS-> http:GET:/guard/wrapped  :32
+GuardController.wrappedTwice -CALLS-> AuditPage  :35
+GuardController.wrappedTwice -CALLS-> outside ext:@nestjs/common.Get.Get  :34
+GuardController.wrappedTwice -IMPLEMENTS-> http:GET:/guard/wrapped-twice  :36
 IsUniqueEmail -CALLS-> outside ext:class-validator.registerDecorator.registerDecorator  :12
 MergeController.list -CALLS-> NeedMerge  :8
 MergeController.list -CALLS-> outside ext:@nestjs/common.Get.Get  :7
@@ -58,6 +76,9 @@ PageGuard.canActivate -CALLS-> outside ext:@nestjs/core.Reflector.getAllAndOverr
 PickCat -CALLS-> outside ext:@nestjs/swagger.PickType.PickType  :35
 PickCat -EXTENDS-> CreateCat  :35
 RequirePage -CALLS-> outside ext:@nestjs/common.SetMetadata.SetMetadata  :5
+Roles -CALLS-> outside ext:@nestjs/common.SetMetadata.SetMetadata  :9
+RolesGuard -EXTENDS-> BaseGuard  :61
+RolesGuard -IMPLEMENTS-> outside ext:CanActivate  :61
 UpdateCat -CALLS-> outside ext:@nestjs/swagger.PartialType.PartialType  :34
 UpdateCat -EXTENDS-> CreateCat  :34
 app.module.ts -IMPORTS-> cats.controller.ts  :1
@@ -81,12 +102,16 @@ decorators.ts -IMPORTS-> outside ext:@nestjs/common  :1
 decorators.ts -IMPORTS-> outside ext:class-validator  :1
 endpoint http:GET:/cats  src/cats/cats.controller.ts:9  [nest-endpoint]
 endpoint http:GET:/cats/inherit  src/cats/cats.controller.ts:14  [nest-endpoint]
-endpoint http:GET:/class  src/guard/guard.controller.ts:31  [nest-endpoint]
+endpoint http:GET:/class  src/guard/guard.controller.ts:47  [nest-endpoint]
 endpoint http:GET:/guard/audited  src/guard/guard.controller.ts:17  [nest-endpoint]
 endpoint http:GET:/guard/composed  src/guard/guard.controller.ts:13  [nest-endpoint]
 endpoint http:GET:/guard/direct  src/guard/guard.controller.ts:24  [nest-endpoint]
+endpoint http:GET:/guard/no-value  src/guard/guard.controller.ts:40  [nest-endpoint]
 endpoint http:GET:/guard/open  src/guard/guard.controller.ts:20  [nest-endpoint]
+endpoint http:GET:/guard/roles  src/guard/guard.controller.ts:28  [nest-endpoint]
 endpoint http:GET:/guard/use  src/guard/guard.controller.ts:9  [nest-endpoint]
+endpoint http:GET:/guard/wrapped  src/guard/guard.controller.ts:32  [nest-endpoint]
+endpoint http:GET:/guard/wrapped-twice  src/guard/guard.controller.ts:36  [nest-endpoint]
 endpoint http:GET:/merge  src/merge/merge.controller.ts:9  [nest-endpoint]
 event.dto.ts -IMPORTS-> create-cat.dto.ts  :1
 event.dto.ts -IMPORTS-> outside ext:@nestjs/swagger  :1
@@ -130,14 +155,19 @@ fact http:GET:/cats guard = RequirePage(Page.Cats)
 fact http:GET:/cats/inherit guard = RequirePage(Page.Admin)
 fact http:GET:/class guard = ClassGuard
 fact http:GET:/guard/audited guard = global PageGuard
-fact http:GET:/guard/composed guard = ApiGuard, RequirePage(Page.Cats)
+fact http:GET:/guard/composed guard = AuditGuard, RequirePage(Page.Audit)
 fact http:GET:/guard/direct guard = SetMetadata(PAGE_KEY, Page.Cats)
+fact http:GET:/guard/no-value guard = AuditGuard, RequirePage(not known)
 fact http:GET:/guard/open guard = global PageGuard
+fact http:GET:/guard/roles guard = Roles(Role.Admin)
 fact http:GET:/guard/use guard = AlphaGuard, BetaGuard
+fact http:GET:/guard/wrapped guard = RequirePage(Page.Cats)
+fact http:GET:/guard/wrapped-twice guard = AuditGuard, RequirePage(Page.Admin)
 fact http:GET:/merge guard = NeedMerge(Merge.Many), NeedMerge(Merge.One)
 fake-cat.dto.ts -IMPORTS-> lookalike.ts  :1
 fake-cat.dto.ts -IMPORTS-> outside ext:another-library  :1
 field AuditInterceptor.reflector: -  :24
+field BaseGuard.reflector: -  :53
 field CreateCat.age: -  :11
 field CreateCat.count: -  :19
 field CreateCat.email: -  :22
@@ -179,6 +209,7 @@ field UpdateCat.tags: -  :16
 field keys.ts.AUDIT_KEY: -  :0
 field keys.ts.MERGE_KEY: -  :0
 field keys.ts.PAGE_KEY: -  :0
+field keys.ts.ROLES_KEY: -  :0
 file app.module.ts  -:0
 file cats.controller.ts  -:0
 file create-cat.dto.ts  -:0
@@ -195,20 +226,29 @@ file main.ts  -:0
 file merge.controller.ts  -:0
 function AlphaGuard.canActivate  src/common/guards.ts:34
 function ApiGuard.canActivate  src/common/guards.ts:49
+function AuditGuard.canActivate  src/common/guards.ts:67
 function AuditInterceptor.constructor  src/common/guards.ts:25
 function AuditInterceptor.intercept  src/common/guards.ts:26
+function AuditPage  src/common/decorators.ts:12
 function Audited  src/common/decorators.ts:8
+function BaseGuard.constructor  src/common/guards.ts:54
+function BaseGuard.roles  src/common/guards.ts:55
 function BetaGuard.canActivate  src/common/guards.ts:39
 function CatsController.inherit  src/cats/cats.controller.ts:14
 function CatsController.list  src/cats/cats.controller.ts:9
-function ClassController.list  src/guard/guard.controller.ts:31
+function CatsOnly  src/common/decorators.ts:11
+function ClassController.list  src/guard/guard.controller.ts:47
 function ClassGuard.canActivate  src/common/guards.ts:44
 function Composed  src/common/decorators.ts:7
 function GuardController.audited  src/guard/guard.controller.ts:17
 function GuardController.composed  src/guard/guard.controller.ts:13
 function GuardController.direct  src/guard/guard.controller.ts:24
+function GuardController.noValue  src/guard/guard.controller.ts:40
 function GuardController.open  src/guard/guard.controller.ts:20
+function GuardController.roles  src/guard/guard.controller.ts:28
 function GuardController.use  src/guard/guard.controller.ts:9
+function GuardController.wrapped  src/guard/guard.controller.ts:32
+function GuardController.wrappedTwice  src/guard/guard.controller.ts:36
 function IsString  src/lookalike.ts:1
 function IsUniqueEmail  src/decorators.ts:10
 function MergeController.list  src/merge/merge.controller.ts:9
@@ -220,6 +260,8 @@ function OptionalText  src/decorators.ts:8
 function PageGuard.canActivate  src/common/guards.ts:8
 function PageGuard.constructor  src/common/guards.ts:7
 function RequirePage  src/common/decorators.ts:5
+function Roles  src/common/decorators.ts:9
+function RolesGuard.canActivate  src/common/guards.ts:62
 function bootstrap  src/main.ts:5
 guard.controller.ts -IMPORTS-> index.ts  :1
 guard.controller.ts -IMPORTS-> keys.ts  :1
@@ -236,10 +278,12 @@ merge.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
 type AlphaGuard  src/common/guards.ts:33
 type ApiGuard  src/common/guards.ts:48
 type AppModule  src/app.module.ts:12
+type AuditGuard  src/common/guards.ts:66
 type AuditInterceptor  src/common/guards.ts:24
+type BaseGuard  src/common/guards.ts:53
 type BetaGuard  src/common/guards.ts:38
 type CatsController  src/cats/cats.controller.ts:6
-type ClassController  src/guard/guard.controller.ts:29
+type ClassController  src/guard/guard.controller.ts:45
 type ClassGuard  src/common/guards.ts:43
 type CreateCat  src/create-cat.dto.ts:6
 type EventCat  src/event.dto.ts:14
@@ -255,4 +299,6 @@ type OmitCat  src/create-cat.dto.ts:36
 type Page  src/keys.ts:4
 type PageGuard  src/common/guards.ts:6
 type PickCat  src/create-cat.dto.ts:35
+type Role  src/keys.ts:7
+type RolesGuard  src/common/guards.ts:61
 type UpdateCat  src/create-cat.dto.ts:34

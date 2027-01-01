@@ -1,6 +1,6 @@
 import { Controller, Get, SetMetadata, UseGuards } from '@nestjs/common';
-import { AlphaGuard, BetaGuard, ClassGuard, Composed, Audited, Page, RequirePage } from '../common';
-import { PAGE_KEY } from '../keys';
+import { AlphaGuard, AuditPage, BetaGuard, CatsOnly, ClassGuard, Composed, Audited, Page, RequirePage, Roles } from '../common';
+import { PAGE_KEY, Role } from '../keys';
 
 @Controller('guard')
 export class GuardController {
@@ -9,7 +9,7 @@ export class GuardController {
   use() {}
 
   @Get('composed')
-  @Composed()
+  @Composed(Page.Audit)
   composed() {}
 
   @Get('audited')
@@ -22,6 +22,22 @@ export class GuardController {
   @Get('direct')
   @SetMetadata(PAGE_KEY, Page.Cats)
   direct() {}
+
+  @Get('roles')
+  @Roles(Role.Admin)
+  roles() {}
+
+  @Get('wrapped')
+  @CatsOnly()
+  wrapped() {}
+
+  @Get('wrapped-twice')
+  @AuditPage(Page.Admin)
+  wrappedTwice() {}
+
+  @Get('no-value')
+  @Composed()
+  noValue() {}
 }
 
 @Controller('class')
