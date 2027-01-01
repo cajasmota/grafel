@@ -41,6 +41,11 @@ priv struct Kinds {
     async_kw: u32
     function_def: u32
     class_def: u32
+    if_stmt: u32
+    elif_clause: u32
+    else_clause: u32
+    f_condition: u32
+    f_consequence: u32
     decorated_def: u32
     decorator: u32
     aliased_import: u32
@@ -195,6 +200,7 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
             })
         }
     }
+    for r in branch_rows(ids, t) { out.push(r.clone()) }
     let loops: Vec<u32> = [p.kind_id("for_statement")?, p.kind_id("while_statement")?]
     grafel.extract.common.add_loops(loops, t, mut out)
     out
@@ -240,6 +246,11 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         async_kw: p.kind_id("async")?,
         function_def: p.kind_id("function_definition")?,
         class_def: p.kind_id("class_definition")?,
+        if_stmt: p.kind_id("if_statement")?,
+        elif_clause: p.kind_id("elif_clause")?,
+        else_clause: p.kind_id("else_clause")?,
+        f_condition: p.field_id("condition")?,
+        f_consequence: p.field_id("consequence")?,
         decorated_def: p.kind_id("decorated_definition")?,
         decorator: p.kind_id("decorator")?,
         aliased_import: p.kind_id("aliased_import")?,
@@ -303,40 +314,6 @@ priv fn caps_of(p: bloody.treesitter.Parser) -> Caps fails { bloody.treesitter.N
         c_callee: grafel.extract.common.cap_id(p, "callee")?,
         c_annotation: grafel.extract.common.cap_id(p, "annotation")?,
     }
-}
-
-priv fn par(t: bloody.treesitter.Tree, n: u32) -> u32 {
-    if n == bloody.treesitter.NONE { return bloody.treesitter.NONE }
-    t.parent(n)
-}
-
-priv fn kids(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
-    if n == bloody.treesitter.NONE { return [] }
-    t.children(n)
-}
-
-priv fn named_of(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
-    if n == bloody.treesitter.NONE { return [] }
-    t.named(n)
-}
-
-priv fn first_or(xs: Vec<u32>) -> u32 {
-    if xs.len() == 0 { return bloody.treesitter.NONE }
-    xs[0]
-}
-
-priv fn named_before(t: bloody.treesitter.Tree, n: u32) -> u64 {
-    let i: u64 = 0
-    for c in kids(t, par(t, n)) {
-        if c == n { break }
-        if t.is_named(c) { i += 1 }
-    }
-    i
-}
-
-priv fn txt(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
-    if n == bloody.treesitter.NONE { return [] }
-    t.text(n, src)
 }
 
 priv fn home(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u8 {
@@ -637,6 +614,9 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
         if grafel.extract.common.bytes_eq(op, b"+") {
             return grafel.wire.op('+', [sub(ids, t, src, n, ids.f_left, d), sub(ids, t, src, n, ids.f_right, d)])
         }
+        if grafel.extract.common.bytes_eq(op, b"|") {
+            return grafel.wire.op('|', [sub(ids, t, src, n, ids.f_left, d), sub(ids, t, src, n, ids.f_right, d)])
+        }
         if grafel.extract.common.bytes_eq(op, b"%") {
             let left = grafel.extract.common.field_child(t, n, ids.f_left)
             let lk = t.kind(left)
@@ -729,6 +709,7 @@ priv fn call_parts(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], p0: Vec<u8>
                 npos += 1
             } else {
                 let kn = txt(t, src, grafel.extract.common.field_child(t, a, ids.f_name))
+                // The Python library-call reader takes the first argument as a positional part, and Django writes it as `to=`.
                 if grafel.extract.common.bytes_eq(kn, b"to") {
                     parts.push(expr(ids, t, src, grafel.extract.common.field_child(t, a, ids.f_value), d + 1))
                     npos += 1

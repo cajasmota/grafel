@@ -1,0 +1,352 @@
+/// Endpoint serializers and permission guards of Django REST views.
+namespace grafel.resolve.python
+
+pub struct EpGuard { fi: u32, local: u32, value: str }
+pub struct EpLink { fi: u32, local: u32, st: u32, kind: u8, line: u32 }
+pub struct ContractResult { links: Vec<EpLink>, guards: Vec<EpGuard> }
+
+struct DataSer { takes: Vec<u32>, gives: Vec<u32> }
+struct RouteInfo { fi: u32, local: u32, view: u32, ht: u32, hm: u32, verb: str, action: str, line: u32 }
+
+fn rc_find_field_in_chain(mut r: R, t: u32, name: str) -> Option<(u32, u64)> fails { grafel.wire.Corrupt } {
+    let c = chain(mut r, grafel.types.project(t, []))?
+    for i in 0..c.levels.len() {
+        let lt = c.levels[i].t.to_u64()
+        for f in 0..r.p.types[lt].fields.len() {
+            if r.p.types[lt].fields[f].name == name { return .Some((c.levels[i].t, f)) }
+        }
+    }
+    .None
+}
+
+fn rc_verb(name: str) -> str {
+    if !name.starts_with("http:") { return "" }
+    let from: u64 = 5
+    let to: u64 = 5
+    while to < name.len() && name.byte(to) != ':' { to += 1 }
+    name[from..to].clone()
+}
+
+fn rc_is_serializer(mut r: R, t: u32, cfg: RestCfg) -> bool fails { grafel.wire.Corrupt } {
+    if r.serializers.contains(t) { return true }
+    rest_is_serializer(mut r, t, cfg.serializer_suffix.clone())?
+}
+
+fn rc_view_field_serializer(mut r: R, t: u32, cfg: RestCfg, mut takes: Vec<u32>, mut gives: Vec<u32>) fails { grafel.wire.Corrupt } {
+    if cfg.serializer_key == "" { return }
+    if rc_find_field_in_chain(mut r, t, cfg.serializer_key.clone())? is .Some(x) {
+        let mt = declared(mut r, x.0, x.1)?
+        if mt.p != grafel.types.NONE && rc_is_serializer(mut r, mt.p, cfg.clone())? {
+            rest_add_unique(mut gives, mt.p)
+            rest_add_unique(mut takes, mt.p)
+        }
+    }
+}
+
+fn rc_view_return_serializers(mut r: R, exprs: Vec<(Vec<u8>, u32)>, cfg: RestCfg, mut takes: Vec<u32>, mut gives: Vec<u32>) fails { grafel.wire.Corrupt } {
+    for i in 0..exprs.len() {
+        let mt = infer(mut r, exprs[i].0.clone().view_of(), exprs[i].1)?
+        if mt.p != grafel.types.NONE && rc_is_serializer(mut r, mt.p, cfg.clone())? {
+            rest_add_unique(mut gives, mt.p)
+            rest_add_unique(mut takes, mt.p)
+        }
+    }
+}
+
+fn rc_find_data(mut r: R, e: [u8], pos: u32, cfg: RestCfg, mut out: Vec<u32>, d: u32) fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 16 { return }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'w' {
+        if p.len() > 0 {
+            let a = p.at(0)
+            rc_find_data(mut r, e[a.from..a.to], pos, cfg, mut out, d + 1)?
+        }
+        return
+    }
+    if tag == 'f' {
+        if p.len() < 2 { return }
+        let a = p.at(0); let b = p.at(1)
+        let attr = std.text.from_utf8_lossy(e[b.from..b.to])
+        if attr == cfg.data_attr {
+            let t = infer(mut r, e[a.from..a.to], pos)?
+            if t.p != grafel.types.NONE && rc_is_serializer(mut r, t.p, cfg.clone())? { rest_add_unique(mut out, t.p) }
+        }
+        rc_find_data(mut r, e[a.from..a.to], pos, cfg, mut out, d + 1)?
+        return
+    }
+    if tag == 'c' || tag == 'C' {
+        let .Some(call) = rc_call(e)? else { return }
+        for i in 0..call.pos.len() { rc_find_data(mut r, call.pos[i].view_of(), pos, cfg.clone(), mut out, d + 1)? }
+        for i in 0..call.kws.len() { rc_find_data(mut r, call.kws[i].1.view_of(), pos, cfg.clone(), mut out, d + 1)? }
+        if call.recv.len() > 0 { rc_find_data(mut r, call.recv.view_of(), pos, cfg, mut out, d + 1)? }
+        return
+    }
+    if tag == '[' || tag == 'u' {
+        for i in 0..p.len() {
+            let a = p.at(i)
+            rc_find_data(mut r, e[a.from..a.to], pos, cfg.clone(), mut out, d + 1)?
+        }
+        return
+    }
+    if tag == '|' || tag == '+' {
+        for i in 0..p.len() {
+            if i >= 2 { break }
+            let a = p.at(i)
+            rc_find_data(mut r, e[a.from..a.to], pos, cfg.clone(), mut out, d + 1)?
+        }
+        return
+    }
+}
+
+fn rc_method_data_serializers(mut r: R, t: u32, m: u32, cfg: RestCfg, rows: [grafel.wire.Row], mut takes: Vec<u32>, mut gives: Vec<u32>) fails { grafel.wire.Corrupt } {
+    let ms = r.p.types[t.to_u64()].methods[m.to_u64()].s
+    let me = r.p.types[t.to_u64()].methods[m.to_u64()].e
+    for i in 0..rows.len() {
+        if (rows[i].k != 'C' && rows[i].k != 'R') || rows[i].s < ms || rows[i].s > me { continue }
+        if rows[i].k == 'C' {
+            let .Some(call) = rc_call(rows[i].b.clone())? else { continue }
+            let has_data = false
+            for k in 0..call.kws.len() {
+                if call.kws[k].0 == cfg.data_arg { has_data = true }
+            }
+            if !has_data { continue }
+            let mt = infer(mut r, rows[i].b.clone().view_of(), rows[i].s)?
+            if mt.p != grafel.types.NONE && rc_is_serializer(mut r, mt.p, cfg.clone())? { rest_add_unique(mut takes, mt.p) }
+        } else {
+            rc_find_data(mut r, rows[i].b.clone().view_of(), rows[i].s, cfg.clone(), mut gives, 0)?
+        }
+    }
+}
+
+fn rc_push_u32(mut m: Map<u32, Vec<u32>>, k: u32, v: u32) {
+    if !m.contains(k) { m.insert(k, []) }
+    let _ = m.modify(k, { xs => xs.push(v) })
+}
+
+fn rc_push_pair(mut m: Map<u32, Vec<(u32, u32)>>, k: u32, v: (u32, u32)) {
+    if !m.contains(k) { m.insert(k, []) }
+    let _ = m.modify(k, { xs => xs.push(v) })
+}
+
+fn rc_add_file(mut files: Vec<u32>, fi: u32) {
+    if !files.contains(fi) { files.push(fi) }
+}
+
+/// Serializers an endpoint takes or gives are linked from the endpoint node, and guards become facts on it.
+pub fn contract_endpoints(mut r: R, p: Plan, orm: OrmData, routes: Vec<RouteEnt>, places: Vec<(u32, u32)>)
+    -> ContractResult fails { grafel.wire.Corrupt }
+{
+    let guards: Vec<EpGuard> = []
+    let links: Vec<EpLink> = []
+    let cfg = rc_cfg(orm)
+    if cfg.serializer_key == "" && cfg.permission_classes == "" { return ContractResult { links, guards } }
+    if routes.len() == 0 { return ContractResult { links, guards } }
+    let default_guard = rc_settings_guard(mut r, cfg.clone(), orm)?
+    let fun_at: Map<u32, (u32, u32)> = []
+    for ti in 0..r.p.types.len() {
+        for m in 0..r.p.types[ti].methods.len() {
+            let n = p.fun[ti][m]
+            if n != grafel.linkout.NODE_NONE && !fun_at.contains(n) { fun_at.insert(n, (ti.to_u32(), m.to_u32())) }
+        }
+    }
+    let typ_at: Map<u32, u32> = []
+    for ti in 0..r.p.types.len() {
+        let n = p.typ[ti]
+        if n != grafel.linkout.NODE_NONE && r.p.types[ti].kind != "module" && !typ_at.contains(n) { typ_at.insert(n, ti.to_u32()) }
+    }
+    let infos: Vec<RouteInfo> = []
+    for i in 0..routes.len() {
+        if i >= places.len() { continue }
+        let e = routes[i]
+        if e.handler == grafel.linkout.NODE_NONE { continue }
+        let fi = places[i].0
+        let local = places[i].1
+        let view = e.view
+        let ht = grafel.types.NONE
+        let hm = grafel.types.NONE
+        match fun_at.get_cloned(e.handler) {
+            .Some(hm2) => {
+                ht = hm2.0
+                hm = hm2.1
+                if view == grafel.types.NONE && r.p.types[ht.to_u64()].kind != "module" { view = ht }
+            },
+            .None => match typ_at.get_cloned(e.handler) {
+                .Some(t2) => { if view == grafel.types.NONE { view = t2 } },
+                .None => {},
+            },
+        }
+        let verb = rc_verb(e.name.clone())
+        let action = e.action.clone()
+        if action == "" && hm != grafel.types.NONE { action = r.p.types[ht.to_u64()].methods[hm.to_u64()].name.clone() }
+        infos.push(RouteInfo { fi, local, view, ht, hm, verb, action, line: e.line })
+    }
+    let gd = GuardData { class_dec: [], method_dec: [], data_ser: [], gp_keys: [], gp_info: [] }
+    let seen_cls: Map<u32, bool> = []
+    let seen_meth: Map<(u32, u32), bool> = []
+    let seen_gp: Map<(u32, u32), bool> = []
+    let cls_by_file: Map<u32, Vec<u32>> = []
+    let meth_by_file: Map<u32, Vec<(u32, u32)>> = []
+    let gp_by_file: Map<u32, Vec<(u32, u32)>> = []
+    let task_files: Vec<u32> = []
+    let views: Vec<u32> = []
+    for i in 0..infos.len() {
+        let info = infos[i]
+        if info.view != grafel.types.NONE && !seen_cls.contains(info.view) {
+            seen_cls.insert(info.view, true)
+            views.push(info.view)
+            let vf = r.p.types[info.view.to_u64()].file
+            rc_push_u32(mut cls_by_file, vf, info.view)
+            rc_add_file(mut task_files, vf)
+            if cfg.get_permissions != "" {
+                let (hit, _) = find(mut r, grafel.types.project(info.view, []), cfg.get_permissions.clone())?
+                if hit is .Some(h) {
+                    let key = (h.t, h.m)
+                    gd.gp_keys.insert(info.view, key)
+                    if !seen_gp.contains(key) {
+                        seen_gp.insert(key, true)
+                        let hf = r.p.types[h.t.to_u64()].file
+                        rc_push_pair(mut gp_by_file, hf, key)
+                        rc_add_file(mut task_files, hf)
+                    }
+                }
+            }
+        }
+        if info.hm != grafel.types.NONE {
+            let key = (info.ht, info.hm)
+            if !seen_meth.contains(key) {
+                seen_meth.insert(key, true)
+                let mf = r.p.types[info.ht.to_u64()].file
+                rc_push_pair(mut meth_by_file, mf, key)
+                rc_add_file(mut task_files, mf)
+            }
+        }
+    }
+    let view_ser: Map<u32, DataSer> = []
+    let gs_by_file: Map<u32, Vec<u32>> = []
+    let gs_keys: Map<u32, (u32, u32)> = []
+    for vi in 0..views.len() {
+        let v = views[vi]
+        let takes: Vec<u32> = []
+        let gives: Vec<u32> = []
+        rc_view_field_serializer(mut r, v, cfg.clone(), mut takes, mut gives)?
+        view_ser.insert(v, DataSer { takes, gives })
+        if cfg.get_serializer_class != "" {
+            let (hit, _) = find(mut r, grafel.types.project(v, []), cfg.get_serializer_class.clone())?
+            if hit is .Some(h) {
+                let key = (h.t, h.m)
+                gs_keys.insert(v, key)
+                let hf = r.p.types[h.t.to_u64()].file
+                rc_push_u32(mut gs_by_file, hf, v)
+                rc_add_file(mut task_files, hf)
+            }
+        }
+    }
+    for ti in 0..task_files.len() {
+        let fi = task_files[ti]
+        let old = enter(mut r, fi)?
+        let rows: Vec<grafel.wire.Row> = []
+        let spare: Vec<grafel.wire.Row> = []
+        let _ = rows_at(r.src, r.p.files[fi.to_u64()].off, mut rows, mut spare)?
+        let notes: Vec<grafel.wire.Row> = []
+        let crs: Vec<grafel.wire.Row> = []
+        let conds: Vec<grafel.wire.Row> = []
+        let branch_rows: Vec<grafel.wire.Row> = []
+        let ctx_locals: Vec<grafel.wire.Row> = []
+        for i in 0..rows.len() {
+            let x = rows[i]
+            if x.k == 'A' { notes.push(x.clone()) }
+            else if x.k == 'C' || x.k == 'R' { crs.push(x.clone()) }
+            else if x.k == 'S' { conds.push(x.clone()) }
+            else if x.k == 'L' { branch_rows.push(x.clone()) }
+            else if x.k == 'V' { ctx_locals.push(x.clone()) }
+        }
+        match cls_by_file.get_view(fi) {
+            .Some(list) => for k in 0..list.len() {
+                let t = list[k]
+                let ts = r.p.types[t.to_u64()].s
+                let te = r.p.types[t.to_u64()].e
+                let d = rc_range_decorators(mut r, fi, ts, te, cfg.clone(), notes.view_of())?
+                gd.class_dec.insert(t, d)
+            },
+            .None => {},
+        }
+        match meth_by_file.get_view(fi) {
+            .Some(list) => for k in 0..list.len() {
+                let key = list[k]
+                let t = key.0; let m = key.1
+                let ms = r.p.types[t.to_u64()].methods[m.to_u64()].s
+                let me = r.p.types[t.to_u64()].methods[m.to_u64()].e
+                let d = rc_range_decorators(mut r, fi, ms, me, cfg.clone(), notes.view_of())?
+                gd.method_dec.insert(key, d)
+                let takes: Vec<u32> = []
+                let gives: Vec<u32> = []
+                rc_method_data_serializers(mut r, t, m, cfg.clone(), crs.view_of(), mut takes, mut gives)?
+                gd.data_ser.insert(key, DataSer { takes, gives })
+            },
+            .None => {},
+        }
+        match gp_by_file.get_view(fi) {
+            .Some(list) => for k in 0..list.len() {
+                let key = list[k]
+                let rets = rc_method_perm_info(mut r, key.0, key.1, conds.view_of(), branch_rows.view_of(), ctx_locals.view_of(), cfg.clone())?
+                gd.gp_info.insert(key, rets)
+            },
+            .None => {},
+        }
+        match gs_by_file.get_view(fi) {
+            .Some(list) => for k in 0..list.len() {
+                let v = list[k]
+                if gs_keys.get_cloned(v) is .Some(key) {
+                    let fn_at = r.p.types[key.0.to_u64()].methods[key.1.to_u64()].fn_at
+                    let kb = grafel.wire.dec(fn_at.to_u64())
+                    let exprs: Vec<(Vec<u8>, u32)> = []
+                    for ri in 0..crs.len() {
+                        let x = crs[ri]
+                        if x.k != 'R' || !grafel.extract.common.bytes_eq(x.a.view_of(), kb.view_of()) { continue }
+                        exprs.push((x.b.clone(), x.s))
+                    }
+                    let takes: Vec<u32> = []
+                    let gives: Vec<u32> = []
+                    if view_ser.get_cloned(v) is .Some(vs) {
+                        for j in 0..vs.takes.len() { rest_add_unique(mut takes, vs.takes[j]) }
+                        for j in 0..vs.gives.len() { rest_add_unique(mut gives, vs.gives[j]) }
+                    }
+                    rc_view_return_serializers(mut r, exprs, cfg.clone(), mut takes, mut gives)?
+                    view_ser.insert(v, DataSer { takes, gives })
+                }
+            },
+            .None => {},
+        }
+        leave(mut r, old)
+    }
+    for i in 0..infos.len() {
+        let info = infos[i]
+        let guard = ""
+        if info.hm != grafel.types.NONE {
+            guard = gd.method_dec.get_cloned((info.ht, info.hm)) ?? ""
+        }
+        if guard == "" && info.view != grafel.types.NONE {
+            guard = rc_class_guard(mut r, info.view, info.action.clone(), cfg.clone(), default_guard.clone(), gd)?
+        }
+        if guard != "" { guards.push(EpGuard { fi: info.fi, local: info.local, value: guard }) }
+        let takes: Vec<u32> = []
+        let gives: Vec<u32> = []
+        if info.view != grafel.types.NONE {
+            if view_ser.get_cloned(info.view) is .Some(vs) {
+                for k in 0..vs.takes.len() { rest_add_unique(mut takes, vs.takes[k]) }
+                for k in 0..vs.gives.len() { rest_add_unique(mut gives, vs.gives[k]) }
+            }
+        }
+        if info.hm != grafel.types.NONE {
+            if gd.data_ser.get_cloned((info.ht, info.hm)) is .Some(ds) {
+                for k in 0..ds.takes.len() { rest_add_unique(mut takes, ds.takes[k]) }
+                for k in 0..ds.gives.len() { rest_add_unique(mut gives, ds.gives[k]) }
+            }
+        }
+        if info.verb == "GET" || info.verb == "DELETE" { takes = [] }
+        for k in 0..takes.len() { links.push(EpLink { fi: info.fi, local: info.local, st: takes[k], kind: 23, line: info.line }) }
+        for k in 0..gives.len() { links.push(EpLink { fi: info.fi, local: info.local, st: gives[k], kind: 24, line: info.line }) }
+    }
+    ContractResult { links, guards }
+}

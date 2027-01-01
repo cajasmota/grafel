@@ -14,6 +14,10 @@ struct RefCfg {
     settings_file: str,
     settings_dir: str,
     app_config: str,
+    to_key: str,
+    through_key: str,
+    name_key: str,
+    label_key: str,
 }
 
 struct RefCtx {
@@ -39,10 +43,13 @@ fn ref_cfg(cfgs: [OrmCfg]) -> RefCfg {
         let c = cfgs[i]
         if c.ref_fields.len() > 0 || c.ref_settings != "" || c.ref_app_config != "" {
             return RefCfg { model_base: c.model_base.clone(), fields: c.ref_fields.clone(), settings: c.ref_settings.clone(),
-                settings_file: c.ref_settings_file.clone(), settings_dir: c.ref_settings_dir.clone(), app_config: c.ref_app_config.clone() }
+                settings_file: c.ref_settings_file.clone(), settings_dir: c.ref_settings_dir.clone(), app_config: c.ref_app_config.clone(),
+                to_key: c.ref_to_key.clone(), through_key: c.ref_through_key.clone(),
+                name_key: c.ref_name_key.clone(), label_key: c.ref_label_key.clone() }
         }
     }
-    RefCfg { model_base: "", fields: [], settings: "", settings_file: "", settings_dir: "", app_config: "" }
+    RefCfg { model_base: "", fields: [], settings: "", settings_file: "", settings_dir: "", app_config: "",
+        to_key: "".clone(), through_key: "".clone(), name_key: "".clone(), label_key: "".clone() }
 }
 
 fn ref_folder(path: str) -> str {
@@ -116,17 +123,17 @@ fn ref_settings_mods(r: R, cfg: RefCfg) -> Vec<u32> {
     out
 }
 
-fn ref_target_expr(call: RCall) -> Option<Vec<u8>> {
+fn ref_target_expr(call: RCall, key: str) -> Option<Vec<u8>> {
     if call.pos.len() > 0 { return .Some(call.pos[0].clone()) }
     for i in 0..call.kws.len() {
-        if call.kws[i].0 == "to" { return .Some(call.kws[i].1.clone()) }
+        if call.kws[i].0 == key { return .Some(call.kws[i].1.clone()) }
     }
     .None
 }
 
-fn ref_through_expr(call: RCall) -> Option<Vec<u8>> {
+fn ref_through_expr(call: RCall, key: str) -> Option<Vec<u8>> {
     for i in 0..call.kws.len() {
-        if call.kws[i].0 == "through" { return .Some(call.kws[i].1.clone()) }
+        if call.kws[i].0 == key { return .Some(call.kws[i].1.clone()) }
     }
     .None
 }
@@ -310,10 +317,10 @@ pub fn build_refs(mut r: R, cfgs: [OrmCfg]) -> RefResult fails { grafel.wire.Cor
                 let folder = ref_folder(path.clone())
                 if folder != "" {
                     ref_alias(mut aliases, folder.clone(), folder.clone())
-                    for nm in ["name", "label"] {
-                        let val = literal_str(field_init(r, t, nm.clone()))?
-                        if val != "" { ref_alias(mut aliases, val, folder.clone()) }
-                    }
+                    let name_val = literal_str(field_init(r, t, rc.name_key.clone()))?
+                    if name_val != "" { ref_alias(mut aliases, name_val, folder.clone()) }
+                    let label_val = literal_str(field_init(r, t, rc.label_key.clone()))?
+                    if label_val != "" { ref_alias(mut aliases, label_val, folder.clone()) }
                     ref_add_file(mut world, path.clone())
                 }
             }
@@ -344,12 +351,12 @@ pub fn build_refs(mut r: R, cfgs: [OrmCfg]) -> RefResult fails { grafel.wire.Cor
                 if role == "" { continue }
                 let fname = r.p.types[t.to_u64()].fields[f].name.clone()
                 let line = ref_add_line(rows, pos, fname, r.p.types[t.to_u64()].l)
-                let .Some(te) = ref_target_expr(call.clone()) else { unresolved += 1; continue }
+                let .Some(te) = ref_target_expr(call.clone(), ctx.cfg.to_key.clone()) else { unresolved += 1; continue }
                 match ref_resolve(mut r, ctx, t, te, pos)? {
                     .Some(to) => links.push(RefLink { from: t, to: to.to, ext: to.ext, line, role: role.clone() }),
                     .None => unresolved += 1,
                 }
-                if ref_through_expr(call) is .Some(tr) {
+                if ref_through_expr(call, ctx.cfg.through_key.clone()) is .Some(tr) {
                     match ref_resolve(mut r, ctx, t, tr, pos)? {
                         .Some(to) => links.push(RefLink { from: t, to: to.to, ext: to.ext, line, role: "to many".clone() }),
                         .None => unresolved += 1,

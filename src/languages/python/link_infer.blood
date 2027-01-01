@@ -778,8 +778,10 @@ fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32, holes: bool = fals
             }
             return .None
         }
-        let b = binding(r, r.fi, nm)
-        if b.lib == "" && b.f != grafel.types.NONE { found = field(mut r, grafel.types.project(module_of(r, b.f), []), b.name)? }
+        let cls = grafel.extract.common.type_at(r.p, r.fi, pos)
+        if cls != grafel.types.NONE && r.p.types[cls.to_u64()].kind == "class" { found = field(mut r, grafel.types.project(cls, []), nm.clone())? }
+        if found is .None { let b = binding(r, r.fi, nm)
+            if b.lib == "" && b.f != grafel.types.NONE { found = field(mut r, grafel.types.project(module_of(r, b.f), []), b.name)? } }
     }
     if found is .Some(f) { return field_value(mut r, f, d, holes)? }
     .None

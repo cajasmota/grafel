@@ -2,7 +2,7 @@ namespace grafel.resolve.python
 
 // Python routes: addresses, path strings and the root urls they start from.
 
-priv struct RouteEnt { fi: u32, shared: bool, name: str, rule: str, line: u32, handler: u32, link_line: u32, routes_to: u32 = grafel.linkout.NODE_NONE }
+priv struct RouteEnt { fi: u32, shared: bool, name: str, rule: str, line: u32, handler: u32, link_line: u32, routes_to: u32 = grafel.linkout.NODE_NONE, view: u32 = grafel.types.NONE, action: str = "" }
 
 priv fn rt_trim(s: str) -> str {
     let from: u64 = 0

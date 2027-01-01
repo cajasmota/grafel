@@ -230,7 +230,7 @@ priv fn show_handlers(db: bloody.sqlite.Db, ep_ids: Vec<i64>) -> Vec<grafel.db_r
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if ep_ids.len() == 0 { return [] }
     let ids: Map<i64, bool> = []
-    let s = db.prepare("select distinct l.src from link l join node n on n.id = l.src where l.dst = ?1 and l.kind = 4 and n.kind = 4")?
+    let s = db.prepare("select distinct l.src from link l join node n on n.id = l.src where l.dst = ?1 and l.kind = 4 and n.kind in (3, 4)")?
     defer s.finalize()?
     for ep in ep_ids {
         s.bind_i64(1, ep)?

@@ -1,0 +1,473 @@
+/// Django REST fields and guards: serializer fields with their options, endpoint links to serializers, and permission guards.
+namespace grafel.resolve.python
+
+struct RestCfg {
+    serializer_key: str, meta_class: str, model_key: str, meta_fields: str, meta_all: str,
+    get_serializer_class: str, permission_classes: str, get_permissions: str,
+    login_required: str, permission_required: str, login_required_mixin: str, permission_required_mixin: str,
+    default_permissions: str, data_arg: str, data_attr: str, rest_package: str, serializer_suffix: str,
+    manager_name: str, manager_base: str, action: str, field_base: str, field_suffix: str,
+}
+
+pub struct SerField { name: str, typ: str, line: u32, check: str }
+
+struct MetaFields { all: bool, names: Vec<str> }
+struct FieldSrc { line: u32, raw: str }
+
+fn rc_cfg(orm: OrmData) -> RestCfg {
+    for i in 0..orm.cfgs.len() {
+        let c = orm.cfgs[i]
+        if !c.factory && (c.serializer_key != "" || c.permission_classes != "") {
+            return RestCfg {
+                serializer_key: c.serializer_key.clone(), meta_class: c.meta_class.clone(), model_key: c.model_key.clone(),
+                meta_fields: c.meta_fields.clone(), meta_all: c.meta_all.clone(),
+                get_serializer_class: c.get_serializer_class.clone(), permission_classes: c.permission_classes.clone(),
+                get_permissions: c.get_permissions.clone(), login_required: c.login_required.clone(),
+                permission_required: c.permission_required.clone(), login_required_mixin: c.login_required_mixin.clone(),
+                permission_required_mixin: c.permission_required_mixin.clone(), default_permissions: c.default_permissions.clone(),
+                data_arg: c.data_arg.clone(), data_attr: c.data_attr.clone(), rest_package: c.rest_package.clone(),
+                serializer_suffix: c.serializer_suffix.clone(), manager_name: c.manager_name.clone(),
+                manager_base: c.manager_base.clone(), action: c.action.clone(), field_base: c.field_base.clone(), field_suffix: c.field_suffix.clone(),
+            }
+        }
+    }
+    RestCfg { serializer_key: "", meta_class: "", model_key: "", meta_fields: "", meta_all: "",
+        get_serializer_class: "", permission_classes: "", get_permissions: "", login_required: "", permission_required: "",
+        login_required_mixin: "", permission_required_mixin: "", default_permissions: "", data_arg: "", data_attr: "",
+        rest_package: "", serializer_suffix: "", manager_name: "", manager_base: "", action: "", field_base: "", field_suffix: "" }
+}
+
+fn rc_upper_start(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let c = s.byte(0)
+    c >= 'A' && c <= 'Z'
+}
+
+fn rc_call(e: [u8]) -> Option<RCall> fails { grafel.wire.Corrupt } {
+    rt_parse_call(e)?
+}
+
+fn rc_expr_text(e: [u8], d: u32) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 16 { return "?".clone() }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'S' || tag == 'T' {
+        if p.len() < 1 { return "?".clone() }
+        let s = std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to])
+        return "'$s'"
+    }
+    if tag == 'v' {
+        if p.len() < 1 { return "?".clone() }
+        return std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to])
+    }
+    if tag == 'f' {
+        if p.len() < 2 { return "?".clone() }
+        let a = p.at(0); let b = p.at(1)
+        return "${rc_expr_text(e[a.from..a.to], d + 1)?}.${std.text.from_utf8_lossy(e[b.from..b.to])}"
+    }
+    if tag == 'w' {
+        if p.len() < 1 { return "?".clone() }
+        let a = p.at(0)
+        return rc_expr_text(e[a.from..a.to], d + 1)?
+    }
+    if tag == '[' || tag == 'u' {
+        let parts: Vec<str> = []
+        for i in 0..p.len() {
+            let a = p.at(i)
+            parts.push(rc_expr_text(e[a.from..a.to], d + 1)?)
+        }
+        let inner = std.text.join(parts, ", ")
+        if tag == '[' { return "[$inner]" }
+        if p.len() == 1 { return "($inner,)" }
+        return "($inner)"
+    }
+    if tag == '+' || tag == '|' {
+        if p.len() < 2 { return "?".clone() }
+        let a = p.at(0); let b = p.at(1)
+        let op = if tag == '+' { " + " } else { " or " }
+        return "${rc_expr_text(e[a.from..a.to], d + 1)?}$op${rc_expr_text(e[b.from..b.to], d + 1)?}"
+    }
+    if tag == 'b' {
+        if p.len() < 2 { return "?".clone() }
+        let a = p.at(0); let b = p.at(1)
+        return "${rc_expr_text(e[a.from..a.to], d + 1)?}[${std.text.from_utf8_lossy(e[b.from..b.to])}]"
+    }
+    if tag == 'c' || tag == 'C' {
+        let .Some(call) = rc_call(e)? else { return "?".clone() }
+        let head = if call.recv.len() > 0 { "${rc_expr_text(call.recv.view_of(), d + 1)?}.${call.name}" } else { call.name.clone() }
+        let parts: Vec<str> = []
+        for i in 0..call.pos.len() { parts.push(rc_expr_text(call.pos[i].view_of(), d + 1)?) }
+        for i in 0..call.kws.len() { parts.push("${call.kws[i].0}=${rc_expr_text(call.kws[i].1.view_of(), d + 1)?}") }
+        return "$head(${std.text.join(parts, ", ")})"
+    }
+    "?".clone()
+}
+
+fn rc_expr_callee(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return "" }
+    if e[0] == 'w' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return "" }
+        let a = p.at(0)
+        return rc_expr_callee(e[a.from..a.to])?
+    }
+    if e[0] == 'c' || e[0] == 'C' {
+        let .Some(call) = rc_call(e)? else { return "" }
+        return call.name.clone()
+    }
+    if e[0] == 'f' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return "" }
+        let b = p.at(1)
+        return std.text.from_utf8_lossy(e[b.from..b.to])
+    }
+    if e[0] == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return "" }
+        let s = std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to])
+        if s == "True" || s == "False" || s == "None" { return "" }
+        if rc_upper_start(s.clone()) { return s }
+    }
+    ""
+}
+
+fn rc_field_type(r: R, t: u32, f: u64) -> str fails { grafel.wire.Corrupt } {
+    let typ = r.p.types[t.to_u64()].fields[f].typ.clone()
+    if typ != "" { return typ }
+    rc_expr_callee(r.p.types[t.to_u64()].fields[f].init.clone())?
+}
+
+fn rc_raw_options(raw: str) -> str {
+    if raw.len() == 0 { return "" }
+    let b = std.bytes.of_str(raw)
+    let open = b.len()
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == '(' { open = i; break }
+        i += 1
+    }
+    if open >= b.len() { return "" }
+    let close = b.len()
+    let depth: u32 = 0
+    let quote: u8 = 0
+    i = open
+    while i < b.len() {
+        let c = b[i]
+        if quote != 0 {
+            if c == '\\' && i + 1 < b.len() { i += 2; continue }
+            if c == quote { quote = 0 }
+            i += 1
+            continue
+        }
+        if c == '\'' || c == '"' { quote = c; i += 1; continue }
+        if c == '(' { depth += 1 } else if c == ')' {
+            if depth > 0 { depth -= 1 }
+            if depth == 0 { close = i; break }
+        }
+        i += 1
+    }
+    if close <= open { return "" }
+    let out: Vec<str> = []
+    let start = open + 1
+    i = start
+    depth = 0
+    quote = 0
+    while i <= close {
+        let c = if i < close { b[i] } else { ',' }
+        if quote != 0 {
+            if c == '\\' && i + 1 < close { i += 2; continue }
+            if c == quote { quote = 0 }
+            i += 1
+            continue
+        }
+        if c == '\'' || c == '"' {
+            quote = c
+            i += 1
+            continue
+        }
+        if c == '(' || c == '[' || c == '{' { depth += 1; i += 1; continue }
+        if c == ')' || c == ']' || c == '}' {
+            if depth > 0 { depth -= 1 }
+            i += 1
+            continue
+        }
+        if c == ',' && depth == 0 {
+            let norm = rc_normal_arg(raw[start..i].clone())
+            if norm != "" {
+                let eq = rc_has_eq(norm.clone())
+                if eq { out.push(norm) }
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    std.text.join(out, ", ")
+}
+
+fn rc_normal_arg(s: str) -> str {
+    let o = std.bytes.Bytes.new()
+    let quote = false
+    let esc = false
+    let space = false
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if esc { o.push_byte(c); esc = false; continue }
+        if quote {
+            if c == '\\' { o.push_byte(c); esc = true; continue }
+            if c == '"' || c == '\'' { quote = false }
+            o.push_byte(c)
+            continue
+        }
+        if c == '"' || c == '\'' {
+            if space && o.len() > 0 { o.push_byte(' '); space = false }
+            quote = true
+            o.push_byte(c)
+            continue
+        }
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+            space = true
+            continue
+        }
+        if space && o.len() > 0 { o.push_byte(' ') }
+        space = false
+        o.push_byte(c)
+    }
+    o.into_str_lossy().trim().clone()
+}
+
+fn rc_has_eq(s: str) -> bool {
+    let quote = false
+    let depth: u32 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if quote {
+            if c == '\\' && i + 1 < s.len() { i += 2; continue }
+            if c == '"' || c == '\'' { quote = false }
+            i += 1
+            continue
+        }
+        if c == '"' || c == '\'' { quote = true; i += 1; continue }
+        if c == '(' || c == '[' || c == '{' { depth += 1 } else if c == ')' || c == ']' || c == '}' { if depth > 0 { depth -= 1 } }
+        if c == '=' && depth == 0 {
+            let next = if i + 1 < s.len() { s.byte(i + 1) } else { 0 }
+            if next != '=' { return true }
+        }
+        i += 1
+    }
+    false
+}
+
+fn rc_field_src(r: R, src: Map<(u32, u32, str), FieldSrc>, file: u32, t: u32, f: u64) -> FieldSrc {
+    let fs = r.p.types[t.to_u64()].fields[f].s
+    let fname = r.p.types[t.to_u64()].fields[f].name.clone()
+    match src.get_cloned((file, fs, fname)) {
+        .Some(x) => x,
+        .None => FieldSrc { line: r.p.types[t.to_u64()].l, raw: "" },
+    }
+}
+
+fn rc_is_manager(mut r: R, cfg: RestCfg, t: u32, f: u64) -> bool fails { grafel.wire.Corrupt } {
+    let fname = r.p.types[t.to_u64()].fields[f].name.clone()
+    if cfg.manager_name != "" && fname == cfg.manager_name { return true }
+    if cfg.manager_base != "" && field_is_manager(mut r, t, f, cfg.manager_base.clone())? { return true }
+    false
+}
+
+fn rc_is_field_type(mut r: R, t: grafel.types.Typ, cfg: RestCfg) -> bool fails { grafel.wire.Corrupt } {
+    if cfg.field_base == "" || !t.known() { return false }
+    let c = chain(mut r, t)?
+    for i in 0..c.libs.len() {
+        if lib_extends(r, c.libs[i].clone(), cfg.field_base.clone(), 0) { return true }
+        if cfg.field_suffix != "" && rest_simple(c.libs[i].l.clone()).ends_with(cfg.field_suffix.clone()) { return true }
+    }
+    false
+}
+
+fn rc_is_model_field(mut r: R, cfg: RestCfg, t: u32, f: u64) -> bool fails { grafel.wire.Corrupt } {
+    if rc_is_manager(mut r, cfg.clone(), t, f)? { return false }
+    let init = r.p.types[t.to_u64()].fields[f].init.clone()
+    if init.len() == 0 || (init.len() == 1 && init[0] == '?') { return false }
+    if init[0] != 'c' && init[0] != 'C' { return false }
+    let .Some(call) = rc_call(init)? else { return false }
+    let name = std.bytes.of_str(call.name.clone())
+    let callee = if call.recv.len() == 0 { grafel.wire.op('v', [name]) } else { grafel.wire.op('f', [call.recv.clone(), name]) }
+    let file = r.p.types[t.to_u64()].file
+    let pos = r.p.types[t.to_u64()].fields[f].s
+    let old = enter(mut r, file)?
+    let typ = infer(mut r, callee, pos)?
+    leave(mut r, old)
+    rc_is_field_type(mut r, typ, cfg)?
+}
+
+fn rc_meta_type(mut r: R, t: u32, name: str) -> u32 fails { grafel.wire.Corrupt } {
+    if name == "" { return grafel.types.NONE }
+    let own = nested_type(r, t, name.clone())
+    if own != grafel.types.NONE { return own }
+    let c = chain(mut r, grafel.types.project(t, []))?
+    for i in 0..c.levels.len() {
+        let bt = c.levels[i].t
+        if bt == t { continue }
+        let m = nested_type(r, bt, name.clone())
+        if m != grafel.types.NONE { return m }
+    }
+    grafel.types.NONE
+}
+
+fn rc_meta_list(e: [u8], all_word: str) -> Option<MetaFields> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let p = grafel.wire.split(e)?
+    if e[0] == 'S' {
+        if p.len() < 1 { return .None }
+        let s = std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to])
+        if s == all_word { return .Some(MetaFields { all: true, names: [] }) }
+        return .None
+    }
+    if e[0] != '[' && e[0] != 'u' { return .None }
+    let names: Vec<str> = []
+    for i in 0..p.len() {
+        let a = p.at(i)
+        let item = e[a.from..a.to]
+        if item.len() == 0 || item[0] != 'S' { return .None }
+        let q = grafel.wire.split(item)?
+        if q.len() < 1 { return .None }
+        let sp = q.at(0)
+        let name = std.text.from_utf8_lossy(item[sp.from..sp.to])
+        if name != "" && !names.contains(name.clone()) { names.push(name) }
+    }
+    .Some(MetaFields { all: false, names })
+}
+
+fn rc_model_field(mut r: R, model: u32, name: str) -> Option<(u32, u64)> fails { grafel.wire.Corrupt } {
+    let c = chain(mut r, grafel.types.project(model, []))?
+    for i in 0..c.levels.len() {
+        let lt = c.levels[i].t.to_u64()
+        let n = r.p.types[lt].fields.len()
+        for f in 0..n {
+            if r.p.types[lt].fields[f].name == name { return .Some((c.levels[i].t, f)) }
+        }
+    }
+    .None
+}
+
+fn rc_add_ser_field(mut fields: Vec<SerField>, name: str, typ: str, line: u32, check: str) {
+    for i in 0..fields.len() {
+        if fields[i].name == name { return }
+    }
+    fields.push(SerField { name: name.clone(), typ: typ.clone(), line, check: check.clone() })
+}
+
+fn rc_meta_derived(mut r: R, t: u32, cfg: RestCfg, src: Map<(u32, u32, str), FieldSrc>, model_list: [u32], meta: u32, mut fields: Vec<SerField>) fails { grafel.wire.Corrupt } {
+    let .Some(mf) = grafel.extract.common.field_index(r.p, meta, cfg.meta_fields.clone()) else { return }
+    let init = r.p.types[meta.to_u64()].fields[mf].init.clone()
+    let .Some(ms) = rc_meta_list(init, cfg.meta_all.clone())? else { return }
+    let class_line = r.p.types[t.to_u64()].l
+    if ms.all {
+        for mi in 0..model_list.len() {
+            let c = chain(mut r, grafel.types.project(model_list[mi], []))?
+            for li in 0..c.levels.len() {
+                let lt = c.levels[li].t
+                let n = r.p.types[lt.to_u64()].fields.len()
+                for f in 0..n {
+                    if !rc_is_model_field(mut r, cfg.clone(), lt, f)? { continue }
+                    let fname = r.p.types[lt.to_u64()].fields[f].name.clone()
+                    if fields.len() > 0 {
+                        let seen = false
+                        for k in 0..fields.len() { if fields[k].name == fname { seen = true } }
+                        if seen { continue }
+                    }
+                    let typ = rc_field_type(r, lt, f)?
+                    let raw = rc_field_src(r, src, r.p.types[lt.to_u64()].file, lt, f).raw
+                    let check = rc_raw_options(raw)
+                    rc_add_ser_field(mut fields, fname, typ, class_line, check)
+                }
+            }
+        }
+    } else {
+        for ni in 0..ms.names.len() {
+            let name = ms.names[ni].clone()
+            let found = false
+            for mi in 0..model_list.len() {
+                if found { continue }
+                match rc_model_field(mut r, model_list[mi], name.clone())? {
+                    .Some(x) => {
+                        found = true
+                        if !rc_is_model_field(mut r, cfg.clone(), x.0, x.1)? { continue }
+                        let typ = rc_field_type(r, x.0, x.1)?
+                        let raw = rc_field_src(r, src, r.p.types[x.0.to_u64()].file, x.0, x.1).raw
+                        let check = rc_raw_options(raw)
+                        rc_add_ser_field(mut fields, name.clone(), typ, class_line, check)
+                    },
+                    .None => {},
+                }
+            }
+            if !found { rc_add_ser_field(mut fields, name, "", class_line, "") }
+        }
+    }
+}
+
+pub fn build_serializer_fields(mut r: R, orm: OrmData) -> Map<u32, Vec<SerField>> fails { grafel.wire.Corrupt } {
+    let cfg = rc_cfg(orm)
+    let out: Map<u32, Vec<SerField>> = []
+    if r.serializers.len() == 0 { return out }
+    let needed: Map<u32, bool> = []
+    for t in r.serializers.keys_view() {
+        let file = r.p.types[t.to_u64()].file
+        needed.insert(file, true)
+        let models = r.serializer_models.get_cloned(t.clone()) ?? []
+        for mi in 0..models.len() {
+            let c = chain(mut r, grafel.types.project(models[mi], []))?
+            for li in 0..c.levels.len() {
+                let mf = r.p.types[c.levels[li].t.to_u64()].file
+                needed.insert(mf, true)
+            }
+        }
+    }
+    let src: Map<(u32, u32, str), FieldSrc> = []
+    for fi in needed.keys_view() {
+        let fi = fi.clone()
+        let rows: Vec<grafel.wire.Row> = []
+        let spare: Vec<grafel.wire.Row> = []
+        let _ = rows_at(r.src, r.p.files[fi.to_u64()].off, mut rows, mut spare)?
+        for i in 0..rows.len() {
+            if rows[i].k != 'F' || rows[i].a.len() == 0 { continue }
+            let key = (fi, rows[i].s, std.text.from_utf8_lossy(rows[i].a))
+            if !src.contains(key.clone()) { src.insert(key, FieldSrc { line: rows[i].l, raw: "" }) }
+        }
+        for i in 0..rows.len() {
+            if rows[i].k != 'Q' || rows[i].a.len() == 0 { continue }
+            let key = (fi, rows[i].s, std.text.from_utf8_lossy(rows[i].a))
+            if src.get_cloned(key.clone()) is .Some(old) {
+                src.insert(key, FieldSrc { line: old.line, raw: std.text.from_utf8_lossy(rows[i].b) })
+            }
+        }
+    }
+    for fi in 0..r.p.files.len() {
+        let has = false
+        for k in 0..r.p.files[fi].types.len() {
+            let t = r.p.files[fi].types[k]
+            if r.serializers.contains(t) && r.p.types[t.to_u64()].kind == "class" { has = true }
+        }
+        if !has { continue }
+        for k in 0..r.p.files[fi].types.len() {
+            let t = r.p.files[fi].types[k]
+            if !r.serializers.contains(t) || r.p.types[t.to_u64()].kind != "class" { continue }
+            if out.contains(t) { continue }
+            let fields: Vec<SerField> = []
+            for j in 0..r.p.types[t.to_u64()].fields.len() {
+                let fname = r.p.types[t.to_u64()].fields[j].name.clone()
+                let typ = rc_field_type(r, t, j)?
+                let fs = rc_field_src(r, src, fi.to_u32(), t, j)
+                let check = rc_raw_options(fs.raw)
+                rc_add_ser_field(mut fields, fname, typ, fs.line, check)
+            }
+            let meta = rc_meta_type(mut r, t, cfg.meta_class.clone())?
+            if meta != grafel.types.NONE {
+                let models = r.serializer_models.get_cloned(t) ?? []
+                rc_meta_derived(mut r, t, cfg.clone(), src, models.view_of(), meta, mut fields)?
+            }
+            out.insert(t, fields)
+        }
+    }
+    out
+}

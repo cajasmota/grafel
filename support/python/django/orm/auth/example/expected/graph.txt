@@ -16,6 +16,7 @@ field User.email: -  :14
 field User.objects: -  :14
 field UserSerializer.Meta.fields: -  :16
 field UserSerializer.Meta.model: -  :16
+field UserSerializer.email: EmailField  :15
 field UserViewSet.serializer_class: -  :21
 file models.py  -:0
 file profile.py  -:0

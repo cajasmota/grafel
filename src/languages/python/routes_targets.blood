@@ -84,7 +84,7 @@ priv fn rt_class_view_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls:
         if hit is .Some(h) {
             let handler = p.fun[h.0.to_u64()][h.1.to_u64()]
             let name = "http:$up:${rt_addr(full.clone())}"
-            routes.push(RouteEnt { fi, shared: false, name, rule: tag.clone(), line, handler, link_line: line })
+            routes.push(RouteEnt { fi, shared: false, name, rule: tag.clone(), line, handler, link_line: line, view: cls, action: v.clone() })
             seen.insert(up, true)
         }
     }
@@ -98,13 +98,14 @@ priv fn rt_class_view_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls:
         if seen.contains(up.clone()) { continue }
         if !rt_rule_matches_cls(mut r, rule.clone(), cls, names.view_of())? { continue }
         let handler = p.typ[cls.to_u64()]
+        let action = rule.method_name[0].clone()
         for k in 0..rule.method_name.len() {
             let mn = rule.method_name[k].clone()
-            let hit = rt_find_method(mut r, cls, mn)?
-            if hit is .Some(h) { handler = p.fun[h.0.to_u64()][h.1.to_u64()]; break }
+            let hit = rt_find_method(mut r, cls, mn.clone())?
+            if hit is .Some(h) { handler = p.fun[h.0.to_u64()][h.1.to_u64()]; action = mn.clone(); break }
         }
         let name = "http:$up:${rt_addr(full.clone())}"
-        routes.push(RouteEnt { fi, shared: false, name, rule: tag.clone(), line, handler, link_line: line })
+        routes.push(RouteEnt { fi, shared: false, name, rule: tag.clone(), line, handler, link_line: line, view: cls, action: action.clone() })
         seen.insert(up, true)
         grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
     }
@@ -362,7 +363,7 @@ priv fn rt_action_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u32
             for v in verbs {
                 if !rt_verb_allowed(allowed.view_of(), v.clone()) { continue }
                 let name = "http:$v:${rt_addr(path)}"
-                routes.push(RouteEnt { fi: file, shared: false, name, rule: cfg.tag.clone(), line: nline, handler, link_line: nline })
+                routes.push(RouteEnt { fi: file, shared: false, name, rule: cfg.tag.clone(), line: nline, handler, link_line: nline, view: cls, action: mname.clone() })
             }
         }
     }
@@ -400,7 +401,7 @@ priv fn rt_viewset_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u3
             seen.insert(key, true)
             let full = if item { rt_join(base.clone(), "{${lookup}}") } else { base.clone() }
             let name = "http:$verb:${rt_addr(full)}"
-            routes.push(RouteEnt { fi: owner_fi, shared: false, name, rule: rt_router_tag(rules), line: reg_line, handler, link_line: reg_line })
+            routes.push(RouteEnt { fi: owner_fi, shared: false, name, rule: rt_router_tag(rules), line: reg_line, handler, link_line: reg_line, view: cls, action: aname.clone() })
             grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
         }
     }
@@ -580,7 +581,7 @@ priv fn rt_mapping_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u3
                 if !rt_verb_allowed(allowed.view_of(), up.clone()) { continue }
                 let handler = p.fun[h.0.to_u64()][h.1.to_u64()]
                 let name = "http:$up:${rt_addr(full)}"
-                routes.push(RouteEnt { fi, shared: false, name, rule: rt_pattern_tag(rules), line, handler, link_line: line })
+                routes.push(RouteEnt { fi, shared: false, name, rule: rt_pattern_tag(rules), line, handler, link_line: line, view: cls, action: mname.clone() })
             },
             .None => st.unresolved += 1,
         }

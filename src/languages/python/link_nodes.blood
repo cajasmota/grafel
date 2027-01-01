@@ -288,9 +288,12 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let routes = rt_routes_emit(mut r, p, rules, mut ctx, mut st)?
     let ch = ch_routes_emit(mut r, p, rules, mut st)?
     for e in move ch { routes.push(e) }
-    for e in routes {
+    let places: Vec<(u32, u32)> = []
+    for ri in 0..routes.len() {
+        let e = routes[ri]
         let fi = e.fi.to_u64()
         let local = outs[fi].ents.len().to_u32()
+        places.push((fi.to_u32(), local))
         outs[fi].ents.push(grafel.linkout.LEnt { kind: 7, shared: e.shared, name: e.name.clone(), rule: e.rule.clone(), line: e.line })
         if e.handler != grafel.linkout.NODE_NONE {
             outs[fi].links.push(grafel.linkout.LLink { from: e.handler, to: grafel.linkout.PENDING + local, line: e.link_line, kind: 4, bound: 16, text: grafel.linkout.NODE_NONE })
@@ -299,8 +302,27 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             outs[fi].links.push(grafel.linkout.LLink { from: grafel.linkout.PENDING + local, to: e.routes_to, line: e.line, kind: 6, bound: 16, text: grafel.linkout.NODE_NONE })
         }
     }
+    let contract_fields = build_serializer_fields(mut r, orm)?
+    let contract = contract_endpoints(mut r, p, orm, routes, places)?
     ch_emit_messages(mut r, p, rules, mut outs, mut st)?
     let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)
+    for gi in 0..contract.guards.len() {
+        let g = contract.guards[gi]
+        let fi = g.fi.to_u64()
+        if fi < ent_nodes.len() && g.local.to_u64() < ent_nodes[fi].len() {
+            let node = ent_nodes[fi][g.local.to_u64()]
+            if node != grafel.linkout.NODE_NONE { grafel.lean.Facts.node_fact(mut f, node, "guard", g.value.clone()) }
+        }
+    }
+    for li in 0..contract.links.len() {
+        let el = contract.links[li]
+        let fi = el.fi.to_u64()
+        if fi >= ent_nodes.len() || el.local.to_u64() >= ent_nodes[fi].len() { continue }
+        let from = ent_nodes[fi][el.local.to_u64()]
+        let to = p.typ[el.st.to_u64()]
+        if from == grafel.linkout.NODE_NONE || to == grafel.linkout.NODE_NONE { continue }
+        grafel.lean.Facts.link(mut f, from, el.kind, 2, to.to_u64() * 2, el.line)
+    }
     let empty = grafel.lean.Facts.str(mut f, "")
     let fields: Map<u64, bool> = []
     for fi in 0..r.p.files.len() {
@@ -311,6 +333,24 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             let is_mod = r.p.types[t].kind == "module"
             let tn = r.p.types[t].name.clone()
             let line = r.p.types[t].l
+            if !is_mod && contract_fields.contains(t.to_u32()) {
+                let sl = contract_fields.get_cloned(t.to_u32()) ?? []
+                for si in 0..sl.len() {
+                    let sf = sl[si]
+                    let full = "$tn.${sf.name}"
+                    let key = grafel.extract.common.ent_key("SCOPE.Schema", full, path.clone(), "")
+                    if fields.contains(key) { continue }
+                    fields.insert(key, true)
+                    let owner = p.typ[t]
+                    let name = grafel.lean.Facts.str(mut f, sf.name.clone())
+                    let typ = grafel.lean.Facts.str(mut f, sf.typ.clone())
+                    grafel.lean.Facts.field(mut f, owner, name, typ, sf.line)
+                    if sf.check != "" {
+                        grafel.lean.Facts.node_fact(mut f, owner, "check", "${sf.name}: ${sf.check}")
+                    }
+                }
+                continue
+            }
             for j in 0..r.p.types[t].fields.len() {
                 let fname = r.p.types[t].fields[j].name.clone()
                 let full = if is_mod { fname.clone() } else { "$tn.$fname" }

@@ -1,13 +1,63 @@
+ActiveManager -EXTENDS-> outside ext:models.Manager  :9
 AuditSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :11
 AuditSerializer.create -CALLS-> outside ext:django.db.models.QuerySet.create  :16
 AuditSerializer.create -WRITES-> notes_note  :16
 BaseItemsViewSet -EXTENDS-> outside ext:ModelViewSet  :58
 ChildItems -EXTENDS-> OwnBaseItems  :18
+ChoiceViewSet -EXTENDS-> outside ext:viewsets.ModelViewSet  :89
+ChoiceViewSet -IMPLEMENTS-> http:DELETE:/guard/choice/{pk}  :10
+ChoiceViewSet -IMPLEMENTS-> http:GET:/guard/choice  :10
+ChoiceViewSet -IMPLEMENTS-> http:GET:/guard/choice/{pk}  :10
+ChoiceViewSet -IMPLEMENTS-> http:PATCH:/guard/choice/{pk}  :10
+ChoiceViewSet -IMPLEMENTS-> http:POST:/guard/choice  :10
+ChoiceViewSet -IMPLEMENTS-> http:PUT:/guard/choice/{pk}  :10
+ChoiceViewSet -READS-> notes_note  :89
+ChoiceViewSet -READS-> notes_tag  :89
+ChoiceViewSet -WRITES-> notes_note  :89
+ChoiceViewSet -WRITES-> notes_tag  :89
+ConditionalViewSet -EXTENDS-> outside ext:viewsets.ReadOnlyModelViewSet  :39
+ConditionalViewSet -IMPLEMENTS-> http:GET:/guard/conditional  :8
+ConditionalViewSet -IMPLEMENTS-> http:GET:/guard/conditional/{pk}  :8
+ConditionalViewSet -READS-> notes_note  :39
+ConditionalViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.IsAdminUser.IsAdminUser  :45
+ConditionalViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.IsAuthenticated.IsAuthenticated  :46
+ConstantViewSet -EXTENDS-> outside ext:viewsets.ModelViewSet  :114
+ConstantViewSet -IMPLEMENTS-> http:DELETE:/guard/constant/{pk}  :16
+ConstantViewSet -IMPLEMENTS-> http:GET:/guard/constant  :16
+ConstantViewSet -IMPLEMENTS-> http:GET:/guard/constant/{pk}  :16
+ConstantViewSet -IMPLEMENTS-> http:PATCH:/guard/constant/{pk}  :16
+ConstantViewSet -IMPLEMENTS-> http:POST:/guard/constant  :16
+ConstantViewSet -IMPLEMENTS-> http:PUT:/guard/constant/{pk}  :16
+ConstantViewSet -READS-> notes_note  :114
+ConstantViewSet -WRITES-> notes_note  :114
+ConstantViewSet.export -CALLS-> outside ext:rest_framework.decorators.action.action  :128
+ConstantViewSet.export -IMPLEMENTS-> http:GET:/guard/constant/export  :129
+ConstantViewSet.get_permissions -CALLS-> PagePermission.__init__  :123
+ConstantViewSet.get_permissions -CREATES-> PagePermission  :123
+DynamicFieldsSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :40
 DynamicItems -EXTENDS-> outside ext:generics.ListCreateAPIView  :36
 DynamicItems -IMPLEMENTS-> http:GET:/dynamic-items  :11
 DynamicItems -IMPLEMENTS-> http:POST:/dynamic-items  :11
 DynamicItems -READS-> notes_note  :36
+EmptyPermissionViewSet -EXTENDS-> outside ext:viewsets.ReadOnlyModelViewSet  :73
+EmptyPermissionViewSet -IMPLEMENTS-> http:GET:/guard/empty  :9
+EmptyPermissionViewSet -IMPLEMENTS-> http:GET:/guard/empty/{pk}  :9
+EmptyPermissionViewSet -READS-> notes_note  :73
+EmptyPermissionViewSet -READS-> notes_tag  :73
+ExternalSerializerViewSet -EXTENDS-> outside ext:viewsets.ReadOnlyModelViewSet  :98
+ExternalSerializerViewSet -IMPLEMENTS-> http:GET:/guard/external  :12
+ExternalSerializerViewSet -IMPLEMENTS-> http:GET:/guard/external/{pk}  :12
 GetMixin.get -IMPLEMENTS-> http:GET:/mixed-items  :9
+GuardedViewSet -EXTENDS-> outside ext:viewsets.ModelViewSet  :26
+GuardedViewSet -IMPLEMENTS-> http:DELETE:/guard/guarded/{pk}  :7
+GuardedViewSet -IMPLEMENTS-> http:GET:/guard/guarded/{pk}  :7
+GuardedViewSet -IMPLEMENTS-> http:PATCH:/guard/guarded/{pk}  :7
+GuardedViewSet -IMPLEMENTS-> http:PUT:/guard/guarded/{pk}  :7
+GuardedViewSet -READS-> notes_note  :26
+GuardedViewSet -WRITES-> notes_note  :26
+GuardedViewSet.create -CALLS-> outside ext:rest_framework.decorators.permission_classes.permission_classes  :31
+GuardedViewSet.create -IMPLEMENTS-> http:POST:/guard/guarded  :7
+GuardedViewSet.list -IMPLEMENTS-> http:GET:/guard/guarded  :7
 ItemViewSet -EXTENDS-> BaseItemsViewSet  :62
 ItemViewSet -IMPLEMENTS-> http:GET:/api/items  :12
 ItemViewSet -IMPLEMENTS-> http:GET:/api/items/{pk}  :12
@@ -16,8 +66,23 @@ Items -EXTENDS-> outside ext:generics.ListCreateAPIView  :9
 Items -IMPLEMENTS-> http:GET:/items  :7
 Items -IMPLEMENTS-> http:POST:/items  :7
 Items -READS-> notes_note  :9
+ListCompareViewSet -EXTENDS-> outside ext:viewsets.ReadOnlyModelViewSet  :163
+ListCompareViewSet -IMPLEMENTS-> http:GET:/guard/listcmp  :19
+ListCompareViewSet -IMPLEMENTS-> http:GET:/guard/listcmp/{pk}  :19
+ListCompareViewSet -READS-> notes_note  :163
+ListCompareViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.AllowAny.AllowAny  :169
+ListCompareViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.IsAdminUser.IsAdminUser  :173
+ListCompareViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.IsAuthenticated.IsAuthenticated  :171
+ListFieldsSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :34
 LoginViewSet -EXTENDS-> outside ext:viewsets.ViewSet  :4
 LoginViewSet.create -IMPLEMENTS-> http:POST:/api/v1/auth/login  :8
+MisleadingViewSet -EXTENDS-> outside ext:viewsets.ReadOnlyModelViewSet  :102
+MisleadingViewSet -IMPLEMENTS-> http:GET:/guard/misleading  :15
+MisleadingViewSet -IMPLEMENTS-> http:GET:/guard/misleading/{pk}  :15
+MisleadingViewSet -READS-> notes_note  :102
+MisleadingViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.AllowAny.AllowAny  :108
+MisleadingViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.IsAdminUser.IsAdminUser  :111
+MisleadingViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.IsAuthenticated.IsAuthenticated  :110
 MixedItems -EXTENDS-> GetMixin  :27
 MixedItems -EXTENDS-> outside ext:generics.ListCreateAPIView  :27
 MixedItems -IMPLEMENTS-> http:POST:/mixed-items  :9
@@ -110,6 +175,10 @@ OrderViewSet.send_mail -CALLS-> outside ext:rest_framework.decorators.action.act
 OrderViewSet.send_mail -IMPLEMENTS-> http:POST:/api/orders/{pk}/send-mail  :21
 OrderViewSet.stats -CALLS-> outside ext:rest_framework.decorators.action.action  :28
 OrderViewSet.stats -IMPLEMENTS-> http:GET:/api/orders/stats  :29
+OrderedViewSet -EXTENDS-> outside ext:viewsets.ReadOnlyModelViewSet  :148
+OrderedViewSet -IMPLEMENTS-> http:GET:/guard/ordered  :18
+OrderedViewSet -IMPLEMENTS-> http:GET:/guard/ordered/{pk}  :18
+OrderedViewSet -READS-> notes_note  :148
 OtherPageView -EXTENDS-> outside ext:OtherListView  :49
 OwnBaseItems -EXTENDS-> outside ext:generics.ListAPIView  :13
 OwnBaseItems.get -IMPLEMENTS-> http:GET:/child-items  :8
@@ -120,15 +189,58 @@ PageFormView -IMPLEMENTS-> http:GET:/form  :15
 PageFormView -IMPLEMENTS-> http:POST:/form  :15
 PageListView -EXTENDS-> outside ext:ListView  :41
 PageListView -IMPLEMENTS-> http:GET:/pages  :12
-PlainSerializer -EXTENDS-> outside ext:serializers.Serializer  :28
+PlainAPIView -EXTENDS-> outside ext:APIView  :176
+PlainAPIView.get -CALLS-> outside ext:rest_framework.response.Response.Response  :184
+PlainAPIView.get -CREATES-> PlainSerializer  :183
+PlainAPIView.get -IMPLEMENTS-> http:GET:/guard/plain-api  :23
+PlainAPIView.post -CALLS-> outside ext:rest_framework.response.Response.Response  :180
+PlainAPIView.post -CALLS-> outside ext:rest_framework.serializers.Serializer.is_valid  :179
+PlainAPIView.post -CREATES-> PlainSerializer  :178
+PlainAPIView.post -IMPLEMENTS-> http:POST:/guard/plain-api  :23
+PlainSerializer -EXTENDS-> outside ext:serializers.Serializer  :46
+ProfileSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :28
 ReadOnlyItems -EXTENDS-> outside ext:generics.ListCreateAPIView  :31
 ReadOnlyItems -IMPLEMENTS-> http:GET:/read-items  :10
 ReadOnlyItems -READS-> notes_note  :31
 ReportViewSet -EXTENDS-> outside ext:ReadOnlyModelViewSet  :33
 ReportViewSet -IMPLEMENTS-> http:GET:/api/reports  :7
 ReportViewSet -IMPLEMENTS-> http:GET:/api/reports/{uuid}  :7
-Tag -EXTENDS-> outside ext:models.Model  :9
-Tag -MAPS_TO-> notes_tag  :9
+RetrievePermissionViewSet -EXTENDS-> outside ext:viewsets.ModelViewSet  :63
+RetrievePermissionViewSet -IMPLEMENTS-> http:DELETE:/guard/retrieve/{pk}  :14
+RetrievePermissionViewSet -IMPLEMENTS-> http:GET:/guard/retrieve  :14
+RetrievePermissionViewSet -IMPLEMENTS-> http:GET:/guard/retrieve/{pk}  :14
+RetrievePermissionViewSet -IMPLEMENTS-> http:PATCH:/guard/retrieve/{pk}  :14
+RetrievePermissionViewSet -IMPLEMENTS-> http:POST:/guard/retrieve  :14
+RetrievePermissionViewSet -IMPLEMENTS-> http:PUT:/guard/retrieve/{pk}  :14
+RetrievePermissionViewSet -READS-> notes_note  :63
+RetrievePermissionViewSet -WRITES-> notes_note  :63
+RetrievePermissionViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.IsAuthenticated.IsAuthenticated  :70
+RetrievePermissionViewSet.get_permissions -CALLS-> outside ext:rest_framework.viewsets.ModelViewSet.get_permissions  :69
+SecretCreateView -EXTENDS-> outside ext:ListView  :191
+SecretCreateView -EXTENDS-> outside ext:PermissionRequiredMixin  :191
+SecretCreateView -IMPLEMENTS-> http:GET:/guard/secret-create  :25
+SecretListView -EXTENDS-> outside ext:ListView  :187
+SecretListView -EXTENDS-> outside ext:LoginRequiredMixin  :187
+SecretListView -IMPLEMENTS-> http:GET:/guard/secret-list  :24
+StandardPermissionViewSet -EXTENDS-> outside ext:viewsets.ReadOnlyModelViewSet  :49
+StandardPermissionViewSet -IMPLEMENTS-> http:GET:/guard/standard  :13
+StandardPermissionViewSet -IMPLEMENTS-> http:GET:/guard/standard/{pk}  :13
+StandardPermissionViewSet -READS-> notes_note  :49
+StandardPermissionViewSet.get_permissions -CALLS-> PagePermission.__init__  :57
+StandardPermissionViewSet.get_permissions -CREATES-> PagePermission  :57
+SuperPermissionViewSet -EXTENDS-> outside ext:viewsets.ModelViewSet  :79
+SuperPermissionViewSet -IMPLEMENTS-> http:DELETE:/guard/super/{pk}  :11
+SuperPermissionViewSet -IMPLEMENTS-> http:GET:/guard/super  :11
+SuperPermissionViewSet -IMPLEMENTS-> http:GET:/guard/super/{pk}  :11
+SuperPermissionViewSet -IMPLEMENTS-> http:PATCH:/guard/super/{pk}  :11
+SuperPermissionViewSet -IMPLEMENTS-> http:POST:/guard/super  :11
+SuperPermissionViewSet -IMPLEMENTS-> http:PUT:/guard/super/{pk}  :11
+SuperPermissionViewSet -READS-> notes_note  :79
+SuperPermissionViewSet -WRITES-> notes_note  :79
+SuperPermissionViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.IsAdminUser.IsAdminUser  :85
+SuperPermissionViewSet.get_permissions -CALLS-> outside ext:rest_framework.viewsets.ModelViewSet.get_permissions  :86
+Tag -EXTENDS-> outside ext:models.Model  :13
+Tag -MAPS_TO-> notes_tag  :13
 TagSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :23
 TagViewSet -EXTENDS-> outside ext:GenericViewSet  :37
 TagViewSet -EXTENDS-> outside ext:ListModelMixin  :37
@@ -139,6 +251,10 @@ TagViewSet -IMPLEMENTS-> http:GET:/api/v1/tags  :11
 TagViewSet -IMPLEMENTS-> http:GET:/api/v1/tags/{pk}  :11
 TagViewSet -IMPLEMENTS-> http:GET:/api/v2/tags  :11
 TagViewSet -IMPLEMENTS-> http:GET:/api/v2/tags/{pk}  :11
+UnknownConstantViewSet -EXTENDS-> outside ext:viewsets.ReadOnlyModelViewSet  :133
+UnknownConstantViewSet -IMPLEMENTS-> http:GET:/guard/unknown  :17
+UnknownConstantViewSet -IMPLEMENTS-> http:GET:/guard/unknown/{pk}  :17
+UnknownConstantViewSet -READS-> notes_note  :133
 UpdatePasswordViewSet -EXTENDS-> outside ext:viewsets.ViewSet  :9
 UpdatePasswordViewSet.create -IMPLEMENTS-> http:POST:/api/v1/auth/update_password  :9
 __init__.py -IMPORTS-> auth.py  :1
@@ -152,6 +268,8 @@ endpoint http:ANY:/api/v1/notifications/test  core/routers.py:23  [django-url]
 endpoint http:ANY:/archive/{year}  notes/urls.py:8  [django-url]
 endpoint http:ANY:/files/.well-known-path  notes/urls.py:12  [django-url]
 endpoint http:ANY:/files/{path}  notes/urls.py:9  [django-url]
+endpoint http:ANY:/guard/guarded-fn  notes/guard_urls.py:26  [django-url]
+endpoint http:ANY:/guard/perm-fn  notes/guard_urls.py:27  [django-url]
 endpoint http:ANY:/item/{}  notes/urls.py:10  [django-url]
 endpoint http:ANY:/odd/{token}  notes/urls.py:13  [django-url]
 endpoint http:ANY:/{}  notes/urls.py:11  [django-url]
@@ -159,6 +277,11 @@ endpoint http:DELETE:/api/orders/{pk}  orders/routers.py:6  [django-router]
 endpoint http:DELETE:/api/send  orders/urls.py:10  [django-url]
 endpoint http:DELETE:/api/v1/notifications  core/routers.py:21  [django-url]
 endpoint http:DELETE:/companies/{company_pk}/notes/{pk}  notes/routers.py:7  [django-router]
+endpoint http:DELETE:/guard/choice/{pk}  notes/guard_urls.py:10  [django-router]
+endpoint http:DELETE:/guard/constant/{pk}  notes/guard_urls.py:16  [django-router]
+endpoint http:DELETE:/guard/guarded/{pk}  notes/guard_urls.py:7  [django-router]
+endpoint http:DELETE:/guard/retrieve/{pk}  notes/guard_urls.py:14  [django-router]
+endpoint http:DELETE:/guard/super/{pk}  notes/guard_urls.py:11  [django-router]
 endpoint http:DELETE:/notes/{pk}  notes/routers.py:6  [django-router]
 endpoint http:GET:/api/items  orders/routers.py:12  [django-router]
 endpoint http:GET:/api/items/{pk}  orders/routers.py:12  [django-router]
@@ -184,6 +307,36 @@ endpoint http:GET:/companies/{company_pk}/notes/nested/{token}/count  notes/view
 endpoint http:GET:/companies/{company_pk}/notes/{pk}  notes/routers.py:7  [django-router]
 endpoint http:GET:/dynamic-items  notes/items_urls.py:11  [django-url]
 endpoint http:GET:/form  notes/items_urls.py:15  [django-url]
+endpoint http:GET:/guard/choice  notes/guard_urls.py:10  [django-router]
+endpoint http:GET:/guard/choice/{pk}  notes/guard_urls.py:10  [django-router]
+endpoint http:GET:/guard/conditional  notes/guard_urls.py:8  [django-router]
+endpoint http:GET:/guard/conditional/{pk}  notes/guard_urls.py:8  [django-router]
+endpoint http:GET:/guard/constant  notes/guard_urls.py:16  [django-router]
+endpoint http:GET:/guard/constant/export  notes/guards.py:129  [django-action]
+endpoint http:GET:/guard/constant/{pk}  notes/guard_urls.py:16  [django-router]
+endpoint http:GET:/guard/empty  notes/guard_urls.py:9  [django-router]
+endpoint http:GET:/guard/empty/{pk}  notes/guard_urls.py:9  [django-router]
+endpoint http:GET:/guard/external  notes/guard_urls.py:12  [django-router]
+endpoint http:GET:/guard/external/{pk}  notes/guard_urls.py:12  [django-router]
+endpoint http:GET:/guard/guarded  notes/guard_urls.py:7  [django-router]
+endpoint http:GET:/guard/guarded/{pk}  notes/guard_urls.py:7  [django-router]
+endpoint http:GET:/guard/listcmp  notes/guard_urls.py:19  [django-router]
+endpoint http:GET:/guard/listcmp/{pk}  notes/guard_urls.py:19  [django-router]
+endpoint http:GET:/guard/misleading  notes/guard_urls.py:15  [django-router]
+endpoint http:GET:/guard/misleading/{pk}  notes/guard_urls.py:15  [django-router]
+endpoint http:GET:/guard/ordered  notes/guard_urls.py:18  [django-router]
+endpoint http:GET:/guard/ordered/{pk}  notes/guard_urls.py:18  [django-router]
+endpoint http:GET:/guard/plain-api  notes/guard_urls.py:23  [django-url]
+endpoint http:GET:/guard/retrieve  notes/guard_urls.py:14  [django-router]
+endpoint http:GET:/guard/retrieve/{pk}  notes/guard_urls.py:14  [django-router]
+endpoint http:GET:/guard/secret-create  notes/guard_urls.py:25  [django-url]
+endpoint http:GET:/guard/secret-list  notes/guard_urls.py:24  [django-url]
+endpoint http:GET:/guard/standard  notes/guard_urls.py:13  [django-router]
+endpoint http:GET:/guard/standard/{pk}  notes/guard_urls.py:13  [django-router]
+endpoint http:GET:/guard/super  notes/guard_urls.py:11  [django-router]
+endpoint http:GET:/guard/super/{pk}  notes/guard_urls.py:11  [django-router]
+endpoint http:GET:/guard/unknown  notes/guard_urls.py:17  [django-router]
+endpoint http:GET:/guard/unknown/{pk}  notes/guard_urls.py:17  [django-router]
 endpoint http:GET:/items  notes/items_urls.py:7  [django-url]
 endpoint http:GET:/mixed-items  notes/items_urls.py:9  [django-url]
 endpoint http:GET:/notes  notes/routers.py:6  [django-router]
@@ -193,10 +346,15 @@ endpoint http:GET:/notes/{pk}  notes/routers.py:6  [django-router]
 endpoint http:GET:/pages  notes/items_urls.py:12  [django-url]
 endpoint http:GET:/pages/new  notes/items_urls.py:13  [django-url]
 endpoint http:GET:/read-items  notes/items_urls.py:10  [django-url]
-endpoint http:GET:/x/{id}  shop/urls.py:14  [django-url]
+endpoint http:GET:/x/{id}  shop/urls.py:15  [django-url]
 endpoint http:PATCH:/api/orders/{pk}  orders/routers.py:6  [django-router]
 endpoint http:PATCH:/api/send  orders/urls.py:10  [django-url]
 endpoint http:PATCH:/companies/{company_pk}/notes/{pk}  notes/routers.py:7  [django-router]
+endpoint http:PATCH:/guard/choice/{pk}  notes/guard_urls.py:10  [django-router]
+endpoint http:PATCH:/guard/constant/{pk}  notes/guard_urls.py:16  [django-router]
+endpoint http:PATCH:/guard/guarded/{pk}  notes/guard_urls.py:7  [django-router]
+endpoint http:PATCH:/guard/retrieve/{pk}  notes/guard_urls.py:14  [django-router]
+endpoint http:PATCH:/guard/super/{pk}  notes/guard_urls.py:11  [django-router]
 endpoint http:PATCH:/notes/{pk}  notes/routers.py:6  [django-router]
 endpoint http:POST:/api/items  orders/routers.py:12  [django-router]
 endpoint http:POST:/api/orders  orders/routers.py:6  [django-router]
@@ -209,24 +367,167 @@ endpoint http:POST:/api/v1/notifications/mark-all-read  core/routers.py:22  [dja
 endpoint http:POST:/companies/{company_pk}/notes  notes/routers.py:7  [django-router]
 endpoint http:POST:/dynamic-items  notes/items_urls.py:11  [django-url]
 endpoint http:POST:/form  notes/items_urls.py:15  [django-url]
+endpoint http:POST:/guard/choice  notes/guard_urls.py:10  [django-router]
+endpoint http:POST:/guard/constant  notes/guard_urls.py:16  [django-router]
+endpoint http:POST:/guard/guarded  notes/guard_urls.py:7  [django-router]
+endpoint http:POST:/guard/plain-api  notes/guard_urls.py:23  [django-url]
+endpoint http:POST:/guard/retrieve  notes/guard_urls.py:14  [django-router]
+endpoint http:POST:/guard/super  notes/guard_urls.py:11  [django-router]
 endpoint http:POST:/items  notes/items_urls.py:7  [django-url]
 endpoint http:POST:/mixed-items  notes/items_urls.py:9  [django-url]
 endpoint http:POST:/notes  notes/routers.py:6  [django-router]
-endpoint http:POST:/x/{id}  shop/urls.py:14  [django-url]
+endpoint http:POST:/x/{id}  shop/urls.py:15  [django-url]
 endpoint http:PUT:/api/orders/{pk}  orders/routers.py:6  [django-router]
 endpoint http:PUT:/api/send  orders/urls.py:10  [django-url]
 endpoint http:PUT:/companies/{company_pk}/notes/{pk}  notes/routers.py:7  [django-router]
+endpoint http:PUT:/guard/choice/{pk}  notes/guard_urls.py:10  [django-router]
+endpoint http:PUT:/guard/constant/{pk}  notes/guard_urls.py:16  [django-router]
+endpoint http:PUT:/guard/guarded/{pk}  notes/guard_urls.py:7  [django-router]
+endpoint http:PUT:/guard/retrieve/{pk}  notes/guard_urls.py:14  [django-router]
+endpoint http:PUT:/guard/super/{pk}  notes/guard_urls.py:11  [django-router]
 endpoint http:PUT:/notes/{pk}  notes/routers.py:6  [django-router]
 fact AuditSerializer.update calls left out = 1
+fact ConstantViewSet.get_permissions calls left out = 2
+fact ListFieldsSerializer check = text: max_length=200
+fact OrderedViewSet.get_permissions calls left out = 2
+fact PlainSerializer check = name: max_length=30, required=False, read_only=True
+fact PlainSerializer check = profile: read_only=True
+fact ProfileSerializer check = name: max_length=50
+fact StandardPermissionViewSet.get_permissions calls left out = 1
+fact UnknownConstantViewSet.get_permissions calls left out = 2
+fact guard_urls.py calls left out = 13
+fact http:ANY:/guard/guarded-fn guard = login_required
+fact http:ANY:/guard/perm-fn guard = permission_required('notes.view_note')
+fact http:DELETE:/api/orders/{pk} guard = IsAuthenticated
+fact http:DELETE:/api/v1/notifications guard = IsAuthenticated
+fact http:DELETE:/companies/{company_pk}/notes/{pk} guard = IsAuthenticated
+fact http:DELETE:/guard/choice/{pk} guard = IsAuthenticated
+fact http:DELETE:/guard/constant/{pk} guard = IsAuthenticated, PagePermission(PAGES["USERS"])
+fact http:DELETE:/guard/guarded/{pk} guard = IsAuthenticatedOrReadOnly
+fact http:DELETE:/guard/retrieve/{pk} guard = IsAuthenticated
+fact http:DELETE:/guard/super/{pk} guard = not known
+fact http:DELETE:/notes/{pk} guard = IsAuthenticated
+fact http:GET:/api/items guard = IsAuthenticated
+fact http:GET:/api/items/{pk} guard = IsAuthenticated
+fact http:GET:/api/orders guard = IsAuthenticated
+fact http:GET:/api/orders/recent guard = IsAuthenticated
+fact http:GET:/api/orders/stats guard = IsAuthenticated
+fact http:GET:/api/orders/{pk} guard = IsAuthenticated
+fact http:GET:/api/reports guard = IsAuthenticated
+fact http:GET:/api/reports/{uuid} guard = IsAuthenticated
+fact http:GET:/api/tags guard = IsAuthenticated
+fact http:GET:/api/tags/{pk} guard = IsAuthenticated
+fact http:GET:/api/v1/notifications guard = IsAuthenticated
+fact http:GET:/api/v1/tags guard = IsAuthenticated
+fact http:GET:/api/v1/tags/{pk} guard = IsAuthenticated
+fact http:GET:/api/v2/tags guard = IsAuthenticated
+fact http:GET:/api/v2/tags/{pk} guard = IsAuthenticated
+fact http:GET:/child-items guard = IsAuthenticated
+fact http:GET:/companies/{company_pk}/notes guard = IsAuthenticated
+fact http:GET:/companies/{company_pk}/notes/entity/{entity}/{entity_id}/count guard = IsAuthenticated
+fact http:GET:/companies/{company_pk}/notes/nested/{token}/count guard = IsAuthenticated
+fact http:GET:/companies/{company_pk}/notes/{pk} guard = IsAuthenticated
+fact http:GET:/dynamic-items guard = IsAuthenticated
+fact http:GET:/guard/choice guard = IsAuthenticated
+fact http:GET:/guard/choice/{pk} guard = IsAuthenticated
+fact http:GET:/guard/conditional guard = IsAdminUser
+fact http:GET:/guard/conditional/{pk} guard = IsAuthenticated
+fact http:GET:/guard/constant guard = IsAuthenticated, PagePermission(PAGES["USERS"])
+fact http:GET:/guard/constant/export guard = AllowAny
+fact http:GET:/guard/constant/{pk} guard = IsAuthenticated, PagePermission(PAGES["USERS"])
+fact http:GET:/guard/empty guard = []
+fact http:GET:/guard/empty/{pk} guard = []
+fact http:GET:/guard/external guard = IsAuthenticated
+fact http:GET:/guard/external/{pk} guard = IsAuthenticated
+fact http:GET:/guard/guarded guard = IsAuthenticatedOrReadOnly
+fact http:GET:/guard/guarded/{pk} guard = IsAuthenticatedOrReadOnly
+fact http:GET:/guard/listcmp guard = IsAuthenticated
+fact http:GET:/guard/listcmp/{pk} guard = IsAdminUser
+fact http:GET:/guard/misleading guard = AllowAny
+fact http:GET:/guard/misleading/{pk} guard = not known
+fact http:GET:/guard/ordered guard = AllowAny
+fact http:GET:/guard/ordered/{pk} guard = IsAuthenticated
+fact http:GET:/guard/plain-api guard = IsAuthenticated
+fact http:GET:/guard/retrieve guard = IsAuthenticated
+fact http:GET:/guard/retrieve/{pk} guard = not known
+fact http:GET:/guard/secret-create guard = PermissionRequiredMixin
+fact http:GET:/guard/secret-list guard = LoginRequiredMixin
+fact http:GET:/guard/standard guard = IsAuthenticated
+fact http:GET:/guard/standard/{pk} guard = IsAuthenticated, PagePermission(PAGES["USERS"])
+fact http:GET:/guard/super guard = IsAdminUser
+fact http:GET:/guard/super/{pk} guard = not known
+fact http:GET:/guard/unknown guard = AllowAny
+fact http:GET:/guard/unknown/{pk} guard = not known
+fact http:GET:/items guard = IsAuthenticated
+fact http:GET:/mixed-items guard = IsAuthenticated
+fact http:GET:/notes guard = IsAuthenticated
+fact http:GET:/notes/entity/{entity}/{entity_id}/count guard = IsAuthenticated
+fact http:GET:/notes/nested/{token}/count guard = IsAuthenticated
+fact http:GET:/notes/{pk} guard = IsAuthenticated
+fact http:GET:/read-items guard = IsAuthenticated
+fact http:PATCH:/api/orders/{pk} guard = IsAuthenticated
+fact http:PATCH:/companies/{company_pk}/notes/{pk} guard = IsAuthenticated
+fact http:PATCH:/guard/choice/{pk} guard = IsAuthenticated
+fact http:PATCH:/guard/constant/{pk} guard = IsAuthenticated, PagePermission(PAGES["USERS"])
+fact http:PATCH:/guard/guarded/{pk} guard = IsAuthenticatedOrReadOnly
+fact http:PATCH:/guard/retrieve/{pk} guard = IsAuthenticated
+fact http:PATCH:/guard/super/{pk} guard = not known
+fact http:PATCH:/notes/{pk} guard = IsAuthenticated
+fact http:POST:/api/items guard = IsAuthenticated
+fact http:POST:/api/orders guard = IsAuthenticated
+fact http:POST:/api/orders/{pk}/send-mail guard = IsAuthenticated
+fact http:POST:/api/v1/auth/login guard = IsAuthenticated
+fact http:POST:/api/v1/auth/update_password guard = IsAuthenticated
+fact http:POST:/api/v1/notifications/mark-all-read guard = IsAuthenticated
+fact http:POST:/companies/{company_pk}/notes guard = IsAuthenticated
+fact http:POST:/dynamic-items guard = IsAuthenticated
+fact http:POST:/guard/choice guard = IsAuthenticated
+fact http:POST:/guard/constant guard = IsAuthenticated, PagePermission(PAGES["USERS"])
+fact http:POST:/guard/guarded guard = IsAdminUser
+fact http:POST:/guard/plain-api guard = IsAuthenticated
+fact http:POST:/guard/retrieve guard = IsAuthenticated
+fact http:POST:/guard/super guard = not known
+fact http:POST:/items guard = IsAuthenticated
+fact http:POST:/mixed-items guard = IsAuthenticated
+fact http:POST:/notes guard = IsAuthenticated
+fact http:PUT:/api/orders/{pk} guard = IsAuthenticated
+fact http:PUT:/companies/{company_pk}/notes/{pk} guard = IsAuthenticated
+fact http:PUT:/guard/choice/{pk} guard = IsAuthenticated
+fact http:PUT:/guard/constant/{pk} guard = IsAuthenticated, PagePermission(PAGES["USERS"])
+fact http:PUT:/guard/guarded/{pk} guard = IsAuthenticatedOrReadOnly
+fact http:PUT:/guard/retrieve/{pk} guard = IsAuthenticated
+fact http:PUT:/guard/super/{pk} guard = not known
+fact http:PUT:/notes/{pk} guard = IsAuthenticated
 fact routers.py calls left out = 2
 fact routers.py calls left out = 2
 fact routers.py calls left out = 5
 fact urls.py calls left out = 1
 field AuditSerializer.Meta.model: -  :12
 field BaseItemsViewSet.http_method_names: -  :58
+field ChoiceViewSet.queryset: -  :89
+field ConditionalViewSet.queryset: -  :39
+field ConditionalViewSet.serializer_class: -  :39
+field ConstantViewSet.queryset: -  :114
+field ConstantViewSet.serializer_class: -  :114
+field DynamicFieldsSerializer.Meta.fields: -  :41
+field DynamicFieldsSerializer.Meta.model: -  :41
 field DynamicItems.http_method_names: -  :36
 field DynamicItems.queryset: -  :36
+field EmptyPermissionViewSet.permission_classes: -  :73
+field EmptyPermissionViewSet.queryset: -  :73
+field EmptyPermissionViewSet.serializer_class: -  :73
+field ExternalSerializerViewSet.serializer_class: -  :98
+field GuardedViewSet.permission_classes: -  :26
+field GuardedViewSet.queryset: -  :26
+field GuardedViewSet.serializer_class: -  :26
 field Items.queryset: -  :9
+field ListCompareViewSet.queryset: -  :163
+field ListCompareViewSet.serializer_class: -  :163
+field ListFieldsSerializer.Meta.fields: -  :35
+field ListFieldsSerializer.Meta.model: -  :35
+field ListFieldsSerializer.text: CharField  :34
+field MisleadingViewSet.queryset: -  :102
+field MisleadingViewSet.serializer_class: -  :102
 field MixedItems.queryset: -  :27
 field MixedViewSet.queryset: -  :75
 field Note.closed: -  :4
@@ -235,14 +536,37 @@ field NoteSerializer.Meta.model: -  :7
 field NoteViewSet.lookup_value_regex: -  :9
 field NoteViewSet.queryset: -  :9
 field NoteViewSet.serializer_class: -  :9
+field OrderedViewSet.queryset: -  :148
+field OrderedViewSet.serializer_class: -  :148
 field PageCreateView.http_method_names: -  :45
-field PlainSerializer.name: -  :28
+field PagePermission.page: -  :17
+field PlainSerializer.name: CharField  :47
+field PlainSerializer.profile: ProfileSerializer  :48
+field ProfileSerializer.Meta.fields: -  :29
+field ProfileSerializer.Meta.model: -  :29
+field ProfileSerializer.name: CharField  :28
 field ReadOnlyItems.http_method_names: -  :31
 field ReadOnlyItems.queryset: -  :31
 field ReportViewSet.lookup_field: -  :33
-field Tag.name: -  :9
+field RetrievePermissionViewSet.queryset: -  :63
+field RetrievePermissionViewSet.serializer_class: -  :63
+field SecretCreateView.permission_required: -  :191
+field StandardPermissionViewSet.queryset: -  :49
+field StandardPermissionViewSet.serializer_class: -  :49
+field SuperPermissionViewSet.queryset: -  :79
+field SuperPermissionViewSet.serializer_class: -  :79
+field Tag.STATUS_CHOICES: -  :13
+field Tag.active: -  :13
+field Tag.name: -  :13
+field Tag.objects: -  :13
 field TagSerializer.Meta.model: -  :24
+field UnknownConstantViewSet.queryset: -  :133
+field UnknownConstantViewSet.serializer_class: -  :133
+field guard_urls.py.router: -  :0
+field guard_urls.py.urlpatterns: -  :0
+field guards.py.PAGES: -  :0
 field items_urls.py.urlpatterns: -  :0
+field permissions_config.py.DEFAULT_VIEWSET_ACTIONS: -  :0
 field routers.py._mark: -  :0
 field routers.py._notification_list: -  :0
 field routers.py.alt_router: -  :0
@@ -251,6 +575,7 @@ field routers.py.router: -  :0
 field routers.py.router: -  :0
 field routers.py.urlpatterns: -  :0
 field settings.py.DEBUG: -  :0
+field settings.py.DEFAULT_PERMISSION_CLASSES: -  :0
 field settings.py.MEDIA_ROOT: -  :0
 field settings.py.MEDIA_URL: -  :0
 field settings.py.ROOT_URLCONF: -  :0
@@ -263,10 +588,13 @@ file __init__.py  -:0
 file __init__.py  -:0
 file __init__.py  -:0
 file auth.py  -:0
+file guard_urls.py  -:0
+file guards.py  -:0
 file items.py  -:0
 file items_urls.py  -:0
 file models.py  -:0
 file notifications.py  -:0
+file permissions_config.py  -:0
 file routers.py  -:0
 file routers.py  -:0
 file routers.py  -:0
@@ -280,8 +608,16 @@ file views.py  -:0
 files -IMPLEMENTS-> http:ANY:/files/{path}  :9
 function AuditSerializer.create  notes/serializers.py:15
 function AuditSerializer.update  notes/serializers.py:18
+function ChoiceViewSet.get_serializer_class  notes/guards.py:92
+function ConditionalViewSet.get_permissions  notes/guards.py:43
+function ConstantViewSet.export  notes/guards.py:129
+function ConstantViewSet.get_permissions  notes/guards.py:118
 function GetMixin.get  notes/items.py:23
+function GuardedViewSet.create  notes/guards.py:32
+function GuardedViewSet.list  notes/guards.py:35
+function ListCompareViewSet.get_permissions  notes/guards.py:167
 function LoginViewSet.create  core/views/auth.py:5
+function MisleadingViewSet.get_permissions  notes/guards.py:106
 function MixedViewSet.get_serializer_class  notes/views.py:78
 function MixedViewSet.save_any  notes/views.py:83
 function NoteViewSet.assign  notes/views.py:26
@@ -304,17 +640,144 @@ function OrderViewSet.list  orders/views.py:17
 function OrderViewSet.recent  orders/views.py:25
 function OrderViewSet.send_mail  orders/views.py:21
 function OrderViewSet.stats  orders/views.py:29
+function OrderedViewSet.get_permissions  notes/guards.py:152
 function OwnBaseItems.get  notes/items.py:14
-function PlainSerializer.create  notes/serializers.py:31
-function PlainSerializer.update  notes/serializers.py:34
+function PagePermission.__init__  notes/guards.py:18
+function PlainAPIView.get  notes/guards.py:182
+function PlainAPIView.post  notes/guards.py:177
+function PlainSerializer.create  notes/serializers.py:50
+function PlainSerializer.update  notes/serializers.py:53
+function RetrievePermissionViewSet.get_permissions  notes/guards.py:67
+function StandardPermissionViewSet.get_permissions  notes/guards.py:53
+function SuperPermissionViewSet.get_permissions  notes/guards.py:83
+function UnknownConstantViewSet.get_permissions  notes/guards.py:137
 function UpdatePasswordViewSet.create  core/views/auth.py:10
 function archive  notes/views.py:63
 function debug  core/views/notifications.py:19
 function files  notes/views.py:67
+function guarded_fn  notes/guards.py:196
 function order_detail  orders/views.py:8
+function perm_fn  notes/guards.py:201
 function ping  notes/views.py:71
 function ping  orders/views.py:12
 function trigger_test_notification  core/views/notifications.py:15
+guard_urls.py -CALLS-> outside ext:django.contrib.auth.mixins.LoginRequiredMixin.as_view  :24
+guard_urls.py -CALLS-> outside ext:django.contrib.auth.mixins.PermissionRequiredMixin.as_view  :25
+guard_urls.py -CALLS-> outside ext:django.urls.include.include  :22
+guard_urls.py -CALLS-> outside ext:django.urls.path.path  :22
+guard_urls.py -CALLS-> outside ext:rest_framework.routers.DefaultRouter.DefaultRouter  :6
+guard_urls.py -CALLS-> outside ext:rest_framework.views.APIView.as_view  :23
+guard_urls.py -IMPORTS-> __init__.py  :1
+guard_urls.py -IMPORTS-> outside ext:django.urls  :1
+guard_urls.py -IMPORTS-> outside ext:rest_framework.routers  :1
+guarded_fn -IMPLEMENTS-> http:ANY:/guard/guarded-fn  :26
+guards.py -CALLS-> outside ext:django.db.models.QuerySet.all  :27
+guards.py -IMPORTS-> models.py  :1
+guards.py -IMPORTS-> outside ext:django.contrib.auth.decorators  :1
+guards.py -IMPORTS-> outside ext:django.contrib.auth.mixins  :1
+guards.py -IMPORTS-> outside ext:django.views.generic  :1
+guards.py -IMPORTS-> outside ext:rest_framework  :1
+guards.py -IMPORTS-> outside ext:rest_framework.decorators  :1
+guards.py -IMPORTS-> outside ext:rest_framework.permissions  :1
+guards.py -IMPORTS-> outside ext:rest_framework.response  :1
+guards.py -IMPORTS-> outside ext:rest_framework.views  :1
+guards.py -IMPORTS-> permissions_config.py  :1
+guards.py -IMPORTS-> serializers.py  :1
+guards.py -READS-> notes_note  :27
+http:DELETE:/companies/{company_pk}/notes/{pk} -GIVES-> NoteSerializer  :7
+http:DELETE:/guard/choice/{pk} -GIVES-> NoteSerializer  :10
+http:DELETE:/guard/choice/{pk} -GIVES-> TagSerializer  :10
+http:DELETE:/guard/constant/{pk} -GIVES-> NoteSerializer  :16
+http:DELETE:/guard/guarded/{pk} -GIVES-> NoteSerializer  :7
+http:DELETE:/guard/retrieve/{pk} -GIVES-> NoteSerializer  :14
+http:DELETE:/guard/super/{pk} -GIVES-> NoteSerializer  :11
+http:DELETE:/notes/{pk} -GIVES-> NoteSerializer  :6
+http:GET:/companies/{company_pk}/notes -GIVES-> NoteSerializer  :7
+http:GET:/companies/{company_pk}/notes/entity/{entity}/{entity_id}/count -GIVES-> NoteSerializer  :51
+http:GET:/companies/{company_pk}/notes/nested/{token}/count -GIVES-> NoteSerializer  :59
+http:GET:/companies/{company_pk}/notes/{pk} -GIVES-> NoteSerializer  :7
+http:GET:/guard/choice -GIVES-> NoteSerializer  :10
+http:GET:/guard/choice -GIVES-> TagSerializer  :10
+http:GET:/guard/choice/{pk} -GIVES-> NoteSerializer  :10
+http:GET:/guard/choice/{pk} -GIVES-> TagSerializer  :10
+http:GET:/guard/conditional -GIVES-> NoteSerializer  :8
+http:GET:/guard/conditional/{pk} -GIVES-> NoteSerializer  :8
+http:GET:/guard/constant -GIVES-> NoteSerializer  :16
+http:GET:/guard/constant/export -GIVES-> NoteSerializer  :129
+http:GET:/guard/constant/{pk} -GIVES-> NoteSerializer  :16
+http:GET:/guard/empty -GIVES-> TagSerializer  :9
+http:GET:/guard/empty/{pk} -GIVES-> TagSerializer  :9
+http:GET:/guard/guarded -GIVES-> NoteSerializer  :7
+http:GET:/guard/guarded/{pk} -GIVES-> NoteSerializer  :7
+http:GET:/guard/listcmp -GIVES-> NoteSerializer  :19
+http:GET:/guard/listcmp/{pk} -GIVES-> NoteSerializer  :19
+http:GET:/guard/misleading -GIVES-> NoteSerializer  :15
+http:GET:/guard/misleading/{pk} -GIVES-> NoteSerializer  :15
+http:GET:/guard/ordered -GIVES-> NoteSerializer  :18
+http:GET:/guard/ordered/{pk} -GIVES-> NoteSerializer  :18
+http:GET:/guard/plain-api -GIVES-> PlainSerializer  :23
+http:GET:/guard/retrieve -GIVES-> NoteSerializer  :14
+http:GET:/guard/retrieve/{pk} -GIVES-> NoteSerializer  :14
+http:GET:/guard/standard -GIVES-> NoteSerializer  :13
+http:GET:/guard/standard/{pk} -GIVES-> NoteSerializer  :13
+http:GET:/guard/super -GIVES-> NoteSerializer  :11
+http:GET:/guard/super/{pk} -GIVES-> NoteSerializer  :11
+http:GET:/guard/unknown -GIVES-> NoteSerializer  :17
+http:GET:/guard/unknown/{pk} -GIVES-> NoteSerializer  :17
+http:GET:/notes -GIVES-> NoteSerializer  :6
+http:GET:/notes/entity/{entity}/{entity_id}/count -GIVES-> NoteSerializer  :51
+http:GET:/notes/nested/{token}/count -GIVES-> NoteSerializer  :59
+http:GET:/notes/{pk} -GIVES-> NoteSerializer  :6
+http:PATCH:/companies/{company_pk}/notes/{pk} -GIVES-> NoteSerializer  :7
+http:PATCH:/companies/{company_pk}/notes/{pk} -TAKES-> NoteSerializer  :7
+http:PATCH:/guard/choice/{pk} -GIVES-> NoteSerializer  :10
+http:PATCH:/guard/choice/{pk} -GIVES-> TagSerializer  :10
+http:PATCH:/guard/choice/{pk} -TAKES-> NoteSerializer  :10
+http:PATCH:/guard/choice/{pk} -TAKES-> TagSerializer  :10
+http:PATCH:/guard/constant/{pk} -GIVES-> NoteSerializer  :16
+http:PATCH:/guard/constant/{pk} -TAKES-> NoteSerializer  :16
+http:PATCH:/guard/guarded/{pk} -GIVES-> NoteSerializer  :7
+http:PATCH:/guard/guarded/{pk} -TAKES-> NoteSerializer  :7
+http:PATCH:/guard/retrieve/{pk} -GIVES-> NoteSerializer  :14
+http:PATCH:/guard/retrieve/{pk} -TAKES-> NoteSerializer  :14
+http:PATCH:/guard/super/{pk} -GIVES-> NoteSerializer  :11
+http:PATCH:/guard/super/{pk} -TAKES-> NoteSerializer  :11
+http:PATCH:/notes/{pk} -GIVES-> NoteSerializer  :6
+http:PATCH:/notes/{pk} -TAKES-> NoteSerializer  :6
+http:POST:/companies/{company_pk}/notes -GIVES-> NoteSerializer  :7
+http:POST:/companies/{company_pk}/notes -TAKES-> NoteSerializer  :7
+http:POST:/guard/choice -GIVES-> NoteSerializer  :10
+http:POST:/guard/choice -GIVES-> TagSerializer  :10
+http:POST:/guard/choice -TAKES-> NoteSerializer  :10
+http:POST:/guard/choice -TAKES-> TagSerializer  :10
+http:POST:/guard/constant -GIVES-> NoteSerializer  :16
+http:POST:/guard/constant -TAKES-> NoteSerializer  :16
+http:POST:/guard/guarded -GIVES-> NoteSerializer  :7
+http:POST:/guard/guarded -TAKES-> NoteSerializer  :7
+http:POST:/guard/plain-api -GIVES-> PlainSerializer  :23
+http:POST:/guard/plain-api -TAKES-> PlainSerializer  :23
+http:POST:/guard/retrieve -GIVES-> NoteSerializer  :14
+http:POST:/guard/retrieve -TAKES-> NoteSerializer  :14
+http:POST:/guard/super -GIVES-> NoteSerializer  :11
+http:POST:/guard/super -TAKES-> NoteSerializer  :11
+http:POST:/notes -GIVES-> NoteSerializer  :6
+http:POST:/notes -TAKES-> NoteSerializer  :6
+http:PUT:/companies/{company_pk}/notes/{pk} -GIVES-> NoteSerializer  :7
+http:PUT:/companies/{company_pk}/notes/{pk} -TAKES-> NoteSerializer  :7
+http:PUT:/guard/choice/{pk} -GIVES-> NoteSerializer  :10
+http:PUT:/guard/choice/{pk} -GIVES-> TagSerializer  :10
+http:PUT:/guard/choice/{pk} -TAKES-> NoteSerializer  :10
+http:PUT:/guard/choice/{pk} -TAKES-> TagSerializer  :10
+http:PUT:/guard/constant/{pk} -GIVES-> NoteSerializer  :16
+http:PUT:/guard/constant/{pk} -TAKES-> NoteSerializer  :16
+http:PUT:/guard/guarded/{pk} -GIVES-> NoteSerializer  :7
+http:PUT:/guard/guarded/{pk} -TAKES-> NoteSerializer  :7
+http:PUT:/guard/retrieve/{pk} -GIVES-> NoteSerializer  :14
+http:PUT:/guard/retrieve/{pk} -TAKES-> NoteSerializer  :14
+http:PUT:/guard/super/{pk} -GIVES-> NoteSerializer  :11
+http:PUT:/guard/super/{pk} -TAKES-> NoteSerializer  :11
+http:PUT:/notes/{pk} -GIVES-> NoteSerializer  :6
+http:PUT:/notes/{pk} -TAKES-> NoteSerializer  :6
 items.py -CALLS-> outside ext:django.db.models.QuerySet.all  :10
 items.py -IMPORTS-> models.py  :1
 items.py -IMPORTS-> outside ext:django.conf  :1
@@ -333,13 +796,17 @@ items_urls.py -IMPORTS-> __init__.py  :1
 items_urls.py -IMPORTS-> outside ext:django.urls  :1
 models.py -CALLS-> outside ext:django.db.models.BooleanField  :6
 models.py -CALLS-> outside ext:django.db.models.CharField  :5
+models.py -CALLS-> outside ext:django.db.models.Manager  :16
+models.py -CREATES-> ActiveManager  :17
 models.py -IMPORTS-> outside ext:django.db  :1
 notifications.py -IMPORTS-> outside ext:rest_framework  :1
 order_detail -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :7
 order_detail -IMPLEMENTS-> http:GET:/api/orders/{id}  :8
-order_detail -IMPLEMENTS-> http:GET:/x/{id}  :14
+order_detail -IMPLEMENTS-> http:GET:/x/{id}  :15
 order_detail -IMPLEMENTS-> http:POST:/api/orders/{id}  :8
-order_detail -IMPLEMENTS-> http:POST:/x/{id}  :14
+order_detail -IMPLEMENTS-> http:POST:/x/{id}  :15
+perm_fn -CALLS-> outside ext:django.contrib.auth.decorators.permission_required.permission_required  :200
+perm_fn -IMPLEMENTS-> http:ANY:/guard/perm-fn  :27
 ping -IMPLEMENTS-> http:ANY:/^open/([0-9]+/$  :14
 ping -IMPLEMENTS-> http:ANY:/api/ping  :9
 ping -IMPLEMENTS-> http:ANY:/files/.well-known-path  :12
@@ -361,21 +828,36 @@ routers.py -IMPORTS-> outside ext:django.urls  :1
 routers.py -IMPORTS-> outside ext:rest_framework.routers  :1
 routers.py -IMPORTS-> outside ext:rest_framework.routers  :1
 routers.py -IMPORTS-> outside ext:rest_framework.routers  :1
-serializers.py -CALLS-> outside ext:rest_framework.serializers.CharField  :29
+serializers.py -CALLS-> outside ext:rest_framework.serializers.CharField  :47
+serializers.py -CREATES-> ProfileSerializer  :48
 serializers.py -IMPORTS-> models.py  :1
 serializers.py -IMPORTS-> outside ext:rest_framework  :1
 table notes_note  -:4  [django-model]
-table notes_tag  -:9  [django-model]
+table notes_tag  -:13  [django-model]
 trigger_test_notification -IMPLEMENTS-> http:ANY:/api/v1/notifications/test  :23
+type ActionPermission  notes/guards.py:22
+type ActiveManager  notes/models.py:9
 type AuditSerializer  notes/serializers.py:11
 type AuditSerializer.Meta  notes/serializers.py:12
 type BaseItemsViewSet  orders/views.py:58
 type ChildItems  notes/items.py:18
+type ChoiceViewSet  notes/guards.py:89
+type ConditionalViewSet  notes/guards.py:39
+type ConstantViewSet  notes/guards.py:114
+type DynamicFieldsSerializer  notes/serializers.py:40
+type DynamicFieldsSerializer.Meta  notes/serializers.py:41
 type DynamicItems  notes/items.py:36
+type EmptyPermissionViewSet  notes/guards.py:73
+type ExternalSerializerViewSet  notes/guards.py:98
 type GetMixin  notes/items.py:22
+type GuardedViewSet  notes/guards.py:26
 type ItemViewSet  orders/views.py:62
 type Items  notes/items.py:9
+type ListCompareViewSet  notes/guards.py:163
+type ListFieldsSerializer  notes/serializers.py:34
+type ListFieldsSerializer.Meta  notes/serializers.py:35
 type LoginViewSet  core/views/auth.py:4
+type MisleadingViewSet  notes/guards.py:102
 type MixedItems  notes/items.py:27
 type MixedViewSet  notes/views.py:75
 type Note  notes/models.py:4
@@ -385,27 +867,38 @@ type NoteViewSet  notes/views.py:9
 type NotificationViewSet  core/views/notifications.py:4
 type OrderView  orders/views.py:41
 type OrderViewSet  orders/views.py:16
+type OrderedViewSet  notes/guards.py:148
 type OtherPageView  notes/items.py:49
 type OwnBaseItems  notes/items.py:13
 type PageCreateView  notes/items.py:45
 type PageFormView  notes/items.py:53
 type PageListView  notes/items.py:41
-type PlainSerializer  notes/serializers.py:28
+type PagePermission  notes/guards.py:17
+type PlainAPIView  notes/guards.py:176
+type PlainSerializer  notes/serializers.py:46
+type ProfileSerializer  notes/serializers.py:28
+type ProfileSerializer.Meta  notes/serializers.py:29
 type ReadOnlyItems  notes/items.py:31
 type ReportViewSet  orders/views.py:33
-type Tag  notes/models.py:9
+type RetrievePermissionViewSet  notes/guards.py:63
+type SecretCreateView  notes/guards.py:191
+type SecretListView  notes/guards.py:187
+type StandardPermissionViewSet  notes/guards.py:49
+type SuperPermissionViewSet  notes/guards.py:79
+type Tag  notes/models.py:13
 type TagSerializer  notes/serializers.py:23
 type TagSerializer.Meta  notes/serializers.py:24
 type TagViewSet  orders/views.py:37
+type UnknownConstantViewSet  notes/guards.py:133
 type UpdatePasswordViewSet  core/views/auth.py:9
-urls.py -CALLS-> outside ext:django.conf.urls.static.static.static  :15
+urls.py -CALLS-> outside ext:django.conf.urls.static.static.static  :16
 urls.py -CALLS-> outside ext:django.urls.include.include  :10
 urls.py -CALLS-> outside ext:django.urls.include.include  :7
 urls.py -CALLS-> outside ext:django.urls.include.include  :7
 urls.py -CALLS-> outside ext:django.urls.path.path  :7
 urls.py -CALLS-> outside ext:django.urls.path.path  :7
 urls.py -CALLS-> outside ext:django.urls.path.path  :9
-urls.py -CALLS-> outside ext:django.urls.re_path.re_path  :14
+urls.py -CALLS-> outside ext:django.urls.re_path.re_path  :15
 urls.py -CALLS-> outside ext:django.urls.re_path.re_path  :8
 urls.py -CALLS-> outside ext:django.views.View.as_view  :10
 urls.py -IMPORTS-> __init__.py  :1

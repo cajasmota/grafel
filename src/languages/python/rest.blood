@@ -1,14 +1,23 @@
-/// Django REST views and serializers: which serializer and model a view uses, and what save/get_object touch.
+/// Django REST views, serializers and permission guards.
 namespace grafel.resolve.python
 
 fn rest_simple(l: str) -> str {
     grafel.linkrules.simple_type_name(l)
 }
 
-fn rest_is_serializer(mut r: R, t: u32) -> bool fails { grafel.wire.Corrupt } {
+fn rest_is_serializer(mut r: R, t: u32, suffix: str) -> bool fails { grafel.wire.Corrupt } {
+    if suffix == "" { return false }
     let c = chain(mut r, grafel.types.project(t, []))?
     for i in 0..c.libs.len() {
-        if rest_simple(c.libs[i].l.clone()).ends_with("Serializer") { return true }
+        if rest_simple(c.libs[i].l.clone()).ends_with(suffix.clone()) { return true }
+    }
+    false
+}
+
+fn rest_is_serializer_any(mut r: R, t: u32, orm: OrmData) -> bool fails { grafel.wire.Corrupt } {
+    for ci in 0..orm.cfgs.len() {
+        let s = orm.cfgs[ci].serializer_suffix.clone()
+        if s != "" && rest_is_serializer(mut r, t, s)? { return true }
     }
     false
 }
@@ -77,7 +86,7 @@ pub fn rest_map(mut r: R, orm: OrmData) fails { grafel.wire.Corrupt } {
         for k in 0..r.p.files[fi].types.len() {
             let t = r.p.files[fi].types[k]
             if r.p.types[t.to_u64()].kind == "module" { continue }
-            if !rest_is_serializer(mut r, t)? { continue }
+            if !rest_is_serializer_any(mut r, t, orm)? { continue }
             let ms: Vec<u32> = []
             for ci in 0..orm.cfgs.len() {
                 let m = rest_serializer_model(mut r, t, orm.cfgs[ci].clone(), orm)?
@@ -112,7 +121,11 @@ pub fn rest_map(mut r: R, orm: OrmData) fails { grafel.wire.Corrupt } {
                     }
                 }
             }
-            let rets = rest_method_returns(mut r, t, "get_serializer_class".clone())?
+            let gs_name = ""
+            for ci in 0..orm.cfgs.len() {
+                if orm.cfgs[ci].get_serializer_class != "" && gs_name == "" { gs_name = orm.cfgs[ci].get_serializer_class.clone() }
+            }
+            let rets = rest_method_returns(mut r, t, gs_name)?
             for i in 0..rets.len() {
                 let st = rets[i].p
                 if st != grafel.types.NONE && r.p.types[st.to_u64()].kind == "class" {
@@ -245,4 +258,476 @@ pub fn rest_get_object_links(mut r: R, orm: OrmData, view: u32, from: u32, line:
             add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 14, line)
         }
     }
+}
+
+priv const RC_ELSE: u8 = 0
+priv const RC_MATCH: u8 = 1
+priv const RC_UNKNOWN: u8 = 2
+priv const RC_NEVER: u8 = 3
+
+struct GpRet { pos: u32, expr: Vec<u8> }
+struct GpLocal { pos: u32, expr: Vec<u8> }
+struct RcBranch { pos: u32, body_s: u32, e: u32, line: u32, kind: u8, actions: Vec<str> }
+struct RcChain { pos: u32, end: u32, branches: Vec<RcBranch> }
+struct GpInfo { lo: u32, hi: u32, chains: Vec<RcChain>, rets: Vec<GpRet>, locals: Vec<GpLocal> }
+struct GpState { value: str, set: bool, decided: bool }
+struct RcItem { pos: u32, kind: u8, a: u32 }
+struct CondEval { kind: u8, actions: Vec<str> }
+
+struct GuardData {
+    class_dec: Map<u32, str>,
+    method_dec: Map<(u32, u32), str>,
+    data_ser: Map<(u32, u32), DataSer>,
+    gp_keys: Map<u32, (u32, u32)>,
+    gp_info: Map<(u32, u32), GpInfo>,
+}
+
+fn rc_perm_item(e: [u8], d: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == '|' {
+        if p.len() < 2 { return .None }
+        let a = p.at(0)
+        let b = p.at(1)
+        let .Some(x) = rc_perm_item(e[a.from..a.to], d + 1)? else { return .None }
+        let .Some(y) = rc_perm_item(e[b.from..b.to], d + 1)? else { return .None }
+        if x == y { return .Some(x) }
+        return .Some("$x or $y")
+    }
+    if tag == 'S' || tag == 'T' {
+        if p.len() < 1 { return .None }
+        let s = std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to])
+        let tail = grafel.text.after_last(s, '.')
+        if !rc_upper_start(tail.clone()) { return .None }
+        return .Some(tail)
+    }
+    if tag == 'v' {
+        if p.len() < 1 { return .None }
+        let s = std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to])
+        if !rc_upper_start(s.clone()) { return .None }
+        return .Some(s)
+    }
+    if tag == 'f' {
+        if p.len() < 2 { return .None }
+        let b = p.at(1)
+        let s = std.text.from_utf8_lossy(e[b.from..b.to])
+        if !rc_upper_start(s.clone()) { return .None }
+        return .Some(s)
+    }
+    if tag == 'c' || tag == 'C' {
+        let .Some(call) = rc_call(e)? else { return .None }
+        if !rc_upper_start(call.name.clone()) { return .None }
+        if call.pos.len() > 0 || call.kws.len() > 0 { return .Some(rc_expr_text(e, 0)?) }
+        return .Some(call.name.clone())
+    }
+    if tag == 'w' {
+        if p.len() < 1 { return .None }
+        let a = p.at(0)
+        return rc_perm_item(e[a.from..a.to], d + 1)?
+    }
+    .None
+}
+
+fn rc_perm_list(e: [u8]) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e[0] != '[' && e[0] != 'u') { return .None }
+    let p = grafel.wire.split(e)?
+    let out: Vec<str> = []
+    for i in 0..p.len() {
+        let a = p.at(i)
+        let .Some(name) = rc_perm_item(e[a.from..a.to], 0)? else { return .None }
+        if !out.contains(name.clone()) { out.push(name) }
+    }
+    .Some(out)
+}
+
+fn rc_perms_text(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
+    let .Some(vals) = rc_perm_list(e)? else { return .None }
+    if vals.len() == 0 { return .Some("[]".clone()) }
+    .Some(std.text.join(vals, ", "))
+}
+
+fn rc_perms_any(e: [u8], d: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    let _ = d
+    if e.len() == 0 { return .None }
+    if e[0] == '[' || e[0] == 'u' { return rc_perms_text(e)? }
+    rc_perm_item(e, 0)?
+}
+
+fn rc_field_guard_value(e: [u8], cfg: RestCfg) -> str fails { grafel.wire.Corrupt } {
+    let _ = cfg
+    match rc_perms_any(e, 0)? {
+        .Some(v) => v,
+        .None => "not known".clone(),
+    }
+}
+
+fn rc_decorator_value(mut r: R, fi: u32, note: grafel.emit.Note, cfg: RestCfg) -> Option<str> fails { grafel.wire.Corrupt } {
+    let nm = rt_imported_name(r, fi, note.name.clone())
+    if nm == cfg.permission_classes {
+        let val = "not known".clone()
+        for i in 0..note.args.len() {
+            if note.args[i].0 == "value" {
+                val = rc_field_guard_value(note.args[i].1.view_of(), cfg.clone())?
+                break
+            }
+        }
+        return .Some(val)
+    }
+    if nm == cfg.login_required || nm == cfg.permission_required {
+        let parts: Vec<str> = []
+        for i in 0..note.args.len() {
+            let k = note.args[i].0.clone()
+            if k == "$$receiver" { continue }
+            let v = rc_expr_text(note.args[i].1.view_of(), 0)?
+            if k == "value" { parts.push(v) } else { parts.push("$k=$v") }
+        }
+        if parts.len() == 0 { return .Some(nm) }
+        return .Some("$nm(${std.text.join(parts, ", ")})")
+    }
+    .None
+}
+
+fn rc_add_guard(out: str, g: str) -> str {
+    if g == "" { return out.clone() }
+    if out == "" { return g.clone() }
+    if out == g { return out.clone() }
+    "$out, $g"
+}
+
+fn rc_range_decorators(mut r: R, fi: u32, s: u32, e: u32, cfg: RestCfg, rows: [grafel.wire.Row]) -> str fails { grafel.wire.Corrupt } {
+    let out = ""
+    for i in 0..rows.len() {
+        if rows[i].s != s || rows[i].e != e { continue }
+        let note = grafel.extract.common.note_of(rows[i])?
+        if rc_decorator_value(mut r, fi, note, cfg.clone())? is .Some(g) { out = rc_add_guard(out, g.clone()) }
+    }
+    out
+}
+
+fn rc_mixins(mut r: R, t: u32, cfg: RestCfg) -> str fails { grafel.wire.Corrupt } {
+    let out = ""
+    let c = chain(mut r, grafel.types.project(t, []))?
+    for i in 0..c.levels.len() {
+        let simple = r.p.types[c.levels[i].t.to_u64()].simple.clone()
+        if simple == cfg.login_required_mixin || simple == cfg.permission_required_mixin {
+            out = rc_add_guard(out, simple)
+        }
+    }
+    for i in 0..c.libs.len() {
+        let simple = grafel.linkrules.simple_type_name(c.libs[i].l.clone())
+        if simple == cfg.login_required_mixin || simple == cfg.permission_required_mixin {
+            out = rc_add_guard(out, simple)
+        }
+    }
+    out
+}
+
+fn rc_self_action(e: [u8], action_name: str) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'f' { return false }
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return false }
+    let a = p.at(0)
+    let obj = e[a.from..a.to]
+    if obj.len() == 0 || obj[0] != 'v' { return false }
+    let q = grafel.wire.split(obj)?
+    if q.len() < 1 { return false }
+    let o = q.at(0)
+    if std.text.from_utf8_lossy(obj[o.from..o.to]) != "self" { return false }
+    let b = p.at(1)
+    std.text.from_utf8_lossy(e[b.from..b.to]) == action_name
+}
+
+fn rc_actions_of(mut r: R, e: [u8], pos: u32, eq: bool) -> CondEval fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return CondEval { kind: RC_UNKNOWN, actions: [] } }
+    if eq && (e[0] == '[' || e[0] == 'u') { return CondEval { kind: RC_NEVER, actions: [] } }
+    match consts(mut r, e, pos, false, 0)? {
+        .None => CondEval { kind: RC_UNKNOWN, actions: [] },
+        .Some(vals) => {
+            if eq && vals.len() > 1 { return CondEval { kind: RC_NEVER, actions: [] } }
+            if vals.len() == 0 { return CondEval { kind: RC_NEVER, actions: [] } }
+            CondEval { kind: RC_MATCH, actions: vals }
+        },
+    }
+}
+
+fn rc_branch_cond(mut r: R, pos: u32, body_s: u32, is_else: bool, rows: [grafel.wire.Row], cfg: RestCfg) -> CondEval fails { grafel.wire.Corrupt } {
+    if is_else { return CondEval { kind: RC_ELSE, actions: [] } }
+    let acts: Vec<str> = []
+    let any_row = false
+    let unknown = false
+    let never = false
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.s < pos || x.e > body_s { continue }
+        any_row = true
+        let op = std.text.from_utf8_lossy(x.a)
+        let ev = CondEval { kind: RC_UNKNOWN, actions: [] }
+        if op == "==" {
+            if rc_self_action(x.b.clone(), cfg.action.clone())? {
+                ev = rc_actions_of(mut r, x.c.clone(), x.s, true)?
+            } else if rc_self_action(x.c.clone(), cfg.action.clone())? {
+                ev = rc_actions_of(mut r, x.b.clone(), x.s, true)?
+            }
+        } else if op == "in" {
+            if rc_self_action(x.b.clone(), cfg.action.clone())? {
+                ev = rc_actions_of(mut r, x.c.clone(), x.s, false)?
+            }
+        }
+        if ev.kind == RC_MATCH {
+            for a in ev.actions { if !acts.contains(a.clone()) { acts.push(a.clone()) } }
+        } else if ev.kind == RC_UNKNOWN {
+            unknown = true
+        } else if ev.kind == RC_NEVER {
+            never = true
+        }
+    }
+    if !any_row || unknown { return CondEval { kind: RC_UNKNOWN, actions: [] } }
+    if acts.len() > 0 { return CondEval { kind: RC_MATCH, actions: acts } }
+    if never { return CondEval { kind: RC_NEVER, actions: [] } }
+    CondEval { kind: RC_UNKNOWN, actions: [] }
+}
+
+fn rc_push_chain(mut m: Map<u32, Vec<RcBranch>>, k: u32, b: RcBranch) {
+    if !m.contains(k) { m.insert(k, []) }
+    let _ = m.modify(k, { xs => xs.push(b.clone()) })
+}
+
+fn rc_method_perm_info(mut r: R, t: u32, m: u32, conds_rows: [grafel.wire.Row], branch_rows: [grafel.wire.Row], local_rows: [grafel.wire.Row], cfg: RestCfg) -> GpInfo fails { grafel.wire.Corrupt } {
+    let ms = r.p.types[t.to_u64()].methods[m.to_u64()].s
+    let me = r.p.types[t.to_u64()].methods[m.to_u64()].e
+    let fn_at = r.p.types[t.to_u64()].methods[m.to_u64()].fn_at
+    let key = std.text.from_utf8_lossy(grafel.wire.dec(fn_at.to_u64()))
+    let rets: Vec<GpRet> = []
+    match r.slots[r.cur.to_u64()].returns.get_view(key) {
+        .Some(rs) => for i in 0..rs.len() { rets.push(GpRet { pos: rs[i].s, expr: rs[i].b.clone() }) },
+        .None => {},
+    }
+    let locals: Vec<GpLocal> = []
+    if cfg.permission_classes != "" {
+        for i in 0..local_rows.len() {
+            let x = local_rows[i]
+            if x.a.len() == 0 { continue }
+            if std.text.from_utf8_lossy(x.a) != cfg.permission_classes { continue }
+            if x.l < ms || x.l > me { continue }
+            locals.push(GpLocal { pos: x.l, expr: x.c.clone() })
+        }
+    }
+    let by_chain: Map<u32, Vec<RcBranch>> = []
+    for i in 0..branch_rows.len() {
+        let x = branch_rows[i]
+        if x.s < ms || x.s > me { continue }
+        let chain = grafel.extract.common.number(x.c)
+        let is_else = std.text.from_utf8_lossy(x.a) == "else"
+        let body_s = grafel.extract.common.number(x.b)
+        let ev = rc_branch_cond(mut r, x.s, body_s, is_else, conds_rows, cfg.clone())?
+        let b = RcBranch { pos: x.s, body_s, e: x.e, line: x.l, kind: ev.kind, actions: ev.actions }
+        rc_push_chain(mut by_chain, chain, b)
+    }
+    let chains: Vec<RcChain> = []
+    for k in by_chain.keys_view() {
+        let bs = by_chain.get_cloned(k.clone()) ?? []
+        if bs.len() == 0 { continue }
+        let pos = bs[0].pos
+        let end = bs[0].e
+        for i in 0..bs.len() {
+            if bs[i].pos < pos { pos = bs[i].pos }
+            if bs[i].e > end { end = bs[i].e }
+        }
+        chains.push(RcChain { pos, end, branches: bs })
+    }
+    chains.sort_by { a, b => a.pos.cmp(b.pos) }
+    GpInfo { lo: ms, hi: me, chains, rets, locals }
+}
+
+fn rc_is_local_return(e: [u8], name: str) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || name == "" { return false }
+    if e[0] == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() >= 1 {
+            let sp = p.at(0)
+            return std.text.from_utf8_lossy(e[sp.from..sp.to]) == name
+        }
+    }
+    if e[0] == 'm' { return true }
+    false
+}
+
+fn rc_perm_value(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    match rc_perms_any(e, 0)? {
+        .Some(v) => v,
+        .None => "not known".clone(),
+    }
+}
+
+fn rc_chain_contains(c: RcChain, pos: u32) -> bool {
+    for i in 0..c.branches.len() {
+        if c.branches[i].body_s <= pos && pos <= c.branches[i].e { return true }
+    }
+    false
+}
+
+fn rc_in_range(c: RcChain, lo: u32, hi: u32) -> bool {
+    c.pos >= lo && c.pos < hi && c.end <= hi
+}
+
+fn rc_direct_chain(ci: u32, chains: [RcChain], lo: u32, hi: u32) -> bool {
+    let c = chains[ci.to_u64()]
+    if !rc_in_range(c, lo, hi) { return false }
+    for di in 0..chains.len() {
+        if di.to_u32() == ci { continue }
+        let d = chains[di]
+        if !rc_in_range(d, lo, hi) { continue }
+        if rc_chain_contains(d, c.pos) { return false }
+    }
+    true
+}
+
+fn rc_pos_direct(pos: u32, chains: [RcChain], lo: u32, hi: u32) -> bool {
+    if pos < lo || pos >= hi { return false }
+    for di in 0..chains.len() {
+        let d = chains[di]
+        if !rc_in_range(d, lo, hi) { continue }
+        if rc_chain_contains(d, pos) { return false }
+    }
+    true
+}
+
+fn rc_eval_block(chains: [RcChain], locals: [GpLocal], rets: [GpRet], cfg: RestCfg, action: str, lo: u32, hi: u32, mut st: GpState, in_branch: bool, d: u32) -> bool fails { grafel.wire.Corrupt } {
+    if d > 24 {
+        st.value = "not known".clone()
+        st.set = true
+        return true
+    }
+    let items: Vec<RcItem> = []
+    for ci in 0..chains.len() {
+        if rc_direct_chain(ci.to_u32(), chains, lo, hi) {
+            items.push(RcItem { pos: chains[ci].pos, kind: 0, a: ci.to_u32() })
+        }
+    }
+    for li in 0..locals.len() {
+        if rc_pos_direct(locals[li].pos, chains, lo, hi) {
+            items.push(RcItem { pos: locals[li].pos, kind: 1, a: li.to_u32() })
+        }
+    }
+    for ri in 0..rets.len() {
+        if rc_pos_direct(rets[ri].pos, chains, lo, hi) {
+            items.push(RcItem { pos: rets[ri].pos, kind: 2, a: ri.to_u32() })
+        }
+    }
+    items.sort_by { a, b => a.pos.cmp(b.pos) }
+    for it in items {
+        if it.kind == 1 {
+            let li = it.a.to_u64()
+            st.value = rc_perm_value(locals[li].expr.view_of())?
+            st.set = true
+            st.decided = in_branch
+        } else if it.kind == 2 {
+            let ri = it.a.to_u64()
+            let expr = rets[ri].expr.clone()
+            if rc_is_local_return(expr.view_of(), cfg.permission_classes.clone())? {
+                if !st.set { st.value = "not known".clone(); st.set = true }
+            } else {
+                st.value = rc_perm_value(expr.view_of())?
+                st.set = true
+            }
+            return true
+        } else {
+            let ci = it.a.to_u64()
+            let chain = chains[ci]
+            let found = false
+            let unknown = false
+            let chosen: Option<RcBranch> = .None
+            for bi in 0..chain.branches.len() {
+                let b = chain.branches[bi].clone()
+                if b.kind == RC_ELSE { chosen = .Some(b); found = true; break }
+                if b.kind == RC_NEVER { continue }
+                if b.kind == RC_UNKNOWN { unknown = true; break }
+                if b.actions.contains(action.clone()) { chosen = .Some(b); found = true; break }
+            }
+            let _ = found
+            if unknown {
+                if !st.decided {
+                    st.value = "not known".clone()
+                    st.set = true
+                    st.decided = false
+                }
+                return true
+            }
+            if chosen is .Some(b) {
+                if rc_eval_block(chains, locals, rets, cfg.clone(), action.clone(), b.body_s, b.e, mut st, true, d + 1)? {
+                    return true
+                }
+            }
+        }
+    }
+    false
+}
+
+fn rc_get_permissions_guard(mut r: R, t: u32, action: str, cfg: RestCfg, gd: GuardData) -> str fails { grafel.wire.Corrupt } {
+    let _ = r
+    let .Some(key) = gd.gp_keys.get_cloned(t) else { return "" }
+    let .Some(info) = gd.gp_info.get_cloned(key) else { return "not known".clone() }
+    let st = GpState { value: "", set: false, decided: false }
+    let _ = rc_eval_block(info.chains.view_of(), info.locals.view_of(), info.rets.view_of(), cfg.clone(), action, info.lo, info.hi, mut st, false, 0)?
+    if !st.set || st.value == "" { return "not known".clone() }
+    st.value
+}
+
+fn rc_settings_guard(mut r: R, cfg: RestCfg, orm: OrmData) -> str fails { grafel.wire.Corrupt } {
+    if cfg.default_permissions == "" { return "" }
+    let rc = ref_cfg(orm.cfgs.clone())
+    let mods = ref_settings_mods(r, rc)
+    let out = ""
+    for i in 0..mods.len() {
+        let md = mods[i].to_u64()
+        let n = r.p.types[md].fields.len()
+        for f in 0..n {
+            if r.p.types[md].fields[f].name != cfg.default_permissions { continue }
+            let e = r.p.types[md].fields[f].init.clone()
+            let .Some(v) = rc_perms_any(e, 0)? else {
+                if out == "" { out = "not known".clone() }
+                continue
+            }
+            if v != "[]" { out = rc_add_guard(out, v) }
+        }
+    }
+    out
+}
+
+fn rc_is_drf_view(mut r: R, t: u32, cfg: RestCfg) -> bool fails { grafel.wire.Corrupt } {
+    if cfg.rest_package == "" { return false }
+    let c = chain(mut r, grafel.types.project(t, []))?
+    let pre = "${cfg.rest_package}."
+    for i in 0..c.libs.len() {
+        let l = c.libs[i].l.clone()
+        if l == cfg.rest_package || l.starts_with(pre.clone()) { return true }
+    }
+    false
+}
+
+fn rc_class_guard(mut r: R, t: u32, action: str, cfg: RestCfg, default_guard: str, gd: GuardData) -> str fails { grafel.wire.Corrupt } {
+    let drf = rc_is_drf_view(mut r, t, cfg.clone())?
+    if drf {
+        let gp = rc_get_permissions_guard(mut r, t, action, cfg.clone(), gd)?
+        if gp != "" { return gp }
+        if cfg.permission_classes != "" {
+            match rc_find_field_in_chain(mut r, t, cfg.permission_classes.clone())? {
+                .Some(x) => {
+                    let e = r.p.types[x.0.to_u64()].fields[x.1].init.clone()
+                    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return "not known".clone() }
+                    return rc_field_guard_value(e.view_of(), cfg.clone())?
+                },
+                .None => {},
+            }
+        }
+    }
+    let dec = gd.class_dec.get_cloned(t) ?? ""
+    if dec != "" { return dec }
+    let mx = rc_mixins(mut r, t, cfg.clone())?
+    if mx != "" { return mx }
+    if drf {
+        if default_guard != "" { return default_guard.clone() }
+    }
+    ""
 }

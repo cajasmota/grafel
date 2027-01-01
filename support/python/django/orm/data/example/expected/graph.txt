@@ -42,6 +42,7 @@ delete_open -CALLS-> outside ext:django.db.models.QuerySet.delete  :43
 delete_open -CALLS-> outside ext:django.db.models.QuerySet.filter  :43
 delete_open -READS-> orders_order  :43
 delete_open -WRITES-> orders_order  :43
+fact OrderSerializer check = status: max_length=20
 fact no_related calls left out = 1
 fact non_model calls left out = 1
 field BaseModel.Meta.abstract: -  :10
@@ -55,6 +56,8 @@ field Order.customer: -  :21
 field Order.status: -  :21
 field OrderSerializer.Meta.fields: -  :7
 field OrderSerializer.Meta.model: -  :7
+field OrderSerializer.id: -  :6
+field OrderSerializer.status: CharField  :6
 field OrderViewSet.queryset: -  :7
 field OrderViewSet.serializer_class: -  :7
 field QuerysetOnlyViewSet.queryset: -  :16

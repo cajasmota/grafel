@@ -25,8 +25,27 @@ class TagSerializer(serializers.ModelSerializer):
         model = Tag
 
 
+class ProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Tag
+        fields = "__all__"
+
+
+class ListFieldsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Note
+        fields = ["text"]
+
+
+class DynamicFieldsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Note
+        fields = [name for name in ("text",)]
+
+
 class PlainSerializer(serializers.Serializer):
-    name = serializers.CharField()
+    name = serializers.CharField(max_length=30, required=False, read_only=True)
+    profile = ProfileSerializer(read_only=True)
 
     def create(self, validated_data):
         return validated_data

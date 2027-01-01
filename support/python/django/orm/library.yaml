@@ -66,18 +66,32 @@
     - "django.db.models.Manager"
 # Relation fields: the reference link's role, read by the Python linker.
 "django.db.models.ForeignKey":
+  extends:
+    - "django.db.models.Field"
   methods:
     "@reference": "to one"
 "django.db.models.OneToOneField":
+  extends:
+    - "django.db.models.Field"
   methods:
     "@reference": "to one"
 "django.db.models.ManyToManyField":
+  extends:
+    - "django.db.models.Field"
   methods:
     "@reference": "many to many"
 # GenericRelation names a target in its text; GenericForeignKey names none.
 "django.contrib.contenttypes.fields.GenericRelation":
+  extends:
+    - "django.db.models.Field"
   methods:
     "@reference": "many, generic"
+"django.contrib.contenttypes.fields.GenericForeignKey":
+  extends:
+    - "django.db.models.Field"
+"django.db.models.Field":
+  methods:
+    "@field": "true"
 # A Django model of the framework, not of the project: a reference to it goes to outside.
 "django.contrib.contenttypes.models.ContentType":
   extends:

@@ -62,3 +62,70 @@ priv fn percent_expr(text: [u8], values: Vec<Vec<u8>>) -> Vec<u8> {
     if places == values.len() { for v in values { parts.push(v.clone()) } }
     grafel.wire.op('T', parts)
 }
+
+/// Branch rows for if, elif and else, with each condition's span and body.
+pub fn branch_rows(ids: Kinds, t: bloody.treesitter.Tree) -> Vec<grafel.wire.Row> {
+    let out: Vec<grafel.wire.Row> = []
+    for n in 0..t.count() {
+        if t.kind(n) != ids.if_stmt { continue }
+        let chain = grafel.wire.dec(t.start(n).to_u64())
+        push_branch(ids, t, n, ids.if_stmt, ids.f_condition, ids.f_consequence, chain.view_of(), mut out)
+        for c in named_of(t, n) {
+            let k = t.kind(c)
+            if k == ids.elif_clause {
+                push_branch(ids, t, c, k, ids.f_condition, ids.f_consequence, chain.view_of(), mut out)
+            } else if k == ids.else_clause {
+                push_branch(ids, t, c, k, ids.f_condition, ids.f_body, chain.view_of(), mut out)
+            }
+        }
+    }
+    out
+}
+
+priv fn push_branch(ids: Kinds, t: bloody.treesitter.Tree, n: u32, k: u32, cond_field: u32, body_field: u32, chain: [u8], mut out: Vec<grafel.wire.Row>) {
+    let is_else = k == ids.else_clause
+    let cond = if is_else { bloody.treesitter.NONE } else { grafel.extract.common.field_child(t, n, cond_field) }
+    let body = grafel.extract.common.field_child(t, n, body_field)
+    if body == bloody.treesitter.NONE { return }
+    let word: [u8] = if k == ids.if_stmt { b"if" } else if k == ids.elif_clause { b"elif" } else { b"else" }
+    let start = if cond != bloody.treesitter.NONE { t.start(cond) } else { t.start(n) }
+    let line = if cond != bloody.treesitter.NONE { t.line(cond) } else { t.line(n) }
+    out.push(grafel.wire.Row {
+        k: 'L', s: start, e: t.end(body), l: line, el: t.end_line(body),
+        a: word.to_vec(), b: grafel.wire.dec(t.start(body).to_u64()), c: chain.to_vec(),
+    })
+}
+
+priv fn par(t: bloody.treesitter.Tree, n: u32) -> u32 {
+    if n == bloody.treesitter.NONE { return bloody.treesitter.NONE }
+    t.parent(n)
+}
+
+priv fn kids(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
+    if n == bloody.treesitter.NONE { return [] }
+    t.children(n)
+}
+
+priv fn named_of(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
+    if n == bloody.treesitter.NONE { return [] }
+    t.named(n)
+}
+
+priv fn first_or(xs: Vec<u32>) -> u32 {
+    if xs.len() == 0 { return bloody.treesitter.NONE }
+    xs[0]
+}
+
+priv fn named_before(t: bloody.treesitter.Tree, n: u32) -> u64 {
+    let i: u64 = 0
+    for c in kids(t, par(t, n)) {
+        if c == n { break }
+        if t.is_named(c) { i += 1 }
+    }
+    i
+}
+
+priv fn txt(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    if n == bloody.treesitter.NONE { return [] }
+    t.text(n, src)
+}

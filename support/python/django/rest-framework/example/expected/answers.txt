@@ -1,0 +1,12 @@
+$ show http:GET:/guard/choice
+gives NoteSerializer  notes/serializers.py:6
+gives TagSerializer  notes/serializers.py:23
+facts:
+  guard = IsAuthenticated
+ChoiceViewSet  notes/guards.py:89
+fields:
+  queryset: -  notes/guards.py:90
+functions:
+ChoiceViewSet.get_serializer_class  notes/guards.py:92
+92      def get_serializer_class(self):
+... 3 of 4 lines not shown; read notes/guards.py:93-95 (sampled body)

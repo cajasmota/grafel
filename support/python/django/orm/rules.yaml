@@ -23,6 +23,27 @@
     settings_file: {default: "settings.py"}
     settings_dir: {default: "settings/"}
     app_config: {default: "django.apps.AppConfig"}
+    ref_to_key: {default: "to"}
+    ref_through_key: {default: "through"}
+    ref_name_key: {default: "name"}
+    ref_label_key: {default: "label"}
+    get_serializer_class: {default: "get_serializer_class"}
+    permission_classes: {default: "permission_classes"}
+    get_permissions: {default: "get_permissions"}
+    login_required: {default: "login_required"}
+    permission_required: {default: "permission_required"}
+    login_required_mixin: {default: "LoginRequiredMixin"}
+    permission_required_mixin: {default: "PermissionRequiredMixin"}
+    default_permissions: {default: "DEFAULT_PERMISSION_CLASSES"}
+    meta_fields: {default: "fields"}
+    meta_all: {default: "__all__"}
+    data_arg: {default: "data"}
+    data_attr: {default: "data"}
+    rest_package: {default: "rest_framework"}
+    serializer_suffix: {default: "Serializer"}
+    action: {default: "action"}
+    field_base: {default: "django.db.models.Field"}
+    field_suffix: {default: "Field"}
   emit:
     - kind: SCOPE.Datastore
       name: "model"
