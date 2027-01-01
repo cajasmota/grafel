@@ -5,6 +5,9 @@ use App\Http\Controllers\TagController;
 use App\Http\Controllers\CommentController;
 use App\Http\Controllers\ArticleController;
 use App\Http\Controllers\BookController;
+use App\Http\Controllers\FetchOverviewController;
+use App\Http\Controllers\InheritedActionController;
+use App\Http\Controllers\NoInvokeController;
 use Illuminate\Support\Facades\Route;
 
 Route::get("/users/{id}", [UserController::class, "show"]);
@@ -17,6 +20,10 @@ Route::get("/missing", "MissingController@show");
 Route::get("/unknown-method", "UserController@missing");
 Route::get("/dynamic-handler", $handler);
 Other::get("/not-a-route", "UserController@show");
+Route::get("/inherited", InheritedActionController::class);
+Route::get("/inline", static fn () => null);
+Route::get("/external", \Vendor\Http\ExternalController::class);
+Route::get("/not-invokable", NoInvokeController::class);
 
 Route::resource("posts", PostController::class);
 Route::apiResource("tags", TagController::class)->only(["index", "show"]);
@@ -29,9 +36,11 @@ Other::resource("not-a-resource", UserController::class);
 
 Route::prefix("api")->group(function () {
     Route::get("/users", [UserController::class, "show"]);
+    Route::get("overview", FetchOverviewController::class);
 });
 Route::middleware("auth")->prefix("api")->group(function () {
     Route::get("/me", "UserController@show");
+    Route::get("/profile", InheritedActionController::class);
 });
 Route::group(["prefix" => "v1", "middleware" => "auth", "name" => "orders."], function () {
     Route::post("/orders", "UserController@store");
@@ -47,3 +56,4 @@ Route::prefix("admin")->group(function () {
 Route::group(["middleware" => "web"], function () {
     Route::patch("/plain", "UserController@edit");
 });
+Route::get('/chosen-action', $chosen::class);

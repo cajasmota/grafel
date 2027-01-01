@@ -134,7 +134,7 @@ priv fn emit_member_resource(mut f: grafel.lean.Facts, fid: u32, rule: grafel.ru
                 } else {
                     resource_target(explicit, controller.clone(), action.clone(), imports, ns.clone(), decl)
                 }
-                emit_route_at(mut f, fid, rid.clone(), verb, path, target, line, mut seen, mut used, mut st)?
+                emit_route_at(mut f, fid, rid.clone(), verb, path, target, .None, line, mut seen, mut used, mut st)?
             },
             .None => {},
         }

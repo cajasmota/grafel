@@ -4,6 +4,7 @@ namespace grafel.resolve.php
 pub struct WalkExpr { tag: u8, text: str, elems: Vec<WalkExpr> }
 pub struct ChainCall { name: str, args: Vec<WalkExpr> }
 pub struct CallExpr { args: Vec<WalkExpr>, chain: Vec<ChainCall> }
+priv enum Handler { Method(str, str), ClassOnly(str), Closure }
 priv struct RouteGroup { s: u32, e: u32, prefix: str }
 priv struct ResSpec { action: str, verb: str, path_kind: u8 }
 priv struct ResState { allowed: Vec<str>, base: Vec<str>, name: str, tail: str, param: str, ok: bool }
@@ -56,7 +57,7 @@ priv fn read_expr(b: [u8], mut at: u64) -> WalkExpr fails { grafel.wire.Corrupt 
     } else if tag == 'K' {
         elems.push(read_expr(b, mut at)?)
         elems.push(read_expr(b, mut at)?)
-    } else if tag != '?' {
+    } else if tag != '?' && tag != 'F' {
         fail grafel.wire.Corrupt { at: at - 1 }
     }
     WalkExpr { tag, text, elems }
@@ -135,7 +136,7 @@ priv fn scope_ok(rule: grafel.rules.Rule, raw: str, full: str, decl: Decl) -> bo
     false
 }
 
-priv fn handler_parts(e: WalkExpr) -> Option<(str, str)> {
+priv fn handler_parts(e: WalkExpr) -> Option<Handler> {
     if e.tag == 'S' {
         let s = e.text.trim().clone()
         if grafel.extract.common.byte_at(s.clone(), '@') is .Some(cut) {
@@ -143,7 +144,7 @@ priv fn handler_parts(e: WalkExpr) -> Option<(str, str)> {
             let controller = s[0..cut].clone()
             let method = s[cut + 1..s.len()].clone()
             if controller == "" || method == "" || method.contains("@") { return .None }
-            return .Some((controller, method))
+            return .Some(.Method(controller, method))
         }
         let cut: u64 = s.len()
         let i: u64 = 0
@@ -158,11 +159,19 @@ priv fn handler_parts(e: WalkExpr) -> Option<(str, str)> {
         for j in 0..rest.len() { if rest.byte(j) == '/' { slash = j; break } }
         let method = rest[0..slash].clone()
         if controller == "" || method == "" { return .None }
-        return .Some((controller, method))
+        return .Some(.Method(controller, method))
     }
     if e.tag == 'A' && e.elems.len() == 2 && e.elems[0].tag == 'C' && e.elems[0].text != "" && e.elems[1].tag == 'S' && e.elems[1].text != "" {
-        return .Some((e.elems[0].text.clone(), e.elems[1].text.clone()))
+        return .Some(.Method(e.elems[0].text.clone(), e.elems[1].text.clone()))
     }
+    if e.tag == 'C' {
+        let s = e.text.trim().clone()
+        let low = grafel.syntax.ascii_lower(s.clone())
+        if s != "" && !s.contains("$") && low != "self" && low != "static" && low != "parent" {
+            return .Some(.ClassOnly(s))
+        }
+    }
+    if e.tag == 'F' { return .Some(.Closure) }
     .None
 }
 
@@ -529,7 +538,7 @@ priv fn routes_receiver(x: grafel.wire.Row) -> bool fails { grafel.wire.Corrupt 
 }
 
 priv fn emit_route_at(mut f: grafel.lean.Facts, fid: u32, rule_id: str, verb: str, path: str,
-    target: Option<u32>, line: u32,
+    target: Option<u32>, outside: Option<str>, line: u32,
     mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut st: Stats)
     fails { grafel.emit.BadEmit } {
     let ep_name = "http:$verb:$path"
@@ -553,17 +562,42 @@ priv fn emit_route_at(mut f: grafel.lean.Facts, fid: u32, rule_id: str, verb: st
             grafel.lean.Facts.link(mut f, mn, 4, bound, ep.to_u64() * 2, line)
         }
     }
+    if outside is .Some(oname) {
+        let lk = (ep, ep)
+        if !used.contains(lk.clone()) {
+            used.insert(lk, true)
+            let bound = grafel.lean.Facts.rule(mut f, rule_id.clone())?
+            grafel.extract.common.link_outside(mut f, ep, 4, bound, line, oname)
+        }
+    }
 }
 
 priv fn emit_route(mut f: grafel.lean.Facts, fid: u32, rule_id: str, verb: str, path: str,
-    handler: Option<(str, str)>, line: u32, imports: Map<str, str>, ns: str, decl: Decl, simple: bool,
+    handler: Option<Handler>, line: u32, imports: Map<str, str>, ns: str, decl: Decl, simple: bool,
     mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut st: Stats)
     fails { grafel.emit.BadEmit } {
-    let target: Option<u32> = match handler {
-        .Some((controller, meth)) => if simple { dest_member(controller, meth, decl) } else { dest(controller, meth, imports, ns, decl) },
-        .None => .None,
+    let target: Option<u32> = .None
+    let outside: Option<str> = .None
+    match handler {
+        .Some(.Method(controller, meth)) => {
+            target = if simple { dest_member(controller, meth, decl) } else { dest(controller, meth, imports, ns, decl) }
+        },
+        .Some(.ClassOnly(controller)) => {
+            if !simple {
+                let full = resolve_name(controller, imports, ns)
+                match decl.by_full.get_cloned(full.clone()) {
+                    .Some(cls) => match find_method(decl, cls, "__invoke") {
+                        .One(m) => target = .Some(m),
+                        _ => {},
+                    },
+                    .None => if full != "" { outside = .Some("ext:$full.__invoke") },
+                }
+            }
+        },
+        .Some(.Closure) => if !simple { target = .Some(fid) },
+        .None => {},
     }
-    emit_route_at(mut f, fid, rule_id, verb, path, target, line, mut seen, mut used, mut st)?
+    emit_route_at(mut f, fid, rule_id, verb, path, target, outside, line, mut seen, mut used, mut st)?
 }
 
 priv fn join_piece(prefix: str, piece: str) -> str {
@@ -676,7 +710,7 @@ pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], 
             let full_path = join_route(gprefix.clone(), path.clone())
             let verb = verb_of(rule)
             let hi = arg_index(rule, "handler", 1)
-            let handler: Option<(str, str)> = match arg_of(args.view_of(), hi) {
+            let handler: Option<Handler> = match arg_of(args.view_of(), hi) {
                 .Some(h) => handler_parts(h),
                 .None => .None,
             }
@@ -710,8 +744,11 @@ pub fn emit_member_route(mut f: grafel.lean.Facts, x: grafel.wire.Row, fid: u32,
         let .Some(path) = route_path(raw_path) else { continue }
         let verb = verb_of(rule)
         let hi = arg_index(rule, "handler", 1)
-        let handler: Option<(str, str)> = match arg_of(args.view_of(), hi) {
-            .Some(h) => handler_parts(h),
+        let handler: Option<Handler> = match arg_of(args.view_of(), hi) {
+            .Some(h) => match handler_parts(h) {
+                .Some(.Method(controller, meth)) => .Some(.Method(controller, meth)),
+                _ => .None,
+            },
             .None => .None,
         }
         if handler.is_none() { continue }
