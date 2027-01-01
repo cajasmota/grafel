@@ -275,7 +275,7 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
         let _ = paths.insert(p.clone())
         instead.insert(p.clone(), old)
     }
-    if !others_same(dir.clone(), lang.clone()) { fail Stop { why: "another input of the linker changed" } }
+    if !others_same(dir.clone(), std.sys.Env.var("GRAFEL_OPENS") ?? "") { fail Stop { why: "another input of the linker changed" } }
     let ways_use = if importers && ways.by_import {
         Ways { by_package: ways.by_package, by_import: ways.by_import, always: ways.always.clone(), from_bytes: ways.from_bytes, importers: true }
     } else {
@@ -354,29 +354,35 @@ priv fn old_frames(path: str) -> Map<str, Vec<u8>> needs { std.sys.Fs } fails { 
     out
 }
 
-/// True when the inputs of the linker other than syntax.facts are as the last whole link of `lang` left them.
-priv fn others_same(dir: str, lang: str) -> bool needs { std.sys.Fs } {
+/// True when the inputs of the linker other than syntax.facts are as the last whole link left them.
+priv fn others_same(dir: str, opens: str = "") -> bool needs { std.sys.Clock, std.sys.Fs } {
+    let list = "$dir/resolve.others"
     try {
-        let text = std.text.from_utf8_lossy(std.sys.Fs.read("$dir/resolve.others.names")?.view_of())
-        let names: Vec<str> = []
-        for l in text.lines() { if l != "" { names.push(l.clone()) } }
-        let snap = grafel.facts.unit_snap(names.clone())?
-        grafel.facts.unit_same("$dir/resolve.others", grafel.facts.unit_head("others $lang"), snap.view_of(), names, [])
+        if !std.sys.Fs.exists(list.clone())? || !std.sys.Fs.exists("$dir/resolve.others.names")? { return false }
+        grafel.facts.lines_hold(list, opens)?
     } catch { _ => false }
 }
 
 /// Forgets the inputs of the linker kept for a small world: a whole link that stops half way leaves none.
 pub fn others_forget(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    for f in ["resolve.others", "resolve.others.names"] {
+    for f in ["resolve.others", "resolve.others.names", "resolve.others.seen"] {
         let p = "$dir/$f"
         if std.sys.Fs.exists(p.clone())? { std.sys.Fs.remove(p)? }
     }
 }
 
 /// Keeps the inputs of the linker other than syntax.facts (`names`) that a whole link read, with `snap` taken before it.
-pub fn others_done(dir: str, lang: str, names: [str], snap: [u8]) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
-    let b = std.bytes.Bytes.new()
-    for n in names { b.push_str("$n\n") }
-    grafel.facts.write_publish("$dir/resolve.others.names", b.view_of())?
-    grafel.facts.unit_record("$dir/resolve.others", grafel.facts.unit_head("others $lang"), snap, std.bytes.Bytes.new().view_of())?
+pub fn others_done(dir: str, names: [str], snap: [u8]) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let digests = grafel.facts.snap_digests(names, snap)?
+    let named = std.bytes.Bytes.new()
+    let list = std.bytes.Bytes.new()
+    for n in names {
+        named.push_str("$n\n")
+        match digests.get_view(n.clone()) {
+            .Some(d) => list.push_str("${grafel.wire.hex(d.view_of())}\t$n\n"),
+            .None => list.push_str("-\t$n\n"),
+        }
+    }
+    grafel.facts.write_publish("$dir/resolve.others.names", named.view_of())?
+    grafel.facts.write_publish("$dir/resolve.others", list.view_of())?
 }

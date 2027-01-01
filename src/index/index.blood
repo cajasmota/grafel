@@ -120,7 +120,7 @@ priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.s
         for i in 1..names.len() { others.push(names[i].clone()) }
         let osnap = grafel.facts.unit_snap(others.clone())?
         let lines = resolve_run(lang, dir.clone())?
-        grafel.world.others_done(dir.clone(), lang.clone(), others, osnap.view_of())?
+        grafel.world.others_done(dir.clone(), others, osnap.view_of())?
         grafel.lean.names_write(dir.clone(), lang.clone())?
         let b = std.bytes.Bytes.new()
         for l in lines.clone() { b.push_str("$l\n") }

@@ -234,7 +234,7 @@ priv fn link_one(lang: str, dir: str, files: str) -> bool needs { std.sys.Clock,
         for i in 1..all.len() { others.push(all[i].clone()) }
         let osnap = grafel.facts.unit_snap(others.clone())?
         csharp_linker(dir.clone(), lang)?
-        grafel.world.others_done(dir, lang, others, osnap.view_of())?
+        grafel.world.others_done(dir, others, osnap.view_of())?
         true
     } else {
         lean_resolve_lang(lang, dir, files)?

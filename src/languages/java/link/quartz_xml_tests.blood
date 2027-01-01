@@ -173,6 +173,13 @@ test "a comment in a Java file opens no XML file" {
         lab.save("comment")?
         std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
         let _ = lab.index_opens(opens.clone())?
+        // The first edit after a whole index may compare the file once; it does not take it apart again.
+        assert !grafel.testkit.read_file(opens.clone())?.contains("java-xml")
+        lab.same_as_fresh()?
+        lab.write("com/example/jobs/CleanupJob.java", "package com.example.jobs;\n\npublic class CleanupJob {\n    // another comment\n    public void execute() {\n    }\n}\n")?
+        lab.save("second comment")?
+        std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
+        let _ = lab.index_opens(opens.clone())?
         assert !grafel.testkit.read_file(opens.clone())?.contains(".xml")
         lab.same_as_fresh()?
         lab.write("jobs.xml", qx_xml("com.example.jobs.CleanupJob").replace("0 0 3 * * *", "0 5 3 * * *"))?

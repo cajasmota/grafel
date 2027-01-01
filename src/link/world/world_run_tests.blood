@@ -29,6 +29,60 @@ fn one_path() -> Set<str> {
     paths
 }
 
+priv fn wr_opens(path: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let raw = std.sys.Fs.read(path)?
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    let n: u64 = 0
+    for l in text.split("\n") { if l != "" { n += 1 } }
+    n
+}
+
+test "a second edit opens none of the other inputs" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.nanos(10000000000))
+        std.sys.Fs.make_dir_all("/d")?
+        let names = ["/d/mapper.xml", "/d/schema.sql", "/d/pom.xml"]
+        for i in 0..names.len() {
+            std.sys.Fs.write(names[i].clone(), std.bytes.of_str("x"))?
+            std.sys.Fs.set_times(names[i].clone(), .Omit, .At { value: std.time.Timestamp { ns: 1000000000 } })?
+        }
+        let snap = grafel.facts.unit_snap(names.clone())?
+        others_done("/d", names.clone(), snap.view_of())?
+        let opens = "/d/opens"
+        std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
+        assert others_same("/d", opens.clone())
+        assert wr_opens(opens.clone())? == 3
+        std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
+        assert others_same("/d", opens.clone())
+        assert wr_opens(opens)? == 0
+    }
+}
+
+test "a changed input is seen" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.nanos(10000000000))
+        std.sys.Fs.make_dir_all("/d")?
+        let names = ["/d/old.xml", "/d/changed.sql"]
+        for i in 0..names.len() {
+            std.sys.Fs.write(names[i].clone(), std.bytes.of_str("x"))?
+            std.sys.Fs.set_times(names[i].clone(), .Omit, .At { value: std.time.Timestamp { ns: 1000000000 } })?
+        }
+        let snap = grafel.facts.unit_snap(names.clone())?
+        others_done("/d", names.clone(), snap.view_of())?
+        let opens = "/d/opens"
+        std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
+        assert others_same("/d", opens.clone())
+        std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
+        std.sys.Clock.Test.advance(std.time.nanos(10000000000))
+        std.sys.Fs.write("/d/changed.sql", std.bytes.of_str("y"))?
+        assert !others_same("/d", opens.clone())
+        assert wr_opens(opens.clone())? == 1
+        let raw = std.sys.Fs.read(opens)?
+        let text = std.text.from_utf8_lossy(raw.view_of())
+        assert text.contains("/d/changed.sql") && !text.contains("/d/old.xml")
+    }
+}
+
 test "two lean.facts that number the same nodes in another way give the same texts" {
     // Node numbers: repo 0, folder 1, file 2, then Foo 3 and m 4 (A); Bar 3, Foo 4, m 5 (B).
     // N: kind, form, owner+1, file+1, name, extra+1 (0), line, length. L: source, kind, bound, target, line.
