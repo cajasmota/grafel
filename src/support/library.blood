@@ -67,7 +67,7 @@ fn lib_of(file: str, language: str, t: grafel.documents.Tree, n: u32) -> Lib fai
     Lib { file: file.clone(), language: language.clone(), name: name.clone(), place: "$file:$line", json: "${jstr(name.clone())}: {$body}" }
 }
 
-fn list_json(xs: Vec<str>) -> str {
+fn list_json(xs: [str]) -> str {
     let items: Vec<str> = []
     for x in xs { items.push(jstr(x.clone())) }
     "[${std.text.join(items, ", ")}]"

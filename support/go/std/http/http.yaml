@@ -1,0 +1,8 @@
+kinds:
+  gohttp: 3
+  gohttpclient: 7
+modules:
+  net/http: gohttp
+types:
+  - {type: http.Client, kind: gohttpclient, import: net/http}
+  - {type: "Client:http", kind: gohttpclient, import: net/http}

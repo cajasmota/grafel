@@ -1,0 +1,384 @@
+/// http.yaml of a folder of support/ and values.yaml of support/common/: the rules of the value follower for HTTP
+/// clients, queues and index stores. All of them make one table, rules/needs/http.json.
+namespace grafel.support
+
+/// The words that belong to no one library: the HTTP verbs, the encode calls and the calls that keep or make a string.
+pub struct HttpValues {
+    verbs: Vec<str>,
+    encode: Vec<str>,
+    string_keep: Vec<str>,
+    string_arg: Vec<str>,
+    env_calls: Vec<str>,
+}
+
+/// A kind and its place in the table; the value follower reads some kinds by place.
+pub struct HttpKind { name: str, place: i64, at: str }
+
+pub struct HttpType { ty: str, kind: str, imp: str, at: str }
+
+pub struct HttpClientRule {
+    kind: str,
+    factories: Vec<str>,
+    packages: Vec<str>,
+    request: str,
+    url: str,
+    method: str,
+    base: str,
+}
+
+pub struct HttpStore { segment: str, verbs: Vec<str>, has_verbs: bool, link: str }
+
+/// One http.yaml: its folder, the gates it writes down, and the rows of the table that belong to its library.
+pub struct HttpLib {
+    rel: str,
+    gates: Vec<str>,
+    has_gates: bool,
+    kinds: Vec<HttpKind>,
+    modules: Vec<(str, str, str)>,
+    types: Vec<HttpType>,
+    news: Vec<(str, str, str)>,
+    clients: Vec<HttpClientRule>,
+    rest: Vec<(str, str, str)>,
+    stores: Vec<HttpStore>,
+    place: str,
+}
+
+/// The gates one folder gives: its packages where the gates are the same, or what it writes down.
+pub struct HttpGate { rel: str, gates: Vec<str> }
+
+pub fn empty_values() -> HttpValues {
+    HttpValues { verbs: [], encode: [], string_keep: [], string_arg: [], env_calls: [] }
+}
+
+pub fn parse_values(file: str, bytes: [u8]) -> HttpValues fails { BadSupport } {
+    let t = read_doc(file.clone(), bytes)?
+    let top = top_map(file.clone(), t)?
+    known_keys(file.clone(), t, top, ["verbs", "encode", "string_keep", "string_arg", "env_calls"])?
+    HttpValues {
+        verbs: texts_field(file.clone(), t, top, "verbs")?,
+        encode: texts_field(file.clone(), t, top, "encode")?,
+        string_keep: texts_field(file.clone(), t, top, "string_keep")?,
+        string_arg: texts_field(file.clone(), t, top, "string_arg")?,
+        env_calls: texts_field(file.clone(), t, top, "env_calls")?,
+    }
+}
+
+fn http_map_pairs(file: str, t: grafel.documents.Tree, n: u32, what: str) -> Vec<(str, str, str)> fails { BadSupport } {
+    let out: Vec<(str, str, str)> = []
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: $what must be a map of text to text" }
+    }
+    for c in grafel.documents.children(t, n) {
+        let k = grafel.documents.child_key(t, c)
+        out.push((k.clone(), text_at(file.clone(), t, c, "$what '$k'")?, "$file:${grafel.documents.line_at(t, c)}"))
+    }
+    out
+}
+
+fn http_kinds(file: str, t: grafel.documents.Tree, n: u32) -> Vec<HttpKind> fails { BadSupport } {
+    let out: Vec<HttpKind> = []
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: kinds must be a map of kind to place" }
+    }
+    for c in grafel.documents.children(t, n) {
+        let k = grafel.documents.child_key(t, c)
+        let s = int_json(file.clone(), t, c, "place of kind '$k'")?
+        let place = std.text.parse_i64(s.clone()) ?? -1
+        if place < 0 { fail BadSupport { why: "$file:${grafel.documents.line_at(t, c)}: place of kind '$k' must be a whole number" } }
+        out.push(HttpKind { name: k.clone(), place: place, at: "$file:${grafel.documents.line_at(t, c)}" })
+    }
+    out
+}
+
+fn http_types(file: str, t: grafel.documents.Tree, n: u32) -> Vec<HttpType> fails { BadSupport } {
+    let out: Vec<HttpType> = []
+    if grafel.documents.kind_at(t, n) != grafel.documents.LIST {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: types must be a list of maps" }
+    }
+    for c in grafel.documents.children(t, n) {
+        let at = grafel.documents.line_at(t, c)
+        if grafel.documents.kind_at(t, c) != grafel.documents.MAP {
+            fail BadSupport { why: "$file:$at: each type is a map of keys: type, kind, import" }
+        }
+        known_keys(file.clone(), t, c, ["type", "kind", "import"])?
+        out.push(HttpType {
+            ty: text_field(file.clone(), t, c, "type")?,
+            kind: text_field(file.clone(), t, c, "kind")?,
+            imp: text_field(file.clone(), t, c, "import")?,
+            at: "$file:$at",
+        })
+    }
+    out
+}
+
+fn http_text_or_empty(file: str, t: grafel.documents.Tree, map: u32, key: str) -> str fails { BadSupport } {
+    let n = grafel.documents.get(t, map, key)
+    if n == grafel.documents.NONE { return "".clone() }
+    text_at(file, t, n, key)?
+}
+
+fn http_clients(file: str, t: grafel.documents.Tree, n: u32) -> Vec<HttpClientRule> fails { BadSupport } {
+    let out: Vec<HttpClientRule> = []
+    if grafel.documents.kind_at(t, n) != grafel.documents.LIST {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: clients must be a list of maps" }
+    }
+    for c in grafel.documents.children(t, n) {
+        let at = grafel.documents.line_at(t, c)
+        if grafel.documents.kind_at(t, c) != grafel.documents.MAP {
+            fail BadSupport { why: "$file:$at: each client is a map of keys: kind, factories, packages, request, url, method, base" }
+        }
+        known_keys(file.clone(), t, c, ["kind", "factories", "packages", "request", "url", "method", "base"])?
+        let kind0 = http_text_or_empty(file.clone(), t, c, "kind")?
+        let kind = if kind0 == "" { "client".clone() } else { kind0 }
+        let factories = if grafel.documents.get(t, c, "factories") != grafel.documents.NONE { texts_field(file.clone(), t, c, "factories")? } else { [] }
+        let packages = if grafel.documents.get(t, c, "packages") != grafel.documents.NONE { texts_field(file.clone(), t, c, "packages")? } else { [] }
+        out.push(HttpClientRule {
+            kind: kind,
+            factories: factories,
+            packages: packages,
+            request: http_text_or_empty(file.clone(), t, c, "request")?,
+            url: http_text_or_empty(file.clone(), t, c, "url")?,
+            method: http_text_or_empty(file.clone(), t, c, "method")?,
+            base: http_text_or_empty(file.clone(), t, c, "base")?,
+        })
+    }
+    out
+}
+
+fn http_stores(file: str, t: grafel.documents.Tree, n: u32) -> Vec<HttpStore> fails { BadSupport } {
+    let out: Vec<HttpStore> = []
+    if grafel.documents.kind_at(t, n) != grafel.documents.LIST {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: stores must be a list of maps" }
+    }
+    for c in grafel.documents.children(t, n) {
+        let at = grafel.documents.line_at(t, c)
+        if grafel.documents.kind_at(t, c) != grafel.documents.MAP {
+            fail BadSupport { why: "$file:$at: each store is a map of keys: segment, verbs, link" }
+        }
+        known_keys(file.clone(), t, c, ["segment", "verbs", "link"])?
+        let vn = grafel.documents.get(t, c, "verbs")
+        let verbs = if vn != grafel.documents.NONE { texts_at(file.clone(), t, vn, "verbs")? } else { [] }
+        out.push(HttpStore {
+            segment: text_field(file.clone(), t, c, "segment")?,
+            verbs: verbs,
+            has_verbs: vn != grafel.documents.NONE,
+            link: text_field(file.clone(), t, c, "link")?,
+        })
+    }
+    out
+}
+
+/// One http.yaml. An unknown key or a missing field is refused, with its line.
+pub fn parse_http(rel: str, bytes: [u8]) -> HttpLib fails { BadSupport } {
+    let file = "support/$rel/http.yaml"
+    let t = read_doc(file.clone(), bytes)?
+    let top = top_map(file.clone(), t)?
+    known_keys(file.clone(), t, top, ["modules", "kinds", "types", "new", "clients", "gates", "stores", "rest"])?
+    let modules: Vec<(str, str, str)> = []
+    let mn = grafel.documents.get(t, top, "modules")
+    if mn != grafel.documents.NONE { modules = http_map_pairs(file.clone(), t, mn, "modules")? }
+    let kinds: Vec<HttpKind> = []
+    let kn = grafel.documents.get(t, top, "kinds")
+    if kn != grafel.documents.NONE { kinds = http_kinds(file.clone(), t, kn)? }
+    let types: Vec<HttpType> = []
+    let tn = grafel.documents.get(t, top, "types")
+    if tn != grafel.documents.NONE { types = http_types(file.clone(), t, tn)? }
+    let news: Vec<(str, str, str)> = []
+    let nn = grafel.documents.get(t, top, "new")
+    if nn != grafel.documents.NONE { news = http_map_pairs(file.clone(), t, nn, "new")? }
+    let clients: Vec<HttpClientRule> = []
+    let cn = grafel.documents.get(t, top, "clients")
+    if cn != grafel.documents.NONE { clients = http_clients(file.clone(), t, cn)? }
+    let gates: Vec<str> = []
+    let has_gates = grafel.documents.get(t, top, "gates") != grafel.documents.NONE
+    if has_gates { gates = texts_field(file.clone(), t, top, "gates")? }
+    let stores: Vec<HttpStore> = []
+    let sn = grafel.documents.get(t, top, "stores")
+    if sn != grafel.documents.NONE { stores = http_stores(file.clone(), t, sn)? }
+    let rest: Vec<(str, str, str)> = []
+    let rn = grafel.documents.get(t, top, "rest")
+    if rn != grafel.documents.NONE { rest = http_map_pairs(file.clone(), t, rn, "rest")? }
+    HttpLib { rel: rel.clone(), gates, has_gates, kinds, modules, types, news, clients, rest, stores, place: "$file:1" }
+}
+
+fn lib_sort(libs: Vec<HttpLib>) -> Vec<HttpLib> {
+    let out = libs.clone()
+    out.sort_by { a, b => a.rel.cmp(b.rel) }
+    out
+}
+
+fn kind_order(libs: [HttpLib]) -> Vec<HttpKind> {
+    let out: Vec<HttpKind> = []
+    for l in libs { for k in l.kinds.clone() { out.push(k.clone()) } }
+    out.sort_by { a, b => a.place.cmp(b.place) }
+    out
+}
+
+fn gates_of(sets: Vec<HttpGate>) -> Vec<str> {
+    let sorted = sets.clone()
+    sorted.sort_by { a, b => a.rel.cmp(b.rel) }
+    let out: Vec<str> = []
+    for s in sorted {
+        for g in s.gates.clone() {
+            if !has_text(out, g.clone()) { out.push(g.clone()) }
+        }
+    }
+    out
+}
+
+fn modules_of(libs: [HttpLib], place: str, mut seen: Vec<Seen>) -> Vec<(str, str)> fails { BadSupport } {
+    let out: Vec<(str, str)> = []
+    for l in libs {
+        for m in l.modules.clone() {
+            seen_once(mut seen, m.0.clone(), "module '${m.0}'", m.2.clone())?
+            out.push((m.0.clone(), m.1.clone()))
+        }
+    }
+    out
+}
+
+fn types_of(libs: [HttpLib], kinds: [HttpKind]) -> Vec<HttpType> fails { BadSupport } {
+    let out: Vec<HttpType> = []
+    let sorted = libs.to_vec()
+    sorted.sort_by { a, b => a.rel.cmp(b.rel) }
+    for l in sorted.clone() {
+        for ty in l.types.clone() {
+            let known = false
+            for k in kinds { if k.name == ty.kind { known = true } }
+            if !known {
+                fail BadSupport { why: "${ty.at}: type '${ty.ty}' has unknown kind '${ty.kind}'; the known kinds are ${std.text.join(kind_names(kinds), ", ")}" }
+            }
+        }
+    }
+    let ks = kinds.to_vec()
+    ks.sort_by { a, b => a.place.cmp(b.place) }
+    for k in ks {
+        for l in sorted.clone() {
+            for ty in l.types.clone() {
+                if ty.kind == k.name { out.push(ty.clone()) }
+            }
+        }
+    }
+    out
+}
+
+fn map_rows(libs: [HttpLib], which: u32, place: str, mut seen: Vec<Seen>, what: str) -> Vec<(str, str)> fails { BadSupport } {
+    let out: Vec<(str, str)> = []
+    for l in libs {
+        let xs = if which == 0 { l.news.clone() } else { l.rest.clone() }
+        for p in xs {
+            seen_once(mut seen, p.0.clone(), "$what '${p.0}'", p.2.clone())?
+            out.push((p.0.clone(), p.1.clone()))
+        }
+    }
+    out
+}
+
+fn json_map_pairs(xs: [(str, str)]) -> str {
+    let parts: Vec<str> = []
+    for p in xs { parts.push(pair(p.0.clone(), jstr(p.1.clone()))) }
+    "{${std.text.join(parts, ", ")}}"
+}
+
+fn json_map_lines(xs: [(str, str)]) -> str {
+    let rows: Vec<str> = []
+    for p in xs { rows.push("  ${pair(p.0.clone(), jstr(p.1.clone()))}") }
+    "{\n${std.text.join(rows, ",\n")}\n }"
+}
+
+fn json_type_rows(xs: [HttpType]) -> str {
+    let rows: Vec<str> = []
+    for x in xs {
+        rows.push("  {\"type\": ${jstr(x.ty.clone())}, \"kind\": ${jstr(x.kind.clone())}, \"import\": ${jstr(x.imp.clone())}}")
+    }
+    "[\n${std.text.join(rows, ",\n")}\n ]"
+}
+
+fn json_client_rows(xs: [HttpClientRule]) -> str {
+    let rows: Vec<str> = []
+    for c in xs {
+        let parts: Vec<str> = []
+        parts.push("  {\"kind\": ${jstr(c.kind.clone())}")
+        parts.push("\"factories\": ${list_json(c.factories.view_of())}")
+        parts.push("\"packages\": ${list_json(c.packages.view_of())}")
+        parts.push("\"request\": ${jstr(c.request.clone())}")
+        parts.push("\"url\": ${jstr(c.url.clone())}")
+        parts.push("\"method\": ${jstr(c.method.clone())}")
+        parts.push("\"base\": ${jstr(c.base.clone())}}")
+        rows.push(std.text.join(parts, ", "))
+    }
+    "[\n${std.text.join(rows, ",\n")}\n ]"
+}
+
+fn json_rest_rows(xs: [(str, str)]) -> str {
+    if xs.len() == 0 { return "{}".clone() }
+    let rows: Vec<str> = []
+    let cur: Vec<str> = []
+    for p in xs {
+        cur.push(pair(p.0.clone(), jstr(p.1.clone())))
+        if cur.len() == 3 { rows.push("  ${std.text.join(cur, ", ")}"); cur.clear() }
+    }
+    if cur.len() > 0 { rows.push("  ${std.text.join(cur, ", ")}") }
+    "{\n${std.text.join(rows, ",\n")}\n }"
+}
+
+fn json_store_rows(xs: [HttpStore]) -> str {
+    let rows: Vec<str> = []
+    for s in xs {
+        let parts: Vec<str> = []
+        parts.push("  {\"segment\": ${jstr(s.segment.clone())}")
+        if s.has_verbs { parts.push("\"verbs\": ${list_json(s.verbs.view_of())}") }
+        parts.push("\"link\": ${jstr(s.link.clone())}}")
+        rows.push(std.text.join(parts, ", "))
+    }
+    "[\n${std.text.join(rows, ",\n")}\n ]"
+}
+
+/// The table rules/needs/http.json: the global words, the gates and the rows of every folder, in folder order.
+pub fn http_table(values: HttpValues, libs0: Vec<HttpLib>, sets: Vec<HttpGate>) -> Table fails { BadSupport } {
+    let libs = lib_sort(libs0)
+    let gates = gates_of(sets)
+    let kinds = kind_order(libs.view_of())
+    let kind_seen: Vec<Seen> = []
+    for k in kinds.clone() { seen_once(mut kind_seen, k.name.clone(), "kind '${k.name}'", k.at.clone())? }
+    let module_seen: Vec<Seen> = []
+    let modules = modules_of(libs.view_of(), "", mut module_seen)?
+    let types = types_of(libs.view_of(), kinds.view_of())?
+    let news_seen: Vec<Seen> = []
+    let news = map_rows(libs.view_of(), 0, "", mut news_seen, "new type")?
+    let rest_seen: Vec<Seen> = []
+    let rest = map_rows(libs.view_of(), 1, "", mut rest_seen, "rest method")?
+    let clients: Vec<HttpClientRule> = []
+    let stores: Vec<HttpStore> = []
+    for l in libs.clone() {
+        for c in l.clients.clone() { clients.push(c.clone()) }
+        for s in l.stores.clone() { stores.push(s.clone()) }
+    }
+    let parts: Vec<str> = []
+    parts.push(" \"gates\": ${list_json(gates.view_of())}")
+    parts.push(" \"kinds\": ${list_json(kind_names(kinds.view_of()))}")
+    parts.push(" \"modules\": ${json_map_lines(modules.view_of())}")
+    parts.push(" \"types\": ${json_type_rows(types.view_of())}")
+    parts.push(" \"new\": ${json_map_pairs(news.view_of())}")
+    parts.push(" \"clients\": ${json_client_rows(clients.view_of())}")
+    parts.push(" \"verbs\": ${list_json(values.verbs.view_of())}")
+    parts.push(" \"rest\": ${json_rest_rows(rest.view_of())}")
+    parts.push(" \"string_keep\": ${list_json(values.string_keep.view_of())}")
+    parts.push(" \"string_arg\": ${list_json(values.string_arg.view_of())}")
+    parts.push(" \"env_calls\": ${list_json(values.env_calls.view_of())}")
+    parts.push(" \"encode\": ${list_json(values.encode.view_of())}")
+    parts.push(" \"stores\": ${json_store_rows(stores.view_of())}")
+    let body = std.text.join(parts, ",\n")
+    Table { language: "needs", name: "http", file: "http.json", text: "{\n$body\n}\n" }
+}
+
+fn kind_names(xs: [HttpKind]) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in xs { out.push(k.name.clone()) }
+    out
+}

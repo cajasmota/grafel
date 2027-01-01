@@ -1,0 +1,5 @@
+name: fetch
+language: typescript
+type: web
+packages: [node-fetch, isomorphic-fetch, cross-fetch]
+uses: []

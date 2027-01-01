@@ -357,3 +357,96 @@ test "two offers.yaml files are ordered by reverse folder path" {
     assert t.language == "needs" && t.file == "offers.json"
     assert t.text == "[\n {\"language\": \"csharp\", \"modules\": [], \"apps\": [], \"routers\": [], \"methods\": {\"get\": \"GET\"}, \"route\": {\"path\": 0, \"handler\": 1}},\n {\"language\": \"go\", \"modules\": [], \"apps\": [], \"routers\": [], \"methods\": {\"get\": \"GET\"}, \"route\": {\"path\": 0, \"handler\": 1}}\n]\n"
 }
+
+fn http_error(text: str) -> str {
+    try {
+        let _ = parse_http("web/a", std.bytes.of_str(text))?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+fn values_error(text: str) -> str {
+    try {
+        let _ = parse_values("support/common/values.yaml", std.bytes.of_str(text))?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+test "values.yaml reads the words that belong to no library" {
+    let text = "verbs: [get, post]\nencode: [encode]\nstring_keep: [trim]\nstring_arg: [String]\nenv_calls: [getenv]\n"
+    let v = parse_values("support/common/values.yaml", std.bytes.of_str(text))?
+    assert v.verbs == ["get", "post"] && v.encode == ["encode"] && v.string_keep == ["trim"] && v.string_arg == ["String"] && v.env_calls == ["getenv"]
+    assert values_error("verbs: [get]\nverbs_extra: [x]\n") == "support/common/values.yaml:2: unknown key 'verbs_extra'; the known keys are verbs, encode, string_keep, string_arg, env_calls"
+}
+
+test "an http.yaml reads its kinds, modules, types, clients, stores and rest" {
+    let text = "gates: [x]\nkinds:\n  b: 2\n  a: 1\nmodules:\n  m: a\ntypes:\n  - {type: T, kind: a, import: p}\nnew:\n  C: a\nclients:\n  - kind: client\n    factories: [make]\n    packages: [p]\n    request: request\n    url: url\n    method: method\n    base: base\nrest:\n  getIt: GET\nstores:\n  - {segment: _doc, verbs: [GET], link: READS}\n  - {segment: _doc, link: WRITES}\n"
+    let h = parse_http("web/a", std.bytes.of_str(text))?
+    assert h.has_gates && h.gates == ["x"] && h.kinds.len() == 2 && h.modules.len() == 1 && h.types[0].ty == "T"
+    assert h.news[0].0 == "C" && h.clients[0].factories == ["make"] && h.rest[0].0 == "getIt"
+    assert h.stores[0].has_verbs && h.stores[1].link == "WRITES"
+}
+
+test "an unknown key in http.yaml is refused, with its line and the known keys" {
+    assert http_error("modules: {m: a}\nbogus: 1\n") == "support/web/a/http.yaml:2: unknown key 'bogus'; the known keys are modules, kinds, types, new, clients, gates, stores, rest"
+    assert http_error("stores:\n  - {segment: _doc, bogus: 1}\n") == "support/web/a/http.yaml:2: unknown key 'bogus'; the known keys are segment, verbs, link"
+}
+
+test "one module in two http.yaml files is refused, with both places" {
+    let text = "modules:\n  m: a\n"
+    let hs: Vec<HttpLib> = []
+    hs.push(parse_http("b/web/b", std.bytes.of_str(text))?)
+    hs.push(parse_http("a/web/a", std.bytes.of_str(text))?)
+    let v = empty_values()
+    let bad = try { let _ = http_table(v, hs, [])?; "" } catch {
+        BadSupport { why } => why,
+    }
+    assert bad == "module 'm' is in both support/a/web/a/http.yaml:2 and support/b/web/b/http.yaml:2"
+}
+
+test "http gates come from the folder gates or packages, once each" {
+    let a = parse_http("web/a", std.bytes.of_str("gates: [x, y]\n"))?
+    let b = parse_http("web/b", std.bytes.of_str("modules: {m: k}\n"))?
+    let sets: Vec<HttpGate> = []
+    sets.push(HttpGate { rel: "web/b", gates: ["p", "q"] })
+    sets.push(HttpGate { rel: "web/a", gates: a.gates.clone() })
+    sets.push(HttpGate { rel: "web/c", gates: ["p"] })
+    let t = http_table(empty_values(), [a, b], sets)?
+    assert t.language == "needs" && t.file == "http.json"
+    assert t.text.starts_with("{\n \"gates\": [\"x\", \"y\", \"p\", \"q\"],\n \"kinds\": [],\n \"modules\": {\n  \"m\": \"k\"\n },\n")
+}
+
+test "a folder with queues.yaml and http.yaml keeps its queue gate" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/r/support/x/messaging/q")?
+        std.sys.Fs.write("/r/support/x/messaging/q/about.yaml", std.bytes.of_str("name: Q\nlanguage: lang-x\ntype: messaging\npackages: [httppkg]\nuses: []\n"))?
+        std.sys.Fs.write("/r/support/x/messaging/q/queues.yaml", std.bytes.of_str("gate: queuepkg\nmodules: {q: q}\n"))?
+        std.sys.Fs.write("/r/support/x/messaging/q/http.yaml", std.bytes.of_str("kinds:\n  c: 0\n"))?
+        build("/r", "/t")?
+        let got = std.sys.Fs.read_text("/t/needs/http.json")?
+        assert got.contains("\"queuepkg\"") && got.contains("\"httppkg\"")
+    }
+}
+
+test "a type with a kind that is not declared is refused, with its file and line" {
+    let h = parse_http("web/a", std.bytes.of_str("kinds: {a: 0}\ntypes:\n  - {type: T, kind: b, import: p}\n"))?
+    let bad = try { let _ = http_table(empty_values(), [h], [])?; "" } catch {
+        BadSupport { why } => why,
+    }
+    assert bad == "support/web/a/http.yaml:3: type 'T' has unknown kind 'b'; the known kinds are a"
+}
+
+test "one kind in two http.yaml files is refused, with both places" {
+    let text = "kinds:\n  k: 0\n"
+    let hs: Vec<HttpLib> = []
+    hs.push(parse_http("b/web/b", std.bytes.of_str(text))?)
+    hs.push(parse_http("a/web/a", std.bytes.of_str(text))?)
+    let bad = try { let _ = http_table(empty_values(), hs, [])?; "" } catch {
+        BadSupport { why } => why,
+    }
+    assert bad == "kind 'k' is in both support/a/web/a/http.yaml:2 and support/b/web/b/http.yaml:2"
+}

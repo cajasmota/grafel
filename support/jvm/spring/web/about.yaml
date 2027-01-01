@@ -1,0 +1,5 @@
+name: Spring Web
+language: java
+type: web
+packages: [org.springframework.web.client]
+uses: []

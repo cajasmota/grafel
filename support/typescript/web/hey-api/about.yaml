@@ -1,0 +1,5 @@
+name: hey-api
+language: typescript
+type: web
+packages: ["@hey-api/client-fetch", "@hey-api/client-axios"]
+uses: []

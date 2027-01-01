@@ -1,0 +1,23 @@
+gates: [RestTemplate, WebClient]
+kinds:
+  resttemplate: 5
+  webclient: 6
+types:
+  - {type: RestTemplate, kind: resttemplate, import: RestTemplate}
+  - {type: WebClient, kind: webclient, import: WebClient}
+new:
+  RestTemplate: resttemplate
+  TestRestTemplate: resttemplate
+rest:
+  getForObject: GET
+  getForEntity: GET
+  headForHeaders: HEAD
+  postForObject: POST
+  postForEntity: POST
+  postForLocation: POST
+  put: PUT
+  delete: DELETE
+  patchForObject: PATCH
+  exchange: ""
+  execute: ""
+  optionsForAllow: OPTIONS

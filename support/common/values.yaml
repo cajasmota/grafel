@@ -1,0 +1,5 @@
+verbs: [get, post, put, patch, delete, head, options]
+encode: [encodeURIComponent, encodeURI, quote, quote_plus, PathEscape, QueryEscape, encode, urlencode, format_url_param]
+string_keep: [replace, replaceAll, replaceFirst, trim, strip, rstrip, lstrip, toString, toLowerCase, lower, toLocaleLowerCase, valueOf, intern, stripTrailing, String, StringValue, requireNonNull, Must, str, URI, create_uri, toURL, toUri, build_url_never, normalize, href, Sprint, toUriString]
+string_arg: [String, valueOf, str, requireNonNull, StringValue, Must]
+env_calls: [getenv, Getenv, getProperty, getRequiredProperty, GetString, LookupEnv]

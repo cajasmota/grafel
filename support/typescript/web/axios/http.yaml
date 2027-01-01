@@ -1,0 +1,4 @@
+kinds:
+  axios: 0
+modules:
+  axios: axios

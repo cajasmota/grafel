@@ -27,6 +27,7 @@ libs/*/vendor/built*/
 /rules/documents/cloudformation.json
 /rules/documents/terraform.json
 /rules/needs/queues.json
+/rules/needs/http.json
 /rules/python/messaging-celery.json
 /rules/python/data-sqlalchemy.json
 /rules/python/data-sqlmodel.json

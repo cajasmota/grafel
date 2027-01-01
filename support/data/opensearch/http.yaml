@@ -1,0 +1,11 @@
+stores:
+  - {segment: _search, link: READS}
+  - {segment: _count, link: READS}
+  - {segment: _msearch, link: READS}
+  - {segment: _doc, verbs: [GET, HEAD], link: READS}
+  - {segment: _doc, link: WRITES}
+  - {segment: _create, link: WRITES}
+  - {segment: _update, link: WRITES}
+  - {segment: _bulk, link: WRITES}
+  - {segment: _update_by_query, link: WRITES}
+  - {segment: _delete_by_query, link: WRITES}

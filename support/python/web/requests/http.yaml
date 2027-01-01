@@ -1,0 +1,5 @@
+kinds:
+  requests: 1
+modules:
+  requests: requests
+  httpx: requests

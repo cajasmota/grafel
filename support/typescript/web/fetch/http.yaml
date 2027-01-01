@@ -1,0 +1,7 @@
+gates: [node-fetch, isomorphic-fetch, cross-fetch, "fetch("]
+kinds:
+  fetch: 2
+modules:
+  node-fetch: fetch
+  isomorphic-fetch: fetch
+  cross-fetch: fetch

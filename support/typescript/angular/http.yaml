@@ -1,0 +1,5 @@
+gates: ["@angular/common/http"]
+kinds:
+  angular: 4
+types:
+  - {type: HttpClient, kind: angular, import: "@angular/common/http"}

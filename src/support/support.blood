@@ -89,6 +89,10 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     let tf: Vec<TfEntry> = []
     let queues: Vec<QueueLib> = []
     let offers: Vec<OfferEntry> = []
+    let https: Vec<HttpLib> = []
+    let gates: Vec<HttpGate> = []
+    let common_values = std.path.join(base.clone(), "common/values.yaml")
+    let values = if std.sys.Fs.exists(common_values.clone())? { parse_values("support/common/values.yaml", std.sys.Fs.read(common_values.clone())?)? } else { empty_values() }
     let extra: Vec<Table> = []
     for p in places {
         let dir = std.path.join(base.clone(), p.rel.clone())
@@ -103,6 +107,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
         let has_files = std.sys.Fs.exists(std.path.join(dir.clone(), "files.yaml"))?
         let has_queues = std.sys.Fs.exists(std.path.join(dir.clone(), "queues.yaml"))?
         let has_offers = std.sys.Fs.exists(std.path.join(dir.clone(), "offers.yaml"))?
+        let has_http = std.sys.Fs.exists(std.path.join(dir.clone(), "http.yaml"))?
         if p.name == "" && has_about {
             fail BadSupport { why: "support/${p.rel}: a folder of a technology is below its first part, e.g. support/jvm/spring/data" }
         }
@@ -117,6 +122,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
             if has_files { fail BadSupport { why: "support/${p.rel}: files.yaml needs about.yaml beside it, which names the language" } }
             if has_queues { fail BadSupport { why: "support/${p.rel}: queues.yaml needs about.yaml beside it, which names the language" } }
             if has_offers { fail BadSupport { why: "support/${p.rel}: offers.yaml needs about.yaml beside it, which names the language" } }
+            if has_http { fail BadSupport { why: "support/${p.rel}: http.yaml needs about.yaml beside it, which names the language" } }
             continue
         }
         let about = std.sys.Fs.read(std.path.join(dir.clone(), "about.yaml"))?
@@ -146,11 +152,27 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
         }
         if has_queues {
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "queues.yaml"))?
-            queues.push(parse_queues(p.rel.clone(), bytes)?)
+            let q = parse_queues(p.rel.clone(), bytes)?
+            let g: Vec<str> = [q.gate.clone()]
+            gates.push(HttpGate { rel: p.rel.clone(), gates: g })
+            queues.push(q)
         }
         if has_offers {
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "offers.yaml"))?
             offers.push(parse_offers(p.rel.clone(), folder.language.clone(), bytes)?)
+            if !has_http && !has_queues {
+                gates.push(HttpGate { rel: p.rel.clone(), gates: folder.packages.clone() })
+            }
+        }
+        if has_http {
+            let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "http.yaml"))?
+            let h = parse_http(p.rel.clone(), bytes)?
+            if h.has_gates {
+                gates.push(HttpGate { rel: p.rel.clone(), gates: h.gates.clone() })
+            } else {
+                gates.push(HttpGate { rel: p.rel.clone(), gates: folder.packages.clone() })
+            }
+            https.push(h)
         }
         if has_model {
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "model.yaml"))?
@@ -176,6 +198,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     all.push(tf_table(tf)?)
     all.push(queue_table(queues)?)
     all.push(offers_table(offers)?)
+    all.push(http_table(values, https, gates)?)
     for t in extra { all.push(t.clone()) }
     let list_file = std.path.join(tables_dir.clone(), ".written")
     let before = read_written(list_file.clone())?

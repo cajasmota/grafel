@@ -1,0 +1,9 @@
+gates: [createClient]
+clients:
+  - kind: client
+    factories: [createClient]
+    packages: ["@hey-api/client-fetch", "@hey-api/client-axios"]
+    request: request
+    url: url
+    method: method
+    base: baseURL
