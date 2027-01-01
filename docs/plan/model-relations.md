@@ -9,9 +9,10 @@ Link `REFERENCES` (25) from the model type that declares the relation to the mod
 - A target in a setting (`settings.AUTH_USER_MODEL`) is followed to its literal value.
 - A polymorphic relation names no class: no link, counted as open.
 - The reverse side is not written a second time when both models declare it: each declaration is one link, in its own direction.
+- A trait relation is one link from the trait type at its declaration, only when a model uses the trait directly or through traits; models that use it get no copy. `show` and `impact` follow the trait links between model, traits and trait.
 
 ## In the answer
-`show` of a model: `refers to Profile (to one) :18`, `referred to by Comment (to one) articles/models.py:41`, ten at most, then the number. `impact` of a model goes through the links against their direction.
+`show` of a model: `refers to Profile (to one) :18`, `referred to by Comment (to one) articles/models.py:41`, ten at most, then the number; a trait relation is shown with the trait's file and line and `via <trait>`, and its incoming relations name the model users. `impact` of a model goes through the links against their direction, also from a target through its trait to the model.
 
 ## Order
 Django, Eloquent, then a check of JPA, EF Core, Prisma, SQLAlchemy, GORM and Active Record forms on a real project each. Foreign keys in SQL scripts and migrations come after this, between tables.

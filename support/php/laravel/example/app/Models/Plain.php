@@ -7,4 +7,8 @@ class Plain {
     public function table(): string {
         return "users";
     }
+
+    public function owner() {
+        return $this->belongsTo(User::class);
+    }
 }

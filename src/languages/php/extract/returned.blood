@@ -1,0 +1,55 @@
+/// PHP returned call markers: only a returned relation call names a relation.
+namespace grafel.extract.php
+
+/// Marks the calls on a returned expression chain with `J` rows, so the linker knows which relation calls return.
+priv fn mark_returned_chain(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    if n == NONE { return }
+    let k = t.kind(n)
+    if k == ids.parenthesized_expression {
+        let inner = t.named(n)
+        if inner.len() > 0 { mark_returned_chain(ids, t, src, inner[0], mut out) }
+        return
+    }
+    if k != ids.member_call_expression && k != ids.nullsafe_member_call_expression { return }
+    let name_node = child_of_field(t, n, ids.f_name)
+    if name_node != NONE && t.kind(name_node) == ids.name && names_text(t, src, name_node).len() > 0 {
+        out.push(grafel.wire.Row { k: 'J', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: 0,
+            a: [], b: [], c: [] })
+    }
+    let obj = child_of_field(t, n, ids.f_object)
+    if obj != NONE { mark_returned_chain(ids, t, src, obj, mut out) }
+}
+
+/// Marks calls returned directly, at the end of their chain, or through a variable returned in the same function.
+priv fn emit_returned_calls(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
+    for n in 0..t.count() {
+        if t.kind(n) != ids.return_statement { continue }
+        let owner = enclosing_fn(ids, t, n)
+        if owner == NONE { continue }
+        let okind = t.kind(owner)
+        if okind == ids.anonymous_function || okind == ids.arrow_function { continue }
+        let kids = t.named(n)
+        if kids.len() == 0 { continue }
+        let expr = kids[0]
+        if t.kind(expr) != ids.variable_name {
+            mark_returned_chain(ids, t, src, expr, mut out)
+            continue
+        }
+        let vname = variable_name(t, src, expr)
+        if vname.len() == 0 { continue }
+        let best = NONE
+        for a in 0..t.count() {
+            if t.kind(a) != ids.assignment_expression { continue }
+            if t.start(a) < t.start(owner) || t.end(a) > t.end(owner) || t.end(a) > t.start(n) { continue }
+            if enclosing_fn(ids, t, a) != owner { continue }
+            let left = child_of_field(t, a, ids.f_left)
+            if left == NONE || t.kind(left) != ids.variable_name { continue }
+            if variable_name(t, src, left) != vname { continue }
+            if best == NONE || t.start(a) > t.start(best) { best = a }
+        }
+        if best != NONE {
+            let right = child_of_field(t, best, ids.f_right)
+            mark_returned_chain(ids, t, src, right, mut out)
+        }
+    }
+}

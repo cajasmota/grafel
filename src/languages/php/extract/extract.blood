@@ -69,6 +69,7 @@ priv struct Ids {
     class_constant_access_expression: u32
     anonymous_function: u32
     arrow_function: u32
+    return_statement: u32
     f_name: u32
     f_body: u32
     f_type: u32
@@ -98,6 +99,7 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
     }
     emit_anonymous(ids, t, mut out)
     emit_calls(ids, t, src, mut out)
+    emit_returned_calls(ids, t, src, mut out)
     emit_assign_vars(ids, t, src, mut out)
     emit_schema_rows(ids, t, src, mut out)
     out
@@ -170,6 +172,7 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         class_constant_access_expression: p.kind_id("class_constant_access_expression")?,
         anonymous_function: p.kind_id("anonymous_function")?,
         arrow_function: p.kind_id("arrow_function")?,
+        return_statement: p.kind_id("return_statement")?,
         f_name: p.field_id("name")?,
         f_body: p.field_id("body")?,
         f_type: p.field_id("type")?,
@@ -726,6 +729,7 @@ priv fn emit_anonymous(ids: Ids, t: bloody.treesitter.Tree, mut out: Vec<grafel.
         if t.kind(n) == ids.anonymous_class { out.push(grafel.extract.common.mk('T', t, n, b"", b"anonymous", b"")) }
     }
 }
+
 
 priv fn emit_calls(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
     for n in 0..t.count() {

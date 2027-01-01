@@ -20,6 +20,7 @@ priv struct Decl {
     kinds: Map<u32, str>
     bases: Map<u32, Vec<str>>
     trait_users: Map<u32, Vec<u32>>
+    trait_use_lines: Map<(u32, u32), u32>
     traits: Map<u32, Vec<str>>
     trait_rules: Map<(u32, str), Vec<TraitRule>>
     trait_aliases: Map<(u32, str), Vec<TraitAlias>>
@@ -138,7 +139,8 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let type_bases: Map<u32, Vec<str>> = []
     let type_impls: Map<u32, Vec<str>> = []
     let trait_users: Map<u32, Vec<u32>> = []
-    let pending_uses: Vec<(u32, str)> = []
+    let pending_uses: Vec<(u32, str, u32)> = []
+    let trait_use_lines: Map<(u32, u32), u32> = []
     let type_traits: Map<u32, Vec<str>> = []
     let trait_rules: Map<(u32, str), Vec<TraitRule>> = []
     let trait_aliases: Map<(u32, str), Vec<TraitAlias>> = []
@@ -362,7 +364,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                     if nm != "" {
                         add_fact(mut facts, owner, "uses", nm.clone())
                         let ns = namespace_at(spans.view_of(), x.s)
-                        pending_uses.push((owner, resolve_name(nm, imports, ns.clone())))
+                        pending_uses.push((owner, resolve_name(nm, imports, ns.clone()), x.l))
                         let full = resolve_name(nm, imports, ns)
                         if full != "" {
                             let list = type_traits.get_cloned(owner) ?? []
@@ -452,6 +454,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                         list.push(u.0)
                         trait_users.insert(tr, list)
                     }
+                    if !trait_use_lines.contains((u.0, tr)) { trait_use_lines.insert((u.0, tr), u.2) }
                 }
             },
             .None => {},
@@ -497,7 +500,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     returns.finish()
     let iface_targets = grafel.resolve.php.build_iface_targets(iface_declared, type_bases, type_impls, by_full, type_kinds)
     (Decl { by_full, methods, fns, fn_counts, type_at, fn_nodes, names: type_names, lines: type_lines, kinds: type_kinds,
-        bases: type_bases, trait_users, traits: type_traits, trait_rules, trait_aliases,
+        bases: type_bases, trait_users, trait_use_lines, traits: type_traits, trait_rules, trait_aliases,
         props: prop_values, prop_types, static_props, returns, method_static, method_self, iface_targets, order: type_order, node_path, hook_fns }, entities)
 }
 priv fn test_class(types: [Ty], bases: Map<u32, Vec<str>>, by_full: Map<str, u32>, owner: u32) -> bool {
@@ -616,7 +619,8 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
 priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], paths: [str], decl: Decl,
     mods: Map<str, str>, hooks: Map<str, (str, str)>,
     rules: [grafel.rules.Rule], class_rules: [grafel.rules.Rule], field_rules: [grafel.rules.Rule],
-    read_rules: [grafel.rules.Rule], write_rules: [grafel.rules.Rule], return_rules: [grafel.rules.Rule], model_tables: Map<u32, ModelRef>,
+    read_rules: [grafel.rules.Rule], write_rules: [grafel.rules.Rule], return_rules: [grafel.rules.Rule],
+    relation_rules: [ModelRelationRule], model_tables: Map<u32, ModelRef>,
     services: Map<str, u32>, service_call: ServiceCall, entities: Map<str, EntityTable>, facade_cfg: FacadeCfg,
     d7: Drupal7Cfg, hook_cfg: HookDispatchCfg, mut seen_shared: Map<(u8, str), u32>, mut unk: grafel.lean.Unknowns) -> Stats
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
@@ -631,6 +635,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
     let model_counts: Map<str, u64> = []
     let seen_reads: Map<(u32, u32), bool> = []
     let seen_writes: Map<(u32, u32), bool> = []
+    let rel_traits: Map<u32, bool> = []
     let forms = grafel.resolve.php.forms_new()
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -700,6 +705,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
         grafel.resolve.php.emit_features(mut f, root.clone(), paths[fi].clone(), fns.view_of(), fid)?
         apply_class_notes(mut f, class_rules, types.view_of(), fns.view_of(), rows.view_of(), fid, mut seen_shared, mut st.rules)?
         apply_field_notes(mut f, field_rules, types.view_of(), fns.view_of(), rows.view_of(), spans.view_of(), imports, mut st.rules)?
+        link_model_relations(mut f, rows.view_of(), types.view_of(), imports, spans.view_of(), decl, relation_rules, mut rel_traits, mut st)?
         for i in 0..rows.len() {
             let x = rows[i]
             if x.k == 'C' && x.a.len() > 0 && x.a[0] == '$' { continue }
@@ -734,6 +740,10 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
             imports, menu_ns.clone(), mut unk)?
         grafel.resolve.php.batch_file(mut f, root.clone(), paths[fi].clone(), fid, fns.view_of(), decl, imports, menu_ns, mut unk)?
         fi += 1
+    }
+    if relation_rules.len() > 0 {
+        let rr = relation_rules[0]
+        grafel.resolve.php.link_model_trait_uses(mut f, decl, rel_traits, rr.base.clone(), rr.external.view_of())
     }
     grafel.resolve.php.forms_auto(mut f, decl, forms)
     grafel.linkrules.merge_rules(mut st.rules, model_counts)
@@ -770,7 +780,7 @@ pub fn lean_run(dir: str) -> Stats
     let st = link_calls(dir.clone(), root.clone(), mut f, plan.nodes.view_of(), plan.paths.view_of(), decl,
         mods, hooks, rules.view_of(),
         class_rules.view_of(), fields.view_of(), model_sets.reads.view_of(), model_sets.writes.view_of(),
-        model_sets.returns.view_of(), model_tables,
+        model_sets.returns.view_of(), model_sets.relations.view_of(), model_tables,
         services, service_call, entities, facade_cfg, d7, hook_dispatch_config()?, mut seen_shared, mut unk)?
     let route_counts: Map<str, u64> = []
     emit_routing(mut f, dir.clone(), root, decl, mut route_counts, mut folders, plan.repo)?

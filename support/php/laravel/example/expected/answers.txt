@@ -1,0 +1,51 @@
+$ show Member
+Member  app/Models/Member.php:6
+refers to Giraffe (to one) :10
+refers to User (to one) :14
+refers to User (to one)  app/Models/HasTwoOwners.php:6  via HasTwoOwners
+refers to User (to one)  app/Models/HasTwoOwners.php:10  via HasTwoOwners
+referred to by Giraffe (to one) app/Models/Giraffe.php:18
+fields:
+  none
+functions:
+Member.favoriteGiraffe  app/Models/Member.php:9
+9      public function favoriteGiraffe() {
+... 2 of 3 lines not shown; read app/Models/Member.php:10-11 (sampled body)
+Member.variableOwner  app/Models/Member.php:13
+13      public function variableOwner() {
+... 3 of 4 lines not shown; read app/Models/Member.php:14-16 (sampled body)
+Member.ignored  app/Models/Member.php:18
+18      public function ignored() {
+... 3 of 4 lines not shown; read app/Models/Member.php:19-21 (sampled body)
+Member.anonymousOwner  app/Models/Member.php:23
+23      public function anonymousOwner() {
+... 6 of 7 lines not shown; read app/Models/Member.php:24-29 (sampled body)
+Member.literalSelf  app/Models/Member.php:31
+31      public function literalSelf() {
+... 2 of 3 lines not shown; read app/Models/Member.php:32-33 (sampled body)
+Member.literalStatic  app/Models/Member.php:35
+35      public function literalStatic() {
+... 2 of 3 lines not shown; read app/Models/Member.php:36-37 (sampled body)
+$ show User
+User  app/Models/User.php:6
+refers to BlogPost (to many) :10
+refers to Giraffe (to one) :14
+referred to by BlogPost (to one) app/Models/BlogPost.php:10
+referred to by HasOwner (to one) app/Models/HasOwner.php:8  used by BlogPost, Giraffe
+referred to by HasTwoOwners (to one) app/Models/HasTwoOwners.php:6  used by Member
+referred to by HasTwoOwners (to one) app/Models/HasTwoOwners.php:10  used by Member
+referred to by Indirect (to many) app/Models/Indirect.php:10
+referred to by Indirect (many to many) app/Models/Indirect.php:18
+referred to by Member (to one) app/Models/Member.php:14
+fields:
+  table: -  app/Models/User.php:7  = "app_users"
+functions:
+User.posts  app/Models/User.php:9
+9      public function posts() {
+... 2 of 3 lines not shown; read app/Models/User.php:10-11 (sampled body)
+User.literalOwner  app/Models/User.php:13
+13      public function literalOwner() {
+... 2 of 3 lines not shown; read app/Models/User.php:14-15 (sampled body)
+User.dynamicOwner  app/Models/User.php:17
+17      public function dynamicOwner() {
+... 3 of 4 lines not shown; read app/Models/User.php:18-20 (sampled body)

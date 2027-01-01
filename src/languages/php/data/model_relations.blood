@@ -1,0 +1,172 @@
+/// Eloquent model relations: REFERENCES links from a model or relation trait to the model a relation names.
+namespace grafel.resolve.php
+
+enum RelTarget { SelfRef, Node(u32), Unknown }
+
+priv fn relation_is_model(decl: Decl, t: u32, base: str, external: [str]) -> bool {
+    if base == "" { return false }
+    match decl.kinds.get_cloned(t) {
+        .Some(k) => if k != "class" { return false },
+        .None => return false,
+    }
+    for b in base_chain(decl, t) {
+        if b.0 == base { return true }
+        for x in external { if b.0 == x.clone() { return true } }
+    }
+    false
+}
+
+priv fn trait_has_model_user(decl: Decl, tr: u32, base: str, external: [str], mut seen: Map<u32, bool>) -> bool {
+    if seen.contains(tr) { return false }
+    seen.insert(tr, true)
+    for u in decl.trait_users.get_cloned(tr) ?? [] {
+        match decl.kinds.get_cloned(u) {
+            .Some(k) => {
+                if k == "class" {
+                    if relation_is_model(decl, u, base.clone(), external) { return true }
+                } else if k == "trait" {
+                    if trait_has_model_user(decl, u, base.clone(), external, mut seen) { return true }
+                }
+            },
+            .None => {},
+        }
+    }
+    false
+}
+
+priv fn trait_reaches_model(decl: Decl, tr: u32, base: str, external: [str]) -> bool {
+    let seen: Map<u32, bool> = []
+    trait_has_model_user(decl, tr, base, external, mut seen)
+}
+
+priv fn relation_rule_of(rules: [ModelRelationRule], name: str) -> Option<ModelRelationRule> {
+    for r in rules {
+        if grafel.text.in_list(r.methods, name.clone()) { return .Some(r.clone()) }
+    }
+    .None
+}
+
+priv fn relation_is_this(x: grafel.wire.Row) -> bool fails { grafel.wire.Corrupt } {
+    if x.b.len() == 0 || x.b[0] != 'c' { return false }
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 2 { return false }
+    let r = x.b[p.at(0).from..p.at(0).to]
+    r.len() == 1 && r[0] == 't'
+}
+
+priv fn relation_target_of(e: WalkExpr, pos: u32, imports: Map<str, str>, ns: str, types: [Ty], decl: Decl, base: str, external: [str]) -> RelTarget {
+    if e.tag != 'C' && e.tag != 'S' { return .Unknown }
+    let raw = e.text.trim().clone()
+    if raw == "" { return .Unknown }
+    if e.tag == 'S' {
+        let exact = if raw.byte(0) == '\\' { raw[1..raw.len()].clone() } else { raw.clone() }
+        match decl.by_full.get_cloned(exact) {
+            .Some(t) => if relation_is_model(decl, t, base, external) { return .Node(t) },
+            .None => {},
+        }
+        return .Unknown
+    }
+    let low = grafel.syntax.ascii_lower(raw.clone())
+    if low == "self" || low == "static" { return .SelfRef }
+    match class_node(raw, pos, imports, ns, types, decl) {
+        .Some(t) => if relation_is_model(decl, t, base, external) { return .Node(t) },
+        .None => {},
+    }
+    .Unknown
+}
+
+priv fn relation_emit(mut f: grafel.lean.Facts, source: u32, line: u32, target: RelTarget, role: str)
+    fails { grafel.emit.BadEmit } {
+    if role == "" { return }
+    let bound = grafel.lean.Facts.rule(mut f, role)?
+    let to: u32 = match target {
+        .SelfRef => source,
+        .Node(t) => t,
+        .Unknown => return,
+    }
+    grafel.lean.Facts.link(mut f, source, 25, bound, to.to_u64() * 2, line)
+}
+
+/// The references of the model relation calls that are returned in one file, at each call's line.
+/// A trait's relation is linked from the trait itself when a model uses the trait, directly or through other traits.
+pub fn link_model_relations(mut f: grafel.lean.Facts, rows: [grafel.wire.Row], types: [Ty],
+    imports: Map<str, str>, spans: [(u32, u32, str)], decl: Decl, rules: [ModelRelationRule], mut rel_traits: Map<u32, bool>, mut st: Stats)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if rules.len() == 0 { return }
+    let returned: Map<(u32, u32), bool> = []
+    for x in rows {
+        if x.k == 'J' { returned.insert((x.s, x.e), true) }
+    }
+    for x in rows {
+        if x.k != 'C' || x.a.len() == 0 || x.a[0] == '$' { continue }
+        let .Some(rule) = relation_rule_of(rules, text(x.a.clone())) else { continue }
+        if rule.role == "" || rule.role == "polymorphic" { continue }
+        if !returned.contains((x.s, x.e)) { continue }
+        if !relation_is_this(x)? || in_anonymous(types, x.s) { continue }
+        let owner = owner_type(types, x.s)
+        if owner == NONE { continue }
+        let kind = decl.kinds.get_cloned(owner) ?? ""
+        let source_ok = if kind == "class" {
+            relation_is_model(decl, owner, rule.base.clone(), rule.external.view_of())
+        } else if kind == "trait" {
+            trait_reaches_model(decl, owner, rule.base.clone(), rule.external.view_of())
+        } else { false }
+        if !source_ok { continue }
+        let call = read_call(x.c.clone())?
+        if call.args.len() == 0 { st.unresolved += 1; continue }
+        let ns = namespace_at(spans, x.s)
+        let first = relation_target_of(call.args[0].clone(), x.s, imports, ns.clone(), types, decl, rule.base.clone(), rule.external.view_of())
+        if first is .Unknown || (first is .SelfRef && kind != "class") {
+            st.unresolved += 1
+        } else {
+            relation_emit(mut f, owner, x.l, first, rule.role.clone())?
+            if kind == "trait" { rel_traits.insert(owner, true) }
+        }
+        if rule.through {
+            if call.args.len() < 2 {
+                st.unresolved += 1
+            } else {
+                let second = relation_target_of(call.args[1].clone(), x.s, imports, ns, types, decl, rule.base, rule.external.view_of())
+                if second is .Unknown || (second is .SelfRef && kind != "class") {
+                    st.unresolved += 1
+                } else {
+                    relation_emit(mut f, owner, x.l, second, rule.role)?
+                    if kind == "trait" { rel_traits.insert(owner, true) }
+                }
+            }
+        }
+    }
+}
+
+priv fn emit_use_tree(mut f: grafel.lean.Facts, decl: Decl, tr: u32, base: str, external: [str],
+    mut visited: Map<u32, bool>, mut seen: Map<(u32, u32), bool>) {
+    if visited.contains(tr) { return }
+    visited.insert(tr, true)
+    for u in decl.trait_users.get_cloned(tr) ?? [] {
+        let kind = decl.kinds.get_cloned(u) ?? ""
+        let ok = if kind == "class" {
+            relation_is_model(decl, u, base.clone(), external)
+        } else if kind == "trait" {
+            trait_reaches_model(decl, u, base.clone(), external)
+        } else { false }
+        if !ok { continue }
+        let key = (u, tr)
+        if !seen.contains(key.clone()) {
+            seen.insert(key.clone(), true)
+            let line = decl.trait_use_lines.get_cloned(key) ?? 0
+            grafel.extract.common.link_node(mut f, u, tr, 4, 2, line)
+        }
+        if kind == "trait" { emit_use_tree(mut f, decl, u, base.clone(), external, mut visited, mut seen) }
+    }
+}
+
+/// IMPLEMENTS links from a model or trait to the relation traits it uses, so `show` and `impact` follow them.
+pub fn link_model_trait_uses(mut f: grafel.lean.Facts, decl: Decl, traits: Map<u32, bool>, base: str, external: [str]) {
+    if base == "" || traits.len() == 0 { return }
+    let keys: Vec<u32> = []
+    for k in traits.keys_view() { keys.push(k) }
+    std.slice.sort_u32(mut keys)
+    let visited: Map<u32, bool> = []
+    let seen: Map<(u32, u32), bool> = []
+    for tr in keys { emit_use_tree(mut f, decl, tr, base.clone(), external, mut visited, mut seen) }
+}

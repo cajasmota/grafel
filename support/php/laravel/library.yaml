@@ -1,0 +1,3 @@
+# Laravel's default authenticatable base extends Eloquent's model.
+Illuminate\Foundation\Auth\User:
+  extends: [Illuminate\Database\Eloquent\Model]

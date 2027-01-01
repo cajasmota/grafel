@@ -1,11 +1,14 @@
-/// Model rule tables of rules/php: table classes, read calls, write calls and model-returning calls.
+/// Model rule tables of rules/php: table classes, read calls, write calls, model-returning calls and relations.
 namespace grafel.resolve.php
+
+pub struct ModelRelationRule { methods: Vec<str>, role: str, through: bool, base: str, external: Vec<str> }
 
 pub struct ModelRules {
     tables: Vec<grafel.rules.Rule>,
     reads: Vec<grafel.rules.Rule>,
     writes: Vec<grafel.rules.Rule>,
     returns: Vec<grafel.rules.Rule>,
+    relations: Vec<ModelRelationRule>,
 }
 
 priv fn has_fact(r: grafel.rules.Rule, fact: str) -> bool {
@@ -13,10 +16,61 @@ priv fn has_fact(r: grafel.rules.Rule, fact: str) -> bool {
     false
 }
 
+priv fn lib_key_name(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '\\' && i + 1 < s.len() && s.byte(i + 1) == '\\' {
+            out.push_byte('\\')
+            i += 2
+        } else {
+            out.push_byte(c)
+            i += 1
+        }
+    }
+    out.into_str_lossy()
+}
+
+priv fn lib_find(lib: Map<str, grafel.rules.LibType>, name: str) -> Option<grafel.rules.LibType> {
+    for k in lib.keys_view() {
+        let raw = k.clone()
+        if lib_key_name(raw.clone()) == name { return lib.get_cloned(raw) }
+    }
+    .None
+}
+
+priv fn lib_reaches_base(lib: Map<str, grafel.rules.LibType>, name: str, base: str, depth: u64) -> bool {
+    if depth > 8 || name == "" { return false }
+    if name == base { return true }
+    match lib_find(lib, name.clone()) {
+        .None => false,
+        .Some(l) => {
+            for e in l.extends {
+                if lib_reaches_base(lib, e.clone(), base.clone(), depth + 1) { return true }
+            }
+            false
+        },
+    }
+}
+
+priv fn external_model_bases(lib: Map<str, grafel.rules.LibType>, base: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if base == "" { return out }
+    for k in lib.keys_view() {
+        let name = lib_key_name(k.clone())
+        if name != base && lib_reaches_base(lib, name.clone(), base.clone(), 0) { out.push(name) }
+    }
+    out
+}
+
 pub fn model_rules() -> ModelRules
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
-    let out = ModelRules { tables: [], reads: [], writes: [], returns: [] }
+    let out = ModelRules { tables: [], reads: [], writes: [], returns: [], relations: [] }
     if !std.sys.Fs.exists("rules/php")? { return out }
+    let lib: Map<str, grafel.rules.LibType> = if std.sys.Fs.exists("rules/php/library.json")? {
+        grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/php/library.json")?)?
+    } else { [] }
     let names: Vec<str> = []
     for e in std.sys.Fs.list("rules/php")? {
         if e.name != "library.json" && e.name.ends_with(".json") { names.push(e.name.clone()) }
@@ -24,12 +78,26 @@ pub fn model_rules() -> ModelRules
     names.sort_by { a, b => a.cmp(b) }
     for name in names {
         let rules = grafel.rules.parse_rules(name.clone(), std.sys.Fs.read("rules/php/$name")?)?
+        let base = ""
         for r in rules {
-            if r.on == "class" && r.model_base != "" { out.tables.push(r.clone()) }
+            if r.on == "class" && r.model_base != "" {
+                out.tables.push(r.clone())
+                if base == "" { base = r.model_base.clone() }
+            }
+        }
+        for r in rules {
             if r.on != "call" { continue }
             if has_fact(r.clone(), "model-read".clone()) { out.reads.push(r.clone()) }
             if has_fact(r.clone(), "model-write".clone()) { out.writes.push(r.clone()) }
             if has_fact(r.clone(), "model-return".clone()) { out.returns.push(r.clone()) }
+            if has_fact(r.clone(), "model-relation".clone()) {
+                let methods: Vec<str> = []
+                if r.call_method != "" { methods.push(r.call_method.clone()) }
+                for m in r.methods { if !methods.contains(m.clone()) { methods.push(m.clone()) } }
+                let role = ""
+                for em in r.emit { if em.fact == "model-relation" { role = em.value.clone() } }
+                out.relations.push(ModelRelationRule { methods, role, through: has_fact(r.clone(), "model-relation-through".clone()), base: base.clone(), external: external_model_bases(lib, base.clone()) })
+            }
         }
     }
     out

@@ -1,7 +1,9 @@
-/// The REFERENCES links of a model in `show`, outgoing and incoming.
+/// The REFERENCES links of a model in `show`, outgoing and incoming, with the relations of its traits.
 namespace grafel.questions
 
 struct ShowRel { ent: grafel.db_read.Ent, line: u32, bound: u8 }
+
+struct ShowRelLine { rel: ShowRel, via: str, file: str }
 
 fn show_rel_key(r: ShowRel) -> Vec<u8> {
     let b = std.bytes.Bytes.new()
@@ -51,31 +53,152 @@ fn show_rel_field(c: ShowCtx, db: bloody.sqlite.Db, file: str, line: u32) -> str
     ""
 }
 
-fn show_rel_side(mut c: ShowCtx, db: bloody.sqlite.Db, rels: Vec<ShowRel>, rules: Map<u32, str>, out: bool, src_file: str)
+/// True when the node is a PHP trait.
+fn show_rel_is_trait(db: bloody.sqlite.Db, id: i64) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select 1 from node where id = ?1 and kind = 3 and form = 15 limit 1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    s.step()?
+}
+
+
+/// Traits a model or trait uses, directly or through other traits, at most five deep.
+fn show_rel_traits(db: bloody.sqlite.Db, id: i64) -> Vec<grafel.db_read.Ent>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<grafel.db_read.Ent> = []
+    let seen: Map<i64, bool> = []
+    let queue: Vec<(i64, u32)> = [(id, 0)]
+    let head: u64 = 0
+    let sql = "select l.dst from link l join node n on n.id = l.dst where l.src = ?1 and l.kind in (3, 4) and l.dst > 0 and n.kind = 3 and n.form = 15 order by l.line, l.seq, l.dst".clone()
+    while head < queue.len() {
+        let cur = queue[head].0
+        let depth = queue[head].1
+        head += 1
+        if depth >= 5 { continue }
+        let s = db.prepare(sql.clone())?
+        defer s.finalize()?
+        s.bind_i64(1, cur)?
+        while s.step()? {
+            let tid = s.column_i64(0)
+            if seen.contains(tid.clone()) { continue }
+            seen.insert(tid.clone(), true)
+            match grafel.db_read.ent_of(db, tid)? {
+                .Some(e) => {
+                    out.push(e)
+                    queue.push((tid, depth + 1))
+                },
+                .None => {},
+            }
+        }
+    }
+    out
+}
+
+/// Model classes that use a trait, directly or through other traits, at most five deep.
+fn show_rel_users(db: bloody.sqlite.Db, trait_id: i64) -> Vec<grafel.db_read.Ent>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<grafel.db_read.Ent> = []
+    let seen: Map<i64, bool> = []
+    let traits: Map<i64, bool> = []
+    let queue: Vec<(i64, u32)> = [(trait_id, 0)]
+    let head: u64 = 0
+    let sql = "select l.src, n.kind, n.form from link l join node n on n.id = l.src where l.dst = ?1 and l.kind in (3, 4) and l.src > 0 order by l.line, l.seq, l.src".clone()
+    while head < queue.len() {
+        let cur = queue[head].0
+        let depth = queue[head].1
+        head += 1
+        if depth >= 5 { continue }
+        let s = db.prepare(sql.clone())?
+        defer s.finalize()?
+        s.bind_i64(1, cur)?
+        while s.step()? {
+            let sid = s.column_i64(0)
+            let kind = s.column_i64(1)
+            let form = s.column_i64(2)
+            if kind != 3 { continue }
+            if form == 15 {
+                if traits.contains(sid.clone()) { continue }
+                traits.insert(sid.clone(), true)
+                queue.push((sid, depth + 1))
+            } else if form == 1 && !seen.contains(sid.clone()) {
+                seen.insert(sid.clone(), true)
+                match grafel.db_read.ent_of(db, sid)? {
+                    .Some(e) => out.push(e),
+                    .None => {},
+                }
+            }
+        }
+    }
+    out.sort_by { a, b => std.slice.cmp(grafel.db_read.key_of(a.clone()).view_of(), grafel.db_read.key_of(b.clone()).view_of()) }
+    out
+}
+
+fn show_rel_used_text(db: bloody.sqlite.Db, trait_id: i64) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let users = show_rel_users(db, trait_id)?
+    if users.len() == 0 { return "" }
+    let names: Vec<str> = []
+    for u in users { names.push(u.name.clone()) }
+    if names.len() <= 3 { return "used by ${std.text.join(names, ", ")}" }
+    "used by ${names[0]}, ${names[1]}, ${names[2]}, and ${names.len() - 3} more"
+}
+
+fn show_rel_out_lines(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
-    if rels.len() == 0 { return }
+    let lines: Vec<ShowRelLine> = []
+    for r in show_rel_query(db, e.id, true)? {
+        lines.push(ShowRelLine { rel: r.clone(), via: "", file: e.file.clone() })
+    }
+    for t in show_rel_traits(db, e.id)? {
+        for r in show_rel_query(db, t.id, true)? {
+            lines.push(ShowRelLine { rel: r.clone(), via: t.name.clone(), file: t.file.clone() })
+        }
+    }
+    if lines.len() == 0 { return }
+    let rules = grafel.db_read.link_rules(db)?
     let i: u64 = 0
-    while i < rels.len() {
-        if i >= 10 {
-            show_more(mut c, rels.len() - i)
+    while i < lines.len() {
+        if i >= 10 || c.left == 0 {
+            show_more(mut c, lines.len() - i)
             return
         }
-        if c.left == 0 {
+        let l = lines[i].clone()
+        let r = l.rel
+        let role = rules.get_cloned(r.bound.to_u32()) ?? ""
+        let rp = if role != "" { " ($role)".clone() } else { "".clone() }
+        let line = if l.via != "" {
+            "refers to ${r.ent.name}$rp  ${l.file}:${r.line}  via ${l.via}".clone()
+        } else {
+            let field = show_rel_field(c, db, l.file.clone(), r.line)?
+            let fp = if field != "" { " $field".clone() } else { "".clone() }
+            "refers to ${r.ent.name}$rp :${r.line}$fp".clone()
+        }
+        let _ = show_put(mut c, line)
+        i += 1
+    }
+}
+
+fn show_rel_in_lines(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let rels = show_rel_query(db, e.id, false)?
+    if rels.len() == 0 { return }
+    let rules = grafel.db_read.link_rules(db)?
+    let i: u64 = 0
+    while i < rels.len() {
+        if i >= 10 || c.left == 0 {
             show_more(mut c, rels.len() - i)
             return
         }
         let r = rels[i].clone()
         let role = rules.get_cloned(r.bound.to_u32()) ?? ""
         let rp = if role != "" { " ($role)".clone() } else { "".clone() }
-        let file = if out { src_file.clone() } else { r.ent.file.clone() }
-        let field = show_rel_field(c, db, file, r.line)?
+        let file = r.ent.file.clone()
+        let field = show_rel_field(c, db, file.clone(), r.line)?
         let fp = if field != "" { " $field".clone() } else { "".clone() }
-        let line = if out {
-            "refers to ${r.ent.name}$rp :${r.line}$fp".clone()
-        } else {
-            let at = if r.ent.file != "" { "${r.ent.file}:${r.line}".clone() } else { ":${r.line}".clone() }
-            "referred to by ${r.ent.name}$rp $at$fp".clone()
-        }
+        let at = if file != "" { "${file}:${r.line}".clone() } else { ":${r.line}".clone() }
+        let used = if show_rel_is_trait(db, r.ent.id)? { show_rel_used_text(db, r.ent.id)? } else { "" }
+        let up = if used != "" { "  $used".clone() } else { "".clone() }
+        let line = "referred to by ${r.ent.name}$rp $at$fp$up".clone()
         let _ = show_put(mut c, line)
         i += 1
     }
@@ -83,10 +206,6 @@ fn show_rel_side(mut c: ShowCtx, db: bloody.sqlite.Db, rels: Vec<ShowRel>, rules
 
 fn show_relations(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
-    let out = show_rel_query(db, e.id, true)?
-    let inc = show_rel_query(db, e.id, false)?
-    if out.len() == 0 && inc.len() == 0 { return }
-    let rules = grafel.db_read.link_rules(db)?
-    show_rel_side(mut c, db, out, rules.clone(), true, e.file.clone())?
-    show_rel_side(mut c, db, inc, rules, false, "")?
+    show_rel_out_lines(mut c, db, e.clone())?
+    show_rel_in_lines(mut c, db, e)?
 }

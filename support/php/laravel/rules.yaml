@@ -103,3 +103,72 @@
   methods: [find, first, create]
   emit:
     - {fact: "model-return", value: model}
+# Eloquent relations: a relation call on $this refers to the model named by its first class argument.
+- id: laravel-relation-belongs-to
+  on: call
+  method: belongsTo
+  emit:
+    - {fact: "model-relation", value: "to one"}
+
+- id: laravel-relation-has-one
+  on: call
+  method: hasOne
+  emit:
+    - {fact: "model-relation", value: "to one"}
+
+- id: laravel-relation-has-many
+  on: call
+  method: hasMany
+  emit:
+    - {fact: "model-relation", value: "to many"}
+
+- id: laravel-relation-belongs-to-many
+  on: call
+  method: belongsToMany
+  emit:
+    - {fact: "model-relation", value: "many to many"}
+
+- id: laravel-relation-has-one-through
+  on: call
+  method: hasOneThrough
+  emit:
+    - {fact: "model-relation", value: "to one"}
+    - {fact: "model-relation-through", value: "to one"}
+
+- id: laravel-relation-has-many-through
+  on: call
+  method: hasManyThrough
+  emit:
+    - {fact: "model-relation", value: "to many"}
+    - {fact: "model-relation-through", value: "to many"}
+
+- id: laravel-relation-morph-one
+  on: call
+  method: morphOne
+  emit:
+    - {fact: "model-relation", value: "to one"}
+
+- id: laravel-relation-morph-many
+  on: call
+  method: morphMany
+  emit:
+    - {fact: "model-relation", value: "to many"}
+
+- id: laravel-relation-morph-to-many
+  on: call
+  method: morphToMany
+  emit:
+    - {fact: "model-relation", value: "many to many"}
+
+- id: laravel-relation-morphed-by-many
+  on: call
+  method: morphedByMany
+  emit:
+    - {fact: "model-relation", value: "many to many"}
+
+# morphTo names no class: no link.
+- id: laravel-relation-morph-to
+  on: call
+  method: morphTo
+  emit:
+    - {fact: "model-relation", value: "polymorphic"}

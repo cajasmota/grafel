@@ -5,7 +5,11 @@ BaseModel -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
 BaseModel -MAPS_TO-> base_table  :6
 BaseModel.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
 BlogPost -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
+BlogPost -IMPLEMENTS-> HasOwner  :7
 BlogPost -MAPS_TO-> blog_posts  :6
+BlogPost -REFERENCES-> BaseModel  :14
+BlogPost -REFERENCES-> Giraffe  :18
+BlogPost -REFERENCES-> User  :10
 BlogPost.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
 BookController.index -IMPLEMENTS-> http:GET:/books  :32
 BookController.show -IMPLEMENTS-> http:GET:/books/{book_id}  :32
@@ -84,10 +88,26 @@ FunctionPropCalls.run -CALLS-> holderProvider  :68
 FunctionPropCalls.run -CALLS-> outside ?save  :69
 FunctionPropCalls.run -CALLS-> unknownProvider  :69
 Giraffe -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
+Giraffe -IMPLEMENTS-> HasOwner  :7
 Giraffe -MAPS_TO-> giraffes  :6
+Giraffe -REFERENCES-> Indirect  :10
+Giraffe -REFERENCES-> Indirect  :14
+Giraffe -REFERENCES-> Member  :18
 Giraffe.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
+HasNestedOwners -IMPLEMENTS-> HasTwoOwners  :5
+HasOwner -REFERENCES-> User  :8
+HasTwoOwners -REFERENCES-> User  :10
+HasTwoOwners -REFERENCES-> User  :6
 Indirect -EXTENDS-> BaseModel  :4
 Indirect -MAPS_TO-> base_table  :4
+Indirect -REFERENCES-> BaseModel  :10
+Indirect -REFERENCES-> BlogPost  :14
+Indirect -REFERENCES-> BlogPost  :6
+Indirect -REFERENCES-> Giraffe  :6
+Indirect -REFERENCES-> Indirect  :22
+Indirect -REFERENCES-> Indirect  :26
+Indirect -REFERENCES-> User  :10
+Indirect -REFERENCES-> User  :18
 InheritedActionController -EXTENDS-> InvokableBase  :4
 InvokableBase.__invoke -IMPLEMENTS-> http:GET:/api/profile  :43
 InvokableBase.__invoke -IMPLEMENTS-> http:GET:/inherited  :23
@@ -120,6 +140,11 @@ MatchReturnCalls.traitArm -CALLS-> RepoArms.two  :73
 MatchReturnCalls.voidArm -CALLS-> Provider.none  :57
 MatchReturnCalls.voidArm -CALLS-> Provider.one  :56
 MatchReturnCalls.voidArm -CALLS-> outside ?save  :59
+Member -EXTENDS-> outside ext:Illuminate\Foundation\Auth\User  :6
+Member -IMPLEMENTS-> HasNestedOwners  :7
+Member -REFERENCES-> Giraffe  :10
+Member -REFERENCES-> User  :14
+Member.php -IMPORTS-> outside ext:Illuminate\Foundation\Auth\User  :4
 MethodReturnCalls -EXTENDS-> ProviderBase  :26
 MethodReturnCalls.inherited -CALLS-> ProviderBase.provider  :33
 MethodReturnCalls.inherited -CALLS-> RepoService.save  :33
@@ -232,6 +257,8 @@ TraitViaTrait -EXTENDS-> BaseService  :41
 TraitViaTrait.run -CALLS-> SaveTrait.save  :45
 User -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
 User -MAPS_TO-> app_users  :6
+User -REFERENCES-> BlogPost  :10
+User -REFERENCES-> Giraffe  :14
 User.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
 UserController.destroy -IMPLEMENTS-> http:DELETE:/admin/v1/users/{id}  :53
 UserController.destroy -IMPLEMENTS-> http:DELETE:/users/{id}  :16
@@ -363,6 +390,10 @@ fact ArticleController.store return-type = void
 fact ArticleController.update return-type = void
 fact BaseProvider.one return-type = MatchRepo
 fact BaseService.save return-type = void
+fact BlogPost uses = HasOwner
+fact BlogPost.author calls left out = 1
+fact BlogPost.base calls left out = 1
+fact BlogPost.morphedGiraffe calls left out = 1
 fact BookController.index return-type = void
 fact BookController.show return-type = void
 fact Builder.save return-type = void
@@ -435,6 +466,21 @@ fact FunctionPropCalls.nullable return-type = void
 fact FunctionPropCalls.nullableProperty return-type = void
 fact FunctionPropCalls.overridden return-type = void
 fact FunctionPropCalls.run return-type = void
+fact Giraffe uses = HasOwner
+fact Giraffe.indirects calls left out = 3
+fact Giraffe.member calls left out = 1
+fact Giraffe.morphManyIndirects calls left out = 1
+fact HasNestedOwners uses = HasTwoOwners
+fact HasOwner.traitOwner calls left out = 1
+fact HasTwoOwners.author calls left out = 1
+fact HasTwoOwners.editor calls left out = 1
+fact Indirect.hasManyIndirect calls left out = 1
+fact Indirect.hasOneIndirect calls left out = 1
+fact Indirect.morphOwner calls left out = 1
+fact Indirect.morphToManyPosts calls left out = 1
+fact Indirect.morphedByManyUsers calls left out = 1
+fact Indirect.parent calls left out = 1
+fact Indirect.staticParent calls left out = 1
 fact InnerTrait.helper return-type = void
 fact InvokableBase.__invoke return-type = void
 fact LateBase.make return-type = static
@@ -455,6 +501,13 @@ fact MatchReturnCalls.longChain return-type = void
 fact MatchReturnCalls.methodResult return-type = void
 fact MatchReturnCalls.traitArm return-type = void
 fact MatchReturnCalls.voidArm return-type = void
+fact Member uses = HasNestedOwners
+fact Member.anonymousOwner calls left out = 1
+fact Member.favoriteGiraffe calls left out = 1
+fact Member.ignored calls left out = 1
+fact Member.literalSelf calls left out = 1
+fact Member.literalStatic calls left out = 1
+fact Member.variableOwner calls left out = 1
 fact MethodReturnCalls.inherited return-type = void
 fact MethodReturnCalls.lookalikes return-type = void
 fact MethodReturnCalls.nullable return-type = void
@@ -483,6 +536,7 @@ fact OverridingService.save return-type = void
 fact OwnNested uses = OuterTrait
 fact OwnNested.helper return-type = void
 fact OwnNested.run return-type = void
+fact Plain.owner calls left out = 1
 fact Plain.table return-type = string
 fact PoisonedClass uses = MixedMissing;\Vendor\UnknownTrait
 fact PoisonedClass.run return-type = void
@@ -555,6 +609,9 @@ fact TraitOwn.save return-type = void
 fact TraitProvider uses = RepoArms
 fact TraitViaTrait uses = NestedTrait
 fact TraitViaTrait.run return-type = void
+fact User.dynamicOwner calls left out = 1
+fact User.literalOwner calls left out = 1
+fact User.posts calls left out = 2
 fact UserController.destroy return-type = void
 fact UserController.edit return-type = void
 fact UserController.show return-type = void
@@ -651,12 +708,16 @@ file ConditionalCalls.php  -:0  [App\Conditional]
 file FetchOverviewController.php  -:0  [App\Http\Controllers]
 file FunctionPropCalls.php  -:0  [App\Services]
 file Giraffe.php  -:0  [App\Models]
+file HasNestedOwners.php  -:0  [App\Models]
+file HasOwner.php  -:0  [App\Models]
+file HasTwoOwners.php  -:0  [App\Models]
 file Indirect.php  -:0  [App\Models]
 file InheritedActionController.php  -:0  [App\Http\Controllers]
 file InheritedCalls.php  -:0  [App\Services]
 file InheritedProp.php  -:0  [App\Services]
 file InvokableBase.php  -:0  [App\Http\Controllers]
 file MatchReturnCalls.php  -:0  [App\Services]
+file Member.php  -:0  [App\Models]
 file MethodReturnCalls.php  -:0  [App\Services]
 file NestedTraitCalls.php  -:0  [App\Services]
 file NoInvokeController.php  -:0  [App\Http\Controllers]
@@ -692,6 +753,9 @@ function ArticleController.store  app/Http/Controllers/ArticleController.php:7
 function ArticleController.update  app/Http/Controllers/ArticleController.php:8
 function BaseProvider.one  app/Services/MatchReturnCalls.php:30
 function BaseService.save  app/Services/InheritedCalls.php:5
+function BlogPost.author  app/Models/BlogPost.php:9
+function BlogPost.base  app/Models/BlogPost.php:13
+function BlogPost.morphedGiraffe  app/Models/BlogPost.php:17
 function BookController.index  app/Http/Controllers/BookController.php:5
 function BookController.show  app/Http/Controllers/BookController.php:6
 function Builder.save  app/Services/StaticChainCalls.php:41
@@ -760,6 +824,19 @@ function FunctionPropCalls.nullable  app/Services/FunctionPropCalls.php:76
 function FunctionPropCalls.nullableProperty  app/Services/FunctionPropCalls.php:80
 function FunctionPropCalls.overridden  app/Services/FunctionPropCalls.php:88
 function FunctionPropCalls.run  app/Services/FunctionPropCalls.php:67
+function Giraffe.indirects  app/Models/Giraffe.php:9
+function Giraffe.member  app/Models/Giraffe.php:17
+function Giraffe.morphManyIndirects  app/Models/Giraffe.php:13
+function HasOwner.traitOwner  app/Models/HasOwner.php:7
+function HasTwoOwners.author  app/Models/HasTwoOwners.php:5
+function HasTwoOwners.editor  app/Models/HasTwoOwners.php:9
+function Indirect.hasManyIndirect  app/Models/Indirect.php:9
+function Indirect.hasOneIndirect  app/Models/Indirect.php:5
+function Indirect.morphOwner  app/Models/Indirect.php:29
+function Indirect.morphToManyPosts  app/Models/Indirect.php:13
+function Indirect.morphedByManyUsers  app/Models/Indirect.php:17
+function Indirect.parent  app/Models/Indirect.php:21
+function Indirect.staticParent  app/Models/Indirect.php:25
 function InnerTrait.helper  app/Services/NestedTraitCalls.php:5
 function InvokableBase.__invoke  app/Http/Controllers/InvokableBase.php:5
 function LateBase.make  app/Services/ParentFactoryCalls.php:35
@@ -779,6 +856,12 @@ function MatchReturnCalls.longChain  app/Services/MatchReturnCalls.php:90  [Matc
 function MatchReturnCalls.methodResult  app/Services/MatchReturnCalls.php:86  [Provider]
 function MatchReturnCalls.traitArm  app/Services/MatchReturnCalls.php:70  [TraitProvider;]
 function MatchReturnCalls.voidArm  app/Services/MatchReturnCalls.php:54  [Provider;]
+function Member.anonymousOwner  app/Models/Member.php:23
+function Member.favoriteGiraffe  app/Models/Member.php:9
+function Member.ignored  app/Models/Member.php:18
+function Member.literalSelf  app/Models/Member.php:31
+function Member.literalStatic  app/Models/Member.php:35
+function Member.variableOwner  app/Models/Member.php:13
 function MethodReturnCalls.inherited  app/Services/MethodReturnCalls.php:32  [ProviderChild]
 function MethodReturnCalls.lookalikes  app/Services/MethodReturnCalls.php:40
 function MethodReturnCalls.nullable  app/Services/MethodReturnCalls.php:36
@@ -799,6 +882,7 @@ function OverridingService.run  app/Services/InheritedCalls.php:77  [ChildServic
 function OverridingService.save  app/Services/InheritedCalls.php:75
 function OwnNested.helper  app/Services/NestedTraitCalls.php:23
 function OwnNested.run  app/Services/NestedTraitCalls.php:25
+function Plain.owner  app/Models/Plain.php:11
 function Plain.table  app/Models/Plain.php:7
 function PoisonedClass.run  app/Services/NestedTraitCalls.php:76
 function PostController.create  app/Http/Controllers/PostController.php:6
@@ -865,6 +949,9 @@ function TraitFactoryUser.saveTraitStatic  app/Services/StaticChainCalls.php:69
 function TraitOwn.run  app/Services/InheritedCalls.php:32
 function TraitOwn.save  app/Services/InheritedCalls.php:30
 function TraitViaTrait.run  app/Services/InheritedCalls.php:44
+function User.dynamicOwner  app/Models/User.php:17
+function User.literalOwner  app/Models/User.php:13
+function User.posts  app/Models/User.php:9
 function UserController.destroy  app/Http/Controllers/UserController.php:8
 function UserController.edit  app/Http/Controllers/UserController.php:9
 function UserController.show  app/Http/Controllers/UserController.php:5
@@ -957,6 +1044,9 @@ type FirstTrait  app/Services/InheritedCalls.php:49
 type FunctionPropCalls  app/Services/FunctionPropCalls.php:66
 type Giraffe  app/Models/Giraffe.php:6
 type GrandBase  app/Services/InheritedProp.php:34
+type HasNestedOwners  app/Models/HasNestedOwners.php:4
+type HasOwner  app/Models/HasOwner.php:5
+type HasTwoOwners  app/Models/HasTwoOwners.php:4
 type Holder  app/Services/FunctionPropCalls.php:13
 type Indirect  app/Models/Indirect.php:4
 type InheritedActionController  app/Http/Controllers/InheritedActionController.php:4
@@ -970,6 +1060,7 @@ type LeafService  app/Services/InheritedCalls.php:85
 type MatchAltRepo  app/Services/MatchReturnCalls.php:9
 type MatchRepo  app/Services/MatchReturnCalls.php:4
 type MatchReturnCalls  app/Services/MatchReturnCalls.php:37
+type Member  app/Models/Member.php:6
 type MethodReturnCalls  app/Services/MethodReturnCalls.php:26
 type MidHolder  app/Services/InheritedProp.php:32
 type MidService  app/Services/InheritedCalls.php:82
