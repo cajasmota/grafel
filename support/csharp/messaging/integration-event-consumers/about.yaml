@@ -1,0 +1,5 @@
+name: Integration Event Consumers
+language: csharp
+type: messaging
+packages: []
+uses: []

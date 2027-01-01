@@ -1,0 +1,66 @@
+BaseConsumer -IMPLEMENTS-> IIntegrationEventConsumer  :57
+BaseShadow -IMPLEMENTS-> IIntegrationEventConsumer  :98
+FinalShadow -EXTENDS-> MidShadow  :105
+FinalShadow.Handle -SUBSCRIBES_TO-> OrderCreated  :107
+Lookalike.Send -CALLS-> OtherBus.PublishAsync  :53
+Lookalike.Send -CREATES-> OrderCreated  :53
+MidShadow -EXTENDS-> BaseShadow  :103
+OrderCreated -EXTENDS-> IntegrationEvent  :4
+OrderCreatedConsumer -IMPLEMENTS-> IIntegrationEventConsumer  :17
+OrderCreatedConsumer.Handle -SUBSCRIBES_TO-> OrderCreated  :19
+OrderShipped -EXTENDS-> IntegrationEvent  :5
+PackageLookalike.Send -CALLS-> outside ext:External.Bus.IOtherBus.PublishAsync  :93
+PackageLookalike.Send -CREATES-> OrderCreated  :93
+PackageSender.Send -CALLS-> outside ext:External.Bus.IEventBus.PublishAsync  :78
+PackageSender.Send -CREATES-> OrderShipped  :78
+PackageSender.Send -PUBLISHES_TO-> OrderShipped  :78
+Sender.Send -CALLS-> IEventBus.PublishAsync  :34
+Sender.Send -CREATES-> OrderCreated  :33
+Sender.Send -CREATES-> OrderShipped  :35
+Sender.Send -PUBLISHES_TO-> OrderCreated  :34
+Sender.Send -PUBLISHES_TO-> OrderShipped  :35
+Sender.SendUnknown -CALLS-> IEventBus.PublishAsync  :40
+ShippedConsumer -EXTENDS-> BaseConsumer  :62
+ShippedConsumer.Handle -SUBSCRIBES_TO-> OrderShipped  :64
+field OrderCreated.Id: string  :4
+field OrderShipped.Id: string  :5
+field PackageLookalike._bus: External.Bus.IOtherBus  :84
+field PackageSender._bus: External.Bus.IEventBus  :69
+field Sender._bus: IEventBus  :24
+file Events.cs  -:0  [Demo]
+function BaseConsumer.Handle  Events.cs:59  [T]
+function BaseShadow.Handle  Events.cs:100  [T]
+function FinalShadow.Handle  Events.cs:107  [OrderCreated]
+function IEventBus.PublishAsync  Events.cs:9  [IntegrationEvent]
+function IIntegrationEventConsumer.Handle  Events.cs:14  [T]
+function Lookalike.Send  Events.cs:51  [OtherBus]
+function OrderCreated.OrderCreated  Events.cs:4  [string]
+function OrderCreatedConsumer.Handle  Events.cs:19  [IntegrationEvent]
+function OrderShipped.OrderShipped  Events.cs:5  [string]
+function OtherBus.PublishAsync  Events.cs:46  [OrderCreated]
+function PackageLookalike.PackageLookalike  Events.cs:86  [External.Bus.IOtherBus]
+function PackageLookalike.Send  Events.cs:91
+function PackageSender.PackageSender  Events.cs:71  [External.Bus.IEventBus]
+function PackageSender.Send  Events.cs:76
+function Sender.Send  Events.cs:31
+function Sender.SendUnknown  Events.cs:38  [IntegrationEvent]
+function Sender.Sender  Events.cs:26  [IEventBus]
+function ShippedConsumer.Handle  Events.cs:64  [OrderShipped]
+topic OrderCreated  -:19  [integration-event-publish]
+topic OrderShipped  -:64  [integration-event-publish]
+type BaseConsumer  Events.cs:57
+type BaseShadow  Events.cs:98
+type FinalShadow  Events.cs:105
+type IEventBus  Events.cs:7
+type IIntegrationEventConsumer  Events.cs:12
+type IntegrationEvent  Events.cs:3
+type Lookalike  Events.cs:49
+type MidShadow  Events.cs:103
+type OrderCreated  Events.cs:4
+type OrderCreatedConsumer  Events.cs:17
+type OrderShipped  Events.cs:5
+type OtherBus  Events.cs:44
+type PackageLookalike  Events.cs:82
+type PackageSender  Events.cs:67
+type Sender  Events.cs:22
+type ShippedConsumer  Events.cs:62

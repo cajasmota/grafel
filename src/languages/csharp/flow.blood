@@ -92,9 +92,7 @@ priv fn seed_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32, m
             let nm = if k == ids.parameter { simple_node(t, ids, t.child(p, ids.f_name)) } else { p }
             if nm != NONE {
                 let ty = if k == ids.parameter { type_bytes(t, src, t.child(p, ids.f_type)) } else { [] }
-                let val: Vec<u8> = if ty.len() > 0 && grafel.resolve.csharp.last_segment(grafel.resolve.csharp.base_name(std.text.from_utf8_lossy(ty.clone()))) != "IntegrationEvent" {
-                    grafel.wire.op(107, [ty])
-                } else { b"?".to_vec() }
+                let val: Vec<u8> = if ty.len() > 0 { grafel.wire.op(107, [ty]) } else { b"?".to_vec() }
                 env.insert(std.text.from_utf8_lossy(t.text(nm, src)), val)
             }
         }

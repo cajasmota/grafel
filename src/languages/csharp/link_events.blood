@@ -1,0 +1,364 @@
+namespace grafel.resolve.csharp
+
+pub struct EventCfg {
+    id: str, base: str, publish_type: str, publish_methods: Vec<str>,
+    handler_ifaces: Vec<str>, handler_methods: Vec<str>, arg: u64,
+}
+
+pub fn is_event_rule(rule: grafel.rules.Rule) -> bool {
+    if rule.on != "call" || rule.implements.len() == 0 { return false }
+    for i in 0..rule.emit.len() {
+        if rule.emit[i].link == "PUBLISHES_TO" { return true }
+    }
+    false
+}
+
+pub fn event_cfgs_of(rules: [grafel.rules.Rule]) -> Vec<EventCfg> {
+    let out: Vec<EventCfg> = []
+    for ri in 0..rules.len() {
+        let rule = rules[ri]
+        if !is_event_rule(rule.clone()) { continue }
+        let base = ""
+        let arg: u64 = 0
+        for vi in 0..rule.vars.len() {
+            let v = rule.vars[vi]
+            if v.fallback != "" && base == "" { base = last_segment(base_name(v.fallback.clone())) }
+            if v.has_arg && v.take == "type" { arg = v.arg }
+        }
+        if base == "" { continue }
+        let methods: Vec<str> = []
+        if rule.call_method != "" { methods.push(rule.call_method.clone()) }
+        for mi in 0..rule.methods.len() {
+            let m = rule.methods[mi].clone()
+            if m != "" && !methods.contains(m.clone()) { methods.push(m) }
+        }
+        let ifaces: Vec<str> = []
+        for ii in 0..rule.implements.len() {
+            let n = last_segment(base_name(rule.implements[ii].clone()))
+            if n != "" && !ifaces.contains(n.clone()) { ifaces.push(n) }
+        }
+        let hmethods: Vec<str> = []
+        for mi in 0..rule.method_name.len() {
+            let m = rule.method_name[mi].clone()
+            if m != "" && !hmethods.contains(m.clone()) { hmethods.push(m) }
+        }
+        out.push(EventCfg {
+            id: rule.id.clone(), base: base, publish_type: last_segment(base_name(rule.call_type.clone())),
+            publish_methods: methods, handler_ifaces: ifaces, handler_methods: hmethods, arg: arg,
+        })
+    }
+    out
+}
+
+fn event_named(r: R, t: u32, base: str, d: u64) -> bool {
+    if d > 16 { return false }
+    let nm = last_segment(base_name(r.tys[t.to_u64()].name.clone()))
+    if nm == base { return false }
+    let nb = r.tys[t.to_u64()].bases.len()
+    for i in 0..nb {
+        let raw = r.tys[t.to_u64()].bases[i].text.clone()
+        if last_segment(base_name(raw.clone())) == base { return true }
+        let target = find_base_type(r, raw, r.tys[t.to_u64()].ns.clone(), r.tys[t.to_u64()].file, t)
+        if target != NONE && target != t && event_named(r, target, base.clone(), d + 1) { return true }
+    }
+    false
+}
+
+fn is_param_name(r: R, fi: u32, pos: u32, name: str) -> bool {
+    let (t, m) = method_at(r, fi, pos)
+    if t == NONE || m == NONE { return false }
+    let mem = r.tys[t.to_u64()].members[m.to_u64()]
+    for i in 0..mem.pnames.len() { if mem.pnames[i] == name { return true } }
+    false
+}
+
+priv fn event_type_names(r: R, t: grafel.types.Typ, base: str) -> Option<Vec<str>> {
+    if !t.known() || t.dim != 0 { return .None }
+    if t.p != NONE {
+        let nm = last_segment(base_name(r.tys[t.p.to_u64()].name.clone()))
+        if event_named(r, t.p, base.clone(), 0) {
+            if nm != "" {
+                let out: Vec<str> = [nm]
+                return .Some(out)
+            }
+        }
+        if nm == base { return .None }
+    }
+    let out: Vec<str> = []
+    .Some(out)
+}
+
+priv fn event_expr_names(r: R, mut w: W, e: [u8], pos: u32, base: str) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let tag = e[0]
+    if tag == '|' {
+        let p = grafel.wire.split(e)?
+        let out: Vec<str> = []
+        for i in 0..p.len() {
+            let x = p.at(i)
+            match event_expr_names(r, mut w, e[x.from..x.to], pos, base.clone())? {
+                .Some(vals) => {
+                    for nm in move vals { if nm != "" && !out.contains(nm.clone()) { out.push(nm) } }
+                },
+                .None => {}
+            }
+        }
+        if out.len() > 0 { return .Some(out) }
+        return .None
+    }
+    if tag == 'k' {
+        let p = grafel.wire.split(e)?
+        if p.len() >= 2 {
+            let x = p.at(1)
+            match event_expr_names(r, mut w, e[x.from..x.to], pos, base.clone())? {
+                .Some(vals) => {
+                    if vals.len() > 0 { return .Some(vals) }
+                },
+                .None => {}
+            }
+        }
+    }
+    let t = infer_expr(r, mut w, e, pos)?
+    event_type_names(r, t, base.clone())
+}
+
+fn event_arg_names(r: R, mut w: W, fi: u32, pos: u32, call_s: u32, call_e: u32, arg: [u8], base: str) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let out: Vec<str> = []
+    if arg.len() > 0 && arg[0] == 'v' {
+        let ap = grafel.wire.split(arg)?
+        if ap.len() != 1 { return out }
+        let an = ap.at(0)
+        let vname = text(arg[an.from..an.to])
+        if w.flow.get_cloned(flow_key(call_s, call_e, vname.clone())) is .Some(c) {
+            if c.len() == 0 || (c.len() == 1 && c[0] == '?') { return out }
+            match event_expr_names(r, mut w, c, pos, base.clone())? {
+                .Some(vals) => {
+                    for nm in move vals { if nm != "" && !out.contains(nm.clone()) { out.push(nm) } }
+                },
+                .None => {}
+            }
+            return out
+        }
+        let .Some(row) = grafel.extract.common.visible(w.locals, vname.clone(), pos) else { return out }
+        if row.k != 'V' || is_param_name(r, fi, pos, vname) { return out }
+        let bty = base_name(text(row.b))
+        if !(bty == "" || bty == "var" || bty == base || (base != "" && bty.ends_with(base.clone()))) { return out }
+        let c = row.c.clone()
+        if c.len() == 0 || (c.len() == 1 && c[0] == '?') { return out }
+        match event_expr_names(r, mut w, c, pos, base.clone())? {
+            .Some(vals) => {
+                for nm in move vals { if nm != "" && !out.contains(nm.clone()) { out.push(nm) } }
+            },
+            .None => {}
+        }
+        return out
+    }
+    match event_expr_names(r, mut w, arg, pos, base.clone())? {
+        .Some(vals) => {
+            for nm in move vals { if nm != "" && !out.contains(nm.clone()) { out.push(nm) } }
+        },
+        .None => {}
+    }
+    out
+}
+
+fn type_args_of(raw: str) -> Vec<str> {
+    let s = raw.trim().clone()
+    let start: u64 = 0
+    let found = false
+    for i in 0..s.len() {
+        if s.byte(i) == '<' { start = i + 1; found = true; break }
+    }
+    if !found || start >= s.len() { return [] }
+    let mut_inner = s[start..s.len()].trim().clone()
+    if mut_inner.ends_with(">") { mut_inner = mut_inner[0..mut_inner.len() - 1].trim().clone() }
+    let parts = grafel.types.split_top(mut_inner, ',')
+    let out: Vec<str> = []
+    for i in 0..parts.len() {
+        out.push(last_segment(base_name(parts[i].trim().clone())))
+    }
+    out
+}
+
+fn iface_type_arg(raw: str) -> str {
+    let args = type_args_of(raw)
+    if args.len() == 0 { return "" }
+    args[0].clone()
+}
+
+fn iface_matches(raw: str, names: [str]) -> bool {
+    let simple = last_segment(base_name(raw.clone()))
+    for i in 0..names.len() {
+        let want = last_segment(base_name(names[i].clone()))
+        if simple == want { return true }
+    }
+    false
+}
+
+fn bind_value(bind: [(str, str)], name: str, d: u32) -> str {
+    if d > 8 { return "" }
+    for k in 0..bind.len() {
+        let i = bind.len() - 1 - k
+        if bind[i].0 == name {
+            let v = bind[i].1.clone()
+            if v == "" || v == name { return v.clone() }
+            return bind_value(bind, v.clone(), d + 1)
+        }
+    }
+    name.clone()
+}
+
+fn handler_topic_bound(r: R, t: u32, ifaces: [str], bind: [(str, str)], d: u64) -> str {
+    if d > 16 { return "" }
+    let ti = r.tys[t.to_u64()]
+    let nb = ti.bases.len()
+    for bi in 0..nb {
+        let raw = ti.bases[bi].text.trim().clone()
+        if iface_matches(raw.clone(), ifaces) {
+            let given = iface_type_arg(raw.clone())
+            if given != "" {
+                let a = bind_value(bind, given, 0)
+                if a != "" && !type_has_tparam(r, t, a.clone()) { return a }
+            }
+        }
+        let target = find_base_type(r, raw.clone(), ti.ns.clone(), ti.file, t)
+        if target != NONE && target != t {
+            let args = type_args_of(raw.clone())
+            let tps = r.tys[target.to_u64()].tparams.clone()
+            let next: Vec<(str, str)> = []
+            for i in 0..bind.len() { next.push((bind[i].0.clone(), bind[i].1.clone())) }
+            for i in 0..tps.len() {
+                let v = if i < args.len() {
+                    let a = bind_value(bind, args[i].clone(), 0)
+                    if a != "" && type_has_tparam(r, t, a.clone()) { "" } else { a }
+                } else { "" }
+                next.push((tps[i].clone(), v))
+            }
+            let got = handler_topic_bound(r, target, ifaces.clone(), next, d + 1)
+            if got != "" { return got }
+        }
+    }
+    ""
+}
+
+/// The event type argument of the first handler interface the type implements, itself or through a base class.
+fn handler_topic(r: R, t: u32, ifaces: [str], d: u64) -> str {
+    let none: Vec<(str, str)> = []
+    handler_topic_bound(r, t, ifaces, none, d)
+}
+
+fn emit_event_handlers(r: R, plan: Plan, fi: u32, event_cfgs: [EventCfg],
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>) fails { grafel.emit.BadEmit }
+{
+    if event_cfgs.len() == 0 { return }
+    for ti in r.files[fi.to_u64()].tys_from..r.files[fi.to_u64()].tys_to {
+        let idx = ti
+        if r.tys[idx].kind == "interface" { continue }
+        for ci in 0..event_cfgs.len() {
+            let cfg = event_cfgs[ci]
+            if cfg.handler_ifaces.len() == 0 || cfg.handler_methods.len() == 0 { continue }
+            let topic = handler_topic(r, ti.to_u32(), cfg.handler_ifaces.clone(), 0)
+            if topic == "" { continue }
+            for mi in 0..r.tys[idx].members.len() {
+                let mem = r.tys[idx].members[mi]
+                if mem.form != "method" && mem.form != "extension" { continue }
+                if !grafel.text.in_list(cfg.handler_methods.clone(), mem.name.clone()) { continue }
+                let file = plan.file_node[fi.to_u64()]
+                let tn = rule_node(mut f, mut seen, 8, true, topic.clone(), cfg.id.clone(), file, mem.l)
+                let bound = grafel.lean.Facts.rule(mut f, cfg.id.clone())?
+                grafel.lean.Facts.link(mut f, mem.node, 7, bound, tn.to_u64() * 2, mem.l)
+            }
+        }
+    }
+}
+
+fn event_receiver_type(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> str fails { grafel.wire.Corrupt } {
+    if p.len() < 1 { return "" }
+    let rv = p.at(0)
+    if rv.from == rv.to { return "" }
+    let t = infer_expr(r, mut w, e[rv.from..rv.to], pos)?
+    if t.dim > 0 { return "" }
+    if t.p != NONE { return last_segment(base_name(r.tys[t.p.to_u64()].name.clone())) }
+    if t.l != "" { return last_segment(t.l) }
+    if t.v != "" { return last_segment(t.v) }
+    ""
+}
+
+fn emit_integration_event(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts,
+    target_t: u32, target_m: u32, event_cfgs: [EventCfg], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    if p.len() < 2 { return }
+    let n = p.at(1)
+    let name = text(e[n.from..n.to])
+    let from = owner_node(r, plan, fi, x.s)
+    let argc: u64 = if p.len() > 2 { p.len() - 2 } else { 0 }
+    let file = plan.file_node[fi.to_u64()]
+    let recv_name = if target_t == NONE { event_receiver_type(r, mut w, e, p, x.s)? } else { "" }
+    for ci in 0..event_cfgs.len() {
+        let cfg = event_cfgs[ci]
+        let picks: Vec<u64> = []
+        let has_cand = false
+        if target_t != NONE && target_m != NONE {
+            let mem = r.tys[target_t.to_u64()].members[target_m.to_u64()]
+            let shift: u64 = if mem.form == "extension" { 1 } else { 0 }
+            let np = mem.params.len()
+            let is_ev: Vec<bool> = []
+            for j in 0..np {
+                let yes = j >= shift && last_segment(base_name(mem.params[j].clone())) == cfg.base
+                is_ev.push(yes)
+                if yes { has_cand = true }
+            }
+            let assigned: Vec<bool> = []
+            for i in 0..np { assigned.push(false) }
+            let next: u64 = shift
+            for k in 0..argc {
+                let a = p.at(k + 2)
+                let nm = arg_name(e, a)?
+                let pj: u64 = 4294967295
+                if nm != "" {
+                    for q in 0..np {
+                        if q < mem.pnames.len() && mem.pnames[q] == nm { pj = q }
+                    }
+                    if pj != 4294967295 { assigned[pj] = true }
+                } else {
+                    while next < np && assigned[next] { next += 1 }
+                    if next < np {
+                        pj = next
+                        assigned[next] = true
+                        next += 1
+                    }
+                }
+                if pj == 4294967295 || pj < shift { continue }
+                if !is_ev[pj] { continue }
+                picks.push(k)
+            }
+        }
+        if !has_cand && cfg.publish_type != "" && cfg.publish_methods.contains(name.clone()) {
+            let bus = if target_t != NONE {
+                let tn = r.tys[target_t.to_u64()]
+                let got = last_segment(base_name(tn.name.clone()))
+                got == cfg.publish_type || tn.full == cfg.publish_type || tn.full.ends_with(".${cfg.publish_type}")
+            } else {
+                recv_name == cfg.publish_type
+            }
+            if bus && cfg.arg < argc { picks.push(cfg.arg) }
+        }
+        let all: Vec<str> = []
+        for pi in 0..picks.len() {
+            let k = picks[pi]
+            let a = p.at(k + 2)
+            let sp = arg_span(e, a)?
+            let arg = e[sp.from..sp.to]
+            let found = event_arg_names(r, mut w, fi, x.s, x.s, x.e, arg, cfg.base.clone())?
+            for nm in move found { if nm != "" && !all.contains(nm.clone()) { all.push(nm) } }
+        }
+        if all.len() == 0 { continue }
+        let rule_id = cfg.id.clone()
+        for nm in move all {
+            let topic = rule_node(mut f, mut seen, 8, true, nm.clone(), rule_id.clone(), file, x.l)
+            let bound = grafel.lean.Facts.rule(mut f, rule_id.clone())?
+            grafel.lean.Facts.link(mut f, from, 8, bound, topic.to_u64() * 2, x.l)
+        }
+    }
+}

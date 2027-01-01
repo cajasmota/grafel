@@ -12,7 +12,7 @@ priv fn with_bases(r: R, name: str, mut out: Vec<str>) {
 pub struct Stats { types: u64, links: u64, rules: Map<str, u64> = [] }
 
 priv struct Plan { file_node: Vec<u32> }
-priv struct RuleTable { rules: Vec<grafel.rules.Rule>, roots: Vec<str> }
+priv struct RuleTable { rules: Vec<grafel.rules.Rule>, roots: Vec<str>, events: Vec<grafel.rules.Rule> }
 
 /// The type text without type arguments, nullable marks, spaces or a global:: prefix.
 fn base_name(s: str) -> str {
@@ -201,9 +201,15 @@ priv fn load_rules() -> Vec<RuleTable> needs { std.sys.Fs } fails { std.sys.IoEr
     if !std.sys.Fs.exists("rules/csharp")? { return tables }
     for e in std.sys.Fs.list("rules/csharp")? {
         if e.name != "library.json" && e.name != "ef.json" && e.name.ends_with(".json") {
-            let rules = grafel.rules.parse_rules(e.name, std.sys.Fs.read("rules/csharp/${e.name}")?)?
+            let parsed = grafel.rules.parse_rules(e.name, std.sys.Fs.read("rules/csharp/${e.name}")?)?
+            let rules: Vec<grafel.rules.Rule> = []
+            let events: Vec<grafel.rules.Rule> = []
+            for ri in 0..parsed.len() {
+                if is_event_rule(parsed[ri].clone()) { events.push(parsed[ri].clone()) }
+                else { rules.push(parsed[ri].clone()) }
+            }
             let roots = rule_roots(rules.view_of())
-            tables.push(RuleTable { rules, roots })
+            tables.push(RuleTable { rules, roots, events })
         }
     }
     tables
@@ -214,6 +220,15 @@ priv fn every_rule(tables: [RuleTable]) -> Vec<grafel.rules.Rule> {
     for ti in 0..tables.len() {
         let table = tables[ti]
         for ri in 0..table.rules.len() { out.push(table.rules[ri].clone()) }
+    }
+    out
+}
+
+priv fn every_event(tables: [RuleTable]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for ti in 0..tables.len() {
+        let table = tables[ti]
+        for ri in 0..table.events.len() { out.push(table.events[ri].clone()) }
     }
     out
 }
@@ -303,8 +318,12 @@ priv fn has_handler_super(r: R, t: u32) -> bool {
     false
 }
 
-priv fn topic_param(r: R, t: u32, mem: MemberRow, j: u64) -> str {
+priv fn topic_param(r: R, t: u32, mem: MemberRow, j: u64, ifaces: [str]) -> str {
     if j >= mem.params.len() { return "" }
+    if ifaces.len() > 0 {
+        let got = handler_topic(r, t, ifaces, 0)
+        if got != "" { return got }
+    }
     let raw = mem.params[j].clone()
     let simple = grafel.linkrules.simple_type_name(raw.clone())
     if simple == "" { return "" }
@@ -313,14 +332,14 @@ priv fn topic_param(r: R, t: u32, mem: MemberRow, j: u64) -> str {
     simple
 }
 
-priv fn apply_one_method(r: R, rules: [grafel.rules.Rule], plan: Plan, fi: u32, t: u32, mem: MemberRow,
+priv fn apply_one_method(r: R, rules: [grafel.rules.Rule], handler_ifaces: [str], plan: Plan, fi: u32, t: u32, mem: MemberRow,
     class_notes: [grafel.emit.Note], names: [str], class_name: str,
     mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let applied = grafel.linkrules.apply_method(rules, mem.name.clone(), class_name.clone(),
         class_notes, names,
-        { j => topic_param(r, t, mem, j) },
+        { j => topic_param(r, t, mem, j, handler_ifaces.clone()) },
         mem.node, mem.l, { e, en, take => { let _ = e; let _ = en; let _ = take; .None } }, mut counts)?;
     write_applied(mut f, mut seen, plan, fi, applied)?
 }
@@ -336,10 +355,11 @@ fn apply_method_rules_checked(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Ru
         let class_name = r.tys[i].name.clone()
         let skip_convention = has_handler_super(r, i.to_u32())
         let rs: [grafel.rules.Rule] = if skip_convention { without_convention(rules) } else { rules }
+        let ifaces = handler_interface_names(rs)
         for mi in 0..r.tys[i].members.len() {
             let mem = r.tys[i].members[mi]
             if mem.form != "method" && mem.form != "extension" { continue }
-            apply_one_method(r, rs, plan, fi, i.to_u32(), mem, class_notes.clone(), names.clone(), class_name.clone(), mut f, mut seen, mut counts)?
+            apply_one_method(r, rs, ifaces.view_of(), plan, fi, i.to_u32(), mem, class_notes.clone(), names.clone(), class_name.clone(), mut f, mut seen, mut counts)?
         }
     }
 }
@@ -524,7 +544,7 @@ priv fn add_subscription_node(r: R, rules: [grafel.rules.Rule], ts: [grafel.type
 }
 
 priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], name_rules: [grafel.rules.Rule], fi: u32, x: grafel.wire.Row,
-    streams: Map<u32, Vec<str>>,
+    streams: Map<u32, Vec<str>>, event_cfgs: [EventCfg],
     mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut gate: Map<str, bool>, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -626,7 +646,7 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], na
             grafel.linkrules.hit_rule(mut counts, "marten-append-writes".clone())
         }
     }
-    emit_integration_event(r, mut w, plan, fi, x, ce, p, target_t, target_m, mut f, mut seen)?
+    emit_integration_event(r, mut w, plan, fi, x, ce, p, target_t, target_m, event_cfgs, mut f, mut seen)?
     emit_minimal_api(r, mut w, plan, fi, x, ce, p, mut f, mut seen, mut gate)?
 }
 
@@ -658,7 +678,7 @@ priv fn emit_ef_ops(plan: Plan, fi: u32, cfg: grafel.linkrules.ModelTable, model
 }
 
 priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule], name_rules: [grafel.rules.Rule],
-    cfg: grafel.linkrules.ModelTable, model: EfModel,
+    cfg: grafel.linkrules.ModelTable, model: EfModel, event_cfgs: [EventCfg],
     mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut gate: Map<str, bool>, mut ef_seen: Map<(u64,u64),bool>, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>)
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
@@ -686,6 +706,7 @@ priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule], na
         }
         apply_file_rules(r, fi, plan, rules, mut f, mut seen, mut counts)?
         apply_method_rules_checked(r, fi, plan, rules, mut f, mut seen, mut counts)?
+        emit_event_handlers(r, plan, fi, event_cfgs, mut f, mut seen)?
         let has_append = false
         for i in 0..rows.len() {
             if rows[i].k == 'C' && text(rows[i].a) == "Append" { has_append = true }
@@ -696,7 +717,7 @@ priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule], na
             let k = rows[i].k
             if k == 'N' { emit_creation(r, mut w, plan, fi, rows[i], mut f)? }
             else if k == 'C' {
-                emit_call_row(r, mut w, plan, rules, name_rules, fi, rows[i], streams, mut f, mut seen, mut gate, mut unk, mut counts)?
+                emit_call_row(r, mut w, plan, rules, name_rules, fi, rows[i], streams, event_cfgs, mut f, mut seen, mut gate, mut unk, mut counts)?
                 if cfg.id != "" && model.tables.len() > 0 {
                     let from = owner_node(r, plan, fi, rows[i].s)
                     match ef_call_op(r, mut w, fi, rows[i], from, cfg, model)? {
@@ -725,6 +746,7 @@ priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, g
     check_projects(dir.clone())?
     let lib = load_library()?
     let all_tables = load_rules()?
+    let event_cfgs = event_cfgs_of(every_event(all_tables.view_of()))
     let cfg = load_model()?
     let r = load(dir, move lib)?
     let cs_offers = grafel.values.load_offers_for("rules/needs/offers.json", "csharp")?
@@ -748,7 +770,7 @@ priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, g
     let ef_seen: Map<(u64,u64),bool> = []
     let counts: Map<str, u64> = []
     emit_ef_tables(r, plan, cfg, model, mut f, mut seen, mut counts)?
-    emit_rows(dir, mut r, plan, rules, name_rules, cfg, model, mut f, mut seen, mut gate, mut ef_seen, mut unk, mut counts)?
+    emit_rows(dir, mut r, plan, rules, name_rules, cfg, model, event_cfgs, mut f, mut seen, mut gate, mut ef_seen, mut unk, mut counts)?
     apply_conventional(r, plan, all_rules.view_of(), gate, mut f, mut seen, mut counts)?
     apply_inherited_attribute(r, plan, all_rules.view_of(), mut f, mut seen, mut counts)?
     write_world_extra(dir, r, all_rules.view_of(), gate)?

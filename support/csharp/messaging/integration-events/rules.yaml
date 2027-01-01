@@ -1,0 +1,13 @@
+# An event handler interface with one type argument listens to that event type. A call
+# to a publish method on the named bus, or to any method taking the event base class,
+# publishes the concrete event the argument holds.
+- id: integration-event-publish
+  on: call
+  type: IEventBus
+  method: PublishAsync
+  implements: [IIntegrationEventHandler, IIntegrationEventConsumer]
+  method_name: [Handle, HandleAsync]
+  vars:
+    event: {arg: 0, take: type, default: IntegrationEvent}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{event}", shared: true, in: PUBLISHES_TO}
