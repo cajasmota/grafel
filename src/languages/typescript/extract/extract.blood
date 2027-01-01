@@ -258,6 +258,10 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], p: bl
             let b = if jx { jsx_call(ids, t, src, callee) } else { expr(ids, t, src, n, 0) }
             let c = if jx { jsx_row_expr(ids, t, src, n) } else { nothing() }
             out.push(grafel.wire.Row { k: 'C', s: byte_start(t, f).to_u32(), e: byte_end(t, n).to_u32(), l: line_of(t, f), el: 0, a: key_text(t, src, f), b, c })
+            let cn = key_text(t, src, f)
+            if cn.len() > 0 && cn[0] >= 'A' && cn[0] <= 'Z' {
+                out.push(grafel.wire.Row { k: 'K', s: byte_start(t, n).to_u32(), e: byte_end(t, n).to_u32(), l: line_of(t, n), el: 0, a: b"callraw".to_vec(), b: txt(t, src, n), c: nothing() })
+            }
         }
     } else if kk == caps.c_new {
         out.push(add(ids, t, n, 'N', txt(t, src, nd(slot, caps.c_new_type)), nothing(), nothing()))

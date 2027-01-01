@@ -222,6 +222,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     defer std.sys.Fs.close_quiet(move out)
     let f = grafel.lean.facts_new()
     let p = declare_nodes(mut r, mut f)?
+    let ValFields { fields: vfields, files: vfiles } = validation_fields(mut r, rules)?
     build_stores(mut r, p, rules, mut st.rules)?
     let state = build_state(mut r, p, rules, mut st.rules)?
     let ngrx = build_ngrx(mut r, p, nrules, ngrx_on, mut st.rules)?
@@ -256,6 +257,19 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let (_, nav_unresolved) = route_nav_links(mut outs, ent_nodes, navs, route_tables, route_names)
     st.unresolved += nav_unresolved
     let empty = grafel.lean.Facts.str(mut f, "")
+    for fi in 0..r.p.files.len() {
+        let types = r.p.files[fi].types.clone()
+        for k in 0..types.len() {
+            let tt = types[k]
+            if vfields.get_cloned(tt) is .Some(vs) {
+                for j in 0..vs.len() {
+                    if vs[j].checks.len() == 0 { continue }
+                    let text = std.text.join(vs[j].checks.clone(), ", ")
+                    grafel.lean.Facts.node_fact(mut f, p.typ[tt.to_u64()], "check", "${vs[j].name}: $text")
+                }
+            }
+        }
+    }
     let fields_seen: Map<u64, bool> = []
     let fields: Map<u64, bool> = []
     for fi in 0..r.p.files.len() {
@@ -266,6 +280,22 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             let is_mod = r.p.types[t].kind == "module"
             let tn = r.p.types[t].name.clone()
             let line = r.p.types[t].l
+            if vfields.get_cloned(t.to_u32()) is .Some(vs) {
+                for j in 0..vs.len() {
+                    let fname = vs[j].name.clone()
+                    let full = "$tn.$fname"
+                    let oldkey = grafel.extract.common.ent_key("SCOPE.Schema", full.clone(), path.clone(), "")
+                    if fields_seen.contains(oldkey) { continue }
+                    fields_seen.insert(oldkey, true)
+                    let owner = p.typ[t]
+                    let name = grafel.lean.Facts.str(mut f, fname)
+                    let key = owner.to_u64() * 4294967296 + name.to_u64()
+                    if fields.contains(key) { continue }
+                    fields.insert(key, true)
+                    grafel.lean.Facts.field(mut f, owner, name, empty, vs[j].line)
+                }
+                continue
+            }
             for j in 0..r.p.types[t].fields.len() {
                 let fname = r.p.types[t].fields[j].name.clone()
                 let full = if is_mod { fname.clone() } else { "$tn.$fname" }
@@ -289,6 +319,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     if std.sys.Fs.exists("$dir/syntax.index")? {
         let extra = std.bytes.Bytes.new()
         for p in grafel.resolve.typescript.autoload_files(r, rules)? { extra.push_str("$p\n") }
+        for p in vfiles { extra.push_str("$p\n") }
         std.sys.Fs.write("$dir/world.extra", extra.into_vec())?
     }
     st

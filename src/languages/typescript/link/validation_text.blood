@@ -1,0 +1,383 @@
+/// Names and text of field checks: where a decorator comes from, what it says, and what a project decorator adds.
+namespace grafel.resolve.typescript
+
+struct ValCfg {
+    check_pkgs: Vec<str>
+    type_pkgs: Vec<str>
+    compose_pkgs: Vec<str>
+    partial: str
+    pick: str
+    omit: str
+    intersection: str
+    optional: str
+    compose: str
+    register: str
+}
+
+struct ValOrigin { kind: u8, pkg: str, file: u32, name: str }
+
+fn val_none_origin() -> ValOrigin { ValOrigin { kind: 0, pkg: "", file: grafel.types.NONE, name: "" } }
+fn val_pkg_origin(pkg: str, name: str) -> ValOrigin { ValOrigin { kind: 1, pkg: pkg.clone(), file: 0, name: name.clone() } }
+fn val_proj_origin(file: u32, name: str) -> ValOrigin { ValOrigin { kind: 2, pkg: "", file: file, name: name.clone() } }
+
+fn val_fact_values(rules: [grafel.rules.Rule], fact: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for ri in 0..rules.len() {
+        let ems = rules[ri].emit
+        for ei in 0..ems.len() {
+            if ems[ei].fact == fact && ems[ei].value != "" && !out.contains(ems[ei].value.clone()) {
+                out.push(ems[ei].value.clone())
+            }
+        }
+    }
+    out
+}
+
+fn val_first_fact(rules: [grafel.rules.Rule], fact: str) -> str {
+    let vs = val_fact_values(rules, fact)
+    if vs.len() > 0 { return vs[0].clone() }
+    ""
+}
+
+fn val_cfg(rules: [grafel.rules.Rule]) -> ValCfg {
+    ValCfg {
+        check_pkgs: val_fact_values(rules, "field-check-package"),
+        type_pkgs: val_fact_values(rules, "field-check-type-package"),
+        compose_pkgs: val_fact_values(rules, "field-check-compose-package"),
+        partial: val_first_fact(rules, "field-check-partial"),
+        pick: val_first_fact(rules, "field-check-pick"),
+        omit: val_first_fact(rules, "field-check-omit"),
+        intersection: val_first_fact(rules, "field-check-intersection"),
+        optional: val_first_fact(rules, "field-check-optional"),
+        compose: val_first_fact(rules, "field-check-compose"),
+        register: val_first_fact(rules, "field-check-register"),
+    }
+}
+
+fn val_origin_from_file(r: R, file: u32, name: str, depth: u32) -> ValOrigin {
+    if depth > 12 { return val_none_origin() }
+    let fu = file.to_u64()
+    if ref_of(r.p.files[fu].exports, name.clone()) is .Some(ex) {
+        let (from, orig) = ex
+        if from != "" {
+            let m = module_file(r, file, from.clone())
+            if m == grafel.types.NONE { return val_pkg_origin(from, orig) }
+            if orig != "*" { return val_origin_from_file(r, m, orig, depth + 1) }
+        } else if orig != name.clone() {
+            return val_origin_from_file(r, file, orig, depth + 1)
+        }
+    }
+    if ref_of(r.p.files[fu].imports, name.clone()) is .Some(im) {
+        let (module, iname) = im
+        let m = module_file(r, file, module.clone())
+        if m == grafel.types.NONE { return val_pkg_origin(module, iname) }
+        if iname != "*" { return val_origin_from_file(r, m, iname, depth + 1) }
+    }
+    let mo = mod_of(r, file)
+    if declares(r, mo, name.clone()) || has_alias(r, file, name.clone()) { return val_proj_origin(file, name) }
+    for i in 0..r.p.files[fu].stars.len() {
+        let star = r.p.files[fu].stars[i].clone()
+        let m = module_file(r, file, star.clone())
+        if m == grafel.types.NONE {
+            return val_pkg_origin(star, name)
+        }
+        let o = val_origin_from_file(r, m, name.clone(), depth + 1)
+        if o.kind != 0 { return o }
+    }
+    val_none_origin()
+}
+
+fn val_origin(r: R, file: u32, written: str) -> ValOrigin {
+    let s = written.trim().clone()
+    if s == "" { return val_none_origin() }
+    let dot = grafel.extract.common.byte_at(s.clone(), '.')
+    match dot {
+        .None => val_origin_from_file(r, file, s, 0),
+        .Some(i) => {
+            let base = s[0..i].trim().clone()
+            let rest = s[i + 1..s.len()].trim().clone()
+            if rest == "" { return val_none_origin() }
+            if ref_of(r.p.files[file.to_u64()].imports, base) is .Some(im) {
+                let (module, iname) = im
+                let m = module_file(r, file, module.clone())
+                if m == grafel.types.NONE { return val_pkg_origin(module, rest) }
+                if iname == "*" { return val_origin_from_file(r, m, rest, 0) }
+                return val_origin_from_file(r, m, iname, 0)
+            }
+            val_none_origin()
+        },
+    }
+}
+
+fn val_norm_ws(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let q: u8 = 0
+    let pending = false
+    let i = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if q != 0 {
+            out.push_byte(c)
+            if c == '\\' && i + 1 < s.len() { i += 1; out.push_byte(s.byte(i)) }
+            else if c == q { q = 0 }
+            i += 1
+            continue
+        }
+        if c == '"' || c == '\'' || c == '`' {
+            if pending && out.len() > 0 { out.push_byte(' ') }
+            pending = false
+            q = c
+            out.push_byte(c)
+            i += 1
+            continue
+        }
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+            pending = true
+            i += 1
+            continue
+        }
+        if pending && out.len() > 0 { out.push_byte(' ') }
+        pending = false
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn val_split_top(s: str, sep: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let q: u8 = 0
+    let depth: i64 = 0
+    let start = 0
+    let i = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if q != 0 {
+            if c == '\\' && i + 1 < s.len() { i += 2; continue }
+            if c == q { q = 0 }
+            i += 1
+            continue
+        }
+        if c == '"' || c == '\'' || c == '`' { q = c; i += 1; continue }
+        if c == '(' || c == '[' || c == '{' || c == '<' { depth += 1 }
+        else if c == ')' || c == ']' || c == '}' || c == '>' {
+            if c == '>' && i > 0 && s.byte(i - 1) == '=' { i += 1; continue }
+            depth -= 1
+        } else if c == sep && depth == 0 {
+            out.push(s[start..i].trim().clone())
+            start = i + 1
+        }
+        i += 1
+    }
+    if start <= s.len() { out.push(s[start..s.len()].trim().clone()) }
+    out
+}
+
+fn val_find_colon(s: str) -> i64 {
+    let q: u8 = 0
+    let depth: i64 = 0
+    let i = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if q != 0 {
+            if c == '\\' && i + 1 < s.len() { i += 2; continue }
+            if c == q { q = 0 }
+            i += 1
+            continue
+        }
+        if c == '"' || c == '\'' || c == '`' { q = c; i += 1; continue }
+        if c == '(' || c == '[' || c == '{' { depth += 1 }
+        else if c == ')' || c == ']' || c == '}' { depth -= 1 }
+        else if c == ':' && depth == 0 { return i.to_i64() }
+        i += 1
+    }
+    -1
+}
+
+fn val_unquote_key(k: str) -> str {
+    if k.len() >= 2 {
+        let c = k.byte(0)
+        if (c == '"' || c == '\'' || c == '`') && k.byte(k.len() - 1) == c {
+            return k[1..k.len() - 1].clone()
+        }
+    }
+    k.clone()
+}
+
+fn val_format_object_opt(a: str) -> Option<str> {
+    if a.len() < 2 { return .None }
+    let inner = a[1..a.len() - 1].clone()
+    let props = val_split_top(inner, ',')
+    let kept: Vec<str> = []
+    for p in props {
+        let t = p.trim().clone()
+        if t == "" { continue }
+        let cut = val_find_colon(t.clone())
+        if cut >= 0 {
+            let ci = cut.to_u64()
+            let key = val_unquote_key(t[0..ci].trim().clone())
+            if key == "message" { continue }
+            let val = val_norm_ws(t[ci + 1..t.len()].trim().clone())
+            kept.push("$key: $val")
+        } else {
+            kept.push(val_norm_ws(t))
+        }
+    }
+    if kept.len() == 0 { return .None }
+    .Some("{ ${std.text.join(kept, ", ")} }")
+}
+
+fn val_format_decorator(raw: [u8]) -> str {
+    let s = val_norm_ws(std.text.from_utf8_lossy(raw))
+    if s.starts_with("@") { s = s[1..s.len()].trim().clone() }
+    if s == "" { return "" }
+    let open = grafel.extract.common.byte_at(s.clone(), '(')
+    let full = match open {
+        .None => s.clone(),
+        .Some(i) => s[0..i].trim().clone(),
+    }
+    let name = grafel.text.after_last(full, '.').trim().clone()
+    if name == "" { return "" }
+    let oi = match open { .Some(i) => i, .None => return name }
+    let q: u8 = 0
+    let depth: i64 = 1
+    let close: i64 = -1
+    let i = oi + 1
+    while i < s.len() {
+        let c = s.byte(i)
+        if q != 0 {
+            if c == '\\' && i + 1 < s.len() { i += 2; continue }
+            if c == q { q = 0 }
+            i += 1
+            continue
+        }
+        if c == '"' || c == '\'' || c == '`' { q = c; i += 1; continue }
+        if c == '(' { depth += 1 }
+        else if c == ')' {
+            depth -= 1
+            if depth == 0 { close = i.to_i64(); break }
+        }
+        i += 1
+    }
+    let end = if close >= 0 { close.to_u64() } else { s.len() }
+    let inner = s[oi + 1..end].trim().clone()
+    if inner == "" { return name }
+    let args = val_split_top(inner, ',')
+    let kept: Vec<str> = []
+    for a0 in args {
+        let a = a0.trim().clone()
+        if a == "" { continue }
+        if a.starts_with("{") && a.ends_with("}") {
+            match val_format_object_opt(a) {
+                .Some(v) => kept.push(v),
+                .None => {},
+            }
+        } else {
+            let v = val_norm_ws(a)
+            if v != "" { kept.push(v) }
+        }
+    }
+    if kept.len() == 0 { return name }
+    "$name(${std.text.join(kept, ", ")})"
+}
+
+fn val_raw_name(raw: [u8]) -> str {
+    let s = val_norm_ws(std.text.from_utf8_lossy(raw))
+    if s.starts_with("@") { s = s[1..s.len()].trim().clone() }
+    let open = grafel.extract.common.byte_at(s.clone(), '(')
+    let full = match open {
+        .None => s.clone(),
+        .Some(i) => s[0..i].trim().clone(),
+    }
+    full
+}
+
+struct ValDef { has_compose: bool, has_register: bool, inner: Vec<str> }
+fn val_empty_def() -> ValDef { ValDef { has_compose: false, has_register: false, inner: [] } }
+
+fn val_texts_in_def(mut r: R, file: u32, func_name: str, cfg: ValCfg, mut defs: Map<str, ValDef>, depth: u32)
+    -> ValDef fails { grafel.wire.Corrupt }
+{
+    if depth > 8 { return val_empty_def() }
+    let key = "$file:$func_name"
+    if defs.get_cloned(key.clone()) is .Some(d) { return d }
+    defs.insert(key.clone(), val_empty_def())
+    let mo = mod_of(r, file).to_u64()
+    let mi: i64 = -1
+    for m in 0..r.p.types[mo].methods.len() {
+        if r.p.types[mo].methods[m].name == func_name { mi = m.to_i64(); break }
+    }
+    if mi < 0 { return val_empty_def() }
+    let method = r.p.types[mo].methods[mi.to_u64()]
+    let ms = method.s
+    let me = method.e
+    let rows = rows_of(r, file)?
+    rows.sort_by { a, b => a.s.cmp(b.s).then(a.e.cmp(b.e)) }
+    let spans: Vec<(u32, u32)> = []
+    let has_register = false
+    for row in rows {
+        if row.k != 'C' { continue }
+        if row.s < ms || row.e > me { continue }
+        let callee = std.text.from_utf8_lossy(row.a)
+        let o = val_origin(r, file, callee)
+        if o.kind != 1 { continue }
+        if o.name == cfg.compose && grafel.text.in_list(cfg.compose_pkgs, o.pkg.clone()) {
+            spans.push((row.s, row.e))
+        } else if o.name == cfg.register && grafel.text.in_list(cfg.check_pkgs, o.pkg.clone()) {
+            has_register = true
+        }
+    }
+    spans.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
+    let inner: Vec<str> = []
+    for sp in spans {
+        let cands: Vec<grafel.wire.Row> = []
+        for row in rows_of(r, file)? {
+            if row.k != 'K' || std.text.from_utf8_lossy(row.a) != "callraw" { continue }
+            if row.s > sp.0 && row.s >= sp.0 && row.e <= sp.1 { cands.push(row.clone()) }
+        }
+        cands.sort_by { a, b => a.s.cmp(b.s).then(a.e.cmp(b.e)) }
+        let last_end: u32 = 0
+        for cand in cands {
+            if last_end != 0 && cand.s < last_end { continue }
+            let texts = val_decorator_texts(mut r, file, cand.b.clone(), cfg.clone(), mut defs, depth + 1)?
+            if texts.len() > 0 {
+                for t in texts {
+                    if !inner.contains(t.clone()) { inner.push(t.clone()) }
+                }
+                last_end = cand.e
+            }
+        }
+    }
+    let info = ValDef { has_compose: spans.len() > 0, has_register, inner }
+    defs.insert(key, info.clone())
+    info
+}
+
+fn val_decorator_texts(mut r: R, file: u32, raw: [u8], cfg: ValCfg, mut defs: Map<str, ValDef>, depth: u32)
+    -> Vec<str> fails { grafel.wire.Corrupt }
+{
+    if depth > 8 { return [] }
+    let written = val_raw_name(raw)
+    if written == "" { return [] }
+    let o = val_origin(r, file, written)
+    if o.kind == 1 {
+        if grafel.text.in_list(cfg.check_pkgs, o.pkg) {
+            let t = val_format_decorator(raw)
+            // `import { IsString as Str }`: the rule has the name of the package.
+            if t.starts_with(written.clone()) && o.name != "" && o.name != "*" { return ["${o.name}${t[written.len()..t.len()]}"] }
+            if t != "" { return [t] }
+        }
+        return []
+    }
+    if o.kind != 2 { return [] }
+    let info = val_texts_in_def(mut r, o.file, o.name.clone(), cfg.clone(), mut defs, depth + 1)?
+    let out: Vec<str> = []
+    if info.has_register {
+        let t = val_format_decorator(raw)
+        if t != "" && !out.contains(t.clone()) { out.push(t) }
+    }
+    for x in info.inner {
+        if x != "" && !out.contains(x.clone()) { out.push(x.clone()) }
+    }
+    out
+}

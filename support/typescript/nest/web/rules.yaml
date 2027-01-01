@@ -109,3 +109,20 @@
       HttpStatus.HTTP_VERSION_NOT_SUPPORTED: "505"
   emit:
     - {fact: endpoint-status, value: "1"}
+
+# The names and packages of the field checks (class-validator) and the Nest type helpers.
+- id: nest-field-checks
+  on: call
+  method: nest-field-checks
+  emit:
+    - {fact: field-check-package, value: class-validator}
+    - {fact: field-check-type-package, value: "@nestjs/swagger"}
+    - {fact: field-check-type-package, value: "@nestjs/mapped-types"}
+    - {fact: field-check-compose-package, value: "@nestjs/common"}
+    - {fact: field-check-partial, value: PartialType}
+    - {fact: field-check-pick, value: PickType}
+    - {fact: field-check-omit, value: OmitType}
+    - {fact: field-check-intersection, value: IntersectionType}
+    - {fact: field-check-optional, value: IsOptional}
+    - {fact: field-check-compose, value: applyDecorators}
+    - {fact: field-check-register, value: registerDecorator}

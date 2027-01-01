@@ -1,0 +1,11 @@
+$ show CreateCat
+CreateCat  src/create-cat.dto.ts:6
+fields:
+  name: -  src/create-cat.dto.ts:7  IsString, Length(1, 40)
+  age: -  src/create-cat.dto.ts:11  IsOptional, IsInt, Min(0)
+  tags: -  src/create-cat.dto.ts:16  IsString({ each: true })
+  count: -  src/create-cat.dto.ts:19  IsOptional, IsInt
+  email: -  src/create-cat.dto.ts:22  IsUniqueEmail
+  label: -  src/create-cat.dto.ts:25  IsOptional, IsString
+functions:
+  none

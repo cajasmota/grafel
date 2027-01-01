@@ -25,13 +25,25 @@
 
 "@nestjs/mapped-types.PartialType":
   gives: first
+"@nestjs/mapped-types.OmitType":
+  gives: first
+"@nestjs/mapped-types.PickType":
+  gives: first
 "@nestjs/mapped-types.RequiredType":
   gives: first
 "@nestjs/swagger.PartialType":
   gives: first
+"@nestjs/swagger.OmitType":
+  gives: first
+"@nestjs/swagger.PickType":
+  gives: first
 "@nestjs/swagger.RequiredType":
   gives: first
 "@nestjs/graphql.PartialType":
+  gives: first
+"@nestjs/graphql.OmitType":
+  gives: first
+"@nestjs/graphql.PickType":
   gives: first
 "@nestjs/graphql.RequiredType":
   gives: first

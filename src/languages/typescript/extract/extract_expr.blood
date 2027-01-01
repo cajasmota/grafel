@@ -73,6 +73,8 @@ pub struct Kinds {
     accessibility: u32
     readonly_kw: u32
     decorator: u32
+    field_def: u32
+    property_sig: u32
     comment: u32
     function_type: u32
     type_args: u32
@@ -181,6 +183,8 @@ pub fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoS
         accessibility: p.kind_or_none("accessibility_modifier")?,
         readonly_kw: p.kind_or_none("readonly")?,
         decorator: p.kind_or_none("decorator")?,
+        field_def: p.kind_if_any("public_field_definition"),
+        property_sig: p.kind_if_any("property_signature"),
         comment: p.kind_or_none("comment")?,
         function_type: p.kind_or_none("function_type")?,
         type_args: p.kind_or_none("type_arguments")?,

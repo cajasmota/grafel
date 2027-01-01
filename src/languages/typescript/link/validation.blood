@@ -1,0 +1,317 @@
+/// Checks of the fields of a DTO, in the words of its class-validator decorators.
+namespace grafel.resolve.typescript
+
+pub struct ValField { pub name: str, pub line: u32, pub checks: Vec<str> }
+pub struct ValFields { pub fields: Map<u32, Vec<ValField>>, pub files: Vec<str> }
+
+struct ValCall { written: str, args: Vec<str> }
+
+fn val_parse_u64(b: [u8]) -> u64 {
+    let n: u64 = 0
+    for i in 0..b.len() {
+        if b[i] < '0' || b[i] > '9' { return n }
+        n = n * 10 + (b[i] - '0').to_u64()
+    }
+    n
+}
+
+fn val_parse_call(s: str) -> Option<ValCall> {
+    let t = val_norm_ws(s)
+    if t == "" { return .None }
+    let open = match grafel.extract.common.byte_at(t.clone(), '(') { .Some(i) => i, .None => return .None }
+    let written = t[0..open].trim().clone()
+    if written == "" { return .None }
+    let q: u8 = 0
+    let depth: i64 = 1
+    let close: i64 = -1
+    let i = open + 1
+    while i < t.len() {
+        let c = t.byte(i)
+        if q != 0 {
+            if c == '\\' && i + 1 < t.len() { i += 2; continue }
+            if c == q { q = 0 }
+            i += 1
+            continue
+        }
+        if c == '"' || c == '\'' || c == '`' { q = c; i += 1; continue }
+        if c == '(' { depth += 1 }
+        else if c == ')' {
+            depth -= 1
+            if depth == 0 { close = i.to_i64(); break }
+        }
+        i += 1
+    }
+    let end = if close >= 0 { close.to_u64() } else { t.len() }
+    let inner = t[open + 1..end].trim().clone()
+    let args = if inner == "" { [] } else { val_split_top(inner, ',') }
+    .Some(ValCall { written, args })
+}
+
+fn val_has_utility(r: R, t: u32, cfg: ValCfg) -> bool {
+    let file = r.p.types[t.to_u64()].file
+    let exts = r.p.types[t.to_u64()].ext.clone()
+    let nextn = r.p.types[t.to_u64()].next.to_u64()
+    for k in 0..exts.len() {
+        if k >= nextn { break }
+        let .Some(call) = val_parse_call(exts[k].clone()) else { continue }
+        let o = val_origin(r, file, call.written)
+        if o.kind != 1 || !grafel.text.in_list(cfg.type_pkgs, o.pkg) { continue }
+        if cfg.partial != "" && o.name == cfg.partial { return true }
+        if cfg.pick != "" && o.name == cfg.pick { return true }
+        if cfg.omit != "" && o.name == cfg.omit { return true }
+        if cfg.intersection != "" && o.name == cfg.intersection { return true }
+    }
+    false
+}
+
+fn val_names_arg(arg: str) -> Option<Vec<str>> {
+    let t = arg.trim().clone()
+    let open = grafel.extract.common.byte_at(t.clone(), '[')
+    let oi = match open { .Some(i) => i, .None => return .None }
+    let q: u8 = 0
+    let depth: i64 = 0
+    let close: i64 = -1
+    let i = oi
+    while i < t.len() {
+        let c = t.byte(i)
+        if q != 0 {
+            if c == '\\' && i + 1 < t.len() { i += 2; continue }
+            if c == q { q = 0 }
+            i += 1
+            continue
+        }
+        if c == '"' || c == '\'' || c == '`' { q = c; i += 1; continue }
+        if c == '[' { depth += 1 }
+        else if c == ']' {
+            depth -= 1
+            if depth == 0 { close = i.to_i64(); break }
+        }
+        i += 1
+    }
+    if close < 0 { return .None }
+    let end = close.to_u64()
+    let out: Vec<str> = []
+    let j = oi + 1
+    while j < end {
+        let c = t.byte(j)
+        if c == '"' || c == '\'' || c == '`' {
+            let qq = c
+            j += 1
+            let from = j
+            while j < end {
+                let x = t.byte(j)
+                if x == '\\' && j + 1 < end { j += 2; continue }
+                if x == qq { break }
+                j += 1
+            }
+            if j > from { out.push(t[from..j].clone()) }
+        }
+        j += 1
+    }
+    .Some(out)
+}
+
+fn val_own_fields(t: u32, own: Map<u32, Vec<ValField>>, decs: Map<str, Vec<(u64, str)>>) -> Vec<ValField> {
+    let out: Vec<ValField> = []
+    let list = own.get_cloned(t) ?? []
+    for i in 0..list.len() {
+        let f = list[i].clone()
+        let key = "${t}:${f.name}"
+        let ds = decs.get_cloned(key) ?? []
+        ds.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
+        let checks: Vec<str> = []
+        for j in 0..ds.len() {
+            if !checks.contains(ds[j].1.clone()) { checks.push(ds[j].1.clone()) }
+        }
+        out.push(ValField { name: f.name.clone(), line: f.line, checks })
+    }
+    out
+}
+
+fn val_merge_field(mut out: Vec<ValField>, f: ValField) {
+    for i in 0..out.len() {
+        if out[i].name != f.name { continue }
+        for j in 0..f.checks.len() {
+            if !out[i].checks.contains(f.checks[j].clone()) { out[i].checks.push(f.checks[j].clone()) }
+        }
+        return
+    }
+    out.push(ValField { name: f.name.clone(), line: f.line, checks: f.checks.clone() })
+}
+
+fn val_add_optional(f: ValField, opt: str) -> ValField {
+    if opt == "" || f.checks.contains(opt.clone()) {
+        return ValField { name: f.name.clone(), line: f.line, checks: f.checks.clone() }
+    }
+    let cs: Vec<str> = [opt.clone()]
+    for i in 0..f.checks.len() { cs.push(f.checks[i].clone()) }
+    ValField { name: f.name.clone(), line: f.line, checks: cs }
+}
+
+fn val_resolve_type(mut r: R, file: u32, written: str, at_t: u32) -> u32 fails { grafel.wire.Corrupt } {
+    let s = written.trim().clone()
+    if s == "" { return grafel.types.NONE }
+    let ty = typ(mut r, s, file, at_t, no_method())?
+    ty.p
+}
+
+/// A field row has a line and no file: a field that stands in another file than the class has no line.
+fn val_base_fields(mut r: R, base: u32, file: u32, cfg: ValCfg, own: Map<u32, Vec<ValField>>, decs: Map<str, Vec<(u64, str)>>, depth: u32)
+    -> Vec<ValField> fails { grafel.wire.Corrupt }
+{
+    let fs = val_effective_fields(mut r, base, cfg, own, decs, depth)?
+    if r.p.types[base.to_u64()].file != file {
+        for i in 0..fs.len() { fs[i].line = 0 }
+    }
+    fs
+}
+
+/// The name of a field without the quotes of `'event-data'`.
+fn val_unquoted(s: str) -> str {
+    let n = s.len()
+    if n > 2 && (s.byte(0) == '\'' || s.byte(0) == '"') && s.byte(n - 1) == s.byte(0) { return s[1..n - 1].clone() }
+    s.clone()
+}
+
+fn val_effective_fields(mut r: R, t: u32, cfg: ValCfg, own: Map<u32, Vec<ValField>>, decs: Map<str, Vec<(u64, str)>>, depth: u32)
+    -> Vec<ValField> fails { grafel.wire.Corrupt }
+{
+    let out: Vec<ValField> = []
+    if depth > 12 { return out }
+    let file = r.p.types[t.to_u64()].file
+    let exts = r.p.types[t.to_u64()].ext.clone()
+    let nextn = r.p.types[t.to_u64()].next.to_u64()
+    for k in 0..exts.len() {
+        if k >= nextn { break }
+        let .Some(call) = val_parse_call(exts[k].clone()) else { continue }
+        let o = val_origin(r, file, call.written.clone())
+        if o.kind != 1 || !grafel.text.in_list(cfg.type_pkgs, o.pkg.clone()) { continue }
+        if cfg.partial != "" && o.name == cfg.partial {
+            if call.args.len() > 0 {
+                let base = val_resolve_type(mut r, file, call.args[0].clone(), t)?
+                if base != grafel.types.NONE {
+                    let bf = val_base_fields(mut r, base, file, cfg.clone(), own, decs, depth + 1)?
+                    for i in 0..bf.len() {
+                        val_merge_field(mut out, val_add_optional(bf[i].clone(), cfg.optional.clone()))
+                    }
+                }
+            }
+        } else if cfg.pick != "" && o.name == cfg.pick {
+            if call.args.len() > 0 {
+                let base = val_resolve_type(mut r, file, call.args[0].clone(), t)?
+                if base != grafel.types.NONE {
+                    let bf = val_base_fields(mut r, base, file, cfg.clone(), own, decs, depth + 1)?
+                    let picked: Option<Vec<str>> = if call.args.len() > 1 { val_names_arg(call.args[1].clone()) } else { .None }
+                    for i in 0..bf.len() {
+                        let keep = match picked.clone() {
+                            .Some(ns) => ns.contains(bf[i].name.clone()),
+                            .None => true,
+                        }
+                        if keep { val_merge_field(mut out, bf[i].clone()) }
+                    }
+                }
+            }
+        } else if cfg.omit != "" && o.name == cfg.omit {
+            if call.args.len() > 0 {
+                let base = val_resolve_type(mut r, file, call.args[0].clone(), t)?
+                if base != grafel.types.NONE {
+                    let bf = val_base_fields(mut r, base, file, cfg.clone(), own, decs, depth + 1)?
+                    let omitted: Option<Vec<str>> = if call.args.len() > 1 { val_names_arg(call.args[1].clone()) } else { .None }
+                    for i in 0..bf.len() {
+                        let drop = match omitted.clone() {
+                            .Some(ns) => ns.contains(bf[i].name.clone()),
+                            .None => false,
+                        }
+                        if !drop { val_merge_field(mut out, bf[i].clone()) }
+                    }
+                }
+            }
+        } else if cfg.intersection != "" && o.name == cfg.intersection {
+            for ai in 0..call.args.len() {
+                let base = val_resolve_type(mut r, file, call.args[ai].clone(), t)?
+                if base == grafel.types.NONE { continue }
+                let bf = val_base_fields(mut r, base, file, cfg.clone(), own, decs, depth + 1)?
+                for i in 0..bf.len() { val_merge_field(mut out, bf[i].clone()) }
+            }
+        }
+    }
+    let of = val_own_fields(t, own, decs)
+    for i in 0..of.len() { val_merge_field(mut out, of[i].clone()) }
+    out
+}
+
+pub fn validation_fields(mut r: R, rules: [grafel.rules.Rule]) -> ValFields fails { grafel.wire.Corrupt } {
+    let out: Map<u32, Vec<ValField>> = []
+    let files: Vec<str> = []
+    let cfg = val_cfg(rules)
+    if cfg.check_pkgs.len() == 0 { return ValFields { fields: out, files } }
+    let own: Map<u32, Vec<ValField>> = []
+    let decs: Map<str, Vec<(u64, str)>> = []
+    let defs: Map<str, ValDef> = []
+    for fi in 0..r.p.files.len() {
+        let fi32 = fi.to_u32()
+        let fi_dep = false
+        let rows = rows_of(r, fi32)?
+        rows.sort_by { a, b => a.s.cmp(b.s).then(a.e.cmp(b.e)).then(a.k.cmp(b.k)) }
+        for ri in 0..rows.len() {
+            let row = rows[ri].clone()
+            if row.k == 'F' {
+                let t = grafel.extract.common.type_at(r.p, fi32, row.s)
+                if t == grafel.types.NONE { continue }
+                let nm = val_unquoted(std.text.from_utf8_lossy(row.a.clone()))
+                let list = own.get_cloned(t) ?? []
+                list.push(ValField { name: nm, line: row.l, checks: [] })
+                own.insert(t, move list)
+            } else if row.k == 'A' {
+                let note = grafel.extract.common.note_of(row.clone())?
+                let fb = match grafel.linkrules.arg_of_note(note.clone(), "$$field") { .Some(v) => v, .None => continue }
+                let fname = val_unquoted(std.text.from_utf8_lossy(fb))
+                if fname == "" { continue }
+                let raw = match grafel.linkrules.arg_of_note(note.clone(), "$$raw") { .Some(v) => v, .None => continue }
+                let at: u64 = match grafel.linkrules.arg_of_note(note.clone(), "$$at") {
+                    .Some(v) => val_parse_u64(v.view_of()),
+                    .None => row.s.to_u64(),
+                }
+                let t = grafel.extract.common.type_at(r.p, fi32, row.s)
+                if t == grafel.types.NONE { continue }
+                let wn = val_raw_name(raw.view_of())
+                if wn != "" {
+                    let wo = val_origin(r, fi32, wn)
+                    if wo.kind == 2 { fi_dep = true }
+                }
+                let texts = val_decorator_texts(mut r, fi32, raw.view_of(), cfg.clone(), mut defs, 0)?
+                for ti in 0..texts.len() {
+                    let tx = texts[ti].clone()
+                    if tx == "" { continue }
+                    let key = "${t}:$fname"
+                    let list = decs.get_cloned(key.clone()) ?? []
+                    list.push((at * 1000 + ti, tx))
+                    decs.insert(key, move list)
+                }
+            }
+        }
+        if fi_dep {
+            let path = r.p.files[fi].path.clone()
+            if !files.contains(path.clone()) { files.push(path) }
+        }
+    }
+    for fi in 0..r.p.files.len() {
+        let types = r.p.files[fi].types.clone()
+        for k in 0..types.len() {
+            let t = types[k]
+            if r.p.types[t.to_u64()].kind != "class" { continue }
+            let util = val_has_utility(r, t, cfg)
+            if util {
+                let path = r.p.files[r.p.types[t.to_u64()].file.to_u64()].path.clone()
+                if !files.contains(path.clone()) { files.push(path) }
+            }
+            let fields = val_effective_fields(mut r, t, cfg, own, decs, 0)?
+            let any = false
+            for i in 0..fields.len() {
+                if fields[i].checks.len() > 0 { any = true; break }
+            }
+            if util || any { out.insert(t, move fields) }
+        }
+    }
+    ValFields { fields: out, files }
+}

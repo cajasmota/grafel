@@ -121,6 +121,8 @@ endpoint http:POST:/cats/none  src/cats/cats.controller.ts:45  [nest-endpoint]
 endpoint http:POST:/cats/ok  src/cats/cats.controller.ts:24  [nest-endpoint]
 endpoint http:POST:/cats/update  src/cats/cats.controller.ts:37  [nest-endpoint]
 endpoint http:POST:/users  src/users/users.controller.ts:11  [nest-endpoint]
+fact UpdateCatDto check = age: IsOptional
+fact UpdateCatDto check = name: IsOptional
 fact UsersService.names calls left out = 2
 field Cat.id: -  :8
 field Cat.name: -  :8
@@ -135,6 +137,8 @@ field ListCats.limit: -  :18
 field ListCats.page: -  :18
 field Money.cents: -  :1
 field Named.first: -  :2
+field UpdateCatDto.age: -  :5
+field UpdateCatDto.name: -  :4
 field User.id: -  :4
 field UsersController.users: -  :6
 field UsersService.repo: -  :10
