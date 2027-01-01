@@ -1,8 +1,0 @@
-[
-  {"language": "typescript", "names": ["tsconfig.json", "package.json", "next.config.*", ".env", ".env.*"], "endings": [".prisma"]},
-  {"language": "java", "names": ["application*.yml", "application*.yaml", "application*.properties", "bootstrap*.yml", "bootstrap*.yaml", "bootstrap*.properties", "pom.xml", "build.gradle", "build.gradle.kts"], "endings": [".sql", ".xml", ".properties", ".yml", ".yaml"]},
-  {"language": "python", "names": ["pyproject.toml", "setup.cfg"]},
-  {"language": "go", "names": ["go.mod"]},
-  {"language": "csharp", "names": ["appsettings.json"], "endings": [".csproj"]},
-  {"language": "php", "names": ["*.info.yml", "*.routing.yml", "*.services.yml", "*.info"]}
-]

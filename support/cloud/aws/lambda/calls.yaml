@@ -1,0 +1,9 @@
+operations:
+  - op: "Invoke"
+    service: "lambda"
+    access: "send"
+    key: "FunctionName"
+  - op: "InvokeAsync"
+    service: "lambda"
+    access: "send"
+    key: "FunctionName"

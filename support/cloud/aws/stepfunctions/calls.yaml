@@ -1,0 +1,9 @@
+operations:
+  - op: "StartExecution"
+    service: "states"
+    access: "send"
+    key: "stateMachineArn"
+  - op: "StartSyncExecution"
+    service: "states"
+    access: "send"
+    key: "stateMachineArn"

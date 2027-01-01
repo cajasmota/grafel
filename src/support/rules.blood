@@ -130,7 +130,7 @@ fn map_json(file: str, t: grafel.documents.Tree, n: u32, key: str) -> str fails 
     kept_json(t, n)
 }
 
-fn kept_json(t: grafel.documents.Tree, n: u32) -> str {
+pub fn kept_json(t: grafel.documents.Tree, n: u32) -> str {
     let k = grafel.documents.kind_at(t, n)
     if k == grafel.documents.MAP {
         let items: Vec<str> = []

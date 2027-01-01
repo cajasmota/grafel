@@ -1,0 +1,7 @@
+operations:
+  - op: "PutEvents"
+    service: "events"
+    access: "send"
+    key: "EventBusName"
+    form: "deep"
+    default: "default"

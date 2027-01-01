@@ -380,7 +380,7 @@ test "values.yaml reads the words that belong to no library" {
     let text = "verbs: [get, post]\nencode: [encode]\nstring_keep: [trim]\nstring_arg: [String]\nenv_calls: [getenv]\n"
     let v = parse_values("support/common/values.yaml", std.bytes.of_str(text))?
     assert v.verbs == ["get", "post"] && v.encode == ["encode"] && v.string_keep == ["trim"] && v.string_arg == ["String"] && v.env_calls == ["getenv"]
-    assert values_error("verbs: [get]\nverbs_extra: [x]\n") == "support/common/values.yaml:2: unknown key 'verbs_extra'; the known keys are verbs, encode, string_keep, string_arg, env_calls"
+    assert values_error("verbs: [get]\nverbs_extra: [x]\n") == "support/common/values.yaml:2: unknown key 'verbs_extra'; the known keys are verbs, encode, string_keep, string_arg, env_calls, side_folders, wrappers"
 }
 
 test "an http.yaml reads its kinds, modules, types, clients, stores, rest, builders and settings" {
@@ -454,4 +454,80 @@ test "one kind in two http.yaml files is refused, with both places" {
         BadSupport { why } => why,
     }
     assert bad == "kind 'k' is in both support/a/web/a/http.yaml:2 and support/b/web/b/http.yaml:2"
+}
+
+fn calls_error(rel: str, text: str) -> str {
+    try {
+        let _ = parse_calls(rel, std.bytes.of_str(text))?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+test "calls.yaml reads shared keys and service rows as one provider table" {
+    let shared = parse_calls("cloud/aws/common", std.bytes.of_str("gates: [sdk]\naliases:\n  GetCommand: GetItem\ndocument_client:\n  get: GetItem\nhandles:\n  Table: table\n"))?
+    let service = parse_calls("cloud/aws/sqs", std.bytes.of_str("operations:\n  - {op: SendMessage, service: sqs, access: send, key: QueueUrl}\nhandle_ops:\n  - {handle: queue, method: send_message, access: send}\ntemplates:\n  - {type: T, methods: [send], service: sqs, access: send}\nlisteners:\n  - {annotation: L, service: sqs, access: receive, args: [value]}\n"))?
+    let es: Vec<CallEntry> = []
+    for e in service { es.push(e.clone()) }
+    for e in shared { es.push(e.clone()) }
+    let v = parse_values("support/common/values.yaml", std.bytes.of_str("verbs: [get]\nencode: []\nstring_keep: []\nstring_arg: []\nenv_calls: []\nside_folders: {tests: test}\nwrappers: [trim]\n"))?
+    let ts = calls_tables(es, v)?
+    assert ts.len() == 1 && ts[0].language == "calls" && ts[0].file == "aws.json"
+    assert ts[0].text.contains("\"gates\": [\"sdk\"]")
+    assert ts[0].text.contains("\"GetCommand\": \"GetItem\"")
+    assert ts[0].text.contains("\"op\": \"SendMessage\"")
+    assert ts[0].text.contains("\"side_folders\": {\"tests\": \"test\"}")
+    assert ts[0].text.contains("\"wrappers\": [\"trim\"]")
+}
+
+test "an unknown key in calls.yaml is refused, with its line and the known keys" {
+    assert calls_error("cloud/aws/sqs", "operations: []\nbogus: 1\n") == "support/cloud/aws/sqs/calls.yaml:2: unknown key 'bogus'; the known keys are gates, operations, aliases, document_client, handles, handle_ops, client_files, templates, listeners"
+    assert calls_error("cloud/aws/sqs", "operations:\n  - {op: X, service: sqs, access: send}\n") == "support/cloud/aws/sqs/calls.yaml:2: the key 'key' is missing"
+    assert calls_error("aws/sqs", "gates: []\n") == "support/aws/sqs: calls.yaml goes in support/cloud/<provider>/<service>/"
+}
+
+fn inputs_error(text: str) -> str {
+    try {
+        let _ = parse_inputs("support/a/inputs.yaml", "lang-x", std.bytes.of_str(text))?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+test "inputs.yaml reads names and endings and joins a framework file into its language" {
+    let a = parse_inputs("support/lang-x/inputs.yaml", "lang-x", std.bytes.of_str("names: [package.json, \".env.*\"]\n"))?
+    let b = parse_inputs("support/lang-x/web/next/inputs.yaml", "lang-x", std.bytes.of_str("names: [next.config.*]\nendings: [.x]\n"))?
+    let es: Vec<InputEntry> = [a, b]
+    let t = inputs_table(es)?
+    assert t.language == "" && t.file == "inputs.json"
+    assert t.text == "[\n  {\"language\": \"lang-x\", \"names\": [\"package.json\", \".env.*\", \"next.config.*\"], \"endings\": [\".x\"]}\n]\n"
+    assert inputs_error("names: [a]\nextra: 1\n") == "support/a/inputs.yaml:2: unknown key 'extra'; the known keys are names, endings"
+}
+
+test "an input name in two files of one language is refused, with both places" {
+    let a = parse_inputs("support/a/inputs.yaml", "lang-x", std.bytes.of_str("names: [a]\n"))?
+    let b = parse_inputs("support/b/inputs.yaml", "lang-x", std.bytes.of_str("names: [a]\n"))?
+    let es: Vec<InputEntry> = [a, b]
+    let got = try { let _ = inputs_table(es)?; "" } catch {
+        BadSupport { why } => why,
+    }
+    assert got == "input file 'a' of lang-x is in both support/a/inputs.yaml:1 and support/b/inputs.yaml:1"
+}
+
+fn endings_error(text: str) -> str {
+    try {
+        let _ = parse_endings("support/common/endings.yaml", std.bytes.of_str(text))?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+test "endings.yaml reads ending to language and refuses a bad one" {
+    let es = parse_endings("support/common/endings.yaml", std.bytes.of_str("\".rs\": rust\n\".ts\": typescript\n"))?
+    assert endings_table(es).text == "{\n  \".rs\": \"rust\",\n  \".ts\": \"typescript\"\n}\n"
+    assert endings_error("\"rs\": rust\n") == "support/common/endings.yaml:1: 'rs' is not an ending"
+    assert endings_error("\".rs\": \"\"\n") == "support/common/endings.yaml:1: '.rs' has no language"
 }

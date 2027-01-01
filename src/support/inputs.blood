@@ -1,0 +1,66 @@
+/// inputs.yaml of a language support/<language>/ and of a framework folder: the settings files that linkers and the
+/// value follower read. All of one language make one row of rules/inputs.json.
+namespace grafel.support
+
+/// One inputs.yaml read: its language, the file names and endings it gives, and where the language comes from.
+pub struct InputEntry { language: str, names: Vec<str>, endings: Vec<str>, place: str }
+
+/// One inputs.yaml. The top is a map of optional names and endings; a framework gets its language from about.yaml.
+pub fn parse_inputs(file: str, language: str, bytes: [u8]) -> InputEntry fails { BadSupport } {
+    let t = read_doc(file.clone(), bytes)?
+    let out = InputEntry { language: language.clone(), names: [], endings: [], place: "$file:1" }
+    if grafel.documents.root(t) == grafel.documents.NONE { return out }
+    let top = top_map(file.clone(), t)?
+    known_keys(file.clone(), t, top, ["names", "endings"])?
+    let names: Vec<str> = []
+    let nn = grafel.documents.get(t, top, "names")
+    if nn != grafel.documents.NONE {
+        let xs = texts_at(file.clone(), t, nn, "names")?
+        for x in xs { names.push(x.clone()) }
+    }
+    let endings: Vec<str> = []
+    let en = grafel.documents.get(t, top, "endings")
+    if en != grafel.documents.NONE {
+        let xs = texts_at(file.clone(), t, en, "endings")?
+        for x in xs { endings.push(x.clone()) }
+    }
+    InputEntry { language: language.clone(), names: names.clone(), endings: endings.clone(), place: "$file:1" }
+}
+
+/// The one table rules/inputs.json: one row per language, sorted by language, names and endings joined in folder order.
+/// A name or ending that two files give for a language is refused, with both places.
+pub fn inputs_table(entries: Vec<InputEntry>) -> Table fails { BadSupport } {
+    let sorted = entries.clone()
+    sorted.sort_by { a, b => a.place.cmp(b.place) }
+    let seen: Vec<Seen> = []
+    for e in sorted.clone() {
+        for n in e.names.clone() {
+            seen_once(mut seen, "${e.language}/name/$n", "input file '$n' of ${e.language}", e.place.clone())?
+        }
+        for x in e.endings.clone() {
+            seen_once(mut seen, "${e.language}/ending/$x", "input ending '$x' of ${e.language}", e.place.clone())?
+        }
+    }
+    let langs: Vec<str> = []
+    for e in sorted.clone() {
+        if !has_text(langs, e.language.clone()) { langs.push(e.language.clone()) }
+    }
+    langs.sort()
+    let rows: Vec<str> = []
+    for lang in langs {
+        let names: Vec<str> = []
+        let endings: Vec<str> = []
+        for e in sorted.clone() {
+            if e.language == lang {
+                for n in e.names.clone() { names.push(n.clone()) }
+                for x in e.endings.clone() { endings.push(x.clone()) }
+            }
+        }
+        let parts: Vec<str> = [pair("language".clone(), jstr(lang.clone()))]
+        if names.len() > 0 { parts.push(pair("names".clone(), list_json(names))) }
+        if endings.len() > 0 { parts.push(pair("endings".clone(), list_json(endings))) }
+        rows.push("{${std.text.join(parts, ", ")}}")
+    }
+    let body = std.text.join(rows, ",\n  ")
+    Table { language: "".clone(), name: "inputs", file: "inputs.json", text: "[\n  $body\n]\n" }
+}

@@ -1,0 +1,2 @@
+names: [pom.xml, build.gradle, build.gradle.kts]
+endings: [.sql, .xml, .properties, .yml, .yaml]

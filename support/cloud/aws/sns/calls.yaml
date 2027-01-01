@@ -1,0 +1,22 @@
+operations:
+  - op: "Publish"
+    service: "sns"
+    access: "send"
+    key: "TopicArn"
+  - op: "PublishBatch"
+    service: "sns"
+    access: "send"
+    key: "TopicArn"
+handle_ops:
+  - handle: "topic"
+    method: "publish"
+    access: "send"
+templates:
+  - type: "SnsTemplate"
+    methods: ["send", "sendNotification", "convertAndSend"]
+    service: "sns"
+    access: "send"
+  - type: "NotificationMessagingTemplate"
+    methods: ["send", "convertAndSend", "sendNotification"]
+    service: "sns"
+    access: "send"

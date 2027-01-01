@@ -1,0 +1,218 @@
+/// calls.yaml of a service folder support/cloud/<provider>/<service>: the SDK operations and the shared words of calls.
+/// All of them make one JSON table per provider, rules/calls/<provider>.json.
+namespace grafel.support
+
+/// One entry of a calls.yaml: its provider, section, key (the text itself for a text list), the JSON of its value,
+/// and where it is written for a message.
+pub struct CallEntry { provider: str, file: str, section: str, key: str, json: str, place: str }
+
+fn calls_provider(rel: str) -> str fails { BadSupport } {
+    let parts: Vec<str> = rel.split("/")
+    if parts.len() != 3 || parts[0] != "cloud" {
+        fail BadSupport { why: "support/$rel: calls.yaml goes in support/cloud/<provider>/<service>/" }
+    }
+    parts[1].clone()
+}
+
+fn calls_order() -> Vec<str> {
+    let xs: Vec<str> = ["gates", "operations", "aliases", "document_client", "handles", "handle_ops", "client_files", "templates", "listeners", "side_folders", "wrappers"]
+    xs
+}
+
+fn calls_input() -> Vec<str> {
+    let xs: Vec<str> = ["gates", "operations", "aliases", "document_client", "handles", "handle_ops", "client_files", "templates", "listeners"]
+    xs
+}
+
+fn calls_maps() -> Vec<str> {
+    let xs: Vec<str> = ["aliases", "document_client", "handles"]
+    xs
+}
+
+fn calls_rows() -> Vec<str> {
+    let xs: Vec<str> = ["operations", "handle_ops", "client_files", "templates", "listeners"]
+    xs
+}
+
+fn calls_row_fields(section: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if section == "operations" {
+        for k in ["op", "service", "access", "key", "other", "form", "default"] { out.push(k.clone()) }
+    } else if section == "handle_ops" {
+        for k in ["handle", "method", "access"] { out.push(k.clone()) }
+    } else if section == "client_files" {
+        for k in ["method", "position", "service", "access"] { out.push(k.clone()) }
+    } else if section == "templates" {
+        for k in ["type", "methods", "service", "access", "builder"] { out.push(k.clone()) }
+    } else if section == "listeners" {
+        for k in ["annotation", "service", "access", "args"] { out.push(k.clone()) }
+    }
+    out
+}
+
+fn calls_row_needs(section: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if section == "operations" {
+        for k in ["op", "service", "access", "key"] { out.push(k.clone()) }
+    } else if section == "handle_ops" {
+        for k in ["handle", "method", "access"] { out.push(k.clone()) }
+    } else if section == "client_files" {
+        for k in ["method", "position", "service", "access"] { out.push(k.clone()) }
+    } else if section == "templates" {
+        for k in ["type", "methods", "service", "access"] { out.push(k.clone()) }
+    } else if section == "listeners" {
+        for k in ["annotation", "service", "access", "args"] { out.push(k.clone()) }
+    }
+    out
+}
+
+fn calls_check_row(file: str, t: grafel.documents.Tree, section: str, row: u32) -> str fails { BadSupport } {
+    let at = grafel.documents.line_at(t, row)
+    if grafel.documents.kind_at(t, row) != grafel.documents.MAP {
+        fail BadSupport { why: "$file:$at: each $section is a map of keys: ${std.text.join(calls_row_fields(section.clone()), ", ")}" }
+    }
+    let known = calls_row_fields(section.clone())
+    known_keys(file.clone(), t, row, known)?
+    for k in calls_row_needs(section.clone()) { let _ = field(file.clone(), t, row, k)? }
+    let parts: Vec<str> = []
+    for c in grafel.documents.children(t, row) {
+        let k = grafel.documents.child_key(t, c)
+        let v = if k == "methods" || k == "args" {
+            let js: Vec<str> = []
+            for x in texts_at(file.clone(), t, c, k.clone())? { js.push(jstr(x)) }
+            "[${std.text.join(js, ", ")}]"
+        } else if k == "position" { int_json(file.clone(), t, c, "position")? }
+        else { jstr(text_at(file.clone(), t, c, "$section '$k'")?) }
+        parts.push(pair(k, v))
+    }
+    "{${std.text.join(parts, ", ")}}"
+}
+
+fn calls_row_key(file: str, t: grafel.documents.Tree, section: str, row: u32) -> str fails { BadSupport } {
+    if section == "operations" { return text_field(file, t, row, "op")? }
+    if section == "handle_ops" { return "${text_field(file.clone(), t, row, "handle")?}/${text_field(file.clone(), t, row, "method")?}" }
+    if section == "client_files" { return text_field(file, t, row, "method")? }
+    if section == "templates" { return text_field(file, t, row, "type")? }
+    text_field(file, t, row, "annotation")?
+}
+
+/// The entries of one calls.yaml. An unknown section is refused, with the known ones, and each row is checked.
+pub fn parse_calls(rel: str, bytes: [u8]) -> Vec<CallEntry> fails { BadSupport } {
+    let file = "support/$rel/calls.yaml"
+    let provider = calls_provider(rel)?
+    let t = read_doc(file.clone(), bytes)?
+    let out: Vec<CallEntry> = []
+    if grafel.documents.root(t) == grafel.documents.NONE { return out }
+    let top = top_map(file.clone(), t)?
+    known_keys(file.clone(), t, top, calls_input())?
+    for s in grafel.documents.children(t, top) {
+        let section = grafel.documents.child_key(t, s)
+        let at = grafel.documents.line_at(t, s)
+        if section == "gates" {
+            if grafel.documents.kind_at(t, s) != grafel.documents.LIST {
+                fail BadSupport { why: "$file:$at: gates must be a list of texts" }
+            }
+            for c in grafel.documents.children(t, s) {
+                let v = text_at(file.clone(), t, c, "gates")?
+                let line = grafel.documents.line_at(t, c)
+                out.push(CallEntry { provider: provider.clone(), file: file.clone(), section: section.clone(), key: v.clone(), json: jstr(v), place: "$file:$line" })
+            }
+        } else if has_text(calls_rows(), section.clone()) {
+            if grafel.documents.kind_at(t, s) != grafel.documents.LIST {
+                fail BadSupport { why: "$file:$at: $section must be a list of maps" }
+            }
+            for c in grafel.documents.children(t, s) {
+                let json = calls_check_row(file.clone(), t, section.clone(), c)?
+                let key = calls_row_key(file.clone(), t, section.clone(), c)?
+                let line = grafel.documents.line_at(t, c)
+                out.push(CallEntry { provider: provider.clone(), file: file.clone(), section: section.clone(), key: key, json: json, place: "$file:$line" })
+            }
+        } else {
+            if grafel.documents.kind_at(t, s) != grafel.documents.MAP {
+                fail BadSupport { why: "$file:$at: $section must be a map of texts" }
+            }
+            for c in grafel.documents.children(t, s) {
+                let key = grafel.documents.child_key(t, c)
+                let v = text_at(file.clone(), t, c, "$section '$key'")?
+                let line = grafel.documents.line_at(t, c)
+                out.push(CallEntry { provider: provider.clone(), file: file.clone(), section: section.clone(), key: key, json: jstr(v), place: "$file:$line" })
+            }
+        }
+    }
+    out
+}
+
+fn calls_list_inline(items: Vec<str>) -> str { "[${std.text.join(items, ", ")}]" }
+
+fn calls_list_block(items: Vec<str>) -> str {
+    if items.len() == 0 { return "[]".clone() }
+    "[\n  ${std.text.join(items, ",\n  ")}\n ]"
+}
+
+fn calls_map_inline(items: Vec<str>) -> str { "{${std.text.join(items, ", ")}}" }
+
+fn calls_ordered(entries: Vec<CallEntry>) -> Vec<CallEntry> {
+    let files: Vec<str> = []
+    for e in entries.clone() {
+        if !has_text(files, e.file.clone()) { files.push(e.file.clone()) }
+    }
+    files.sort()
+    let out: Vec<CallEntry> = []
+    for f in files {
+        for e in entries.clone() {
+            if e.file == f { out.push(e.clone()) }
+        }
+    }
+    out
+}
+
+/// One JSON table per provider. A section key that two places give is refused with both places. The general words
+/// side_folders and wrappers come from support/common/values.yaml, after the calls of the folders.
+pub fn calls_tables(entries: Vec<CallEntry>, values: HttpValues) -> Vec<Table> fails { BadSupport } {
+    let ordered = calls_ordered(entries)
+    let seen: Vec<Seen> = []
+    let providers: Vec<str> = []
+    for e in ordered.clone() {
+        if e.section != "gates" {
+            seen_once(mut seen, "${e.provider}/${e.section}/${e.key}", "${e.section} ${e.key}", e.place.clone())?
+        }
+        if !has_text(providers, e.provider.clone()) { providers.push(e.provider.clone()) }
+    }
+    providers.sort()
+    let out: Vec<Table> = []
+    for p in providers {
+        let parts: Vec<str> = []
+        for s in calls_order() {
+            if s == "side_folders" {
+                let items: Vec<str> = []
+                for x in values.side.clone() { items.push(pair(x.0.clone(), jstr(x.1.clone()))) }
+                parts.push(pair(s.clone(), calls_map_inline(items)))
+            } else if s == "wrappers" {
+                let items: Vec<str> = []
+                for w in values.wrappers.clone() { items.push(jstr(w.clone())) }
+                parts.push(pair(s.clone(), calls_list_inline(items)))
+            } else if s == "gates" {
+                let items: Vec<str> = []
+                for e in ordered.clone() {
+                    if e.provider == p && e.section == s { items.push(e.json.clone()) }
+                }
+                parts.push(pair(s.clone(), calls_list_inline(items)))
+            } else if has_text(calls_maps(), s.clone()) {
+                let items: Vec<str> = []
+                for e in ordered.clone() {
+                    if e.provider == p && e.section == s { items.push(pair(e.key.clone(), e.json.clone())) }
+                }
+                parts.push(pair(s.clone(), calls_map_inline(items)))
+            } else {
+                let items: Vec<str> = []
+                for e in ordered.clone() {
+                    if e.provider == p && e.section == s { items.push(e.json.clone()) }
+                }
+                parts.push(pair(s.clone(), calls_list_block(items)))
+            }
+        }
+        let body = std.text.join(parts, ",\n ")
+        out.push(Table { language: "calls", name: p.clone(), file: "${p}.json", text: "{\n $body\n}\n" })
+    }
+    out
+}

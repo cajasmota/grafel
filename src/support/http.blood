@@ -9,6 +9,8 @@ pub struct HttpValues {
     string_keep: Vec<str>,
     string_arg: Vec<str>,
     env_calls: Vec<str>,
+    side: Vec<(str, str)>,
+    wrappers: Vec<str>,
 }
 
 /// A kind and its place in the table; the value follower reads some kinds by place.
@@ -53,19 +55,29 @@ pub struct HttpLib {
 pub struct HttpGate { rel: str, gates: Vec<str> }
 
 pub fn empty_values() -> HttpValues {
-    HttpValues { verbs: [], encode: [], string_keep: [], string_arg: [], env_calls: [] }
+    HttpValues { verbs: [], encode: [], string_keep: [], string_arg: [], env_calls: [], side: [], wrappers: [] }
 }
 
 pub fn parse_values(file: str, bytes: [u8]) -> HttpValues fails { BadSupport } {
     let t = read_doc(file.clone(), bytes)?
     let top = top_map(file.clone(), t)?
-    known_keys(file.clone(), t, top, ["verbs", "encode", "string_keep", "string_arg", "env_calls"])?
+    known_keys(file.clone(), t, top, ["verbs", "encode", "string_keep", "string_arg", "env_calls", "side_folders", "wrappers"])?
+    let side: Vec<(str, str)> = []
+    let sn = grafel.documents.get(t, top, "side_folders")
+    if sn != grafel.documents.NONE {
+        for x in http_map_pairs(file.clone(), t, sn, "side_folders")? { side.push((x.0.clone(), x.1.clone())) }
+    }
+    let wrappers: Vec<str> = []
+    let wn = grafel.documents.get(t, top, "wrappers")
+    if wn != grafel.documents.NONE { wrappers = texts_field(file.clone(), t, top, "wrappers")? }
     HttpValues {
         verbs: texts_field(file.clone(), t, top, "verbs")?,
         encode: texts_field(file.clone(), t, top, "encode")?,
         string_keep: texts_field(file.clone(), t, top, "string_keep")?,
         string_arg: texts_field(file.clone(), t, top, "string_arg")?,
         env_calls: texts_field(file.clone(), t, top, "env_calls")?,
+        side: side,
+        wrappers: wrappers,
     }
 }
 

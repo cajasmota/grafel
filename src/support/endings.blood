@@ -1,0 +1,37 @@
+/// endings.yaml of support/common/: the endings of code that grafel does not read yet, each with its language.
+/// It makes rules/endings.json.
+namespace grafel.support
+
+/// One ending and the language it belongs to, with where it is written for a message.
+pub struct EndingEntry { ending: str, language: str, place: str }
+
+/// One endings.yaml. The top is a map of ending to language; an ending needs a dot and a language.
+pub fn parse_endings(file: str, bytes: [u8]) -> Vec<EndingEntry> fails { BadSupport } {
+    let t = read_doc(file.clone(), bytes)?
+    let out: Vec<EndingEntry> = []
+    if grafel.documents.root(t) == grafel.documents.NONE { return out }
+    let top = top_map(file.clone(), t)?
+    let seen: Vec<Seen> = []
+    for c in grafel.documents.children(t, top) {
+        let ending = grafel.documents.child_key(t, c)
+        let line = grafel.documents.line_at(t, c)
+        if !ending.starts_with(".") || ending.len() < 2 {
+            fail BadSupport { why: "$file:$line: '$ending' is not an ending" }
+        }
+        let language = text_at(file.clone(), t, c, "language of '$ending'")?
+        if language.is_empty() {
+            fail BadSupport { why: "$file:$line: '$ending' has no language" }
+        }
+        seen_once(mut seen, ending.clone(), "ending '$ending'", "$file:$line")?
+        out.push(EndingEntry { ending: ending.clone(), language: language.clone(), place: "$file:$line" })
+    }
+    out
+}
+
+/// The one table rules/endings.json, in the order of the file.
+pub fn endings_table(entries: Vec<EndingEntry>) -> Table {
+    let items: Vec<str> = []
+    for e in entries { items.push(pair(e.ending.clone(), jstr(e.language))) }
+    let body = std.text.join(items, ",\n  ")
+    Table { language: "".clone(), name: "endings", file: "endings.json", text: "{\n  $body\n}\n" }
+}

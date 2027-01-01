@@ -91,8 +91,15 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     let offers: Vec<OfferEntry> = []
     let https: Vec<HttpLib> = []
     let gates: Vec<HttpGate> = []
+    let calls: Vec<CallEntry> = []
+    let inputs: Vec<InputEntry> = []
     let common_values = std.path.join(base.clone(), "common/values.yaml")
     let values = if std.sys.Fs.exists(common_values.clone())? { parse_values("support/common/values.yaml", std.sys.Fs.read(common_values.clone())?)? } else { empty_values() }
+    let endings_file = std.path.join(base.clone(), "common/endings.yaml")
+    let endings: Vec<EndingEntry> = []
+    if std.sys.Fs.exists(endings_file.clone())? {
+        endings = parse_endings("support/common/endings.yaml", std.sys.Fs.read(endings_file.clone())?)?
+    }
     let extra: Vec<Table> = []
     for p in places {
         let dir = std.path.join(base.clone(), p.rel.clone())
@@ -108,6 +115,8 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
         let has_queues = std.sys.Fs.exists(std.path.join(dir.clone(), "queues.yaml"))?
         let has_offers = std.sys.Fs.exists(std.path.join(dir.clone(), "offers.yaml"))?
         let has_http = std.sys.Fs.exists(std.path.join(dir.clone(), "http.yaml"))?
+        let has_calls = std.sys.Fs.exists(std.path.join(dir.clone(), "calls.yaml"))?
+        let has_inputs = std.sys.Fs.exists(std.path.join(dir.clone(), "inputs.yaml"))?
         if p.name == "" && has_about {
             fail BadSupport { why: "support/${p.rel}: a folder of a technology is below its first part, e.g. support/jvm/spring/data" }
         }
@@ -123,6 +132,15 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
             if has_queues { fail BadSupport { why: "support/${p.rel}: queues.yaml needs about.yaml beside it, which names the language" } }
             if has_offers { fail BadSupport { why: "support/${p.rel}: offers.yaml needs about.yaml beside it, which names the language" } }
             if has_http { fail BadSupport { why: "support/${p.rel}: http.yaml needs about.yaml beside it, which names the language" } }
+            if has_calls { fail BadSupport { why: "support/${p.rel}: calls.yaml needs about.yaml beside it, which names the language" } }
+            if has_inputs {
+                if p.name == "" {
+                    let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "inputs.yaml"))?
+                    inputs.push(parse_inputs("support/${p.rel}/inputs.yaml", p.rel.clone(), bytes)?)
+                } else {
+                    fail BadSupport { why: "support/${p.rel}: inputs.yaml needs about.yaml beside it, which names the language" }
+                }
+            }
             continue
         }
         let about = std.sys.Fs.read(std.path.join(dir.clone(), "about.yaml"))?
@@ -164,6 +182,14 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
                 gates.push(HttpGate { rel: p.rel.clone(), gates: folder.packages.clone() })
             }
         }
+        if has_calls {
+            let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "calls.yaml"))?
+            for e in parse_calls(p.rel.clone(), bytes)? { calls.push(e.clone()) }
+        }
+        if has_inputs {
+            let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "inputs.yaml"))?
+            inputs.push(parse_inputs("support/${p.rel}/inputs.yaml", folder.language.clone(), bytes)?)
+        }
         if has_http {
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "http.yaml"))?
             let h = parse_http(p.rel.clone(), bytes)?
@@ -198,16 +224,20 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     all.push(tf_table(tf)?)
     all.push(queue_table(queues)?)
     all.push(offers_table(offers)?)
+    for t in calls_tables(calls, values.clone())? { all.push(t.clone()) }
     all.push(http_table(values, https, gates)?)
+    if inputs.len() > 0 { all.push(inputs_table(inputs)?) }
+    if endings.len() > 0 { all.push(endings_table(endings)) }
     for t in extra { all.push(t.clone()) }
     let list_file = std.path.join(tables_dir.clone(), ".written")
     let before = read_written(list_file.clone())?
     let wrote: Vec<str> = []
     for t in all {
-        let dir = std.path.join(tables_dir.clone(), t.language.clone())
+        let dir = if t.language == "" { tables_dir.clone() } else { std.path.join(tables_dir.clone(), t.language.clone()) }
         std.sys.Fs.make_dir_all(dir.clone())?
         std.sys.Fs.write(std.path.join(dir, t.file.clone()), std.bytes.of_str(t.text))?
-        wrote.push("${t.language}/${t.file}")
+        let rel = if t.language == "" { t.file.clone() } else { "${t.language}/${t.file}" }
+        wrote.push(rel)
     }
     for p in stale(before, wrote.view_of()) {
         if !stays_in_rules(p.clone()) { continue }

@@ -3,3 +3,5 @@ encode: [encodeURIComponent, encodeURI, quote, quote_plus, PathEscape, QueryEsca
 string_keep: [replace, replaceAll, replaceFirst, trim, strip, rstrip, lstrip, toString, toLowerCase, lower, toLocaleLowerCase, valueOf, intern, stripTrailing, String, StringValue, requireNonNull, Must, str, URI, create_uri, toURL, toUri, build_url_never, normalize, href, Sprint, toUriString]
 string_arg: [String, valueOf, str, requireNonNull, StringValue, Must]
 env_calls: [getenv, Getenv, getProperty, getRequiredProperty, GetString, LookupEnv]
+side_folders: {test: test, tests: test, __tests__: test, __mocks__: test, testdata: test, testing: test, e2e: test, it: test, scripts: script, script: script, tools: tool, tool: tool, hack: tool}
+wrappers: [String, ToString, StringValue, valueOf, requireNonNull, toString, trim, strip, str, Must, URI, create]

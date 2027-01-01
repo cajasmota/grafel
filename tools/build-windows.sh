@@ -96,6 +96,7 @@ if ! $BLOOD build grafel.main --target windows-x64 -o "$stage/grafel.exe" > "$wo
 fi
 grep -vE '^warning: ignoring "|^ok:' "$work/blood.log" || true
 
+[ -e rules/.written ] || { echo "rules/ is not made: run tools/build.sh first"; exit 1; }
 mkdir -p "$stage/rules"
 cp -R rules/. "$stage/rules/"
 rm -f "$stage/rules/.written"
