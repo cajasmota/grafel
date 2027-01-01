@@ -39,8 +39,8 @@ field OrderDao.url: String  :7
 file DataSourceConfig.java  -:0  [com.example.boot]
 file OrderDao.java  -:0  [com.example.boot]
 file Setup.java  -:0  [com.example.boot]
-file beans.xml  -:0
 file appconf.yml  -:0
+file beans.xml  -:0
 file jobs.xml  -:0
 function DataSourceConfig.hiddenBean  com/example/boot/DataSourceConfig.java:18
 function DataSourceConfig.primaryDataSource  com/example/boot/DataSourceConfig.java:8

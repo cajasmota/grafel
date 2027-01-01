@@ -54,12 +54,12 @@ file CleanupJob.java  -:0  [com.example.jobs]
 file NoHandlerJob.java  -:0  [com.example.jobs]
 file PollJob.java  -:0  [com.example.jobs]
 file ReportJob.java  -:0  [com.example.jobs]
-file jobreg.conflict.xml  -:0
-file jobreg.properties  -:0
-file jobreg.xml  -:0
 file dynamic-method.xml  -:0
 file execute-method.xml  -:0
 file interval.xml  -:0
+file jobreg.conflict.xml  -:0
+file jobreg.properties  -:0
+file jobreg.xml  -:0
 file jobs.jobreg  -:0
 file jobs.xml  -:0
 file jobs2.xml  -:0

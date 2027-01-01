@@ -114,9 +114,9 @@ function hsRecentsPart  handset/src/recents.ts:13
 function hsRecentsShops  handset/src/recents.ts:9
 function hsUsers  handset/src/clear.ts:17
 function inspection  client/client.ts:10
-function parcelNotes  client/client.ts:6
 function notes  server/shop/views.py:5
 function one  server/shop/views.py:20
+function parcelNotes  client/client.ts:6
 function payers  client/witness.ts:5
 function payers  server/shop/views.py:35
 function recents  server/shop/views.py:60
@@ -154,8 +154,6 @@ hsUsers -CALLS-> outside ext:axios.default.get  :18
 hsUsers -REQUESTS-> http:GET:/api/v1/users  :17
 inspection -CALLS-> outside ext:axios.default.get  :11
 inspection -REQUESTS-> http:GET:/inspections/{id}  :10
-parcelNotes -CALLS-> outside ext:axios.default.get  :7
-parcelNotes -REQUESTS-> http:GET:/api/v1/inspections/{pk}/notes  :6
 inspections.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
 main.go -IMPORTS-> outside ext:net/http  :1
 main.go -IMPORTS-> outside ext:os  :1
@@ -163,6 +161,8 @@ notes -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :4
 notes -IMPLEMENTS-> http:GET:/api/v1/inspections/{pk}/notes  :6
 one -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :19
 one -IMPLEMENTS-> http:GET:/api/v1/{x}  :9
+parcelNotes -CALLS-> outside ext:axios.default.get  :7
+parcelNotes -REQUESTS-> http:GET:/api/v1/inspections/{pk}/notes  :6
 payers -CALLS-> outside ext:axios.default.get  :6
 payers -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :34
 payers -IMPLEMENTS-> http:GET:/api/payers  :12

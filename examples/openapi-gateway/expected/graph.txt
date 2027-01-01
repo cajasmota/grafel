@@ -7,12 +7,12 @@ endpoint http:GET:/default-outer  services/guest-charts/specs/swagger.yaml:67
 endpoint http:GET:/default-target  services/guest-charts/main.py:52  [fastapi-route]
 endpoint http:GET:/fallback-outer  services/guest-charts/main.py:42  [fastapi-route]
 endpoint http:GET:/fallback-outer  services/guest-charts/specs/swagger.yaml:27
-endpoint http:GET:/lambda-outer  services/guest-charts/main.py:47  [fastapi-route]
-endpoint http:GET:/legacy/{id}  services/guest-charts/main.py:32  [fastapi-route]
-endpoint http:GET:/legacy/{id}  services/guest-charts/specs/swagger.yaml:86
 endpoint http:GET:/guest-charts/{chartId}/visits  services/guest-charts/specs/swagger.yaml:7
 endpoint http:GET:/guests/{chartId}/visits  services/guest-charts/main.py:7  [fastapi-route]
 endpoint http:GET:/guests/{id}/visits  services/other/main.py:7  [fastapi-route]
+endpoint http:GET:/lambda-outer  services/guest-charts/main.py:47  [fastapi-route]
+endpoint http:GET:/legacy/{id}  services/guest-charts/main.py:32  [fastapi-route]
+endpoint http:GET:/legacy/{id}  services/guest-charts/specs/swagger.yaml:86
 endpoint http:GET:/plain/{id}  services/guest-charts/main.py:37  [fastapi-route]
 endpoint http:GET:/plain/{id}  services/guest-charts/specs/swagger.yaml:96
 endpoint http:GET:/post-outer  services/guest-charts/specs/swagger.yaml:37
@@ -30,9 +30,9 @@ fact fallback_outer calls left out = 1
 fact http:GET:/any-outer operation = anyOuter
 fact http:GET:/default-outer operation = defaultOuter
 fact http:GET:/fallback-outer operation = fallbackOuter
+fact http:GET:/guest-charts/{chartId}/visits operation = getGuestChartVisits
 fact http:GET:/legacy/{id} operation = legacy
 fact http:GET:/legacy/{id} runs = arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:123456789012:function:orderHandler/invocations
-fact http:GET:/guest-charts/{chartId}/visits operation = getGuestChartVisits
 fact http:GET:/plain/{id} operation = plain
 fact http:GET:/post-outer operation = postOuter
 fact http:GET:/query-outer operation = queryOuter
@@ -66,14 +66,14 @@ function post_target_get  services/guest-charts/main.py:12
 function post_target_post  services/guest-charts/main.py:17
 function query_target  services/guest-charts/main.py:27
 function root  services/guest-charts/main.py:22
-function visits  services/other/main.py:7
 function visits  services/guest-charts/main.py:7
+function visits  services/other/main.py:7
 function wildcard  services/guest-charts/main.py:62
 http:GET:/any-outer -ROUTES_TO-> http:GET:/any-target  :76
 http:GET:/default-outer -ROUTES_TO-> http:GET:/default-target  :67
 http:GET:/fallback-outer -ROUTES_TO-> http:GET:/fallback-outer  :27
-http:GET:/legacy/{id} -ROUTES_TO-> http:GET:/legacy/{id}  :86
 http:GET:/guest-charts/{chartId}/visits -ROUTES_TO-> http:GET:/guests/{chartId}/visits  :7
+http:GET:/legacy/{id} -ROUTES_TO-> http:GET:/legacy/{id}  :86
 http:GET:/plain/{id} -ROUTES_TO-> http:GET:/plain/{id}  :96
 http:GET:/post-outer -ROUTES_TO-> http:POST:/post-target  :37
 http:GET:/query-outer -ROUTES_TO-> http:GET:/query-target  :17

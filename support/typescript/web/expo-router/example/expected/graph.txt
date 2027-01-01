@@ -15,15 +15,15 @@ file [...rest].tsx  -:0
 file [storeId].tsx  -:0
 file _layout.tsx  -:0
 file anonymous.tsx  -:0
-file storeDetails.tsx  -:0
 file index.tsx  -:0
 file navigation.tsx  -:0
-function StoreDetails  src/features/storeDetails.tsx:1
+file storeDetails.tsx  -:0
 function CatchAll  app/[...rest].tsx:1
 function Home  app/index.tsx:1
 function Html  app/+html.tsx:1
 function Layout  app/_layout.tsx:1
 function NotFound  app/+not-found.tsx:1
+function StoreDetails  src/features/storeDetails.tsx:1
 function openBack  src/features/navigation.tsx:36
 function openBuilding  src/features/navigation.tsx:8
 function openBuildingById  src/features/navigation.tsx:16

@@ -215,8 +215,8 @@ deleteAll -WRITES-> Fax  :15
 endpoint http:GET:/api/orders  -:0
 endpoint http:GET:/items/longer/path  -:0
 endpoint http:GET:/many/conditions  -:0
-endpoint http:GET:/r4/Location  -:0
 endpoint http:GET:/r4/Guest  -:0
+endpoint http:GET:/r4/Location  -:0
 endpoint http:GET:/r4/for  -:0
 endpoint http:GET:/r4/kinds/alpha  -:0
 endpoint http:GET:/r4/kinds/beta  -:0

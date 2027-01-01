@@ -1,12 +1,12 @@
 /** -ROUTES_TO-> ErrorComponent  :10
 /direct -ROUTES_TO-> DirectComponent  :5
+/guests/:id -ROUTES_TO-> GuestComponent  :7
+/guests/:id/chart -ROUTES_TO-> ChartComponent  :8
 /home -ROUTES_TO-> HomeComponent  :5
 /lazy -ROUTES_TO-> LazyComponent  :13
 /login -ROUTES_TO-> LoginComponent  :9
 /loop/leaf -ROUTES_TO-> LeafComponent  :7
 /orphan -ROUTES_TO-> OrphanComponent  :5
-/guests/:id -ROUTES_TO-> GuestComponent  :7
-/guests/:id/chart -ROUTES_TO-> ChartComponent  :8
 EncountersPage -EXTENDS-> BasePage  :5
 EncountersPage -IMPORTS-> encounters.page.html  :5
 HomePage.info -CALLS-> outside ?info  :16
@@ -14,11 +14,11 @@ HomePage.info -CREATES-> VisitsPage  :16
 HomePage.open -CREATES-> CouriersSelectPage  :4
 HomePage.open -CREATES-> NearPage  :5
 HomePage.open -CREATES-> VisitsPage  :3
-LoginComponent -CALLS-> /login  :1
 LoginComponent -CALLS-> /guests/:id  :2
+LoginComponent -CALLS-> /login  :1
 LoginComponent -IMPORTS-> login.component.html  :4
-NavComponent.open -CALLS-> /login  :9
 NavComponent.open -CALLS-> /guests/:id/chart  :8
+NavComponent.open -CALLS-> /login  :9
 NavComponent.open -CALLS-> outside ext:@angular/router.Router.navigate  :8
 NavComponent.open -CALLS-> outside ext:@angular/router.Router.navigateByUrl  :9
 a-box.ts -IMPORTS-> outside ext:@angular/core  :1
@@ -32,8 +32,6 @@ direct.module.ts -IMPORTS-> direct.component.ts  :1
 direct.module.ts -IMPORTS-> outside ext:@angular/core  :1
 direct.module.ts -IMPORTS-> outside ext:@angular/router  :1
 dup-far.ts -IMPORTS-> outside ext:@angular/core  :1
-parcels-filter-modal.page.ts -IMPORTS-> constants.ts  :1
-parcels-filter-modal.page.ts -IMPORTS-> outside ext:@angular/core  :1
 encounters.page.html -CALLS-> BasePage.close  :2
 encounters.page.html -CALLS-> EncountersPage.save  :1
 encounters.page.html -CREATES-> DatePickerComponent  :1
@@ -49,8 +47,6 @@ fact BBox selector = tie-box
 fact CouriersSelectPage selector = couriers-select-page
 fact DatePickerComponent selector = app-date-picker
 fact DatePickerComponent template = date-picker.html
-fact ParcelsFilterModalPage selector = parcels-filter-modal
-fact ParcelsFilterModalPage template = parcels-filter-modal.html
 fact EncountersPage selector = encounters-page
 fact EncountersPage template = encounters.page.html
 fact FarBox selector = dup-box
@@ -63,6 +59,8 @@ fact NavComponent selector = app-nav
 fact NearBox selector = dup-box
 fact NearPage selector = near-page
 fact NearPage selector = near-page-far
+fact ParcelsFilterModalPage selector = parcels-filter-modal
+fact ParcelsFilterModalPage template = parcels-filter-modal.html
 fact RouterPage template = router-page.html
 fact SaveDirective selector = button[appSave]
 fact ShortDatePipe selector = |shortDate
@@ -75,24 +73,26 @@ field NavComponent.router: -  :5
 field app-routing.module.ts.routes: -  :0
 field constants.ts.DATE_PICKER: -  :0
 field direct.module.ts.routes: -  :0
+field guest-routing.module.ts.routes: -  :0
 field loop.module.ts.routes: -  :0
 field main-page.module.ts.routes: -  :0
 field orphan.module.ts.routes: -  :0
-field guest-routing.module.ts.routes: -  :0
 file a-box.ts  -:0
 file app-routing.module.ts  -:0
 file b-box.ts  -:0
 file base-page.ts  -:0
-file couriers-select.page.ts  -:0
 file chart.component.ts  -:0
 file constants.ts  -:0
+file couriers-select.page.ts  -:0
 file direct.component.ts  -:0
 file direct.module.ts  -:0
 file dup-far.ts  -:0
-file parcels-filter-modal.page.ts  -:0
 file encounters.page.html  -:0
 file encounters.page.ts  -:0
 file error.component.ts  -:0
+file guest-routing.module.ts  -:0
+file guest.component.ts  -:0
+file guest.module.ts  -:0
 file home.component.ts  -:0
 file lazy.component.ts  -:0
 file leaf.component.ts  -:0
@@ -105,9 +105,7 @@ file near-page-far.ts  -:0
 file near-page.ts  -:0
 file orphan.component.ts  -:0
 file orphan.module.ts  -:0
-file guest-routing.module.ts  -:0
-file guest.component.ts  -:0
-file guest.module.ts  -:0
+file parcels-filter-modal.page.ts  -:0
 file tie-page.ts  -:0
 file tie-page.ts  -:0
 file visits.page.ts  -:0
@@ -118,6 +116,13 @@ function HomePage.info  src/z/z-home.page.ts:15
 function HomePage.open  src/z/z-home.page.ts:2
 function NavComponent.constructor  src/routing/nav.component.ts:6
 function NavComponent.open  src/routing/nav.component.ts:7
+guest-routing.module.ts -IMPORTS-> chart.component.ts  :1
+guest-routing.module.ts -IMPORTS-> guest.component.ts  :1
+guest-routing.module.ts -IMPORTS-> outside ext:@angular/core  :1
+guest-routing.module.ts -IMPORTS-> outside ext:@angular/router  :1
+guest.module.ts -IMPORTS-> guest-routing.module.ts  :1
+guest.module.ts -IMPORTS-> guest.component.ts  :1
+guest.module.ts -IMPORTS-> outside ext:@angular/core  :1
 login.component.html -CREATES-> LinkPartsComponent  :1
 login.component.ts -IMPORTS-> outside ext:@angular/core  :1
 loop.module.ts -IMPORTS-> leaf.component.ts  :1
@@ -133,22 +138,17 @@ near-page.ts -IMPORTS-> outside ext:@angular/core  :1
 orphan.module.ts -IMPORTS-> orphan.component.ts  :1
 orphan.module.ts -IMPORTS-> outside ext:@angular/core  :1
 orphan.module.ts -IMPORTS-> outside ext:@angular/router  :1
-guest-routing.module.ts -IMPORTS-> chart.component.ts  :1
-guest-routing.module.ts -IMPORTS-> outside ext:@angular/core  :1
-guest-routing.module.ts -IMPORTS-> outside ext:@angular/router  :1
-guest-routing.module.ts -IMPORTS-> guest.component.ts  :1
-guest.module.ts -IMPORTS-> outside ext:@angular/core  :1
-guest.module.ts -IMPORTS-> guest-routing.module.ts  :1
-guest.module.ts -IMPORTS-> guest.component.ts  :1
+parcels-filter-modal.page.ts -IMPORTS-> constants.ts  :1
+parcels-filter-modal.page.ts -IMPORTS-> outside ext:@angular/core  :1
 route /**  src/routing/app-routing.module.ts:10  [angular]
 route /direct  src/routing/direct/direct.module.ts:5  [angular]
+route /guests/:id  src/routing/guests/guest-routing.module.ts:7  [angular]
+route /guests/:id/chart  src/routing/guests/guest-routing.module.ts:8  [angular]
 route /home  src/routing/main/main-page.module.ts:5  [angular]
 route /lazy  src/routing/app-routing.module.ts:13  [angular]
 route /login  src/routing/app-routing.module.ts:9  [angular]
 route /loop/leaf  src/routing/loop/loop.module.ts:7  [angular]
 route /orphan  src/routing/orphan/orphan.module.ts:5  [angular]
-route /guests/:id  src/routing/guests/guest-routing.module.ts:7  [angular]
-route /guests/:id/chart  src/routing/guests/guest-routing.module.ts:8  [angular]
 route /remote  src/routing/app-routing.module.ts:12  [angular]
 tie-page.ts -IMPORTS-> outside ext:@angular/core  :1
 tie-page.ts -IMPORTS-> outside ext:@angular/core  :1
@@ -156,17 +156,19 @@ type ABox  src/a/a-box.ts:4
 type AppRoutingModule  src/routing/app-routing.module.ts:19
 type BBox  src/b/b-box.ts:4
 type BasePage  src/parcels/base-page.ts:1
-type CouriersSelectPage  src/visits/couriers-select.page.ts:4
 type ChartComponent  src/routing/guests/chart.component.ts:1
+type CouriersSelectPage  src/visits/couriers-select.page.ts:4
 type DatePickerComponent  src/parcels/parcels-filter-modal.page.ts:8
 type DirectComponent  src/routing/direct/direct.component.ts:1
 type DirectModule  src/routing/direct/direct.module.ts:7
-type ParcelsFilterModalPage  src/parcels/parcels-filter-modal.page.ts:5
 type EncountersPage  src/parcels/encounters.page.ts:5
 type EncountersService  src/parcels/parcels-filter-modal.page.ts:20
 type ErrorComponent  src/routing/error.component.ts:1
 type FarBox  src/shared/dup-far.ts:4
 type FocusDirective  src/parcels/parcels-filter-modal.page.ts:14
+type GuestComponent  src/routing/guests/guest.component.ts:1
+type GuestModule  src/routing/guests/guest.module.ts:6
+type GuestRoutingModule  src/routing/guests/guest-routing.module.ts:13
 type HomeComponent  src/routing/main/home.component.ts:1
 type HomePage  src/z/z-home.page.ts:1
 type LazyComponent  src/routing/lazy.component.ts:1
@@ -181,9 +183,7 @@ type NearPage  src/shared/near-page-far.ts:4
 type NearPage  src/z/near-page.ts:4
 type OrphanComponent  src/routing/orphan/orphan.component.ts:1
 type OrphanModule  src/routing/orphan/orphan.module.ts:7
-type GuestComponent  src/routing/guests/guest.component.ts:1
-type GuestModule  src/routing/guests/guest.module.ts:6
-type GuestRoutingModule  src/routing/guests/guest-routing.module.ts:13
+type ParcelsFilterModalPage  src/parcels/parcels-filter-modal.page.ts:5
 type RouterPage  src/parcels/parcels-filter-modal.page.ts:11
 type SaveDirective  src/parcels/encounters.page.ts:10
 type ShortDatePipe  src/parcels/parcels-filter-modal.page.ts:17

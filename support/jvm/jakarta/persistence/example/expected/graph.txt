@@ -43,9 +43,9 @@ EntityDao.untyped -CALLS-> outside ext:jakarta.persistence.EntityManager.persist
 FruitEntity -MAPS_TO-> FruitEntity  :5
 GreetingCase -MAPS_TO-> Greeting  :5
 Group -MAPS_TO-> groups  :5
+HeldInvoice -MAPS_TO-> held_invoices  :5
 LineItem -MAPS_TO-> LineItem  :5
 Odd -MAPS_TO-> `odd  :5
-HeldInvoice -MAPS_TO-> held_invoices  :5
 Order -MAPS_TO-> orders  :5
 Other -MAPS_TO-> other_rows  :5
 Person -MAPS_TO-> PersonForEntity  :5
@@ -84,10 +84,10 @@ field EntityDao.em: EntityManager  :5
 field FruitEntity.id: Long  :5
 field GreetingCase.id: Long  :5
 field Group.id: Long  :5
-field LineItem.id: Long  :5
-field Odd.id: Long  :5
 field HeldInvoice.id: Long  :5
 field HeldInvoice.open: boolean  :5
+field LineItem.id: Long  :5
+field Odd.id: Long  :5
 field Order.id: Long  :5
 field Other.id: Long  :5
 field Person.id: Long  :5
@@ -110,9 +110,9 @@ file EntityDao.java  -:0  [com.example.jpa]
 file FruitEntity.java  -:0  [com.example.jpa]
 file GreetingCase.java  -:0  [com.example.jpa]
 file Group.java  -:0  [com.example.jpa]
+file HeldInvoice.java  -:0  [com.example.jpa]
 file LineItem.java  -:0  [com.example.jpa]
 file Odd.java  -:0  [com.example.jpa]
-file HeldInvoice.java  -:0  [com.example.jpa]
 file Order.java  -:0  [com.example.jpa]
 file Other.java  -:0  [com.example.jpa]
 file Person.java  -:0  [com.example.jpa]
@@ -161,8 +161,8 @@ table bills  -:5  [jpa-table]
 table chosen_table  -:5  [jpa-table]
 table empty_table_name  -:5  [spring-entity-table]
 table groups  -:5  [jpa-table]
-table legacy_bills  -:18  [jpa-named-query-reads]
 table held_invoices  -:10  [jpa-named-query-reads]
+table legacy_bills  -:18  [jpa-named-query-reads]
 table orders  -:5  [jpa-table]
 table other_rows  -:5  [jpa-table]
 table spring_customer  -:6  [spring-entity-table]
@@ -180,9 +180,9 @@ type EntityDao  com/example/jpa/EntityDao.java:5
 type FruitEntity  com/example/jpa/FruitEntity.java:5
 type GreetingCase  com/example/jpa/GreetingCase.java:5
 type Group  com/example/jpa/Group.java:5
+type HeldInvoice  com/example/jpa/HeldInvoice.java:5
 type LineItem  com/example/jpa/LineItem.java:5
 type Odd  com/example/jpa/Odd.java:5
-type HeldInvoice  com/example/jpa/HeldInvoice.java:5
 type Order  com/example/jpa/Order.java:5
 type Other  com/example/jpa/Other.java:5
 type Person  com/example/jpa/Person.java:5

@@ -47,17 +47,6 @@ destructuredLookup -CALLS-> Builder.lookupDestructured  :72
 destructuredLookup -CREATES-> Builder  :72
 destructuredLookup -READS-> collection:owners  :72
 devices -READS-> collection:devices  :4
-itemsPipeline -CALLS-> Builder.lookup  :55
-itemsPipeline -CALLS-> Builder.lookupOne  :56
-itemsPipeline -CALLS-> Builder.lookupPipeline  :57
-itemsPipeline -CALLS-> Builder.lookupPipelineOne  :58
-itemsPipeline -CALLS-> byId  :58
-itemsPipeline -CREATES-> Builder  :54
-itemsPipeline -READS-> collection:clients  :56
-itemsPipeline -READS-> collection:devices  :55
-itemsPipeline -READS-> collection:groups  :57
-itemsPipeline -READS-> collection:jurisdictions  :58
-itemsPipeline -READS-> collection:users  :57
 fact NotesService.notACollection calls left out = 1
 field Builder.stages: -  :22
 field LOOKUP.as: -  :61
@@ -120,10 +109,10 @@ function conditional  src/pipeline.ts:38
 function constantLookup  src/builder.ts:63
 function destructuredLookup  src/builder.ts:71
 function devices  src/pipeline.ts:3
-function itemsPipeline  src/builder.ts:53
 function findIn  src/helpers.ts:4
 function findNotes  src/helpers.ts:8
 function helper  src/pipeline.ts:14
+function itemsPipeline  src/builder.ts:53
 function ledger.collection  src/notes.service.ts:68
 function mapLookup  src/builder.ts:91
 function nested  src/pipeline.ts:7
@@ -142,6 +131,17 @@ function useHelper  src/pipeline.ts:18
 function usersFor  src/builder.ts:49
 helpers.ts -IMPORTS-> constants.ts  :1
 helpers.ts -IMPORTS-> outside ext:mongodb  :1
+itemsPipeline -CALLS-> Builder.lookup  :55
+itemsPipeline -CALLS-> Builder.lookupOne  :56
+itemsPipeline -CALLS-> Builder.lookupPipeline  :57
+itemsPipeline -CALLS-> Builder.lookupPipelineOne  :58
+itemsPipeline -CALLS-> byId  :58
+itemsPipeline -CREATES-> Builder  :54
+itemsPipeline -READS-> collection:clients  :56
+itemsPipeline -READS-> collection:devices  :55
+itemsPipeline -READS-> collection:groups  :57
+itemsPipeline -READS-> collection:jurisdictions  :58
+itemsPipeline -READS-> collection:users  :57
 mapLookup -CALLS-> outside ext:Array.map  :92
 mapLookup -CALLS-> outside ext:string.trim  :92
 nested -READS-> collection:clients  :7

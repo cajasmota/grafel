@@ -37,9 +37,9 @@ fact Setup.run called by = Spring, at the start
 fact Setup.setup called by = Spring, at the start
 fact ambiguousDao class = com.example.boot.OrderDao
 fact ambiguousDao property = qualifier
+fact appconf.properties datasource-key = appconf.db.primary.url;appconf.db.secondary.url
 fact audit class = com.example.boot.HelperBean
 fact caseBean class = setup
-fact appconf.properties datasource-key = appconf.db.primary.url;appconf.db.secondary.url
 fact dupDb bean = dupDb
 fact dupDb bean = dupDb
 fact dupDb class = DataSource
@@ -77,8 +77,8 @@ file DataSourceConfig.java  -:0  [com.example.boot]
 file HelperBean.java  -:0  [com.example.boot]
 file OrderDao.java  -:0  [com.example.boot]
 file Setup.java  -:0  [com.example.boot]
-file beans.xml  -:0
 file appconf.properties  -:0
+file beans.xml  -:0
 file extra-beans.xml  -:0
 function DataSourceConfig.dupOne  com/example/boot/DataSourceConfig.java:15
 function DataSourceConfig.dupTwo  com/example/boot/DataSourceConfig.java:18
