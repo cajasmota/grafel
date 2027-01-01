@@ -445,10 +445,27 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
     b"?".to_vec()
 }
 
+/// The text of a template part, with its escapes resolved, also the backtick that ends the text.
+priv fn template_text(raw: [u8]) -> Vec<u8> {
+    let s = grafel.syntax.unescape_bytes(raw)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        if s[i] == '\\' && i + 1 < s.len() && s[i + 1] == '`' {
+            out.push_byte('`')
+            i += 2
+            continue
+        }
+        out.push_byte(s[i])
+        i += 1
+    }
+    out.into_vec()
+}
+
 priv fn template_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     let e: Vec<u8> = []
     for c in named_of(t, n) {
-        let x = grafel.wire.op('S', [txt(t, src, c)])
+        let x = grafel.wire.op('S', [template_text(txt(t, src, c))])
         if t.kind(c) == ids.template_sub {
             x = b"?".to_vec()
             let kk = named_of(t, c)

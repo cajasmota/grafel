@@ -13,8 +13,13 @@ export class Repo {
   raw(id: number) { return this.prisma.$queryRaw`SELECT * FROM shipments WHERE id = ${id}`; }
   rawSql() { return this.prisma.$queryRaw(Prisma.sql`SELECT id FROM invoices`); }
   exec() { return this.prisma.$executeRawUnsafe('DELETE FROM shipments'); }
+  truncate(tableName: string) { return this.prisma.$executeRawUnsafe(`TRUNCATE TABLE \`${tableName}\`;`); }
+  partial(year: number) { return this.prisma.$executeRawUnsafe(`DELETE FROM orders_${year}`); }
+  schema(schema: string) { return this.prisma.$queryRawUnsafe(`SELECT * FROM ${schema}.orders`); }
+  knownTable() { return this.prisma.$executeRawUnsafe(`TRUNCATE TABLE ${KNOWN_TABLE};`); }
   // A project object with the same shape as a model: nothing.
   notAModel(d: any) { return ledger.user.create({ data: d }); }
 }
 
+const KNOWN_TABLE = 'shipments';
 const ledger = { user: { create(d: any) { return d; } } };

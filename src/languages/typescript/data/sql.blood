@@ -247,7 +247,7 @@ pub fn sql_positions(rules: [grafel.rules.Rule], method: str, libs: [grafel.type
 /// The SQL text of an argument. A part that is not known (a `${x}` substitution) becomes a placeholder,
 /// so the tables around it are still found. `Prisma.sql` (and `sql`) tags are the text they wrap.
 fn sql_text(mut r: R, e: [u8], pos: u32) -> str fails { grafel.wire.Corrupt } {
-    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return " ? " }
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return "?" }
     let p = grafel.wire.split(e)?
     if e[0] == '+' {
         let a = part(p, 0)?
@@ -264,7 +264,7 @@ fn sql_text(mut r: R, e: [u8], pos: u32) -> str fails { grafel.wire.Corrupt } {
         .Some(vs) => { if vs.len() == 1 { return vs[0].clone() } },
         .None => {},
     }
-    " ? "
+    "?"
 }
 
 fn call_arg(mut r: R, e: [u8], pos: u32, sql: bool = false) -> grafel.linkrules.CallArg fails { grafel.wire.Corrupt } {

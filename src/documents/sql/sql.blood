@@ -153,7 +153,7 @@ fn sql_truncate(toks: [str], lines: [u32], start: u64, end: u64, mut out: Vec<Sq
             pos += 1
             continue
         }
-        if !sql_is_name(toks[pos]) { break }
+        if !sql_is_name_start(toks, pos) { break }
         let line = lines[pos]
         let (name, next) = sql_name(toks, pos)
         if !(next == pos + 1 && sql_is_no_table(toks[pos])) && name != "" {
@@ -171,7 +171,7 @@ fn sql_truncate(toks: [str], lines: [u32], start: u64, end: u64, mut out: Vec<Sq
 fn sql_write_target(toks: [str], lines: [u32], pos: u64, end: u64, mut out: Vec<SqlUse>) -> u64 {
     let i = pos
     while i < end && (sql_eq_ci(toks[i], "only") || sql_eq_ci(toks[i], "table")) { i += 1 }
-    if i >= end || !sql_is_name(toks[i]) { return i }
+    if i >= end || !sql_is_name_start(toks, i) { return i }
     let line = lines[i]
     let (name, next) = sql_name(toks, i)
     if next == i + 1 && sql_is_no_table(toks[i]) { return next }
@@ -304,7 +304,7 @@ fn sql_source(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str
             sql_from(toks, lines, pos + 1, r, mut ctes, mut out)
         }
         pos = if close < end { close + 1 } else { end }
-    } else if sql_is_name(toks[pos]) {
+    } else if sql_is_name_start(toks, pos) {
         let line = lines[pos]
         let (name, next) = sql_name(toks, pos)
         let bare_word = next == pos + 1 && sql_is_no_table(toks[pos])
@@ -338,13 +338,8 @@ fn sql_source(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str
 
 fn sql_name(toks: [str], start: u64) -> (str, u64) {
     let (schema, table, next) = sql_take_qname(toks, start)
-    let k = start
-    while k < next {
-        if sql_is_placeholder(toks[k]) { return ("", next) }
-        k += 2
-    }
-    if table == "" { return ("", next) }
-    if schema == "" { return (table, next) }
+    if table == "" || sql_is_placeholder(table.clone()) || sql_has_hole(table.clone()) { return ("", next) }
+    if schema == "" || sql_is_placeholder(schema.clone()) || sql_has_hole(schema.clone()) { return (table, next) }
     if sql_is_catalog(schema.clone()) { return ("", next) }
     ("${schema}.${table}", next)
 }
@@ -371,6 +366,29 @@ fn sql_is_name(t: str) -> bool {
         || c == '*' || c == '/' || c == '%' || c == '|' || c == '&' { return false }
     if sql_is_placeholder(t) { return false }
     !(t == "(" || t == ")" || t == "," || t == ";" || t == ".")
+}
+
+/// A name, also when an unknown schema stands in front of it (`?.orders`).
+fn sql_is_name_start(toks: [str], pos: u64) -> bool {
+    if sql_is_name(toks[pos]) { return true }
+    pos + 2 < toks.len() && sql_is_placeholder(toks[pos]) && toks[pos + 1] == "."
+        && sql_is_name(toks[pos + 2])
+}
+
+/// Whether a name holds a placeholder, also only in one part (`orders_?`, `orders_{0}`).
+fn sql_has_hole(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '?' || c == '{' || c == '}' || c == '%' { return true }
+        if c == '$' && i + 1 < s.len() {
+            let d = s.byte(i + 1)
+            if d == '{' || (d >= '0' && d <= '9') { return true }
+        }
+        if c == '#' && i + 1 < s.len() && s.byte(i + 1) == '{' { return true }
+        i += 1
+    }
+    false
 }
 
 /// A bound value ({0}, %s, ${t}, :t, @t, ?, $1), never a table name.

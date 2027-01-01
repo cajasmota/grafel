@@ -15,13 +15,19 @@ Repo.inTx -WRITES-> OrderItem  :11
 Repo.inside -CALLS-> outside ext:@prisma/client.PrismaClient.$transaction  :9
 Repo.inside -CALLS-> outside ext:@prisma/client.PrismaClient.orderItem.update  :9
 Repo.inside -WRITES-> OrderItem  :9
+Repo.knownTable -CALLS-> outside ext:@prisma/client.PrismaClient.$executeRawUnsafe  :19
+Repo.knownTable -WRITES-> shipments  :19
 Repo.list -CALLS-> outside ext:@prisma/client.PrismaClient.orderBase.findMany  :6
 Repo.list -READS-> orders  :6
+Repo.partial -CALLS-> outside ext:@prisma/client.PrismaClient.$executeRawUnsafe  :17
 Repo.raw -CALLS-> outside ext:@prisma/client.PrismaClient.$queryRaw  :13
 Repo.raw -READS-> shipments  :13
 Repo.rawSql -CALLS-> outside ext:@prisma/client.Prisma.sql  :14
 Repo.rawSql -CALLS-> outside ext:@prisma/client.PrismaClient.$queryRaw  :14
 Repo.rawSql -READS-> invoices  :14
+Repo.schema -CALLS-> outside ext:@prisma/client.PrismaClient.$queryRawUnsafe  :18
+Repo.schema -READS-> orders  :18
+Repo.truncate -CALLS-> outside ext:@prisma/client.PrismaClient.$executeRawUnsafe  :16
 Repo.typed -CALLS-> outside ext:@prisma/client.Prisma.TransactionClient.orderBase.count  :10
 Repo.typed -CALLS-> outside ext:@prisma/client.PrismaClient.$transaction  :10
 Repo.typed -READS-> orders  :10
@@ -45,8 +51,9 @@ field db.ts.prisma: -  :0
 field extended.ts.extended: -  :0
 field imported.ts.fake: -  :0
 field imported.ts.imported: -  :0
-field ledger.user: -  :20
+field ledger.user: -  :25
 field or-client.ts.orClient: -  :0
+field repo.ts.KNOWN_TABLE: -  :0
 field repo.ts.ledger: -  :0
 field singleton.ts.prisma: -  :0
 file db.ts  -:0
@@ -68,10 +75,14 @@ function Repo.constructor  src/repo.ts:5
 function Repo.exec  src/repo.ts:15
 function Repo.inTx  src/repo.ts:11
 function Repo.inside  src/repo.ts:9
+function Repo.knownTable  src/repo.ts:19
 function Repo.list  src/repo.ts:6
-function Repo.notAModel  src/repo.ts:17
+function Repo.notAModel  src/repo.ts:21
+function Repo.partial  src/repo.ts:17
 function Repo.raw  src/repo.ts:13
 function Repo.rawSql  src/repo.ts:14
+function Repo.schema  src/repo.ts:18
+function Repo.truncate  src/repo.ts:16
 function Repo.typed  src/repo.ts:10
 function Repo.viaMethod  src/repo.ts:12
 function addLink  src/singleton-use.ts:4
@@ -110,7 +121,7 @@ table shipments  -:13  [prisma-raw-reads]
 type Db  src/sub.ts:3
 type OtherClient  src/imported.ts:8
 type Repo  src/repo.ts:3
-type ledger  src/repo.ts:20
+type ledger  src/repo.ts:25
 userCount -CALLS-> outside ext:@prisma/client.PrismaClient.user.count  :4
 userCount -READS-> people  :4
 users.ts -IMPORTS-> db.ts  :1
