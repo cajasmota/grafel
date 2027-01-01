@@ -1,15 +1,9 @@
 /// PHP assignment and variable-call rows for literal callables.
 namespace grafel.extract.php
 
-/// The value kept on a V row: a literal string is S, so its callable name is known.
+/// The value kept on a V row: a string is S when literal, T when it has holes.
 pub fn assign_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], right: u32) -> Vec<u8> {
-    let k = t.kind(right)
-    if k == ids.string || k == ids.encapsed_string {
-        match string_literal(ids, t, src, right) {
-            .Some(s) => return grafel.wire.op('S', [s]),
-            .None => {},
-        }
-    }
+    if is_string_node(ids, t.kind(right)) { return string_expr(ids, t, src, right) }
     expr_of(ids, t, src, right)
 }
 
@@ -39,7 +33,12 @@ pub fn emit_assign_vars(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out:
             }
             assign_expr(ids, t, src, right)
         } else {
-            grafel.wire.op('v', [nm.clone()])
+            let op = child_of_field(t, n, ids.f_operator)
+            if op != NONE && grafel.extract.common.bytes_eq(txt(t, src, op).view_of(), b".=") {
+                grafel.wire.op('.', [grafel.wire.op('v', [nm.clone()]), assign_expr(ids, t, src, right)])
+            } else {
+                grafel.wire.op('v', [nm.clone()])
+            }
         }
         out.push(grafel.wire.Row { k: 'V', s: t.end(n), e: end, l: t.line(n), el: 0, a: nm, b: typ, c: expr })
     }

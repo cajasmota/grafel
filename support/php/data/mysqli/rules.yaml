@@ -1,0 +1,34 @@
+# SQL passed to mysqli query or prepare reads and writes the tables it names.
+- id: mysqli-sql-reads
+  on: call
+  methods: [query, prepare]
+  receiver_types: [mysqli]
+  vars:
+    table: {arg: 0, take: sql_reads}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: mysqli-sql-reads
+  on: call
+  methods: [mysqli_query]
+  vars:
+    table: {arg: 1, take: sql_reads}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: mysqli-sql-writes
+  on: call
+  methods: [query, prepare]
+  receiver_types: [mysqli]
+  vars:
+    table: {arg: 0, take: sql_writes}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: mysqli-sql-writes
+  on: call
+  methods: [mysqli_query]
+  vars:
+    table: {arg: 1, take: sql_writes}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

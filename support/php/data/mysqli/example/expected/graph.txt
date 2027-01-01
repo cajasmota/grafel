@@ -1,0 +1,74 @@
+Overwritten.change -CALLS-> outside ?query  :80
+Overwritten.change -READS-> first_tbl  :80
+Overwritten.change -WRITES-> second_tbl  :82
+Store.appendWrite -CALLS-> outside ?query  :33
+Store.appendWrite -WRITES-> accounts  :33
+Store.concatRead -CALLS-> outside ?query  :27
+Store.concatRead -READS-> invoices  :27
+Store.heredocWrite -CALLS-> outside ?query  :23
+Store.heredocWrite -WRITES-> audit_log  :23
+Store.literalRead -CALLS-> outside ?query  :16
+Store.literalRead -READS-> customers  :16
+Store.php -IMPORTS-> outside ext:mysqli  :5
+Store.php -IMPORTS-> outside ext:mysqli_query  :6
+Store.prepareRead -READS-> prepared_rows  :37
+aliased -READS-> alias_items  :50
+created -CALLS-> outside ?query  :55
+created -CREATES-> outside ?mysqli  :54
+created -READS-> created_items  :55
+fact Searcher.query return-type = void
+fact Store.appendWrite return-type = void
+fact Store.concatRead return-type = void
+fact Store.heredocWrite return-type = void
+fact Store.literalRead return-type = void
+fact Store.prepareRead calls left out = 2
+fact Store.prepareRead return-type = void
+fact aliased calls left out = 1
+fact aliased return-type = void
+fact created return-type = void
+fact lookalike return-type = void
+fact mysqli_query return-type = void
+fact procedural return-type = void
+fact unknownReceiver return-type = void
+fact wrongType return-type = void
+field Overwritten.db: mysqli  :75
+field Store.db: mysqli  :9
+file Lookalike.php  -:0  [Other]
+file Store.php  -:0  [App]
+function Overwritten.change  src/Store.php:77
+function Searcher.query  src/Store.php:65  [string]
+function Store.__construct  src/Store.php:11  [mysqli]
+function Store.appendWrite  src/Store.php:30
+function Store.concatRead  src/Store.php:26  [int]
+function Store.heredocWrite  src/Store.php:19
+function Store.literalRead  src/Store.php:15
+function Store.prepareRead  src/Store.php:36
+function aliased  src/Store.php:49
+function created  src/Store.php:53
+function lookalike  src/Lookalike.php:8
+function mysqli_query  src/Lookalike.php:5  [;string]
+function procedural  src/Store.php:42
+function unknownReceiver  src/Store.php:58
+function wrongType  src/Store.php:69  [Searcher]
+lookalike -CALLS-> mysqli_query  :9
+procedural -CALLS-> outside ?mysqli_query  :43
+procedural -READS-> procedural_items  :44
+procedural -WRITES-> old_rows  :43
+table accounts  -:33  [mysqli-sql-writes]
+table alias_items  -:50  [mysqli-sql-reads]
+table audit_log  -:23  [mysqli-sql-writes]
+table created_items  -:55  [mysqli-sql-reads]
+table customers  -:16  [mysqli-sql-reads]
+table fallback_rows  -:59  [mysqli-sql-reads]
+table first_tbl  -:80  [mysqli-sql-reads]
+table invoices  -:27  [mysqli-sql-reads]
+table old_rows  -:43  [mysqli-sql-writes]
+table prepared_rows  -:37  [mysqli-sql-reads]
+table procedural_items  -:44  [mysqli-sql-reads]
+table second_tbl  -:82  [mysqli-sql-writes]
+type Overwritten  src/Store.php:73
+type Searcher  src/Store.php:64
+type Store  src/Store.php:8
+unknownReceiver -CALLS-> outside ?query  :59
+unknownReceiver -READS-> fallback_rows  :59
+wrongType -CALLS-> Searcher.query  :70

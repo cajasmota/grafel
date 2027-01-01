@@ -1,0 +1,22 @@
+/// PHP new links: object creation creates its type and calls its constructor.
+namespace grafel.resolve.php
+
+priv fn link_new(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
+    imports: Map<str, str>, ns: str, types: [Ty], mut st: Stats) {
+    st.calls += 1
+    let raw = text(x.a.clone())
+    match class_node(raw.clone(), x.s, imports, ns, types, decl) {
+        .Some(t) => {
+            st.project += 1
+            grafel.extract.common.link_node(mut f, from, t, 5, 2, x.l)
+            match grafel.resolve.php.inherited_constructor(decl, t) {
+                .Some(c) => grafel.extract.common.link_node(mut f, from, c, 1, 2, x.l),
+                .None => {},
+            }
+        },
+        .None => {
+            grafel.extract.common.link_outside(mut f, from, 5, 5, x.l, "?${tail_of(raw)}")
+            st.unresolved += 1
+        },
+    }
+}

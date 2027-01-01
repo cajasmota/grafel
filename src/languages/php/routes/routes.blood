@@ -1,7 +1,7 @@
 /// PHP framework call routes from the rule tables: explicit verbs, controller handlers and resources.
 namespace grafel.resolve.php
 
-pub struct WalkExpr { tag: u8, text: str, elems: Vec<WalkExpr> }
+pub struct WalkExpr { tag: u8, text: str, elems: Vec<WalkExpr>, raw_from: u64, raw_to: u64 }
 pub struct ChainCall { name: str, args: Vec<WalkExpr> }
 pub struct CallExpr { args: Vec<WalkExpr>, chain: Vec<ChainCall> }
 priv enum Handler { Method(str, str), ClassOnly(str), Closure }
@@ -42,31 +42,41 @@ priv fn rule_is_resource(rule: grafel.rules.Rule) -> bool {
     false
 }
 
-priv fn read_expr(b: [u8], mut at: u64) -> WalkExpr fails { grafel.wire.Corrupt } {
+priv fn read_expr(b: [u8], base: u64, mut at: u64) -> WalkExpr fails { grafel.wire.Corrupt } {
     if at >= b.len() { fail grafel.wire.Corrupt { at } }
+    let start = base + at
     let tag = b[at]
     at += 1
     let text = ""
     let elems: Vec<WalkExpr> = []
-    if tag == 'S' || tag == 'C' {
+    if tag == 'S' || tag == 'C' || tag == 'T' || tag == 'v' {
         let sp = grafel.wire.get_str(b, mut at)?
         text = std.text.from_utf8_slice(b[sp.from..sp.to]) ?? ""
     } else if tag == 'A' {
         let n = grafel.wire.get_uvarint(b, mut at)?
-        for _ in 0..n { elems.push(read_expr(b, mut at)?) }
+        for _ in 0..n { elems.push(read_expr(b, base, mut at)?) }
     } else if tag == 'K' {
-        elems.push(read_expr(b, mut at)?)
-        elems.push(read_expr(b, mut at)?)
+        elems.push(read_expr(b, base, mut at)?)
+        elems.push(read_expr(b, base, mut at)?)
+    } else if tag == '.' {
+        let sp1 = grafel.wire.get_str(b, mut at)?
+        let one_at: u64 = 0
+        let one = read_expr(b[sp1.from..sp1.to], base + sp1.from, mut one_at)?
+        elems.push(one)
+        let sp2 = grafel.wire.get_str(b, mut at)?
+        let two_at: u64 = 0
+        let two = read_expr(b[sp2.from..sp2.to], base + sp2.from, mut two_at)?
+        elems.push(two)
     } else if tag != '?' && tag != 'F' {
         fail grafel.wire.Corrupt { at: at - 1 }
     }
-    WalkExpr { tag, text, elems }
+    WalkExpr { tag, text, elems, raw_from: start, raw_to: base + at }
 }
 
 priv fn read_exprs(b: [u8], mut at: u64) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
     let n = grafel.wire.get_uvarint(b, mut at)?
     let out: Vec<WalkExpr> = []
-    for _ in 0..n { out.push(read_expr(b, mut at)?) }
+    for _ in 0..n { out.push(read_expr(b, 0, mut at)?) }
     out
 }
 

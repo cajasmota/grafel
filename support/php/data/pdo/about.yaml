@@ -1,0 +1,5 @@
+name: PDO
+language: php
+type: data
+packages: [ext-pdo]
+uses: []

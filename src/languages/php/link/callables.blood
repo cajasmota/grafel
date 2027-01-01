@@ -108,13 +108,13 @@ priv fn callable_dispatch(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Ro
 pub fn callable_link(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
     imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], mut unk: grafel.lean.Unknowns, mut st: Stats,
     tables: Map<u32, ModelRef>, mut model_seen: Map<(u32, u32, u8), bool>, mut model_counts: Map<str, u64>,
-    services: Map<str, u32>, service_call: ServiceCall, facade: FacadeState, mut seen_shared: Map<(u8, str), u32>)
+    services: Map<str, u32>, service_call: ServiceCall, facade: FacadeState, raw_sql: RawSql, mut seen_shared: Map<(u8, str), u32>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     if hook_dispatch(mut f, from, x.clone(), decl, imports, fn_imports, ns, mut unk, mut st)? { return }
     if drupal_dispatch(mut f, from, x.clone(), decl, imports, fn_imports, ns, mut unk, mut st)? { return }
     if callable_dispatch(mut f, from, x.clone(), decl, imports, fn_imports, ns, types, mut unk, mut st)? { return }
     link_call(mut f, from, x, decl, imports, fn_imports, ns, types, vars, mut unk, mut st,
-        tables, mut model_seen, mut model_counts, services, service_call, facade, mut seen_shared)?
+        tables, mut model_seen, mut model_counts, services, service_call, facade, raw_sql, mut seen_shared)?
 }
 
 /// The literal string of the newest visible assignment to `name` at `pos`.

@@ -1,0 +1,104 @@
+Factory.connect -CREATES-> outside ?PDO  :110
+Factory.load -CALLS-> Factory.connect  :114
+Factory.load -CALLS-> outside ?query  :114
+Factory.load -READS-> returned_items  :114
+Factory.load -WRITES-> returned_items  :116
+NonPdo.load -CALLS-> NotDb.query  :127
+OwnPDO -EXTENDS-> outside ext:PDO  :98
+Repo.appendRead -CALLS-> outside ?query  :41
+Repo.appendRead -READS-> accounts  :41
+Repo.appendWhere -CALLS-> outside ?query  :70
+Repo.appendWhere -READS-> frag_tbl_two  :70
+Repo.assignedConcat -CALLS-> outside ?query  :46
+Repo.assignedConcat -READS-> people  :46
+Repo.branchWhere -CALLS-> outside ?query  :78
+Repo.branchWhere -READS-> branch_items  :78
+Repo.concatRead -CALLS-> outside ?query  :35
+Repo.concatRead -READS-> claims  :35
+Repo.concatWhere -CALLS-> outside ?query  :63
+Repo.concatWhere -READS-> frag_tbl  :63
+Repo.execDelete -WRITES-> sessions  :24
+Repo.executeOnly -READS-> jobs  :87
+Repo.gluedHoles -CALLS-> outside ?query  :82
+Repo.heredocRead -CALLS-> outside ?query  :31
+Repo.heredocRead -READS-> orders  :31
+Repo.literalRead -CALLS-> outside ?query  :15
+Repo.literalRead -READS-> users  :15
+Repo.nowdocRead -CALLS-> outside ?query  :53
+Repo.nowdocRead -READS-> reports  :53
+Repo.php -IMPORTS-> outside ext:PDO  :5
+Repo.prepareWrite -WRITES-> users  :20
+Repo.tableHole -CALLS-> outside ?query  :57
+Repo.unknownReceiver -CALLS-> outside ?query  :93
+Repo.unknownReceiver -WRITES-> fallback_items  :92
+SubRepo.load -CALLS-> outside ?query  :104
+SubRepo.load -CREATES-> OwnPDO  :103
+SubRepo.load -READS-> subclass_items  :104
+fact Factory.connect return-type = PDO
+fact Factory.load calls left out = 1
+fact Factory.load return-type = void
+fact NonPdo.load return-type = void
+fact NotDb.query return-type = void
+fact Repo.appendRead return-type = void
+fact Repo.appendWhere return-type = void
+fact Repo.assignedConcat return-type = void
+fact Repo.branchWhere return-type = void
+fact Repo.concatRead return-type = void
+fact Repo.concatWhere return-type = void
+fact Repo.execDelete calls left out = 1
+fact Repo.execDelete return-type = void
+fact Repo.executeOnly calls left out = 2
+fact Repo.executeOnly return-type = void
+fact Repo.gluedHoles return-type = void
+fact Repo.heredocRead return-type = void
+fact Repo.literalRead return-type = void
+fact Repo.nowdocRead return-type = void
+fact Repo.prepareWrite calls left out = 1
+fact Repo.prepareWrite return-type = void
+fact Repo.tableHole return-type = void
+fact Repo.unknownReceiver calls left out = 1
+fact Repo.unknownReceiver return-type = void
+fact SubRepo.load return-type = void
+field Repo.db: PDO  :8
+file Repo.php  -:0  [App]
+function Factory.connect  src/Repo.php:109
+function Factory.load  src/Repo.php:113
+function NonPdo.load  src/Repo.php:126  [NotDb]
+function NotDb.query  src/Repo.php:121  [string]
+function Repo.__construct  src/Repo.php:10  [PDO]
+function Repo.appendRead  src/Repo.php:38
+function Repo.appendWhere  src/Repo.php:66
+function Repo.assignedConcat  src/Repo.php:44  [int]
+function Repo.branchWhere  src/Repo.php:73  [bool]
+function Repo.concatRead  src/Repo.php:34  [int]
+function Repo.concatWhere  src/Repo.php:61
+function Repo.execDelete  src/Repo.php:23
+function Repo.executeOnly  src/Repo.php:86
+function Repo.gluedHoles  src/Repo.php:81  [string;string]
+function Repo.heredocRead  src/Repo.php:27
+function Repo.literalRead  src/Repo.php:14
+function Repo.nowdocRead  src/Repo.php:49
+function Repo.prepareWrite  src/Repo.php:18
+function Repo.tableHole  src/Repo.php:56  [string]
+function Repo.unknownReceiver  src/Repo.php:91
+function SubRepo.load  src/Repo.php:102
+table accounts  -:41  [pdo-sql-reads]
+table branch_items  -:78  [pdo-sql-reads]
+table claims  -:35  [pdo-sql-reads]
+table fallback_items  -:92  [pdo-sql-writes]
+table frag_tbl  -:63  [pdo-sql-reads]
+table frag_tbl_two  -:70  [pdo-sql-reads]
+table jobs  -:87  [pdo-sql-reads]
+table orders  -:31  [pdo-sql-reads]
+table people  -:46  [pdo-sql-reads]
+table reports  -:53  [pdo-sql-reads]
+table returned_items  -:114  [pdo-sql-reads]
+table sessions  -:24  [pdo-sql-writes]
+table subclass_items  -:104  [pdo-sql-reads]
+table users  -:15  [pdo-sql-reads]
+type Factory  src/Repo.php:108
+type NonPdo  src/Repo.php:125
+type NotDb  src/Repo.php:120
+type OwnPDO  src/Repo.php:98
+type Repo  src/Repo.php:7
+type SubRepo  src/Repo.php:101

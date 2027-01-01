@@ -63,6 +63,7 @@ priv struct Ids {
     encapsed_string: u32
     heredoc: u32
     nowdoc: u32
+    nowdoc_string: u32
     string_content: u32
     escape_sequence: u32
     class_constant_access_expression: u32
@@ -163,6 +164,7 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         encapsed_string: p.kind_id("encapsed_string")?,
         heredoc: p.kind_id("heredoc")?,
         nowdoc: p.kind_id("nowdoc")?,
+        nowdoc_string: p.kind_id("nowdoc_string")?,
         string_content: p.kind_id("string_content")?,
         escape_sequence: p.kind_id("escape_sequence")?,
         class_constant_access_expression: p.kind_id("class_constant_access_expression")?,
@@ -637,33 +639,6 @@ priv fn emit_member_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32,
     let b = grafel.wire.op('c', [recv, nm.clone()])
     out.push(grafel.wire.Row { k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: 0, a: nm, b, c: emit_args(ids, t, src, n) })
 }
-/// A literal PHP string, without interpolation.
-pub fn string_literal(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Option<Vec<u8>> {
-    let k = t.kind(n)
-    if k != ids.string && k != ids.encapsed_string { return .None }
-    let kids = t.named(n)
-    if kids.len() == 0 { return .Some([]) }
-    let out = std.bytes.Bytes.new()
-    for c in kids {
-        let ck = t.kind(c)
-        if ck == ids.string_content {
-            out.push_bytes(txt(t, src, c))
-        } else if ck == ids.escape_sequence {
-            let raw = txt(t, src, c)
-            if raw.len() != 2 { return .None }
-            let d = raw[1]
-            if d == 'n' { out.push_byte(10) }
-            else if d == 't' { out.push_byte(9) }
-            else if d == 'r' { out.push_byte(13) }
-            else if d == '\\' || d == '\'' || d == '"' || d == '$' { out.push_byte(d) }
-            else { out.push_byte('\\'); out.push_byte(d) }
-        } else {
-            return .None
-        }
-    }
-    .Some(out.into_vec())
-}
-
 priv fn first_kind(ids: Ids, t: bloody.treesitter.Tree, n: u32, k: u32) -> u32 {
     for c in t.named(n) { if t.kind(c) == k { return c } }
     NONE

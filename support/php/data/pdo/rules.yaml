@@ -1,0 +1,18 @@
+# SQL passed to PDO prepare, query or exec reads and writes the tables it names.
+- id: pdo-sql-reads
+  on: call
+  methods: [prepare, query, exec]
+  receiver_types: [PDO]
+  vars:
+    table: {arg: 0, take: sql_reads}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: pdo-sql-writes
+  on: call
+  methods: [prepare, query, exec]
+  receiver_types: [PDO]
+  vars:
+    table: {arg: 0, take: sql_writes}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
