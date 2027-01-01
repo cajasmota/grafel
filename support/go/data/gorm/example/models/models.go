@@ -8,6 +8,35 @@ type ArticleModel struct {
 	Title string
 }
 
+type User struct {
+	gorm.Model
+	Username  string
+	Followers []Follow  `gorm:"foreignkey:FollowingID"`
+	Favorites []Article `gorm:"many2many:favorites;"`
+}
+
+type Article struct {
+	gorm.Model
+	Title     string
+	Comments  []Comment
+	Favorites []User `gorm:"many2many:favorites;"`
+	Tags      []Tag  `gorm:"many2many:article_tags;association_autocreate:false"`
+}
+
+type Comment struct {
+	gorm.Model
+	Body string
+}
+
+type Tag struct {
+	gorm.Model
+	Articles []Article `gorm:"many2many:article_tags;"`
+}
+
+type Follow struct {
+	gorm.Model
+}
+
 type FavoriteModel struct {
 	ID        uint `gorm:"primaryKey"`
 	ArticleID uint

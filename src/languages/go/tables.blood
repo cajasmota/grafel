@@ -3,7 +3,9 @@ namespace grafel.resolve.go
 struct TableCfg {
     rule: str = "", model_base: str = "", tag: str = "", table_format: str = "",
     table_method: str = "", model_method: str = "",
-    writes: Vec<str> = [], reads: Vec<str> = [], chains: Vec<str> = [], db_types: Vec<str> = [],
+    assoc_method: str = "", join_key: str = "",
+    writes: Vec<str> = [], reads: Vec<str> = [], assoc_writes: Vec<str> = [],
+    chains: Vec<str> = [], db_types: Vec<str> = [],
 }
 
 struct TableInfo { table: str, rule: str, line: u32 }
@@ -23,7 +25,10 @@ fn table_cfg(rules: [grafel.rules.Rule]) -> TableCfg {
         c.table_format = ru.table_format.clone()
         c.table_method = grafel.extract.common.rule_var_default(ru.clone(), "table_method")
         c.model_method = grafel.extract.common.rule_var_default(ru.clone(), "model_method")
+        c.assoc_method = grafel.extract.common.rule_var_default(ru.clone(), "assoc_method")
+        c.join_key = grafel.extract.common.rule_var_default(ru.clone(), "join_key")
         c.reads = grafel.extract.common.split_list(grafel.extract.common.rule_var_default(ru.clone(), "reads"))
+        c.assoc_writes = grafel.extract.common.split_list(grafel.extract.common.rule_var_default(ru.clone(), "assoc_writes"))
         c.chains = grafel.extract.common.split_list(grafel.extract.common.rule_var_default(ru.clone(), "chains"))
         c.db_types = grafel.extract.common.split_list(grafel.extract.common.rule_var_default(ru.clone(), "db_types"))
         for j in 0..ru.writes.len() { c.writes.push(ru.writes[j].clone()) }
@@ -120,6 +125,70 @@ fn has_model_tag(r: R, t: u32, key: str) -> bool {
     false
 }
 
+fn tag_body(tag: str, key: str) -> str {
+    if key == "" || tag.len() <= key.len() + 1 { return "" }
+    let i: u64 = 0
+    while i + key.len() + 1 < tag.len() {
+        if tag.byte(i + key.len()) == ':' {
+            let same = true
+            for j in 0..key.len() {
+                if tag.byte(i + j) != key.byte(j) { same = false; break }
+            }
+            if same {
+                let before = i == 0 || tag.byte(i - 1) == '`' || tag.byte(i - 1) == ' ' || tag.byte(i - 1) == '\t'
+                let q = tag.byte(i + key.len() + 1)
+                if before && (q == '"' || q == '\'') {
+                    let start = i + key.len() + 2
+                    let end = start
+                    while end < tag.len() && tag.byte(end) != q { end += 1 }
+                    return tag[start..end].clone()
+                }
+            }
+        }
+        i += 1
+    }
+    ""
+}
+
+fn tag_option(body: str, key: str) -> str {
+    if key == "" || body.len() <= key.len() { return "" }
+    let start: u64 = 0
+    while start < body.len() {
+        let end = start
+        while end < body.len() && body.byte(end) != ';' { end += 1 }
+        let a = start
+        while a < end && (body.byte(a) == ' ' || body.byte(a) == '\t') { a += 1 }
+        let b = end
+        while b > a && (body.byte(b - 1) == ' ' || body.byte(b - 1) == '\t') { b -= 1 }
+        if b > a + key.len() && body.byte(a + key.len()) == ':' {
+            let same = true
+            for j in 0..key.len() {
+                if body.byte(a + j) != key.byte(j) { same = false; break }
+            }
+            if same {
+                let v = a + key.len() + 1
+                let ve = v
+                while ve < b && (body.byte(ve) == ' ' || body.byte(ve) == '\t') { ve += 1 }
+                return body[ve..b].clone()
+            }
+        }
+        start = end + 1
+    }
+    ""
+}
+
+fn many2many_table(tag: str, tag_key: str, join_key: str) -> str {
+    tag_option(tag_body(tag, tag_key), join_key)
+}
+
+fn field_named(r: R, t: u32, name: str) -> Option<u32> {
+    let i = t.to_u64()
+    for f in 0..r.types[i].fields.len() {
+        if !r.types[i].fields[f].embedded && r.types[i].fields[f].name == name { return .Some(f.to_u32()) }
+    }
+    .None
+}
+
 fn embeds_base(r: R, t: u32, base: str) -> bool {
     if base == "" { return false }
     let i = t.to_u64()
@@ -138,6 +207,25 @@ fn literal_string(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
     if p.len() < 1 { return .None }
     let s = p.at(0)
     .Some(text(e[s.from..s.to]))
+}
+
+fn in_assoc_chain(e: [u8], method: str) -> bool fails { grafel.wire.Corrupt } {
+    if method == "" || e.len() == 0 || e[0] != 'c' { return false }
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return false }
+    if text(e[p.at(1).from..p.at(1).to]) == method { return true }
+    return in_assoc_chain(e[p.at(0).from..p.at(0).to], method.clone())?
+}
+
+fn assoc_name(e: [u8], method: str) -> Option<str> fails { grafel.wire.Corrupt } {
+    if method == "" || e.len() == 0 || e[0] != 'c' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return .None }
+    if text(e[p.at(1).from..p.at(1).to]) == method {
+        if p.len() < 3 { return .None }
+        return literal_string(e[p.at(2).from..p.at(2).to])?
+    }
+    return assoc_name(e[p.at(0).from..p.at(0).to], method.clone())?
 }
 
 fn table_override(r: R, t: u32, method: str) -> Option<str> fails { grafel.wire.Corrupt } {
@@ -185,12 +273,22 @@ fn add_table_nodes(mut f: grafel.lean.Facts, r: R, mut tables: TableData) fails 
         let found = tables.models.get_cloned(t)
         if found is .None { continue }
         let .Some(info) = found else { continue }
-        if seen.contains(info.table.clone()) { continue }
-        seen.insert(info.table.clone(), true)
-        let name = grafel.lean.Facts.str(mut f, info.table.clone())
-        let rule = grafel.lean.Facts.str(mut f, info.rule.clone())
-        let n = grafel.lean.Facts.node(mut f, 9, 0, grafel.types.NONE, grafel.types.NONE, name, rule, info.line, 0)
-        tables.nodes.insert(info.table.clone(), n)
+        if !seen.contains(info.table.clone()) {
+            seen.insert(info.table.clone(), true)
+            let name = grafel.lean.Facts.str(mut f, info.table.clone())
+            let rule = grafel.lean.Facts.str(mut f, info.rule.clone())
+            let n = grafel.lean.Facts.node(mut f, 9, 0, grafel.types.NONE, grafel.types.NONE, name, rule, info.line, 0)
+            tables.nodes.insert(info.table.clone(), n)
+        }
+        for fi in 0..r.types[ti].fields.len() {
+            let join = many2many_table(r.types[ti].fields[fi].tag.clone(), tables.cfg.tag.clone(), tables.cfg.join_key.clone())
+            if join == "" || seen.contains(join.clone()) { continue }
+            seen.insert(join.clone(), true)
+            let jname = grafel.lean.Facts.str(mut f, join.clone())
+            let jrule = grafel.lean.Facts.str(mut f, info.rule.clone())
+            let jn = grafel.lean.Facts.node(mut f, 9, 0, grafel.types.NONE, grafel.types.NONE, jname, jrule, r.types[ti].fields[fi].l, 0)
+            tables.nodes.insert(join, jn)
+        }
     }
 }
 
@@ -204,6 +302,14 @@ fn model_kind(t: grafel.types.Typ) -> u8 {
     2
 }
 
+fn link_to_node(mut r: R, tables: TableData, to: u32, from: u32, kind: u8, line: u32, mut f: grafel.lean.Facts) -> bool {
+    let key = (from.to_u64() * 2 + (if kind == 15 { 1 } else { 0 }), to.to_u64())
+    if r.table_links.contains(key.clone()) { return false }
+    r.table_links.insert(key, true)
+    grafel.lean.Facts.link(mut f, from, kind, tables.rule_bound, to.to_u64() * 2, line)
+    true
+}
+
 fn link_table(mut r: R, tables: TableData, target: u32, from: u32, kind: u8, line: u32, mut f: grafel.lean.Facts) -> bool {
     let found = tables.models.get_cloned(target)
     if found is .None { return false }
@@ -211,11 +317,32 @@ fn link_table(mut r: R, tables: TableData, target: u32, from: u32, kind: u8, lin
     let node = tables.nodes.get_cloned(info.table.clone())
     if node is .None { return false }
     let .Some(to) = node else { return false }
-    let key = (from.to_u64() * 2 + (if kind == 15 { 1 } else { 0 }), to.to_u64())
-    if r.table_links.contains(key.clone()) { return false }
-    r.table_links.insert(key, true)
-    grafel.lean.Facts.link(mut f, from, kind, tables.rule_bound, to.to_u64() * 2, line)
-    true
+    link_to_node(mut r, tables, to, from, kind, line, mut f)
+}
+
+fn association_write(mut r: R, tables: TableData, model: u32, assoc: str, from: u32, line: u32, mut f: grafel.lean.Facts, mut st: Stats) {
+    let found = field_named(r, model, assoc)
+    let .Some(fi) = found else { return }
+    let ti = model.to_u64()
+    let tag = r.types[ti].fields[fi.to_u64()].tag.clone()
+    let join = many2many_table(tag, tables.cfg.tag.clone(), tables.cfg.join_key.clone())
+    if join != "" {
+        let node = tables.nodes.get_cloned(join)
+        if node is .Some(to) {
+            if link_to_node(mut r, tables, to, from, 15, line, mut f) {
+                grafel.linkrules.hit_rule(mut st.rules, tables.cfg.rule.clone())
+            }
+        }
+        return
+    }
+    let ft = r.types[ti].fields[fi.to_u64()].typ.clone()
+    let sc = Scope { names: r.types[ti].tparams.clone() }
+    let tgt = carried_model(typ(r, ft, r.types[ti].file, sc, 0))
+    if tgt.p != grafel.types.NONE && tables.models.contains(tgt.p) {
+        if link_table(mut r, tables, tgt.p, from, 15, line, mut f) {
+            grafel.linkrules.hit_rule(mut st.rules, tables.cfg.rule.clone())
+        }
+    }
 }
 
 fn table_call(mut r: R, tables: TableData, x: grafel.wire.Lent, e: [u8], p: grafel.wire.Parts, from: u32, mut f: grafel.lean.Facts, mut st: Stats) fails { grafel.wire.Corrupt } {
@@ -226,6 +353,16 @@ fn table_call(mut r: R, tables: TableData, x: grafel.wire.Lent, e: [u8], p: graf
     if !matches_db_type(r, rt.l.clone()) { return }
     let name = text(e[p.at(1).from..p.at(1).to])
     if name == tables.cfg.model_method { return }
+    let assoc_write = grafel.text.in_list(tables.cfg.assoc_writes, name.clone())
+    if assoc_write && in_assoc_chain(recv, tables.cfg.assoc_method.clone())? {
+        if rt.a.len() > 0 && rt.a[0].p != grafel.types.NONE && tables.models.contains(rt.a[0].p) {
+            let aname = assoc_name(recv, tables.cfg.assoc_method.clone())?
+            if aname is .Some(s) {
+                association_write(mut r, tables, rt.a[0].p, s, from, x.l, mut f, mut st)
+            }
+        }
+        return
+    }
     let write = grafel.text.in_list(tables.cfg.writes, name.clone())
     let read = grafel.text.in_list(tables.cfg.reads, name.clone())
     if !write && !read { return }

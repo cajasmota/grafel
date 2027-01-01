@@ -83,3 +83,43 @@ func SaveAny(data interface{}) error {
 func SaveNote(db *gorm.DB, n *Note) error {
 	return db.Save(n).Error
 }
+
+func AddTag(db *gorm.DB, a *models.Article, t *models.Tag) error {
+	return db.Model(a).Association("Tags").Append(t).Error
+}
+
+func ReplaceTags(db *gorm.DB, a *models.Article, tags []models.Tag) error {
+	return db.Model(a).Association("Tags").Replace(&tags).Error
+}
+
+func RemoveFavorite(db *gorm.DB, a *models.Article, usr *models.User) error {
+	return db.Model(a).Association("Favorites").Delete(usr).Error
+}
+
+func AddComment(db *gorm.DB, a *models.Article, c *models.Comment) error {
+	return db.Model(a).Association("Comments").Append(c).Error
+}
+
+func AddFollower(db *gorm.DB, u *models.User, f *models.Follow) error {
+	return db.Model(u).Association("Followers").Append(f).Error
+}
+
+func ListArticleTags(db *gorm.DB, a *models.Article) ([]models.Tag, error) {
+	var ts []models.Tag
+	err := db.Model(a).Association("Tags").Find(&ts).Error
+	return ts, err
+}
+
+func CountArticleTags(db *gorm.DB, a *models.Article) (int64, error) {
+	var n int64
+	err := db.Model(a).Association("Tags").Count().Error
+	return n, err
+}
+
+func MissingAssociation(db *gorm.DB, a *models.Article, t *models.Tag) error {
+	return db.Model(a).Association("Missing").Append(t).Error
+}
+
+func VariableAssociation(db *gorm.DB, a *models.Article, name string, usr *models.User) error {
+	return db.Model(a).Association(name).Delete(usr).Error
+}

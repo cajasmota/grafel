@@ -9,6 +9,9 @@
     tag: {default: gorm}
     table_method: {default: TableName}
     model_method: {default: Model}
+    assoc_method: {default: Association}
+    assoc_writes: {default: "Append,Replace,Delete"}
+    join_key: {default: many2many}
     reads: {default: "First,Find,Take,Last,Count,Scan"}
     chains: {default: "Begin,Session,WithContext,Debug,Model,Where,Or,Not,Select,Omit,Joins,InnerJoins,LeftJoins,Preload,Attrs,Assign,Unscoped,Limit,Offset,Order,Group,Having,Distinct,Table,Clauses,Scopes,Association"}
     db_types: {default: "ext:gorm.io/gorm.DB,ext:github.com/jinzhu/gorm.DB"}
