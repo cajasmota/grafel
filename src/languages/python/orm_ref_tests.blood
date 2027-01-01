@@ -1,0 +1,19 @@
+/// Edit tests for model relations written as text in a small world.
+namespace grafel.resolve.python
+
+test "django relation text keeps its target in the small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("ormref")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("ormref", tmp)?
+        lab.write("thing/models.py", "from django.db import models\n\n\nclass Thing(models.Model):\n    name = models.CharField(max_length=20)\n")?
+        lab.write("other/models.py", "from django.db import models\n\n\nclass Other(models.Model):\n    thing = models.ForeignKey(\"thing.Thing\", on_delete=models.CASCADE)\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("other/models.py", "from django.db import models\n\n\nclass Other(models.Model):\n    thing = models.ForeignKey(\"thing.Thing\", on_delete=models.CASCADE)\n\n# edit\n")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files")
+    }
+}

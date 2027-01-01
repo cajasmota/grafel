@@ -1,0 +1,20 @@
+/// The text of a link's rule code, from the `rules` record of graph.db.
+namespace grafel.db_read
+
+/// Each rule code is 16 plus its place among the lines of meta `rules`.
+pub fn link_rules(db: bloody.sqlite.Db) -> Map<u32, str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select value from meta where key = 'rules'")?
+    defer s.finalize()?
+    let out: Map<u32, str> = []
+    if s.step()? {
+        let raw = s.column_bytes(0)
+        let text = std.text.from_utf8_lossy(raw.view_of())
+        if text != "" {
+            let parts = text.split("\n")
+            for i in 0..parts.len() {
+                out.insert((16 + i).to_u32(), parts[i].clone())
+            }
+        }
+    }
+    out
+}

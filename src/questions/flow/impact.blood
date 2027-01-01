@@ -349,6 +349,7 @@ priv fn impact_prefix(kind: u8) -> str {
         8 => "sent by ",
         12 => "sent by ",
         22 => "asked for by ",
+        25 => "referred to by ",
         6 => "route ",
         _ => "",
     }
@@ -500,7 +501,7 @@ priv fn impact_kids_function(db: bloody.sqlite.Db, mut st: ImpactState, mut kids
 priv fn impact_kids_type(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let deps: Map<i64, u8> = []
-    for e in impact_in(db, id, "1,10,5,6")? {
+    for e in impact_in(db, id, "1,10,5,6,25")? {
         if e.dst > 0 { impact_note_dep(mut deps, e.dst, e.kind) }
     }
     for cid in impact_constructors(db, id)? {

@@ -6,7 +6,7 @@ const SQL_FIELD: str = "insert into field(owner, line, name, type) values (?1, ?
 const SQL_LINK: str = "insert into link(src, kind, dst, seq, line, n, bound) values (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
 const SQL_FACT: str = "insert into fact(subject, seq, key, value) values (?1, ?2, ?3, ?4)"
 const SQL_OUTSIDE: str = "insert into outside(id, name) values (?1, ?2)"
-const SQL_SEQS: str = "select seq from link where src = ?1 and kind = ?2 and dst = ?3 and seq >= ?4 and seq < ?5"
+const SQL_SEQS: str = "select seq, line, bound from link where src = ?1 and kind = ?2 and dst = ?3 and seq >= ?4 and seq < ?5"
 const SQL_FACTS_OF: str = "select key, value from fact where subject = ?1 and seq = ?2 order by key, value"
 const SQL_NEXT_SEQ: str = "select coalesce(max(seq), ?2 - 1) + 1 from link where src = ?1 and seq >= ?2 and seq < ?3"
 /// The line of a node, for the lines of links (`line_of_node`).

@@ -8,8 +8,11 @@ Invoice -EXTENDS-> outside ext:models.Model  :4
 Invoice -MAPS_TO-> billing_invoice  :4
 Item -EXTENDS-> outside ext:models.Model  :27
 Item -MAPS_TO-> orders_item  :27
+Item -REFERENCES-> Customer  :29
+Item -REFERENCES-> Order  :28
 Order -EXTENDS-> BaseModel  :21
 Order -MAPS_TO-> orders_order  :21
+Order -REFERENCES-> Customer  :23
 OrderSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :6
 OrderViewSet -EXTENDS-> outside ext:ModelViewSet  :7
 OrderViewSet -READS-> orders_order  :7

@@ -7,6 +7,7 @@ INSTALLED_APPS = [
 ]
 
 ROOT_URLCONF = "myproject.urls"
+AUTH_USER_MODEL = "users.User"
 SECRET_KEY = "fixture-not-a-real-secret"
 DATABASES = {
     "default": {

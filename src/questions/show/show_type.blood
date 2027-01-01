@@ -433,6 +433,7 @@ fn show_type(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     if groups.len() > 0 && c.left > 0 {
         let _ = show_put(mut c, "groups: ${std.text.join(groups, ", ")}")
     }
+    show_relations(mut c, db, e.clone())?
     let fields = show_fields(db, e.id)?
     if c.left > 0 { let _ = show_put(mut c, "fields:".clone()) }
     if fields.len() == 0 {

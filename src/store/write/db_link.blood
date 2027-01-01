@@ -184,6 +184,8 @@ fn put_link(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, seqs: bloody.
     }
     for i in 0..p.rows.len() {
         if p.rows[i].kind == kind && p.rows[i].dst == dst && same_facts(p.rows[i].facts, facts) {
+            // Two references to one model are two links when they are declared on two lines.
+            if kind == 25 && (p.rows[i].line != rel || p.rows[i].bound != bound) { continue }
             if p.rows[i].n < 65535 {
                 p.rows[i].n += 1
                 link_add(mut dg, st, occurrence(skey, p.rows[i].seq))
@@ -210,9 +212,16 @@ priv fn put_link_db(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, seqs:
     seqs.bind_i64(4, lo)?
     seqs.bind_i64(5, hi)?
     let found: Vec<i64> = []
-    while seqs.step()? { found.push(seqs.column_i64(0)) }
+    let flines: Vec<i64> = []
+    let fbounds: Vec<i64> = []
+    while seqs.step()? {
+        found.push(seqs.column_i64(0))
+        flines.push(seqs.column_i64(1))
+        fbounds.push(seqs.column_i64(2))
+    }
     seqs.reset()?
     for i in 0..found.len() {
+        if kind == 25 && (flines[i] != rel || fbounds[i] != bound.to_i64()) { continue }
         if facts_match(facts_of, src, found[i], facts)? {
             bump.bind_i64(1, src.to_i64())?
             bump.bind_i64(2, kind.to_i64())?

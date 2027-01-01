@@ -1,0 +1,92 @@
+/// The REFERENCES links of a model in `show`, outgoing and incoming.
+namespace grafel.questions
+
+struct ShowRel { ent: grafel.db_read.Ent, line: u32, bound: u8 }
+
+fn show_rel_key(r: ShowRel) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(grafel.db_read.key_of(r.ent.clone()).view_of())
+    b.push_u32_be(r.line)
+    b.into_vec()
+}
+
+fn show_rel_sorted(rels: Vec<ShowRel>) -> Vec<ShowRel> {
+    let keys: Vec<(Vec<u8>, u64)> = []
+    for i in 0..rels.len() { keys.push((show_rel_key(rels[i].clone()), i)) }
+    keys.sort_by { a, b => std.slice.cmp(a.0.view_of(), b.0.view_of()) }
+    let out: Vec<ShowRel> = []
+    for k in keys { out.push(rels[k.1].clone()) }
+    out
+}
+
+fn show_rel_query(db: bloody.sqlite.Db, id: i64, out: bool) -> Vec<ShowRel>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let sql = if out {
+        "select l.dst, l.line + coalesce((select n.line from node n where n.id = l.src), 0), l.bound from link l where l.src = ?1 and l.kind = 25 and l.dst > 0 order by l.line, l.seq, l.dst".clone()
+    } else {
+        "select l.src, l.line + coalesce((select n.line from node n where n.id = l.src), 0), l.bound from link l where l.dst = ?1 and l.kind = 25 and l.src > 0 order by l.line, l.seq, l.src".clone()
+    }
+    let s = db.prepare(sql)?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let rels: Vec<ShowRel> = []
+    while s.step()? {
+        let oid = s.column_i64(0)
+        let ln = s.column_i64(1).to_u32()
+        let bound = s.column_i64(2).to_u8()
+        match grafel.db_read.ent_of(db, oid)? {
+            .Some(e) => rels.push(ShowRel { ent: e, line: ln, bound }),
+            .None => {},
+        }
+    }
+    show_rel_sorted(rels)
+}
+
+fn show_rel_field(c: ShowCtx, db: bloody.sqlite.Db, file: str, line: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    if file == "" { return "" }
+    let lang = show_file_lang(db, file.clone())?
+    for f in show_fact_fields(c.dir.clone(), lang, file) {
+        if f.1 == line { return f.0.clone() }
+    }
+    ""
+}
+
+fn show_rel_side(mut c: ShowCtx, db: bloody.sqlite.Db, rels: Vec<ShowRel>, rules: Map<u32, str>, out: bool, src_file: str)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    if rels.len() == 0 { return }
+    let i: u64 = 0
+    while i < rels.len() {
+        if i >= 10 {
+            show_more(mut c, rels.len() - i)
+            return
+        }
+        if c.left == 0 {
+            show_more(mut c, rels.len() - i)
+            return
+        }
+        let r = rels[i].clone()
+        let role = rules.get_cloned(r.bound.to_u32()) ?? ""
+        let rp = if role != "" { " ($role)".clone() } else { "".clone() }
+        let file = if out { src_file.clone() } else { r.ent.file.clone() }
+        let field = show_rel_field(c, db, file, r.line)?
+        let fp = if field != "" { " $field".clone() } else { "".clone() }
+        let line = if out {
+            "refers to ${r.ent.name}$rp :${r.line}$fp".clone()
+        } else {
+            let at = if r.ent.file != "" { "${r.ent.file}:${r.line}".clone() } else { ":${r.line}".clone() }
+            "referred to by ${r.ent.name}$rp $at$fp".clone()
+        }
+        let _ = show_put(mut c, line)
+        i += 1
+    }
+}
+
+fn show_relations(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let out = show_rel_query(db, e.id, true)?
+    let inc = show_rel_query(db, e.id, false)?
+    if out.len() == 0 && inc.len() == 0 { return }
+    let rules = grafel.db_read.link_rules(db)?
+    show_rel_side(mut c, db, out, rules.clone(), true, e.file.clone())?
+    show_rel_side(mut c, db, inc, rules, false, "")?
+}

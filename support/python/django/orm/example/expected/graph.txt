@@ -1,10 +1,67 @@
-ActiveUserManager -EXTENDS-> outside ext:models.Manager  :5
-ActiveUserManager.by_email -CALLS-> ActiveUserManager.get_queryset  :12
-ActiveUserManager.by_email -CALLS-> outside ext:django.db.models.QuerySet.filter  :12
-ActiveUserManager.get_queryset -CALLS-> outside ext:django.db.models.Manager.get_queryset  :9
-ActiveUserManager.get_queryset -CALLS-> outside ext:django.db.models.QuerySet.filter  :9
-User -EXTENDS-> outside ext:models.Model  :15
-User -MAPS_TO-> users_user  :15
+AbstractBase -EXTENDS-> outside ext:models.Model  :71
+AbstractBase -REFERENCES-> AbstractBase  :72
+ActiveUserManager -EXTENDS-> outside ext:models.Manager  :9
+ActiveUserManager.by_email -CALLS-> ActiveUserManager.get_queryset  :16
+ActiveUserManager.by_email -CALLS-> outside ext:django.db.models.QuerySet.filter  :16
+ActiveUserManager.get_queryset -CALLS-> outside ext:django.db.models.Manager.get_queryset  :13
+ActiveUserManager.get_queryset -CALLS-> outside ext:django.db.models.QuerySet.filter  :13
+Audit -EXTENDS-> outside ext:models.Model  :55
+Audit -MAPS_TO-> users_audit  :55
+Audit -REFERENCES-> User  :56
+CatalogConfig -EXTENDS-> outside ext:AppConfig  :4
+CatalogRef -EXTENDS-> outside ext:models.Model  :59
+CatalogRef -MAPS_TO-> users_catalogref  :59
+CatalogRef -REFERENCES-> Product  :60
+Comment -EXTENDS-> outside ext:models.Model  :91
+Comment -MAPS_TO-> users_comment  :91
+Comment -REFERENCES-> Product  :94
+Comment -REFERENCES-> Team  :95
+Comment -REFERENCES-> outside ext:django.contrib.contenttypes.models.ContentType  :92
+Comment -REFERENCES-> outside ext:django.contrib.contenttypes.models.ContentType  :93
+CustomFk -EXTENDS-> outside ext:models.Model  :67
+CustomFk -MAPS_TO-> users_customfk  :67
+CustomFk -REFERENCES-> Team  :68
+CustomForeignKey -EXTENDS-> outside ext:models.ForeignKey  :8
+ForeignKey -EXTENDS-> outside ext:models.CharField  :4
+Item -EXTENDS-> outside ext:models.Model  :82
+Item -MAPS_TO-> users_item  :82
+Item -REFERENCES-> ItemTag  :83
+Item -REFERENCES-> Tag  :83
+ItemTag -EXTENDS-> outside ext:models.Model  :86
+ItemTag -MAPS_TO-> users_itemtag  :86
+ItemTag -REFERENCES-> Item  :87
+ItemTag -REFERENCES-> Tag  :88
+Note -EXTENDS-> outside ext:models.Model  :63
+Note -MAPS_TO-> users_note  :63
+Note -REFERENCES-> Team  :64
+Product -EXTENDS-> outside ext:models.Model  :4
+Product -MAPS_TO-> catalog_product  :4
+Profile -EXTENDS-> outside ext:models.Model  :44
+Profile -MAPS_TO-> users_profile  :44
+Profile -REFERENCES-> Product  :47
+Profile -REFERENCES-> Tag  :48
+Profile -REFERENCES-> Tag  :49
+Profile -REFERENCES-> Team  :46
+Profile -REFERENCES-> User  :45
+RootOther -EXTENDS-> outside ext:models.Model  :8
+RootOther -MAPS_TO-> _rootother  :8
+RootOther -REFERENCES-> RootThing  :10
+RootOther -REFERENCES-> RootThing  :9
+RootThing -EXTENDS-> outside ext:models.Model  :4
+RootThing -MAPS_TO-> _rootthing  :4
+RootsConfig -EXTENDS-> outside ext:AppConfig  :4
+SubItem -EXTENDS-> AbstractBase  :78
+SubItem -MAPS_TO-> users_subitem  :78
+Tag -EXTENDS-> outside ext:models.Model  :40
+Tag -EXTENDS-> outside ext:models.Model  :8
+Tag -MAPS_TO-> catalog_tag  :8
+Tag -MAPS_TO-> users_tag  :40
+Team -EXTENDS-> outside ext:models.Model  :36
+Team -MAPS_TO-> users_team  :36
+User -EXTENDS-> outside ext:models.Model  :19
+User -MAPS_TO-> users_user  :19
+User -REFERENCES-> User  :23
+User -REFERENCES-> User  :24
 UserAdmin -EXTENDS-> outside ext:admin.ModelAdmin  :8
 UserDetailView -EXTENDS-> outside ext:View  :17
 UserDetailView.get -CALLS-> outside ?full_label  :22
@@ -22,19 +79,56 @@ admin.py -IMPORTS-> models.py  :1
 admin.py -IMPORTS-> outside ext:django.contrib  :1
 apps.py -IMPORTS-> __init__.py  :1
 apps.py -IMPORTS-> outside ext:django.apps  :1
+apps.py -IMPORTS-> outside ext:django.apps  :1
+apps.py -IMPORTS-> outside ext:django.apps  :1
 endpoint http:ANY:/users/health  users/urls.py:10  [django-url]
 endpoint http:GET:/users  users/urls.py:8  [django-url]
 endpoint http:GET:/users/{pk}  users/urls.py:9  [django-url]
-field User.Meta.ordering: -  :23
-field User.active: -  :15
-field User.email: -  :15
-field User.is_active: -  :15
-field User.name: -  :15
-field User.objects: -  :15
+field AbstractBase.Meta.abstract: -  :74
+field AbstractBase.parent: -  :71
+field Audit.actor: -  :55
+field CatalogConfig.label: -  :4
+field CatalogConfig.name: -  :4
+field CatalogRef.labeled: -  :59
+field Comment.product: -  :91
+field Comment.target_class: -  :91
+field Comment.target_type: -  :91
+field Comment.team: -  :91
+field CustomFk.target: -  :67
+field Item.tags: -  :82
+field ItemTag.item: -  :86
+field ItemTag.tag: -  :86
+field Note.author: -  :63
+field Product.name: -  :4
+field Profile.fake: -  :44
+field Profile.generic: -  :44
+field Profile.gone: -  :44
+field Profile.other_tag: -  :44
+field Profile.product: -  :44
+field Profile.same_tag: -  :44
+field Profile.team: -  :44
+field Profile.user: -  :44
+field RootOther.app_thing: -  :8
+field RootOther.thing: -  :8
+field RootThing.name: -  :4
+field RootsConfig.name: -  :4
+field SubItem.title: -  :78
+field Tag.name: -  :40
+field Tag.name: -  :8
+field Team.name: -  :36
+field User.Meta.ordering: -  :29
+field User.active: -  :19
+field User.email: -  :19
+field User.is_active: -  :19
+field User.mentor: -  :19
+field User.name: -  :19
+field User.objects: -  :19
+field User.sponsor: -  :19
 field UserAdmin.list_display: -  :8
 field UserAdmin.search_fields: -  :8
 field UsersConfig.default_auto_field: -  :5
 field UsersConfig.name: -  :5
+field settings.py.AUTH_USER_MODEL: -  :0
 field settings.py.DATABASES: -  :0
 field settings.py.INSTALLED_APPS: -  :0
 field settings.py.ROOT_URLCONF: -  :0
@@ -43,18 +137,24 @@ field urls.py.urlpatterns: -  :0
 field urls.py.urlpatterns: -  :0
 file __init__.py  -:0
 file __init__.py  -:0
+file __init__.py  -:0
 file admin.py  -:0
+file apps.py  -:0
+file apps.py  -:0
 file apps.py  -:0
 file manage.py  -:0
 file models.py  -:0
+file models.py  -:0
+file models.py  -:0
+file other_fields.py  -:0
 file settings.py  -:0
 file signals.py  -:0
 file urls.py  -:0
 file urls.py  -:0
 file views.py  -:0
-function ActiveUserManager.by_email  users/models.py:11
-function ActiveUserManager.get_queryset  users/models.py:8
-function User.full_label  users/models.py:26
+function ActiveUserManager.by_email  users/models.py:15
+function ActiveUserManager.get_queryset  users/models.py:12
+function User.full_label  users/models.py:32
 function UserDetailView.get  users/views.py:20
 function UserListView.get  users/views.py:11
 function UsersConfig.ready  users/apps.py:9
@@ -69,20 +169,73 @@ manage.py -CALLS-> main  :14
 manage.py -IMPORTS-> outside ext:django.core.management  :1
 manage.py -IMPORTS-> outside ext:os  :1
 manage.py -IMPORTS-> outside ext:sys  :1
-models.py -CALLS-> outside ext:django.db.models.BooleanField  :18
-models.py -CALLS-> outside ext:django.db.models.CharField  :17
-models.py -CALLS-> outside ext:django.db.models.EmailField  :16
-models.py -CALLS-> outside ext:django.db.models.Manager  :20
-models.py -CREATES-> ActiveUserManager  :21
+models.py -CALLS-> outside ext:django.contrib.contenttypes.fields.GenericForeignKey.GenericForeignKey  :51
+models.py -CALLS-> outside ext:django.contrib.contenttypes.fields.GenericRelation.GenericRelation  :94
+models.py -CALLS-> outside ext:django.db.models.BooleanField  :22
+models.py -CALLS-> outside ext:django.db.models.CharField  :21
+models.py -CALLS-> outside ext:django.db.models.CharField  :5
+models.py -CALLS-> outside ext:django.db.models.CharField  :5
+models.py -CALLS-> outside ext:django.db.models.EmailField  :20
+models.py -CALLS-> outside ext:django.db.models.ForeignKey  :23
+models.py -CALLS-> outside ext:django.db.models.ForeignKey  :9
+models.py -CALLS-> outside ext:django.db.models.Manager  :26
+models.py -CALLS-> outside ext:django.db.models.ManyToManyField  :83
+models.py -CALLS-> outside ext:django.db.models.OneToOneField  :45
+models.py -CREATES-> ActiveUserManager  :27
+models.py -CREATES-> CustomForeignKey  :68
+models.py -CREATES-> ForeignKey  :50
+models.py -IMPORTS-> other_fields.py  :1
+models.py -IMPORTS-> outside ext:django.conf  :1
+models.py -IMPORTS-> outside ext:django.contrib.contenttypes.fields  :1
+models.py -IMPORTS-> outside ext:django.contrib.contenttypes.models  :1
 models.py -IMPORTS-> outside ext:django.db  :1
+models.py -IMPORTS-> outside ext:django.db  :1
+models.py -IMPORTS-> outside ext:django.db  :1
+other_fields.py -IMPORTS-> outside ext:django.db  :1
 signals.py -IMPORTS-> models.py  :1
 signals.py -IMPORTS-> outside ext:django.db.models.signals  :1
 signals.py -IMPORTS-> outside ext:django.dispatch  :1
-table users_user  -:15  [django-model]
+table _rootother  -:8  [django-model]
+table _rootthing  -:4  [django-model]
+table catalog_product  -:4  [django-model]
+table catalog_tag  -:8  [django-model]
+table users_audit  -:55  [django-model]
+table users_catalogref  -:59  [django-model]
+table users_comment  -:91  [django-model]
+table users_customfk  -:67  [django-model]
+table users_item  -:82  [django-model]
+table users_itemtag  -:86  [django-model]
+table users_note  -:63  [django-model]
+table users_profile  -:44  [django-model]
+table users_subitem  -:78  [django-model]
+table users_tag  -:40  [django-model]
+table users_team  -:36  [django-model]
+table users_user  -:19  [django-model]
 topic signal post_save User  -:9  [django-receiver]
-type ActiveUserManager  users/models.py:5
-type User  users/models.py:15
-type User.Meta  users/models.py:23
+type AbstractBase  users/models.py:71
+type AbstractBase.Meta  users/models.py:74
+type ActiveUserManager  users/models.py:9
+type Audit  users/models.py:55
+type CatalogConfig  catalog/apps.py:4
+type CatalogRef  users/models.py:59
+type Comment  users/models.py:91
+type CustomFk  users/models.py:67
+type CustomForeignKey  users/other_fields.py:8
+type ForeignKey  users/other_fields.py:4
+type Item  users/models.py:82
+type ItemTag  users/models.py:86
+type Note  users/models.py:63
+type Product  catalog/models.py:4
+type Profile  users/models.py:44
+type RootOther  models.py:8
+type RootThing  models.py:4
+type RootsConfig  apps.py:4
+type SubItem  users/models.py:78
+type Tag  catalog/models.py:8
+type Tag  users/models.py:40
+type Team  users/models.py:36
+type User  users/models.py:19
+type User.Meta  users/models.py:29
 type UserAdmin  users/admin.py:8
 type UserDetailView  users/views.py:17
 type UserListView  users/views.py:8

@@ -1,0 +1,64 @@
+$ show User
+User  users/models.py:19
+refers to User (to one) :23 mentor
+refers to User (to one) :24 sponsor
+referred to by User (to one) users/models.py:23 mentor
+referred to by User (to one) users/models.py:24 sponsor
+referred to by Profile (to one) users/models.py:45 user
+referred to by Audit (to one) users/models.py:56 actor
+fields:
+  email: -  users/models.py:20
+  name: -  users/models.py:21
+  is_active: -  users/models.py:22
+  mentor: -  users/models.py:23
+  sponsor: -  users/models.py:24
+  objects: -  users/models.py:26
+  active: -  users/models.py:27
+functions:
+User.full_label  users/models.py:32
+32      def full_label(self):
+... 1 of 2 lines not shown; read users/models.py:33-33 (sampled body)
+$ show Profile
+Profile  users/models.py:44
+refers to Product (to one) :47 product
+refers to Tag (to one) :48 other_tag
+refers to User (to one) :45 user
+refers to Team (to one) :46 team
+refers to Tag (to one) :49 same_tag
+fields:
+  user: -  users/models.py:45
+  team: -  users/models.py:46
+  product: -  users/models.py:47
+  other_tag: -  users/models.py:48
+  same_tag: -  users/models.py:49
+  fake: -  users/models.py:50
+  generic: -  users/models.py:51
+  gone: -  users/models.py:52
+functions:
+  none
+$ show Item
+Item  users/models.py:82
+refers to Tag (many to many) :83 tags
+refers to ItemTag (to many) :83 tags
+referred to by ItemTag (to one) users/models.py:87 item
+fields:
+  tags: -  users/models.py:83
+functions:
+  none
+$ show Team
+Team  users/models.py:36
+referred to by Profile (to one) users/models.py:46 team
+referred to by Note (to one) users/models.py:64 author
+referred to by CustomFk (to one) users/models.py:68 target
+referred to by Comment (many, generic) users/models.py:95 team
+fields:
+  name: -  users/models.py:37
+functions:
+  none
+$ impact Team
+Team  users/models.py:36
+  referred to by Profile  users/models.py:44
+  referred to by Note  users/models.py:63
+  referred to by CustomFk  users/models.py:67
+  referred to by Comment  users/models.py:91
+reached from: 0 endpoints, 0 queues, 0 schedules; 1 file; 0 tests

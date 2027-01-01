@@ -8,6 +8,7 @@ Group.owner -READS-> app_user  :8
 Group.save -CALLS-> outside ext:django.db.models.Model.save  :9
 User -EXTENDS-> outside ext:models.Model  :8
 User -MAPS_TO-> app_user  :8
+User -REFERENCES-> Group  :9
 User.boss -CALLS-> outside ext:Group.owner  :17
 User.build -CALLS-> User.display  :23
 User.build -CALLS-> User.make  :23

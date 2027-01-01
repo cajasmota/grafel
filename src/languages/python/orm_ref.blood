@@ -1,0 +1,363 @@
+/// Model relations: REFERENCES links from a model type to the model type a relation field names.
+namespace grafel.resolve.python
+
+struct RefModel { app: str, simple: str }
+
+pub struct RefLink { from: u32, to: u32, ext: str, line: u32, role: str }
+
+pub struct RefResult { links: Vec<RefLink>, unresolved: u64, files: Vec<str> }
+
+struct RefCfg {
+    model_base: str,
+    fields: Vec<str>,
+    settings: str,
+    settings_file: str,
+    settings_dir: str,
+    app_config: str,
+}
+
+struct RefCtx {
+    models: Map<u32, RefModel>,
+    by_key: Map<(str, str), u32>,
+    aliases: Map<str, str>,
+    settings_mods: Vec<u32>,
+    cfg: RefCfg,
+}
+
+struct RefTarget { to: u32, ext: str }
+
+fn ref_cfg_of(mut r: R, t: u32, cfgs: [OrmCfg]) -> i64 fails { grafel.wire.Corrupt } {
+    for ci in 0..cfgs.len() {
+        if cfgs[ci].factory || cfgs[ci].model_base == "" { continue }
+        if orm_is_model(mut r, t, cfgs[ci].model_base.clone())? { return ci.to_i64() }
+    }
+    -1
+}
+
+fn ref_cfg(cfgs: [OrmCfg]) -> RefCfg {
+    for i in 0..cfgs.len() {
+        let c = cfgs[i]
+        if c.ref_fields.len() > 0 || c.ref_settings != "" || c.ref_app_config != "" {
+            return RefCfg { model_base: c.model_base.clone(), fields: c.ref_fields.clone(), settings: c.ref_settings.clone(),
+                settings_file: c.ref_settings_file.clone(), settings_dir: c.ref_settings_dir.clone(), app_config: c.ref_app_config.clone() }
+        }
+    }
+    RefCfg { model_base: "", fields: [], settings: "", settings_file: "", settings_dir: "", app_config: "" }
+}
+
+fn ref_folder(path: str) -> str {
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' {
+            let dir = path[0..i].clone()
+            return grafel.text.after_last(dir, '/')
+        }
+    }
+    "."
+}
+
+/// The app folder: the folder that holds models.py or models/.
+fn app_of(path: str) -> str {
+    if path.ends_with("/models.py") {
+        let base = path[0..path.len() - 10].clone()
+        return grafel.text.after_last(base, '/')
+    }
+    let marker = "/models/"
+    let i: u64 = 0
+    while i + marker.len() <= path.len() {
+        let same = true
+        for k in 0..marker.len() {
+            if path.byte(i + k) != marker.byte(k) { same = false; break }
+        }
+        if same { return grafel.text.after_last(path[0..i].clone(), '/') }
+        i += 1
+    }
+    ""
+}
+
+/// The relation's app folder: "." for a models.py or models/ at the root.
+fn ref_app_of(path: str) -> str {
+    let a = app_of(path.clone())
+    if a != "" { return a }
+    if path == "models.py" { return "." }
+    if path.starts_with("models/") { return "." }
+    ""
+}
+
+fn ref_alias(mut aliases: Map<str, str>, key: str, val: str) {
+    if key == "" { return }
+    match aliases.get_cloned(key.clone()) {
+        .None => aliases.insert(key.clone(), val.clone()),
+        .Some(old) => if old != val { aliases.insert(key.clone(), "".clone()) },
+    }
+}
+
+fn ref_put_model(mut models: Map<u32, RefModel>, mut by_key: Map<(str, str), u32>, id: u32, app: str, simple: str) {
+    models.insert(id, RefModel { app: app.clone(), simple: simple.clone() })
+    let key = (app.clone(), simple.clone())
+    if by_key.contains(key.clone()) { by_key.insert(key, grafel.types.NONE) } else { by_key.insert(key, id) }
+}
+
+fn ref_settings_mods(r: R, cfg: RefCfg) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for fi in 0..r.p.files.len() {
+        let path = r.p.files[fi].path.clone()
+        let md = r.p.files[fi].types[0]
+        let has = path.ends_with(cfg.settings_file.clone()) || (cfg.settings_dir != "" && path.contains(cfg.settings_dir.clone()))
+        let fielded = false
+        for k in 0..cfg.fields.len() {
+            if field_init(r, md, cfg.fields[k].clone()).len() > 0 { fielded = true }
+        }
+        if has || fielded {
+            if !out.contains(md) { out.push(md) }
+        }
+    }
+    out
+}
+
+fn ref_target_expr(call: RCall) -> Option<Vec<u8>> {
+    if call.pos.len() > 0 { return .Some(call.pos[0].clone()) }
+    for i in 0..call.kws.len() {
+        if call.kws[i].0 == "to" { return .Some(call.kws[i].1.clone()) }
+    }
+    .None
+}
+
+fn ref_through_expr(call: RCall) -> Option<Vec<u8>> {
+    for i in 0..call.kws.len() {
+        if call.kws[i].0 == "through" { return .Some(call.kws[i].1.clone()) }
+    }
+    .None
+}
+
+fn ref_role_of(mut r: R, t: grafel.types.Typ) -> str fails { grafel.wire.Corrupt } {
+    if t.p != grafel.types.NONE {
+        let c = chain(mut r, t.clone())?
+        for i in 0..c.libs.len() {
+            if lib_method(r, c.libs[i].clone(), "@reference".clone(), 0) is .Some(h) { return h.spec.clone() }
+        }
+        return ""
+    }
+    if t.l != "" {
+        if lib_method(r, t, "@reference".clone(), 0) is .Some(h) { return h.spec.clone() }
+    }
+    ""
+}
+
+fn ref_field_role(mut r: R, call: RCall, pos: u32) -> str fails { grafel.wire.Corrupt } {
+    let callee = if call.recv.len() == 0 {
+        grafel.wire.op('v', [std.bytes.of_str(call.name.clone())])
+    } else {
+        grafel.wire.op('f', [call.recv.clone(), std.bytes.of_str(call.name.clone())])
+    }
+    let ft = infer(mut r, callee, pos)?
+    ref_role_of(mut r, ft)?
+}
+
+fn ref_split_dot(s: str) -> (str, str) {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s.byte(i) == '.' { return (s[0..i].clone(), s[i + 1..s.len()].clone()) }
+    }
+    ("".clone(), s.clone())
+}
+
+/// A Django model outside the project, by its app name and model name, or none when not one or ambiguous.
+fn ref_lib_model(r: R, cfg: RefCfg, app: str, model: str) -> Option<str> {
+    if cfg.model_base == "" { return .None }
+    let found = ""
+    for k in r.p.lib.keys_view() {
+        let kk = k.clone()
+        let (_, simple) = ref_split_dot(kk.clone())
+        if simple != model { continue }
+        let parts = kk.split(".")
+        if parts.len() < 2 { continue }
+        let has = false
+        for i in 0..parts.len() - 1 {
+            if parts[i] == app { has = true; break }
+        }
+        if !has { continue }
+        if !lib_extends(r, grafel.types.library(kk.clone(), []), cfg.model_base.clone(), 0) { continue }
+        if found != "" && found != kk { return .None }
+        found = kk
+    }
+    if found == "" { return .None }
+    .Some("ext:$found")
+}
+
+fn ref_resolve_name(r: R, ctx: RefCtx, src_id: u32, s: str) -> Option<RefTarget> {
+    if s == "" { return .None }
+    if s == "self" {
+        if ctx.models.contains(src_id) { return .Some(RefTarget { to: src_id, ext: "" }) }
+        return .None
+    }
+    let (app_raw, model_s) = ref_split_dot(s)
+    let app_src = match ctx.models.get_cloned(src_id) { .Some(m) => m.app.clone(), .None => "" }
+    let app_in = if app_raw != "" { app_raw.clone() } else { app_src }
+    if app_in == "" || model_s == "" { return .None }
+    let app = match ctx.aliases.get_cloned(app_in.clone()) {
+        .Some(a) => if a == "" { app_in.clone() } else { a },
+        .None => app_in,
+    }
+    let id = ctx.by_key.get_cloned((app, model_s.clone())) ?? grafel.types.NONE
+    if id != grafel.types.NONE { return .Some(RefTarget { to: id, ext: "" }) }
+    if app_raw != "" {
+        match ref_lib_model(r, ctx.cfg.clone(), app_raw, model_s) {
+            .Some(ext) => return .Some(RefTarget { to: grafel.types.NONE, ext }),
+            .None => {},
+        }
+    }
+    .None
+}
+
+fn ref_is_settings_obj(r: R, ctx: RefCtx, e: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'v' || ctx.cfg.settings == "" { return false }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return false }
+    let sp = p.at(0)
+    let name = std.text.from_utf8_lossy(e[sp.from..sp.to])
+    if name == ctx.cfg.settings { return true }
+    let b = binding(r, r.fi, name)
+    b.lib != "" && (b.lib == ctx.cfg.settings || b.lib.ends_with(".${ctx.cfg.settings}"))
+}
+
+fn ref_setting_value(r: R, ctx: RefCtx, name: str) -> Option<str> fails { grafel.wire.Corrupt } {
+    let found = ""
+    for i in 0..ctx.settings_mods.len() {
+        let init = field_init(r, ctx.settings_mods[i], name.clone())
+        if init.len() == 0 { continue }
+        if init[0] != 'S' { return .None }
+        let v = literal_str(init)?
+        if v == "" { return .None }
+        if found != "" && found != v { return .None }
+        found = v
+    }
+    if found == "" { return .None }
+    .Some(found)
+}
+
+fn ref_resolve(mut r: R, ctx: RefCtx, src_id: u32, e: [u8], pos: u32) -> Option<RefTarget> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return .None }
+    if e[0] == 'S' {
+        let s = literal_str(e)?
+        return ref_resolve_name(r, ctx, src_id, s)
+    }
+    if e[0] == 'f' {
+        let p = grafel.wire.split(e)?
+        if p.len() >= 2 {
+            let o = p.at(0)
+            let a = p.at(1)
+            let attr = std.text.from_utf8_lossy(e[a.from..a.to])
+            if ref_is_settings_obj(r, ctx, e[o.from..o.to])? {
+                match ref_setting_value(r, ctx, attr)? {
+                    .Some(val) => return ref_resolve_name(r, ctx, src_id, val),
+                    .None => return .None,
+                }
+            }
+        }
+    }
+    let cid = expr_class_id(r, e, pos, 0)?
+    if cid != grafel.types.NONE && ctx.models.contains(cid) { return .Some(RefTarget { to: cid, ext: "" }) }
+    if ctx.cfg.model_base != "" {
+        let t = infer(mut r, e, pos)?
+        if t.p == grafel.types.NONE && t.l != "" && lib_extends(r, t.clone(), ctx.cfg.model_base.clone(), 0) {
+            return .Some(RefTarget { to: grafel.types.NONE, ext: "ext:${t.l}" })
+        }
+    }
+    .None
+}
+
+fn ref_add_line(rows: [grafel.wire.Row], pos: u32, name: str, fallback: u32) -> u32 {
+    for i in 0..rows.len() {
+        if rows[i].k != 'F' || rows[i].s != pos { continue }
+        if std.text.from_utf8_lossy(rows[i].a.clone()) == name { return rows[i].l }
+    }
+    fallback
+}
+
+fn ref_add_file(mut files: Vec<str>, path: str) {
+    if !files.contains(path.clone()) { files.push(path.clone()) }
+}
+
+/// The REFERENCES links of all model relation fields, and how many relation targets were not found.
+pub fn build_refs(mut r: R, cfgs: [OrmCfg]) -> RefResult fails { grafel.wire.Corrupt } {
+    let rc = ref_cfg(cfgs)
+    let models: Map<u32, RefModel> = []
+    let by_key: Map<(str, str), u32> = []
+    let aliases: Map<str, str> = []
+    let world: Vec<str> = []
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    for fi in 0..r.p.files.len() {
+        let path = r.p.files[fi].path.clone()
+        let _ = rows_at(r.src, r.p.files[fi].off, mut rows, mut spare)?
+        let old = enter(mut r, fi.to_u32())?
+        for k in 0..r.p.files[fi].types.len() {
+            let t = r.p.files[fi].types[k]
+            if r.p.types[t.to_u64()].kind != "class" { continue }
+            let ci = ref_cfg_of(mut r, t, cfgs)?
+            if ci >= 0 {
+                let cfg = cfgs[ci.to_u64()].clone()
+                let app = ref_app_of(path.clone())
+                let simple = r.p.types[t.to_u64()].simple.clone()
+                ref_put_model(mut models, mut by_key, t, app.clone(), simple)
+                ref_alias(mut aliases, app.clone(), app)
+                ref_add_file(mut world, path.clone())
+            }
+            if rc.app_config != "" && orm_is_model(mut r, t, rc.app_config.clone())? {
+                let folder = ref_folder(path.clone())
+                if folder != "" {
+                    ref_alias(mut aliases, folder.clone(), folder.clone())
+                    for nm in ["name", "label"] {
+                        let val = literal_str(field_init(r, t, nm.clone()))?
+                        if val != "" { ref_alias(mut aliases, val, folder.clone()) }
+                    }
+                    ref_add_file(mut world, path.clone())
+                }
+            }
+        }
+        leave(mut r, old)
+    }
+    let settings_mods = ref_settings_mods(r, rc.clone())
+    for md in settings_mods {
+        let fi = r.p.types[md.to_u64()].file.to_u64()
+        ref_add_file(mut world, r.p.files[fi].path.clone())
+    }
+    let ctx = RefCtx { models, by_key, aliases, settings_mods, cfg: rc }
+    let links: Vec<RefLink> = []
+    let unresolved: u64 = 0
+    for fi in 0..r.p.files.len() {
+        let _ = rows_at(r.src, r.p.files[fi].off, mut rows, mut spare)?
+        let old = enter(mut r, fi.to_u32())?
+        for k in 0..r.p.files[fi].types.len() {
+            let t = r.p.files[fi].types[k]
+            if !ctx.models.contains(t) { continue }
+            let nf = r.p.types[t.to_u64()].fields.len()
+            for f in 0..nf {
+                let init = r.p.types[t.to_u64()].fields[f].init.clone()
+                if init.len() == 0 { continue }
+                let .Some(call) = rt_parse_call(init)? else { continue }
+                let pos = r.p.types[t.to_u64()].fields[f].s
+                let role = ref_field_role(mut r, call.clone(), pos)?
+                if role == "" { continue }
+                let fname = r.p.types[t.to_u64()].fields[f].name.clone()
+                let line = ref_add_line(rows, pos, fname, r.p.types[t.to_u64()].l)
+                let .Some(te) = ref_target_expr(call.clone()) else { unresolved += 1; continue }
+                match ref_resolve(mut r, ctx, t, te, pos)? {
+                    .Some(to) => links.push(RefLink { from: t, to: to.to, ext: to.ext, line, role: role.clone() }),
+                    .None => unresolved += 1,
+                }
+                if ref_through_expr(call) is .Some(tr) {
+                    match ref_resolve(mut r, ctx, t, tr, pos)? {
+                        .Some(to) => links.push(RefLink { from: t, to: to.to, ext: to.ext, line, role: "to many".clone() }),
+                        .None => unresolved += 1,
+                    }
+                }
+            }
+        }
+        leave(mut r, old)
+    }
+    RefResult { links, unresolved, files: world }
+}

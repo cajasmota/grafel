@@ -17,6 +17,12 @@
   serializer_key: serializer_class
   queryset_key: queryset
   model_key: model
+  vars:
+    reference_fields: {default: "AUTH_USER_MODEL,ROOT_URLCONF"}
+    settings_name: {default: "settings"}
+    settings_file: {default: "settings.py"}
+    settings_dir: {default: "settings/"}
+    app_config: {default: "django.apps.AppConfig"}
   emit:
     - kind: SCOPE.Datastore
       name: "model"

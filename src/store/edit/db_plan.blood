@@ -87,6 +87,7 @@ priv fn plan_link(c: Ctx, mut ls: LinkState, flagged: bool, src: u64, skey: u64,
     facts.sort_by { x, y => cmp_fact(x, y) }
     let adds: Vec<u64> = []
     let h = link_hash(kind, dk, facts)
+    if kind == 25 { h = mix(mix(h, line.to_u64()), bound.to_u64()) }
     if flagged {
         let key = mix(h, src)
         if ls.ret.get_cloned(key) is .Some(g) {

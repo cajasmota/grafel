@@ -231,6 +231,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let cfgs = orm_cfgs(rules)
     let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
     let orm = build_orm(mut r, cfgs, mut st.rules)?
+    let refs = build_refs(mut r, orm.cfgs.clone())?
     let coll = coll_meta(mut r, rules)?
     let lit = literal_rules(r, rules)
     let mbs: Vec<str> = []
@@ -322,6 +323,21 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             }
         }
     }
+    let ref_files = refs.files.clone()
+    for rl in refs.links {
+        let from = p.typ[rl.from.to_u64()]
+        if from == grafel.linkout.NODE_NONE { continue }
+        let bound = grafel.lean.Facts.rule(mut f, rl.role.clone())?
+        if rl.ext != "" {
+            let sid = grafel.lean.Facts.str(mut f, rl.ext.clone())
+            grafel.lean.Facts.link(mut f, from, 25, bound, sid.to_u64() * 2 + 1, rl.line)
+        } else {
+            let to = p.typ[rl.to.to_u64()]
+            if to == grafel.linkout.NODE_NONE { continue }
+            grafel.lean.Facts.link(mut f, from, 25, bound, to.to_u64() * 2, rl.line)
+        }
+    }
+    st.unresolved += refs.unresolved
     let (unresolved, left_out) = grafel.linkout.write_links(mut f, mut unk, outs, ent_nodes)?
     st.unresolved += unresolved
     st.left_out += left_out
@@ -330,6 +346,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     if std.sys.Fs.exists("$dir/syntax.index")? {
         let extra = std.bytes.Bytes.new()
         for p in loader_files(mut r)? { extra.push_str("$p\n") }
+        for p in ref_files { extra.push_str("$p\n") }
         std.sys.Fs.write("$dir/world.extra", extra.into_vec())?
     }
     st

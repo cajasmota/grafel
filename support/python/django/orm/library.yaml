@@ -64,3 +64,30 @@
 "django.contrib.auth.models.UserManager":
   extends:
     - "django.db.models.Manager"
+# Relation fields: the reference link's role, read by the Python linker.
+"django.db.models.ForeignKey":
+  methods:
+    "@reference": "to one"
+"django.db.models.OneToOneField":
+  methods:
+    "@reference": "to one"
+"django.db.models.ManyToManyField":
+  methods:
+    "@reference": "many to many"
+# GenericRelation names a target in its text; GenericForeignKey names none.
+"django.contrib.contenttypes.fields.GenericRelation":
+  methods:
+    "@reference": "many, generic"
+# A Django model of the framework, not of the project: a reference to it goes to outside.
+"django.contrib.contenttypes.models.ContentType":
+  extends:
+    - "django.db.models.Model"
+"django.contrib.auth.models.Permission":
+  extends:
+    - "django.db.models.Model"
+"django.contrib.auth.models.Group":
+  extends:
+    - "django.db.models.Model"
+"django.contrib.auth.models.User":
+  extends:
+    - "django.contrib.auth.models.AbstractUser"

@@ -7,6 +7,7 @@ pub struct OrmCfg {
     related_key: str, writes: Vec<str>, view_read_bases: Vec<str>, view_write_bases: Vec<str>,
     serializer_key: str, queryset_key: str, model_key: str,
     factory: bool, factory_bases: Vec<str>,
+    ref_fields: Vec<str>, ref_settings: str, ref_settings_file: str, ref_settings_dir: str, ref_app_config: str,
 }
 
 pub struct ModelInfo {
@@ -25,6 +26,13 @@ pub struct OrmData {
     factory_names: Map<str, bool>,
 }
 
+fn rule_var(ru: grafel.rules.Rule, name: str) -> str {
+    for i in 0..ru.vars.len() {
+        if ru.vars[i].name == name { return ru.vars[i].fallback.clone() }
+    }
+    ""
+}
+
 pub fn orm_cfgs(rules: [grafel.rules.Rule]) -> Vec<OrmCfg> {
     let out: Vec<OrmCfg> = []
     for i in 0..rules.len() {
@@ -36,6 +44,14 @@ pub fn orm_cfgs(rules: [grafel.rules.Rule]) -> Vec<OrmCfg> {
         if is_factory {
             for j in 0..ru.implements.len() { bases.push(ru.implements[j].clone()) }
         }
+        let ref_fields: Vec<str> = []
+        let rf = rule_var(ru, "reference_fields")
+        if rf != "" {
+            for x in rf.split(",") {
+                let t = x.trim()
+                if t != "" { ref_fields.push(t.clone()) }
+            }
+        }
         let c = OrmCfg { rule: ru.id.clone(), model_base: ru.model_base.clone(),
             table_format: ru.table_format.clone(), meta_class: ru.meta_class.clone(),
             table_key: ru.table_key.clone(), abstract_key: ru.abstract_key.clone(),
@@ -43,7 +59,10 @@ pub fn orm_cfgs(rules: [grafel.rules.Rule]) -> Vec<OrmCfg> {
             queryset_base: ru.queryset_base.clone(), related_key: ru.related_key.clone(),
             writes: [], view_read_bases: [], view_write_bases: [],
             serializer_key: ru.serializer_key.clone(), queryset_key: ru.queryset_key.clone(),
-            model_key: ru.model_key.clone(), factory: is_factory, factory_bases: bases }
+            model_key: ru.model_key.clone(), factory: is_factory, factory_bases: bases,
+            ref_fields: ref_fields, ref_settings: rule_var(ru, "settings_name"),
+            ref_settings_file: rule_var(ru, "settings_file"), ref_settings_dir: rule_var(ru, "settings_dir"),
+            ref_app_config: rule_var(ru, "app_config") }
         for j in 0..ru.writes.len() { c.writes.push(ru.writes[j].clone()) }
         for j in 0..ru.view_read_bases.len() { c.view_read_bases.push(ru.view_read_bases[j].clone()) }
         for j in 0..ru.view_write_bases.len() { c.view_write_bases.push(ru.view_write_bases[j].clone()) }
@@ -175,25 +194,6 @@ fn call_arg0(e: [u8]) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
     if p.len() < 3 { return .None }
     let v = p.at(2)
     .Some(e[v.from..v.to].to_vec())
-}
-
-/// The app folder: the folder that holds models.py or models/.
-fn app_of(path: str) -> str {
-    if path.ends_with("/models.py") {
-        let base = path[0..path.len() - 10].clone()
-        return grafel.text.after_last(base, '/')
-    }
-    let marker = "/models/"
-    let i: u64 = 0
-    while i + marker.len() <= path.len() {
-        let same = true
-        for k in 0..marker.len() {
-            if path.byte(i + k) != marker.byte(k) { same = false; break }
-        }
-        if same { return grafel.text.after_last(path[0..i].clone(), '/') }
-        i += 1
-    }
-    ""
 }
 
 pub fn orm_is_write(cfg: OrmCfg, name: str) -> bool {
