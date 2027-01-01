@@ -7,6 +7,7 @@ pub const CONTRACT_GIVES: str = "endpoint-gives"
 pub const CONTRACT_RESPONSE: str = "response"
 pub const CONTRACT_MODELS: str = "endpoint-models"
 pub const CONTRACT_ROUTES: str = "endpoint-routes"
+pub const CONTRACT_STATUS: str = "endpoint-status"
 
 pub struct Contract { pairs: Vec<(str, str)>, rules: Vec<str> }
 
@@ -45,6 +46,34 @@ pub fn contract_word(c: Contract, name: str) -> str {
     ""
 }
 
+/// The argument key of a `response:<key>` word for `name`, or "".
+pub fn contract_response(c: Contract, name: str) -> str {
+    let w = contract_word(c, name)
+    if w.starts_with("response:") { return w[9..w.len()].clone() }
+    ""
+}
+
+fn status_number(s: str) -> u32 {
+    try { std.num.parse_u64(s)?.to_u32() } catch { _ => 0 }
+}
+
+/// The names of status codes a response annotation may carry, with their numbers.
+pub fn contract_status(rules: [grafel.rules.Rule]) -> Map<str, u32> {
+    let out: Map<str, u32> = []
+    for ri in 0..rules.len() {
+        let rule = rules[ri]
+        for ti in 0..rule.triggers.len() {
+            let tr = rule.triggers[ti]
+            if tr.annotation != CONTRACT_STATUS { continue }
+            for fi in 0..tr.fixed.len() {
+                let code = status_number(tr.fixed[fi].1.clone())
+                if code > 0 { out.insert(tr.fixed[fi].0.clone(), code) }
+            }
+        }
+    }
+    out
+}
+
 /// The names whose values are `word` in the contract.
 pub fn contract_named(c: Contract, word: str) -> Vec<str> {
     let out: Vec<str> = []
@@ -68,22 +97,187 @@ pub fn contract_note_names(rules: [grafel.rules.Rule]) -> Map<str, bool> {
     out
 }
 
-/// The source word of one parameter: the binding annotation its notes give, `never`, or none.
-pub fn binding_of(notes: [grafel.emit.Note], takes: Contract) -> str {
+/// The project type of `t`: wrappers are taken off when `unwrap`; a type variable is asked for separately.
+pub fn contract_project(t: grafel.types.Typ, wrappers: [str], unwrap: bool, resolve_var: (str) -> Option<u32>) -> Option<u32> {
+    let cur = t.clone()
+    let depth: u32 = 0
+    while depth < 64 {
+        if cur.dim > 0 { return .None }
+        if cur.p != grafel.types.NONE { return .Some(cur.p) }
+        if cur.v != "" {
+            match resolve_var(cur.v.clone()) {
+                .Some(p) => {
+                    cur = grafel.types.project(p, [])
+                    depth += 1
+                    continue
+                },
+                .None => return .None,
+            }
+        }
+        if cur.l != "" {
+            if !unwrap || cur.a.len() != 1 { return .None }
+            let simple = grafel.text.after_last(cur.l.clone(), 46)
+            if !grafel.text.in_list(wrappers, simple) { return .None }
+            cur = cur.a[0].clone()
+            depth += 1
+            continue
+        }
+        return .None
+    }
+    .None
+}
+
+fn note_has_call_arg(n: grafel.emit.Note) -> bool {
+    for i in 0..n.args.len() {
+        if !n.args[i].0.starts_with("$") { return true }
+    }
+    false
+}
+
+/// The binding word of one parameter's notes, or `never` when two words meet or an argument names a field.
+pub fn param_binding(notes: [grafel.emit.Note], takes: Contract, call_arg_blocks: bool) -> str {
     let bind = ""
     let blocked = false
     for i in 0..notes.len() {
         let w = contract_word(takes, notes[i].name.clone())
         if w == "" { continue }
-        if w == "never" { blocked = true; continue }
-        if bind == "" { bind = w.clone() } else if bind != w { blocked = true }
+        if w == "never" {
+            blocked = true
+            continue
+        }
+        if call_arg_blocks && note_has_call_arg(notes[i].clone()) { blocked = true }
+        if bind == "" {
+            bind = w.clone()
+        } else if bind != w {
+            blocked = true
+        }
     }
     if blocked { "never".clone() } else { bind }
+}
+
+/// The source word of one parameter: the binding annotation its notes give, `never`, or none.
+pub fn binding_of(notes: [grafel.emit.Note], takes: Contract) -> str {
+    param_binding(notes, takes, false)
 }
 
 /// Records that the contract rules with these ids were used.
 pub fn hit_rules(ids: [str], mut counts: Map<str, u64>) {
     for i in 0..ids.len() {
         if ids[i] != "" { hit_rule(mut counts, ids[i].clone()) }
+    }
+}
+
+/// The endpoints of one file, by the method node or by the controller and method node.
+pub fn pending_endpoints(o: grafel.linkout.LOut, by_ctrl: bool) -> Map<u64, Vec<u32>> {
+    let out: Map<u64, Vec<u32>> = []
+    for i in 0..o.links.len() {
+        let l = o.links[i]
+        if l.kind != 4 || l.to < grafel.linkout.PENDING || l.from >= grafel.linkout.PENDING { continue }
+        let k = (l.to - grafel.linkout.PENDING).to_u64()
+        if k >= o.ents.len() { continue }
+        if o.ents[k.to_u32()].kind != 7 { continue }
+        let key: u64 = if by_ctrl {
+            match o.ent_ctrl.get_view(k.to_u32()) {
+                .Some(c) => c.to_u64() * 4294967296 + l.from.to_u64(),
+                .None => continue,
+            }
+        } else {
+            l.from.to_u64()
+        }
+        let p = k.to_u32()
+        if !out.modify(key, { list => list.push(p) }) {
+            let list: Vec<u32> = [p]
+            out.insert(key, list)
+        }
+    }
+    out
+}
+
+pub struct ContractGroup { notes: Vec<grafel.emit.Note>, typ: grafel.types.Typ, line: u32 }
+
+fn writes_body(class_notes: [grafel.emit.Note], method_notes: [grafel.emit.Note], gives: Contract) -> bool {
+    for i in 0..class_notes.len() {
+        if contract_word(gives, class_notes[i].name.clone()) == "body" { return true }
+    }
+    for i in 0..method_notes.len() {
+        if contract_word(gives, method_notes[i].name.clone()) == "body" { return true }
+    }
+    false
+}
+
+fn hit_contract(c: Contract, mut counts: Map<str, u64>) {
+    hit_rules(c.rules, mut counts)
+}
+
+/// The TAKES and GIVES links of one endpoint method, from its parameter groups and answer type.
+pub fn contract_one(takes: Contract, gives: Contract, wrappers: [str], ep_list: [u32],
+    class_notes: [grafel.emit.Note], method_notes: [grafel.emit.Note], groups: [ContractGroup],
+    method_line: u32, plan_typ: [u32], return_typ: grafel.types.Typ,
+    response_type: ([u8], u32) -> grafel.types.Typ, response_status: ([u8]) -> Option<u32>, resolve_var: (str) -> Option<u32>,
+    unbound_form: (u32) -> bool, call_arg_blocks: bool, mut o: grafel.linkout.LOut,
+    mut counts: Map<str, u64>)
+{
+    let used_takes = false
+    for gi in 0..groups.len() {
+        let g = groups[gi]
+        let ws = param_binding(g.notes.view_of(), takes, call_arg_blocks)
+        if ws == "never" { continue }
+        let bind = ws.clone()
+        let target: Option<u32> = .None
+        if bind == "" {
+            match contract_project(g.typ.clone(), [], false, resolve_var) {
+                .Some(pid) => if unbound_form(pid) { bind = "form".clone(); target = .Some(pid) },
+                .None => {},
+            }
+        } else if bind == "body" || bind == "form" || bind == "query" {
+            match contract_project(g.typ.clone(), [], false, resolve_var) {
+                .Some(pid) => target = .Some(pid),
+                .None => {},
+            }
+        }
+        if target is .Some(pid) {
+            let at = if g.line > 0 { g.line } else { method_line }
+            for k in 0..ep_list.len() {
+                grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], plan_typ[pid.to_u64()], 23, 16, at, bind.clone())
+            }
+            used_takes = true
+        }
+    }
+    if used_takes { hit_contract(takes, mut counts) }
+    if !writes_body(class_notes, method_notes, gives) { return }
+    let target: Option<u32> = .None
+    match contract_project(return_typ, wrappers, true, resolve_var) {
+        .Some(pid) => target = .Some(pid),
+        .None => {},
+    }
+    if target is .None {
+        for i in 0..method_notes.len() {
+            let note = method_notes[i].clone()
+            let key = contract_response(gives, note.name.clone())
+            if key == "" { continue }
+            let .Some(arg) = arg_of_note(note.clone(), key) else { continue }
+            let ok = match arg_of_note(note.clone(), "status") {
+                .Some(st) => match response_status(st.view_of()) {
+                    .Some(code) => code >= 200 && code <= 299,
+                    .None => false,
+                },
+                .None => true,
+            }
+            if !ok { continue }
+            let it = response_type(arg.view_of(), note.s)
+            match contract_project(it, wrappers, true, resolve_var) {
+                .Some(pid) => {
+                    target = .Some(pid)
+                    break
+                },
+                .None => {},
+            }
+        }
+    }
+    if target is .Some(pid) {
+        for k in 0..ep_list.len() {
+            grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], plan_typ[pid.to_u64()], 24, 16, method_line, "gives".clone())
+        }
+        hit_contract(gives, mut counts)
     }
 }

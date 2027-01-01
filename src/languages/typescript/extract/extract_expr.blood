@@ -442,7 +442,7 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
         if t.kind(b) != ids.block { e = expr(ids, t, src, b, d + 1) }
         return grafel.wire.op('L', [grafel.wire.dec(byte_start(t, b)), e, async_of(ids, t, n), grafel.extract.common.type_of(t, src, grafel.extract.common.field_child(t, n, ids.f_return_type)), grafel.wire.dec(byte_start(t, n))])
     }
-    if k == ids.number { return grafel.wire.op('k', [b"number"]) }
+    if k == ids.number { return grafel.wire.op('n', [txt(t, src, n)]) }
     if k == ids.true_kw { return grafel.wire.op('k', [b"true"]) }
     if k == ids.false_kw { return grafel.wire.op('k', [b"false"]) }
     b"?".to_vec()

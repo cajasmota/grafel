@@ -124,9 +124,21 @@ fn typ_text(mut r: R, s: str, fi: u32, at: u32, m: Mref) -> grafel.types.Typ fai
     typ_named(mut r, s, fi, at, m)?
 }
 
+fn type_wrapper_head(r: R, fi: u32, head: str) -> bool {
+    let b = binding(r, fi, head.clone())
+    if b.lib != "" { return is_wrapper(r, b.lib.clone()) }
+    b.f == fi && kid(r, mod_of(r, fi), head.clone()) == grafel.types.NONE && is_wrapper(r, head.clone())
+}
+
 fn typ_named(mut r: R, written: str, fi: u32, at: u32, m: Mref) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let s = written.clone()
     let args: Vec<grafel.types.Typ> = []
+    if grafel.extract.common.byte_at(s, '(') is .Some(i) {
+        if i > 0 && s.ends_with(")") && type_wrapper_head(r, fi, s[0..i].trim().clone()) {
+            let a = grafel.types.split_top(s[i + 1..s.len() - 1], ',')
+            if a.len() > 0 { return typ(mut r, a[0], fi, at, m)? }
+        }
+    }
     if grafel.extract.common.byte_at(s, '<') is .Some(i) {
         if i > 0 && s.ends_with(">") {
             let a = grafel.types.split_top(s[i + 1..s.len() - 1], ',')
@@ -180,7 +192,12 @@ fn super_of(mut r: R, t: u32) fails { grafel.wire.Corrupt } {
     let ext = r.p.types[i].ext.clone()
     let file = r.p.types[i].file
     let out: Vec<grafel.types.Typ> = []
-    for k in 0..ext.len() { out.push(typ(mut r, ext[k], file, t, no_method())?) }
+    for k in 0..ext.len() {
+        let written = ext[k].clone()
+        let sup = typ(mut r, written.clone(), file, t, no_method())?
+        if sup.p == grafel.types.NONE && grafel.extract.common.byte_at(written, '(') is .Some(_) { continue }
+        out.push(sup)
+    }
     r.p.types[i].supers = out
     r.state[i] = 2
 }

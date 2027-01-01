@@ -1,4 +1,55 @@
+CatsController.array -CALLS-> outside ext:@nestjs/common.Get.Get  :52
+CatsController.array -IMPLEMENTS-> http:GET:/cats/array  :53
+CatsController.badOnly -CALLS-> outside ext:@nestjs/common.Get.Get  :66
+CatsController.badOnly -CALLS-> outside ext:@nestjs/swagger.ApiResponse.ApiResponse  :67
+CatsController.badOnly -IMPLEMENTS-> http:GET:/cats/bad-only  :68
+CatsController.badThenOk -CALLS-> outside ext:@nestjs/common.Get.Get  :70
+CatsController.badThenOk -CALLS-> outside ext:@nestjs/swagger.ApiResponse.ApiResponse  :71
+CatsController.badThenOk -IMPLEMENTS-> http:GET:/cats/bad-then-ok  :73
+CatsController.create -CALLS-> outside ext:@nestjs/common.Body.Body  :10
+CatsController.create -CALLS-> outside ext:@nestjs/common.Post.Post  :9
+CatsController.create -IMPLEMENTS-> http:POST:/cats  :10
+CatsController.createOk -CALLS-> outside ext:@nestjs/common.Body.Body  :24
+CatsController.createOk -CALLS-> outside ext:@nestjs/common.Post.Post  :22
+CatsController.createOk -CALLS-> outside ext:@nestjs/swagger.ApiOkResponse.ApiOkResponse  :23
+CatsController.createOk -IMPLEMENTS-> http:POST:/cats/ok  :24
+CatsController.created -CALLS-> outside ext:@nestjs/common.Post.Post  :62
+CatsController.created -CALLS-> outside ext:@nestjs/swagger.ApiCreatedResponse.ApiCreatedResponse  :63
+CatsController.created -IMPLEMENTS-> http:POST:/cats/created  :64
+CatsController.createdStatus -CALLS-> outside ext:@nestjs/common.Get.Get  :75
+CatsController.createdStatus -CALLS-> outside ext:@nestjs/swagger.ApiResponse.ApiResponse  :76
+CatsController.createdStatus -IMPLEMENTS-> http:GET:/cats/created-status  :77
+CatsController.list -CALLS-> outside ext:@nestjs/common.Get.Get  :14
+CatsController.list -CALLS-> outside ext:@nestjs/common.Query.Query  :15
+CatsController.list -IMPLEMENTS-> http:GET:/cats  :15
+CatsController.listArray -CALLS-> outside ext:@nestjs/common.Get.Get  :57
+CatsController.listArray -IMPLEMENTS-> http:GET:/cats/list  :58
+CatsController.listOk -CALLS-> outside ext:@nestjs/common.Get.Get  :26
+CatsController.listOk -CALLS-> outside ext:@nestjs/swagger.ApiOkResponse.ApiOkResponse  :27
+CatsController.listOk -IMPLEMENTS-> http:GET:/cats/ok-array  :28
+CatsController.named -CALLS-> outside ext:@nestjs/common.Body.Body  :20
+CatsController.named -CALLS-> outside ext:@nestjs/common.Post.Post  :19
+CatsController.named -IMPLEMENTS-> http:POST:/cats/named  :20
+CatsController.none -CALLS-> outside ext:@nestjs/common.Body.Body  :45
+CatsController.none -CALLS-> outside ext:@nestjs/common.Post.Post  :44
+CatsController.none -CALLS-> outside ext:@nestjs/common.Query.Query  :45
+CatsController.none -IMPLEMENTS-> http:POST:/cats/none  :45
+CatsController.observable -CALLS-> outside ext:@nestjs/common.Get.Get  :47
+CatsController.observable -IMPLEMENTS-> http:GET:/cats/observable  :48
+CatsController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :41
+CatsController.one -CALLS-> outside ext:@nestjs/common.Param.Param  :42
+CatsController.one -CALLS-> outside ext:@nestjs/common.Res.Res  :42
+CatsController.one -IMPLEMENTS-> http:GET:/cats/{id}  :42
+CatsController.response -CALLS-> outside ext:@nestjs/common.Get.Get  :32
+CatsController.response -CALLS-> outside ext:@nestjs/swagger.ApiResponse.ApiResponse  :33
+CatsController.response -IMPLEMENTS-> http:GET:/cats/response  :34
+CatsController.update -CALLS-> outside ext:@nestjs/common.Body.Body  :37
+CatsController.update -CALLS-> outside ext:@nestjs/common.Post.Post  :36
+CatsController.update -IMPLEMENTS-> http:POST:/cats/update  :37
+LocalCatDto -CALLS-> PartialType  :7
 Money.add -CREATES-> Money  :1
+UpdateCatDto -CALLS-> outside ext:@nestjs/swagger.PartialType.PartialType  :27
+UpdateCatDto -EXTENDS-> CreateCatDto  :27
 User -EXTENDS-> Named  :4
 User -MAPS_TO-> users  :4
 UsersController.create -CALLS-> Public  :11
@@ -45,11 +96,43 @@ Wallet -CREATES-> Money  :3
 Wallet.show -CALLS-> Money.add  :3
 Wallet.show -CALLS-> Money.format  :3
 Wallet.show -CREATES-> Money  :3
+cats.controller.ts -IMPORTS-> cats.dto.ts  :1
+cats.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+cats.controller.ts -IMPORTS-> outside ext:@nestjs/swagger  :1
+cats.controller.ts -IMPORTS-> outside ext:express  :1
+cats.controller.ts -IMPORTS-> outside ext:rxjs  :1
+cats.dto.ts -IMPORTS-> outside ext:@nestjs/swagger  :1
+endpoint http:GET:/cats  src/cats/cats.controller.ts:15  [nest-endpoint]
+endpoint http:GET:/cats/array  src/cats/cats.controller.ts:53  [nest-endpoint]
+endpoint http:GET:/cats/bad-only  src/cats/cats.controller.ts:68  [nest-endpoint]
+endpoint http:GET:/cats/bad-then-ok  src/cats/cats.controller.ts:73  [nest-endpoint]
+endpoint http:GET:/cats/created-status  src/cats/cats.controller.ts:77  [nest-endpoint]
+endpoint http:GET:/cats/list  src/cats/cats.controller.ts:58  [nest-endpoint]
+endpoint http:GET:/cats/observable  src/cats/cats.controller.ts:48  [nest-endpoint]
+endpoint http:GET:/cats/ok-array  src/cats/cats.controller.ts:28  [nest-endpoint]
+endpoint http:GET:/cats/response  src/cats/cats.controller.ts:34  [nest-endpoint]
+endpoint http:GET:/cats/{id}  src/cats/cats.controller.ts:42  [nest-endpoint]
 endpoint http:GET:/users  src/users/users.controller.ts:14  [nest-endpoint]
 endpoint http:GET:/users/{id}  src/users/users.controller.ts:10  [nest-endpoint]
+endpoint http:POST:/cats  src/cats/cats.controller.ts:10  [nest-endpoint]
+endpoint http:POST:/cats/created  src/cats/cats.controller.ts:64  [nest-endpoint]
+endpoint http:POST:/cats/named  src/cats/cats.controller.ts:20  [nest-endpoint]
+endpoint http:POST:/cats/none  src/cats/cats.controller.ts:45  [nest-endpoint]
+endpoint http:POST:/cats/ok  src/cats/cats.controller.ts:24  [nest-endpoint]
+endpoint http:POST:/cats/update  src/cats/cats.controller.ts:37  [nest-endpoint]
 endpoint http:POST:/users  src/users/users.controller.ts:11  [nest-endpoint]
 fact UsersService.names calls left out = 2
+field Cat.id: -  :8
+field Cat.name: -  :8
+field CatView.id: -  :13
+field CatView.name: -  :13
+field CreateCatDto.age: -  :3
+field CreateCatDto.name: -  :3
+field ErrorDto.message: -  :29
 field FacetSpec.pipeline: -  :2
+field IdParam.id: -  :23
+field ListCats.limit: -  :18
+field ListCats.page: -  :18
 field Money.cents: -  :1
 field Named.first: -  :2
 field User.id: -  :4
@@ -60,8 +143,11 @@ field Wallet.cash: -  :3
 field money.ts.rates: -  :0
 field users.controller.ts.BASE: -  :0
 file builder.ts  -:0
+file cats.controller.ts  -:0
+file cats.dto.ts  -:0
 file decorators.ts  -:0
 file index.ts  -:0
+file local.dto.ts  -:0
 file money.ts  -:0
 file user.entity.ts  -:0
 file users.controller.ts  -:0
@@ -70,11 +156,28 @@ function Builder.facet  src/query/builder.ts:6
 function Builder.facets  src/query/builder.ts:7
 function Builder.limit  src/query/builder.ts:5
 function Builder.where  src/query/builder.ts:4
+function CatsController.array  src/cats/cats.controller.ts:53
+function CatsController.badOnly  src/cats/cats.controller.ts:68
+function CatsController.badThenOk  src/cats/cats.controller.ts:73
+function CatsController.create  src/cats/cats.controller.ts:10
+function CatsController.createOk  src/cats/cats.controller.ts:24
+function CatsController.created  src/cats/cats.controller.ts:64
+function CatsController.createdStatus  src/cats/cats.controller.ts:77
+function CatsController.list  src/cats/cats.controller.ts:15
+function CatsController.listArray  src/cats/cats.controller.ts:58
+function CatsController.listOk  src/cats/cats.controller.ts:28
+function CatsController.named  src/cats/cats.controller.ts:20
+function CatsController.none  src/cats/cats.controller.ts:45
+function CatsController.observable  src/cats/cats.controller.ts:48
+function CatsController.one  src/cats/cats.controller.ts:42
+function CatsController.response  src/cats/cats.controller.ts:34
+function CatsController.update  src/cats/cats.controller.ts:37
 function Money.add  src/common/money.ts:1
 function Money.constructor  src/common/money.ts:1
 function Money.format  src/common/money.ts:1
 function Named.fullName  src/users/user.entity.ts:2
 function Named.isActive  src/users/user.entity.ts:2
+function PartialType  src/cats/local.dto.ts:3
 function Public  src/common/decorators.ts:2
 function RequirePage  src/common/decorators.ts:1
 function User.isActive  src/users/user.entity.ts:4
@@ -93,13 +196,39 @@ function query  src/query/builder.ts:9
 function rates.eur  src/common/money.ts:2
 function rates.usd  src/common/money.ts:2
 function run  src/query/builder.ts:10
+http:GET:/cats -GIVES-> CatView  :15
+http:GET:/cats -TAKES-> ListCats  :15
+http:GET:/cats/array -GIVES-> Cat  :53
+http:GET:/cats/bad-then-ok -GIVES-> Cat  :73
+http:GET:/cats/created-status -GIVES-> Cat  :77
+http:GET:/cats/list -GIVES-> Cat  :58
+http:GET:/cats/observable -GIVES-> Cat  :48
+http:GET:/cats/ok-array -GIVES-> Cat  :28
+http:GET:/cats/response -GIVES-> Cat  :34
+http:POST:/cats -GIVES-> Cat  :10
+http:POST:/cats -TAKES-> CreateCatDto  :10
+http:POST:/cats/created -GIVES-> Cat  :64
+http:POST:/cats/ok -GIVES-> Cat  :24
+http:POST:/cats/ok -TAKES-> CreateCatDto  :24
+http:POST:/cats/update -GIVES-> Cat  :37
+http:POST:/cats/update -TAKES-> UpdateCatDto  :37
+local.dto.ts -IMPORTS-> cats.dto.ts  :1
 query -CREATES-> Builder  :9
 table users  -:4  [typeorm-table]
 type Builder  src/query/builder.ts:3
+type Cat  src/cats/cats.dto.ts:8
+type CatView  src/cats/cats.dto.ts:13
+type CatsController  src/cats/cats.controller.ts:8
+type CreateCatDto  src/cats/cats.dto.ts:3
+type ErrorDto  src/cats/cats.dto.ts:29
 type FacetSpec  src/query/builder.ts:2
+type IdParam  src/cats/cats.dto.ts:23
+type ListCats  src/cats/cats.dto.ts:18
+type LocalCatDto  src/cats/local.dto.ts:7
 type Maybe  src/common/index.ts:3
 type Money  src/common/money.ts:1
 type Named  src/users/user.entity.ts:2
+type UpdateCatDto  src/cats/cats.dto.ts:27
 type User  src/users/user.entity.ts:4
 type UsersController  src/users/users.controller.ts:6
 type UsersService  src/users/users.service.ts:10

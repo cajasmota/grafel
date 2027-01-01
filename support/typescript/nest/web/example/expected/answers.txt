@@ -1,0 +1,26 @@
+$ show http:POST:/cats/update
+takes UpdateCatDto (body)  src/cats/cats.dto.ts:27
+  name
+  age
+gives Cat  src/cats/cats.dto.ts:8
+  id
+  name
+CatsController.update  src/cats/cats.controller.ts:37
+called by none
+37    update(@Body() dto: UpdateCatDto): Promise<Cat> {
+38      return null as any;
+39    }
+uses: none
+$ show http:GET:/cats
+takes ListCats (query)  src/cats/cats.dto.ts:18
+  limit
+  page
+gives CatView  src/cats/cats.dto.ts:13
+  id
+  name
+CatsController.list  src/cats/cats.controller.ts:15
+called by none
+15    list(@Query() q: ListCats): Promise<CatView> {
+16      return null as any;
+17    }
+uses: none

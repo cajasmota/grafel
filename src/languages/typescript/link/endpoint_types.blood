@@ -1,0 +1,131 @@
+/// The types an endpoint takes and gives, from the contract tables: parameter decorators bind the request,
+/// answer wrappers are taken off the project type, and response annotations name the answer when its type does not.
+namespace grafel.resolve.typescript
+
+fn param_groups(notes: [grafel.emit.Note], ms: u32, me: u32) -> Vec<(u64, Vec<grafel.emit.Note>)> {
+    let groups: Vec<(u64, Vec<grafel.emit.Note>)> = []
+    for i in 0..notes.len() {
+        let n = notes[i].clone()
+        if n.s < ms || n.e > me || (n.s == ms && n.e == me) { continue }
+        let key = n.s.to_u64() * 4294967296 + n.e.to_u64()
+        let found = false
+        for g in 0..groups.len() {
+            if groups[g].0 != key { continue }
+            groups[g].1.push(n.clone())
+            found = true
+            break
+        }
+        if !found {
+            let list: Vec<grafel.emit.Note> = [n]
+            groups.push((key, list))
+        }
+    }
+    groups.sort_by { a, b => a.0.cmp(b.0) }
+    groups
+}
+
+fn status_code(arg: [u8], statuses: Map<str, u32>, imports: Map<str, grafel.types.Ref>) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if arg.len() < 2 { return .None }
+    let p = grafel.wire.split(arg)?
+    if arg[0] == 'n' {
+        if p.len() < 1 { return .None }
+        let x = p.at(0)
+        let text = std.text.from_utf8_lossy(arg[x.from..x.to])
+        let n = try { std.num.parse_u64(text)? } catch { _ => 0 }
+        if n == 0 || n > 4294967295 { return .None }
+        return .Some(n.to_u32())
+    }
+    if arg[0] == 'f' {
+        if p.len() < 2 { return .None }
+        let x = p.at(0)
+        let y = p.at(1)
+        let recv_e = arg[x.from..x.to]
+        if recv_e.len() < 2 || recv_e[0] != 'v' { return .None }
+        let q = grafel.wire.split(recv_e)?
+        if q.len() < 1 { return .None }
+        let z = q.at(0)
+        let recv = std.text.from_utf8_lossy(recv_e[z.from..z.to])
+        let prop = std.text.from_utf8_lossy(arg[y.from..y.to])
+        let direct = statuses.get_cloned("$recv.$prop")
+        if direct is .Some(_) { return direct }
+        let name = match ref_of(imports, recv.clone()) {
+            .Some(im) => im.1,
+            .None => recv.clone(),
+        }
+        return statuses.get_cloned("$name.$prop")
+    }
+    .None
+}
+
+fn method_contract(mut r: R, plan: Plan, takes: grafel.linkrules.Contract, gives: grafel.linkrules.Contract,
+    wrappers: [str], statuses: Map<str, u32>, t: u32, m: u32, ep_list: [u32], class_notes: [grafel.emit.Note],
+    method_notes: [grafel.emit.Note], raw: [(u64, Vec<grafel.emit.Note>)],
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
+{
+    let ti = t.to_u64()
+    let file = r.p.types[ti].file
+    let ml = r.p.types[ti].methods[m.to_u64()].l
+    let mut_ref = Mref { t, i: m }
+    let groups: Vec<grafel.linkrules.ContractGroup> = []
+    for gi in 0..raw.len() {
+        let g = raw[gi].clone()
+        let first = g.1[0].clone()
+        let written = match grafel.linkrules.arg_of_note(first.clone(), "$$type") {
+            .Some(b) => std.text.from_utf8_lossy(b),
+            .None => "",
+        }
+        let pt = if written != "" { typ(mut r, written, file, t, mut_ref)? } else { grafel.types.unknown() }
+        let line = if first.line > 0 { first.line } else { ml }
+        groups.push(grafel.linkrules.ContractGroup { notes: g.1, typ: pt, line })
+    }
+    let ret = r.p.types[ti].methods[m.to_u64()].ret.clone()
+    let ret_typ = if ret != "" { typ(mut r, ret, file, t, mut_ref)? } else { grafel.types.unknown() }
+    let bad: Option<u64> = .None
+    let imports = r.p.files[file.to_u64()].imports.clone()
+    grafel.linkrules.contract_one(takes, gives, wrappers, ep_list, class_notes, method_notes,
+        groups.view_of(), ml, plan.typ.view_of(), ret_typ,
+        { arg, pos => try { infer(mut r, arg, pos)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); grafel.types.unknown() } } },
+        { arg => try { status_code(arg, statuses.clone(), imports.clone())? } catch { grafel.wire.Corrupt { .. } => .None } },
+        { _ => .None },
+        { _ => false },
+        true, mut o, mut counts)
+    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+}
+
+fn endpoint_contract(mut r: R, rules: [grafel.rules.Rule], plan: Plan,
+    on: Map<u64, Vec<grafel.emit.Note>>, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
+{
+    let takes = grafel.linkrules.contract_of(rules, grafel.linkrules.CONTRACT_TAKES)
+    let gives = grafel.linkrules.contract_of(rules, grafel.linkrules.CONTRACT_GIVES)
+    if takes.pairs.len() == 0 && gives.pairs.len() == 0 { return }
+    let eps = grafel.linkrules.pending_endpoints(o, false)
+    if eps.len() == 0 { return }
+    let wrappers = grafel.linkrules.contract_named(gives, "wrapper".clone())
+    let statuses = grafel.linkrules.contract_status(rules)
+    let notes: Vec<grafel.emit.Note> = []
+    for k in on.keys_view() {
+        match on.get_view(k) {
+            .Some(list) => for i in 0..list.len() { notes.push(list[i].clone()) },
+            .None => {},
+        }
+    }
+    let fi = r.fi
+    let types = r.p.files[fi.to_u64()].types.clone()
+    for k in 0..types.len() {
+        let t = types[k]
+        let ti = t.to_u64()
+        let kind = r.p.types[ti].kind.clone()
+        if kind != "class" && kind != "interface" { continue }
+        let class_notes = on.get_cloned(range_key(r.p.types[ti].s, r.p.types[ti].e)) ?? []
+        for m in 0..r.p.types[ti].methods.len() {
+            let node = plan.fun[ti][m]
+            let .Some(ep_list) = eps.get_view(node.to_u64()) else { continue }
+            let ms = r.p.types[ti].methods[m].s
+            let me = r.p.types[ti].methods[m].e
+            let method_notes = on.get_cloned(range_key(ms, me)) ?? []
+            let raw = param_groups(notes.view_of(), ms, me)
+            method_contract(mut r, plan, takes, gives, wrappers.view_of(), statuses, t, m.to_u32(), ep_list.view_of(),
+                class_notes.view_of(), method_notes.view_of(), raw.view_of(), mut o, mut counts)?
+        }
+    }
+}

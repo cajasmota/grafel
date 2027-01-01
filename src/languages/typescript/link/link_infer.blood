@@ -126,6 +126,8 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
         if t.l == "string" { return t }
         let x1 = part(p, 1)?
         return infer(mut r, e[x1.from..x1.to], pos)?
+    } else if tag == 'n' {
+        return lib_of("number", [])
     } else if tag == 'k' {
         let m = method_at(r, pos)
         let x0 = part(p, 0)?

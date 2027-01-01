@@ -12,14 +12,16 @@ priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [gra
     cfg: NestCfg, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let on: Map<u64, Vec<grafel.emit.Note>> = []
+    let notes: Vec<grafel.emit.Note> = []
     for i in 0..annotations.len() {
         let n = grafel.extract.common.note_of(rows[annotations[i]])?
+        notes.push(n.clone())
         on.push_entry(range_key(n.s, n.e), move n)
     }
-    for i in 0..annotations.len() {
-        let note = grafel.extract.common.note_of(rows[annotations[i]])?
-        lean_annotated(mut r, rules, p, note, on, path, cfg.clone(), mut o, mut counts)?
+    for i in 0..notes.len() {
+        lean_annotated(mut r, rules, p, notes[i].clone(), on, path, cfg.clone(), mut o, mut counts)?
     }
+    endpoint_contract(mut r, rules, p, on, mut o, mut counts)?
 }
 
 priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: grafel.emit.Note, on: Map<u64, Vec<grafel.emit.Note>>, path: str,

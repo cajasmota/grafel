@@ -2,37 +2,6 @@
 /// rule tables. A link goes from the endpoint node to the project type node.
 namespace grafel.resolve.jlean
 
-fn endpoint_pending(o: grafel.linkout.LOut) -> Map<u64, Vec<u32>> {
-    let out: Map<u64, Vec<u32>> = []
-    for i in 0..o.links.len() {
-        let l = o.links[i]
-        if l.kind != 4 || l.to < grafel.linkout.PENDING || l.from >= grafel.linkout.PENDING { continue }
-        let k = (l.to - grafel.linkout.PENDING).to_u64()
-        if k >= o.ents.len() { continue }
-        if o.ents[k].kind != 7 { continue }
-        let ctrl = match o.ent_ctrl.get_view(k.to_u32()) {
-            .Some(c) => c.clone(),
-            .None => continue,
-        }
-        let key = ctrl.to_u64() * 4294967296 + l.from.to_u64()
-        let p = k.to_u32()
-        if !out.modify(key, { list => list.push(p) }) {
-            let list: Vec<u32> = [p]
-            out.insert(key, list)
-        }
-    }
-    out
-}
-
-fn last_segment(s: str) -> str {
-    let cut: u64 = 0
-    let has = false
-    for i in 0..s.len() {
-        if s.byte(i) == '.' { cut = i + 1; has = true }
-    }
-    if has { s[cut..s.len()].clone() } else { s.clone() }
-}
-
 fn param_notes(r: R, fi: u32, x: MRow, vs: u32) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {
     let out: Vec<grafel.emit.Note> = []
     if fi.to_u64() >= r.notes.len() { return out }
@@ -52,14 +21,13 @@ fn param_notes(r: R, fi: u32, x: MRow, vs: u32) -> Vec<grafel.emit.Note> fails {
     out
 }
 
-fn writes_body(class_notes: [grafel.emit.Note], method_notes: [grafel.emit.Note], gives: grafel.linkrules.Contract) -> bool {
-    for i in 0..class_notes.len() {
-        if grafel.linkrules.contract_word(gives, class_notes[i].name.clone()) == "body" { return true }
+fn last_segment(s: str) -> str {
+    let cut: u64 = 0
+    let has = false
+    for i in 0..s.len() {
+        if s.byte(i) == '.' { cut = i + 1; has = true }
     }
-    for i in 0..method_notes.len() {
-        if grafel.linkrules.contract_word(gives, method_notes[i].name.clone()) == "body" { return true }
-    }
-    false
+    if has { s[cut..s.len()].clone() } else { s.clone() }
 }
 
 fn project_has_fields(r: R, t: u32, depth: u32) -> bool {
@@ -179,37 +147,7 @@ fn resolve_var_type(r: R, ctrl: u32, v: str, method_tp: [str]) -> Option<u32> {
     if found.len() == 1 { .Some(found[0]) } else { .None }
 }
 
-/// The project type of `t`, taking off `wrappers` when `unwrap`, and replacing a type variable by the literal
-/// type argument that this controller class gives its base.
-fn project_type_of(r: R, ctrl: u32, method_tp: [str], t: grafel.types.Typ, wrappers: [str], unwrap: bool) -> Option<u32> {
-    let cur = t.clone()
-    let depth: u32 = 0
-    while depth < 32 {
-        if cur.dim > 0 { return .None }
-        if cur.p != grafel.types.NONE { return .Some(cur.p) }
-        if cur.v != "" {
-            match resolve_var_type(r, ctrl, cur.v.clone(), method_tp) {
-                .Some(p) => {
-                    cur = grafel.types.project(p, [])
-                    continue
-                },
-                .None => return .None,
-            }
-        }
-        if cur.l != "" {
-            if !unwrap { return .None }
-            let simple = last_segment(cur.l.clone())
-            let ok = grafel.text.in_list(wrappers, simple)
-            if !ok || cur.a.len() != 1 { return .None }
-            cur = cur.a[0].clone()
-            continue
-        }
-        return .None
-    }
-    .None
-}
-
-fn contract_one(r: R, mut w: W, plan: LPlan, takes: grafel.linkrules.Contract, gives: grafel.linkrules.Contract,
+fn method_contract(r: R, mut w: W, plan: LPlan, takes: grafel.linkrules.Contract, gives: grafel.linkrules.Contract,
     wrappers: [str], ctrl: u32, decl: u32, m: u32, ep_list: [u32], class_notes: [grafel.emit.Note],
     mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
 {
@@ -219,49 +157,24 @@ fn contract_one(r: R, mut w: W, plan: LPlan, takes: grafel.linkrules.Contract, g
     let method_tp = m_tparams(r, x)
     let npar = x.npar.to_u64()
     let avail = m_par_count(r, decl.to_u64(), m.to_u64())
+    let groups: Vec<grafel.linkrules.ContractGroup> = []
     if npar > 0 && avail >= npar {
-        let used_takes = false
         for j in 0..npar {
             let vs = m_par_s(r, decl.to_u64(), m.to_u64(), j)
             let pnotes = param_notes(r, fd, x, vs)?
-            let word = grafel.linkrules.binding_of(pnotes.view_of(), takes)
-            if word == "never" { continue }
-            let bind = word
             let pt = param_type(r, mut w, decl, m, j)
-            let target: Option<u32> = if bind == "" {
-                match project_type_of(r, ctrl, method_tp.view_of(), pt, [], false) {
-                    .Some(p) => if project_has_fields(r, p, 0) {
-                        bind = "form".clone()
-                        .Some(p)
-                    } else { .None },
-                    .None => .None,
-                }
-            } else if bind == "body" || bind == "form" {
-                project_type_of(r, ctrl, method_tp.view_of(), pt, [], false)
-            } else { .None }
-            if target is .Some(p) {
-                let line = m_par_l(r, decl.to_u64(), m.to_u64(), j)
-                let at = if line > 0 { line } else { x.l }
-                for k in 0..ep_list.len() {
-                    grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], plan.typ[p.to_u64()], 23, 16, at, bind.clone())
-                }
-                used_takes = true
-            }
-        }
-        if used_takes { grafel.linkrules.hit_rules(takes.rules.view_of(), mut counts) }
-    }
-    if writes_body(class_notes, method_notes.view_of(), gives) {
-        let rt = returned_type(r, mut w, decl, m)
-        match project_type_of(r, ctrl, method_tp.view_of(), rt, wrappers, true) {
-            .Some(p) => {
-                for k in 0..ep_list.len() {
-                    grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], plan.typ[p.to_u64()], 24, 16, x.l, "gives".clone())
-                }
-                grafel.linkrules.hit_rules(gives.rules.view_of(), mut counts)
-            },
-            .None => {},
+            let line = m_par_l(r, decl.to_u64(), m.to_u64(), j)
+            groups.push(grafel.linkrules.ContractGroup { notes: pnotes, typ: pt, line })
         }
     }
+    let rt = returned_type(r, mut w, decl, m)
+    grafel.linkrules.contract_one(takes, gives, wrappers, ep_list, class_notes, method_notes.view_of(),
+        groups.view_of(), x.l, plan.typ.view_of(), rt,
+        { _, _ => grafel.types.unknown() },
+        { _ => .None },
+        { v => resolve_var_type(r, ctrl, v, method_tp.view_of()) },
+        { p => project_has_fields(r, p, 0) },
+        false, mut o, mut counts)
 }
 
 fn endpoint_contract(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
@@ -270,7 +183,7 @@ fn endpoint_contract(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
     let takes = grafel.linkrules.contract_of(rules, grafel.linkrules.CONTRACT_TAKES)
     let gives = grafel.linkrules.contract_of(rules, grafel.linkrules.CONTRACT_GIVES)
     if takes.pairs.len() == 0 && gives.pairs.len() == 0 { return }
-    let eps = endpoint_pending(o)
+    let eps = grafel.linkrules.pending_endpoints(o, true)
     if eps.len() == 0 { return }
     let wrappers = grafel.linkrules.contract_named(gives, "wrapper".clone())
     let fi = w.fi
@@ -284,7 +197,7 @@ fn endpoint_contract(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
             let node = plan.method[t.to_u64()][mi]
             let key = t.to_u64() * 4294967296 + node.to_u64()
             match eps.get_view(key) {
-                .Some(ep_list) => contract_one(r, mut w, plan, takes, gives, wrappers.view_of(), t, t, mi.to_u32(), ep_list.view_of(),
+                .Some(ep_list) => method_contract(r, mut w, plan, takes, gives, wrappers.view_of(), t, t, mi.to_u32(), ep_list.view_of(),
                     class_notes.view_of(), mut o, mut counts)?,
                 .None => {},
             }
@@ -295,7 +208,7 @@ fn endpoint_contract(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
                 let node = plan.method[u.to_u64()][mi]
                 let key = t.to_u64() * 4294967296 + node.to_u64()
                 match eps.get_view(key) {
-                    .Some(ep_list) => contract_one(r, mut w, plan, takes, gives, wrappers.view_of(), t, u, mi.to_u32(), ep_list.view_of(),
+                    .Some(ep_list) => method_contract(r, mut w, plan, takes, gives, wrappers.view_of(), t, u, mi.to_u32(), ep_list.view_of(),
                         class_notes.view_of(), mut o, mut counts)?,
                     .None => {},
                 }

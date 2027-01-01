@@ -7,7 +7,7 @@ priv fn emit_annotation(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32
         while tn != bloody.treesitter.NONE && t.kind(tn) == ids.decorator { tn = next_named(t, tn) }
     }
     let d = first_or(grafel.extract.common.named_all(t, n))
-    if tn == bloody.treesitter.NONE || d == bloody.treesitter.NONE || ids.param_like.contains(t.kind(tn)) { return }
+    if tn == bloody.treesitter.NONE || d == bloody.treesitter.NONE { return }
     let name = txt(t, src, d)
     let args = std.bytes.Bytes.new()
     if t.kind(d) == ids.call {
@@ -28,6 +28,10 @@ priv fn emit_annotation(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32
                 grafel.wire.put_str(mut args, expr(ids, t, src, a, 0))
             }
         }
+    }
+    if ids.param_like.contains(t.kind(tn)) {
+        grafel.wire.put_str(mut args, b"$type")
+        grafel.wire.put_str(mut args, grafel.extract.common.type_of(t, src, grafel.extract.common.field_child(t, tn, ids.f_type)))
     }
     out.push(add(ids, t, tn, 'A', grafel.extract.common.short_name(name), args.into_vec(), nothing()))
 }

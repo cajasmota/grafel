@@ -129,7 +129,8 @@ fn query_part(mut r: R, file: u32, e0: [u8], pos: u32, env: [(str, KeyPart)], de
         let x = part(p, at)?
         return query_part(mut r, file, e0[x.from..x.to], pos, env, depth + 1)?
     }
-    if tag == 'S' || tag == 'k' {
+    if tag == 'S' || tag == 'k' || tag == 'n' {
+        if tag == 'n' { return KeyPart { known: true, val: "knumber" } }
         let p = grafel.wire.split(e0)?
         let x = part(p, 0)?
         let text = std.text.from_utf8_lossy(e0[x.from..x.to])
