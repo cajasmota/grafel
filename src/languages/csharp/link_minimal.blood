@@ -1,7 +1,9 @@
 /// C# minimal API routes: endpoints, groups and handlers from the offers table.
 namespace grafel.resolve.csharp
 
-fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut gate: Map<str, bool>)
+fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts,
+    rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut gate: Map<str, bool>,
+    mut counts: Map<str, u64>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let name = text(x.a)
@@ -61,6 +63,17 @@ fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: 
     let bound = grafel.lean.Facts.rule(mut f, rule_id)?
     let mg = method_group(r, mut w, arg1, x.s)?
     let is_lambda = expr_is_lambda(mut w, arg1, x.s, 0)?
+    let cfg = contract_cfg(rules)
+    let subj: Option<Subject> = if mg is .Some(h) {
+        .Some(subject_of_method(r, h.t, h.m))
+    } else if is_lambda {
+        match lambda_start_expr(mut w, arg1, x.s, 0)? {
+            .Some(st) => subject_of_lambda(r, fi, st),
+            .None => .None,
+        }
+    } else {
+        .None
+    }
     for verb in verbs {
         let ep_name = "http:$verb:$norm"
         let ep = rule_node(mut f, mut seen, 7, false, ep_name, rule_id, file, x.l)
@@ -71,6 +84,9 @@ fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: 
             let fn_name = "handler of $verb $norm"
             let fn_node = rule_node(mut f, mut seen, 4, false, fn_name, "", file, x.l)
             grafel.lean.Facts.link(mut f, fn_node, 4, bound, ep.to_u64() * 2, x.l)
+        }
+        if subj is .Some(s) {
+            emit_contract_one(r, mut f, ep, verb.clone(), s, cfg, mut counts)?
         }
     }
 }

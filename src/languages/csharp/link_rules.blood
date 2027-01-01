@@ -17,7 +17,7 @@ fn rule_node(mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, kind: u8, s
 }
 
 fn write_applied(mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, plan: Plan, fi: u32,
-    a: grafel.linkrules.Applied) fails { grafel.emit.BadEmit }
+    a: grafel.linkrules.Applied) -> Vec<u32> fails { grafel.emit.BadEmit }
 {
     let nodes: Vec<u32> = []
     let file = plan.file_node[fi.to_u64()]
@@ -42,6 +42,7 @@ fn write_applied(mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, plan: P
         let bound = grafel.lean.Facts.rule(mut f, rid)?
         grafel.lean.Facts.link(mut f, from, l.kind, bound, to.to_u64() * 2, l.line)
     }
+    nodes
 }
 
 fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
@@ -135,7 +136,21 @@ fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f
                 if j < mem.params.len() { grafel.linkrules.simple_type_name(mem.params[j].clone()) } else { "" }
             } else { "" } }, grafel.linkrules.no_asks(), mut counts)?;
         if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
-        write_applied(mut f, mut seen, plan, fi, applied)?
+        let ep_names: Vec<(u64, str)> = []
+        for pi in 0..applied.ents.len() {
+            if applied.ents[pi].kind == 7 { ep_names.push((pi, applied.ents[pi].name.clone())) }
+        }
+        let nodes = write_applied(mut f, mut seen, plan, fi, applied)?
+        if kind == "method" && ep_names.len() > 0 {
+            let cfg = contract_cfg(rules)
+            let subj = subject_of_method(r, t_id, m_id)
+            for ei in 0..ep_names.len() {
+                let idx = ep_names[ei].0
+                let ep = nodes[idx]
+                let verb = verb_of_endpoint(ep_names[ei].1.clone())
+                emit_contract_one(r, mut f, ep, verb, subj, cfg, mut counts)?
+            }
+        }
     }
 }
 
@@ -174,7 +189,7 @@ fn emit_ef_tables(r: R, plan: Plan, cfg: grafel.linkrules.ModelTable, model: EfM
     }
 }
 
-priv fn notes_of(notes: [grafel.emit.Note], s: u32, e: u32) -> Vec<grafel.emit.Note> {
+fn notes_of(notes: [grafel.emit.Note], s: u32, e: u32) -> Vec<grafel.emit.Note> {
     let out: Vec<grafel.emit.Note> = []
     for i in 0..notes.len() {
         if notes[i].s == s && notes[i].e == e { out.push(notes[i].clone()) }

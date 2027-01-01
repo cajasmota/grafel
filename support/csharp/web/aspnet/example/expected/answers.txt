@@ -1,0 +1,22 @@
+$ show http:POST:/api/contracts
+takes CreateOrderRequest (body)  Contracts.cs:5
+  Name string
+gives OrderDto  Contracts.cs:8
+  Id int
+  Name string
+ContractController.Create  Controllers/ContractController.cs:10
+called by none
+10      [HttpPost]
+11      public async Task<ActionResult<OrderDto>> Create([FromBody] CreateOrderRequest request) => null;
+uses: none
+$ show http:GET:/api/contracts/page
+gives Page  Contracts.cs:12
+  Total int
+gives OrderDto  Contracts.cs:8
+  Id int
+  Name string
+ContractController.Page  Controllers/ContractController.cs:46
+called by none
+46      [HttpGet("page")]
+47      public Page<OrderDto> Page() => null;
+uses: none

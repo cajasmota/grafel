@@ -1,0 +1,55 @@
+/// Attribute notes of C# declarations and parameters.
+namespace grafel.extract.csharp
+
+priv fn strip_attribute_suffix(raw: [u8]) -> Vec<u8> {
+    let s = text(raw.clone())
+    if s.len() > 9 && s.ends_with("Attribute") { return std.bytes.of_str(s[0..s.len() - 9].clone()) }
+    raw.to_vec()
+}
+
+fn emit_attrs(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, owner: u32, mut out: Vec<grafel.wire.Row>) {
+    for c in t.named(owner) {
+        if t.kind(c) != ids.attribute_list { continue }
+        for a in t.named(c) {
+            if t.kind(a) != ids.attribute { continue }
+            let name_node = t.child(a, ids.f_name)
+            let nm = simple_node(t, ids, name_node)
+            let raw_name = if nm == NONE { [] } else { t.text(nm, src) }
+            let name = strip_attribute_suffix(raw_name)
+            let args = std.bytes.Bytes.new()
+            if name_node != NONE && t.kind(name_node) == ids.generic_name {
+                let ti: u64 = 0
+                for ch in t.named(name_node) {
+                    if t.kind(ch) != ids.type_argument_list { continue }
+                    for tc in t.named(ch) {
+                        let ks = "$$type_arg$ti"
+                        grafel.wire.put_str(mut args, std.bytes.of_str(ks))
+                        grafel.wire.put_str(mut args, grafel.wire.op('?', [type_bytes(t, src, tc)]))
+                        ti += 1
+                    }
+                }
+            }
+            let ai: u64 = 0
+            for arglist in t.named(a) {
+                if t.kind(arglist) != ids.attribute_argument_list { continue }
+                for arg in t.named(arglist) {
+                    if t.kind(arg) != ids.attribute_argument { continue }
+                    let kids = t.named(arg)
+                    if kids.len() == 0 { continue }
+                    let key: Vec<u8> = if kids.len() >= 2 && t.kind(kids[0]) == ids.identifier { t.text(kids[0], src) } else { b"value" }
+                    grafel.wire.put_str(mut args, key)
+                    let last = kids[kids.len() - 1]
+                    grafel.wire.put_str(mut args, expr(t, src, ids, last, 0))
+                    let rk = "$$raw$ai"
+                    grafel.wire.put_str(mut args, std.bytes.of_str(rk))
+                    let vb = std.bytes.Bytes.new()
+                    vb.push_bytes(t.text(last, src))
+                    grafel.wire.put_str(mut args, grafel.wire.op('?', [vb.into_vec()]))
+                    ai += 1
+                }
+            }
+            out.push(row_at('A', t.start(owner), t.end(owner), t.line(a), t.end_line(a), name, args.into_vec(), []))
+        }
+    }
+}
+

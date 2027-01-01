@@ -2,7 +2,11 @@ using Microsoft.AspNetCore.Builder;
 using Web;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddScoped<HookStore>();
+builder.Services.AddSingleton<RegisteredService>();
+builder.Services.AddDbContext<CatalogDb>();
 var app = builder.Build();
+app.MapContracts();
 
 app.MapGet("/ping", Handlers.Ping);
 app.MapPost("/ping", () => "ok");

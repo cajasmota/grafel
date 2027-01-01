@@ -64,3 +64,36 @@
     - {fact: aspnet-create, value: Create}
     - {fact: aspnet-build, value: Build}
     - {fact: aspnet-services-member, value: Services}
+
+# What a handler binds from the request: the source word of each parameter annotation.
+- id: aspnet-endpoint-takes
+  on: method
+  annotations:
+    endpoint-takes:
+      FromBody: body
+      FromForm: form
+      FromQuery: query
+      FromRoute: never
+      FromServices: never
+      FromKeyedServices: never
+      FromHeader: never
+      AsParameters: never
+  emit:
+    - {fact: endpoint-takes, value: "1"}
+
+# The wrappers taken off an answer type; an annotation whose response has a 2xx status also gives its type.
+- id: aspnet-endpoint-gives
+  on: method
+  annotations:
+    endpoint-gives:
+      Task: wrapper
+      ValueTask: wrapper
+      ActionResult: wrapper
+      Ok: wrapper
+      Created: wrapper
+      Results: wrapper
+      IEnumerable: wrapper
+      List: wrapper
+      ProducesResponseType: response
+  emit:
+    - {fact: endpoint-gives, value: "1"}

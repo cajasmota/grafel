@@ -56,10 +56,21 @@ ShopContext.OnModelCreating -CALLS-> outside ext:Microsoft.EntityFrameworkCore.M
 ShopContext.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :1
 fact OrderQueries.UpdateStatuses calls left out = 1
 fact ShopContext.OnModelCreating calls left out = 1
+field CatalogItem.Id: int  :20
+field CatalogServices.Context: ShopContext  :7
 field CatalogServices.context: ShopContext  :6
+field Customer.Id: int  :12
 field GenericQueries._context: TContext  :11
+field NotAContext.Shadows: DbSet<Shadow>  :22
+field Order.Id: int  :6
+field Order.Status: string  :7
 field OrderQueries.context: ShopContext  :7
 field OrderRepository._context: ShopContext  :8
+field PaymentMethod.Id: int  :16
+field Shadow.Id: int  :24
+field ShopContext.CatalogItems: DbSet<CatalogItem>  :8
+field ShopContext.Customers: DbSet<Customer>  :7
+field ShopContext.Orders: DbSet<Order>  :6
 file CatalogApi.cs  -:0  [Shop.Data]
 file Entities.cs  -:0  [Shop.Data]
 file False.cs  -:0  [Shop.Data]

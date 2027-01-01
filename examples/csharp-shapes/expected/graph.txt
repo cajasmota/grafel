@@ -22,7 +22,9 @@ Shapes.cs -IMPORTS-> outside ext:System.Collections.Generic  :3
 Shapes.cs -IMPORTS-> outside ext:System.Collections.Generic.List<int>  :6
 Shapes.cs -IMPORTS-> outside ext:System.Text  :1
 Worker -IMPLEMENTS-> ITask  :13
+field Base.Item: int  :26
 field Base.item: int  :24
+field Circle.Size: int  :33
 field Circle.r: double  :29
 field Holder.p: Pair  :43
 field Mode.Fast: -  :11

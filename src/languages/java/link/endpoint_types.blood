@@ -52,18 +52,6 @@ fn param_notes(r: R, fi: u32, x: MRow, vs: u32) -> Vec<grafel.emit.Note> fails {
     out
 }
 
-fn binding_of(notes: [grafel.emit.Note], takes: grafel.linkrules.Contract) -> str {
-    let bind = ""
-    let blocked = false
-    for i in 0..notes.len() {
-        let w = grafel.linkrules.contract_word(takes, notes[i].name.clone())
-        if w == "" { continue }
-        if w == "never" { blocked = true; continue }
-        if bind == "" { bind = w.clone() } else if bind != w { blocked = true }
-    }
-    if blocked { "never".clone() } else { bind }
-}
-
 fn writes_body(class_notes: [grafel.emit.Note], method_notes: [grafel.emit.Note], gives: grafel.linkrules.Contract) -> bool {
     for i in 0..class_notes.len() {
         if grafel.linkrules.contract_word(gives, class_notes[i].name.clone()) == "body" { return true }
@@ -221,12 +209,6 @@ fn project_type_of(r: R, ctrl: u32, method_tp: [str], t: grafel.types.Typ, wrapp
     .None
 }
 
-fn hit_rules(ids: [str], mut counts: Map<str, u64>) {
-    for i in 0..ids.len() {
-        if ids[i] != "" { grafel.linkrules.hit_rule(mut counts, ids[i].clone()) }
-    }
-}
-
 fn contract_one(r: R, mut w: W, plan: LPlan, takes: grafel.linkrules.Contract, gives: grafel.linkrules.Contract,
     wrappers: [str], ctrl: u32, decl: u32, m: u32, ep_list: [u32], class_notes: [grafel.emit.Note],
     mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
@@ -242,7 +224,7 @@ fn contract_one(r: R, mut w: W, plan: LPlan, takes: grafel.linkrules.Contract, g
         for j in 0..npar {
             let vs = m_par_s(r, decl.to_u64(), m.to_u64(), j)
             let pnotes = param_notes(r, fd, x, vs)?
-            let word = binding_of(pnotes.view_of(), takes)
+            let word = grafel.linkrules.binding_of(pnotes.view_of(), takes)
             if word == "never" { continue }
             let bind = word
             let pt = param_type(r, mut w, decl, m, j)
@@ -266,7 +248,7 @@ fn contract_one(r: R, mut w: W, plan: LPlan, takes: grafel.linkrules.Contract, g
                 used_takes = true
             }
         }
-        if used_takes { hit_rules(takes.rules.view_of(), mut counts) }
+        if used_takes { grafel.linkrules.hit_rules(takes.rules.view_of(), mut counts) }
     }
     if writes_body(class_notes, method_notes.view_of(), gives) {
         let rt = returned_type(r, mut w, decl, m)
@@ -275,7 +257,7 @@ fn contract_one(r: R, mut w: W, plan: LPlan, takes: grafel.linkrules.Contract, g
                 for k in 0..ep_list.len() {
                     grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], plan.typ[p.to_u64()], 24, 16, x.l, "gives".clone())
                 }
-                hit_rules(gives.rules.view_of(), mut counts)
+                grafel.linkrules.hit_rules(gives.rules.view_of(), mut counts)
             },
             .None => {},
         }

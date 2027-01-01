@@ -43,8 +43,12 @@ VisitHandlers.TwoStreams -READS-> mt_events:claimview  :77
 VisitHandlers.TwoStreams -READS-> mt_events:visit  :76
 VisitHandlers.Update -CALLS-> outside ext:Marten.IDocumentSession.Update  :60
 VisitHandlers.Update -WRITES-> mt_doc_claimview  :60
+field ApproveVisit.VisitId: Guid  :17
+field ClaimView.Id: Guid  :13
 field FieldStore._session: IDocumentSession  :95
 field OpenedStore.store: IDocumentStore  :105
+field RecordVisit.VisitId: Guid  :21
+field Visit.Id: Guid  :8
 file Handlers.cs  -:0  [App.Marten]
 function ApproveVisit.VisitId  Handlers.cs:17
 function ClaimView.Id  Handlers.cs:13

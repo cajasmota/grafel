@@ -4,6 +4,7 @@ namespace grafel.linkrules
 
 pub const CONTRACT_TAKES: str = "endpoint-takes"
 pub const CONTRACT_GIVES: str = "endpoint-gives"
+pub const CONTRACT_RESPONSE: str = "response"
 
 pub struct Contract { pairs: Vec<(str, str)>, rules: Vec<str> }
 
@@ -63,4 +64,24 @@ pub fn contract_note_names(rules: [grafel.rules.Rule]) -> Map<str, bool> {
         }
     }
     out
+}
+
+/// The source word of one parameter: the binding annotation its notes give, `never`, or none.
+pub fn binding_of(notes: [grafel.emit.Note], takes: Contract) -> str {
+    let bind = ""
+    let blocked = false
+    for i in 0..notes.len() {
+        let w = contract_word(takes, notes[i].name.clone())
+        if w == "" { continue }
+        if w == "never" { blocked = true; continue }
+        if bind == "" { bind = w.clone() } else if bind != w { blocked = true }
+    }
+    if blocked { "never".clone() } else { bind }
+}
+
+/// Records that the contract rules with these ids were used.
+pub fn hit_rules(ids: [str], mut counts: Map<str, u64>) {
+    for i in 0..ids.len() {
+        if ids[i] != "" { hit_rule(mut counts, ids[i].clone()) }
+    }
 }

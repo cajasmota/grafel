@@ -70,6 +70,11 @@ function handler of OPTIONS /report  Program.cs:14
 function handler of POST /logout  Program.cs:9
 handler of OPTIONS /report -IMPLEMENTS-> http:OPTIONS:/report  :14
 handler of POST /logout -IMPLEMENTS-> http:POST:/logout  :9
+http:GET:/api/items/all -GIVES-> Order  :26
+http:GET:/api/orders/orders/{} -GIVES-> Order  :24
+http:GET:/api/orders/{} -GIVES-> Order  :24
+http:POST:/api/orders -GIVES-> Order  :25
+http:POST:/api/orders -TAKES-> CreateOrder  :25
 type Cache  Endpoints/OrdersApi.cs:41
 type CreateOrder  Endpoints/OrdersApi.cs:31
 type Greeting  Endpoints/OrdersApi.cs:46

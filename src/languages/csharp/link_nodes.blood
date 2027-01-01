@@ -341,7 +341,7 @@ priv fn apply_one_method(r: R, rules: [grafel.rules.Rule], handler_ifaces: [str]
         class_notes, names,
         { j => topic_param(r, t, mem, j, handler_ifaces.clone()) },
         mem.node, mem.l, { e, en, take => { let _ = e; let _ = en; let _ = take; .None } }, mut counts)?;
-    write_applied(mut f, mut seen, plan, fi, applied)?
+    let _ = write_applied(mut f, mut seen, plan, fi, applied)?
 }
 
 fn apply_method_rules_checked(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule],
@@ -633,7 +633,7 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], na
     } else {
         grafel.linkrules.Applied { links: [], ents: [], unresolved: 0 }
     };
-    write_applied(mut f, mut seen, plan, fi, applied)?
+    let _ = write_applied(mut f, mut seen, plan, fi, applied)?
     if name == "Append" && targs == "" && marten_is_event_store(r, c.clone()) {
         let agg = marten_single_stream(streams, from)
         if agg != "" {
@@ -642,12 +642,12 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], na
                 ents: [grafel.linkrules.ENode { kind: 9, shared: true, name: "mt_events:${grafel.syntax.ascii_lower(agg)}", rule: "marten-append-writes", line: x.l }],
                 unresolved: 0,
             }
-            write_applied(mut f, mut seen, plan, fi, a)?
+            let _ = write_applied(mut f, mut seen, plan, fi, a)?
             grafel.linkrules.hit_rule(mut counts, "marten-append-writes".clone())
         }
     }
     emit_integration_event(r, mut w, plan, fi, x, ce, p, target_t, target_m, event_cfgs, mut f, mut seen)?
-    emit_minimal_api(r, mut w, plan, fi, x, ce, p, mut f, mut seen, mut gate)?
+    emit_minimal_api(r, mut w, plan, fi, x, ce, p, rules, mut f, mut seen, mut gate, mut counts)?
 }
 
 priv fn emit_ef_ops(plan: Plan, fi: u32, cfg: grafel.linkrules.ModelTable, model: EfModel,
@@ -759,6 +759,7 @@ priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, g
     build_short_types(mut r, rules)
     fill_supers(mut r)
     ef_set_context_bases(mut r, rules)
+    mark_services(mut r, dir)?
     let model = build_ef_model(r, cfg, dir, rules)?
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)

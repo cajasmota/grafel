@@ -5,7 +5,7 @@ priv const NONE: u32 = 4294967295
 struct ImportRow { target: str, flags: str, alias: str, line: u32 }
 struct BaseRow { text: str, line: u32, file: u32 }
 struct FieldRow { name: str, typ: str, line: u32, file: u32, init: Vec<u8>, s: u32, is_const: bool }
-struct MemberRow { form: str, name: str, ret: str, params: Vec<str>, pnames: Vec<str>, defaults: Vec<bool>, variadic: Vec<bool>, vis: str, is_static: bool, file: u32, s: u32, e: u32, l: u32, el: u32, node: u32 = 4294967295 }
+struct MemberRow { form: str, name: str, ret: str, params: Vec<str>, pnames: Vec<str>, ps: Vec<u32>, pe: Vec<u32>, pl: Vec<u32>, defaults: Vec<bool>, variadic: Vec<bool>, vis: str, is_static: bool, file: u32, s: u32, e: u32, l: u32, el: u32, node: u32 = 4294967295 }
 struct TypePart { file: u32, s: u32, e: u32 }
 struct Ty {
     name: str
@@ -29,6 +29,8 @@ struct Ty {
     node: u32 = 4294967295
 }
 struct LocalType { ty: u32, s: u32, e: u32 }
+struct LambdaSig { file: u32, s: u32, e: u32, l: u32, ret: str, params: Vec<str>, pnames: Vec<str>, ps: Vec<u32>, pe: Vec<u32>, pl: Vec<u32> }
+struct PList { types: Vec<str>, names: Vec<str>, flags: Vec<str>, ps: Vec<u32>, pe: Vec<u32>, pl: Vec<u32> }
 /// The types of a file are `tys[tys_from..tys_to]`: a file adds its types in one run.
 struct FRow { path: str, project: str, off: u64, ns: str, imports: Vec<ImportRow>, locals: Vec<LocalType>, notes: Vec<grafel.emit.Note>, calls: Vec<str>, tys_from: u64, tys_to: u64 }
 struct Pspan { s: u32, e: u32, name: str }
@@ -46,12 +48,52 @@ struct R {
     short_types: Map<str, str>
     lib_shorts: Map<str, bool>
     context_bases: Vec<str>
+    services: Map<str, bool>
     called: Map<str, bool>
     offer: grafel.values.OfferRule
     cfg: Map<str, Vec<str>>
+    lambdas: Map<u64, LambdaSig>
 }
 
 fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
+
+fn parse_plist(rest_all: str) -> PList {
+    let types: Vec<str> = []
+    let names: Vec<str> = []
+    let flags: Vec<str> = []
+    let ps: Vec<u32> = []
+    let pe: Vec<u32> = []
+    let pl: Vec<u32> = []
+    let segs = rest_all.split("|")
+    if segs.len() > 0 && segs[0] != "" {
+        for p in segs[0].split(";") { if p != "" { types.push(p.clone()) } }
+    }
+    if segs.len() >= 3 {
+        if segs[1] != "" {
+            for p in segs[1].split(",") { names.push(if p == "-" { "" } else { p.clone() }) }
+        }
+        if segs[2] != "" {
+            for p in segs[2].split(",") { flags.push(if p == "x" { "" } else { p.clone() }) }
+        }
+    }
+    while names.len() < types.len() { names.push("") }
+    while flags.len() < types.len() { flags.push("") }
+    if segs.len() >= 4 && segs[3] != "" {
+        for p in segs[3].split(";") {
+            let f = p.split(",")
+            if f.len() >= 3 {
+                let a = try { std.num.parse_u64(f[0].clone())? } catch { _ => 0u64 }
+                let b = try { std.num.parse_u64(f[1].clone())? } catch { _ => 0u64 }
+                let c = try { std.num.parse_u64(f[2].clone())? } catch { _ => 0u64 }
+                ps.push(a.to_u32())
+                pe.push(b.to_u32())
+                pl.push(c.to_u32())
+            }
+        }
+    }
+    while ps.len() < types.len() { ps.push(0); pe.push(0); pl.push(0) }
+    PList { types, names, flags, ps, pe, pl }
+}
 
 priv fn merge_mods(a: str, b: str) -> str {
     let out = a.clone()
@@ -129,7 +171,7 @@ pub fn rule_cfg(rules: [grafel.rules.Rule]) -> Map<str, Vec<str>> {
 }
 
 pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let r = R { lib, files: [], tys: [], namespaces: [], by_key: [], by_full: [], children: [], global_usings: [], global_statics: [], short_types: [], lib_shorts: [], context_bases: [], called: [], offer: grafel.values.no_offers(), cfg: [] }
+    let r = R { lib, files: [], tys: [], namespaces: [], by_key: [], by_full: [], children: [], global_usings: [], global_statics: [], short_types: [], lib_shorts: [], context_bases: [], services: [], called: [], offer: grafel.values.no_offers(), cfg: [], lambdas: [] }
     let pdirs = csproj_dirs(dir)
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -160,6 +202,11 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
                 let nm = text(x.a)
                 r.called.insert(nm.clone(), true)
                 if !calls.contains(nm.clone()) { calls.push(nm) }
+            } else if x.k == 'Q' {
+                let pl = parse_plist(text(x.b))
+                let key = fi.to_u64() * 4294967296 + x.s.to_u64()
+                r.lambdas.insert(key, LambdaSig { file: fi, s: x.s, e: x.e, l: x.l, ret: text(x.a),
+                    params: pl.types, pnames: pl.names, ps: pl.ps, pe: pl.pe, pl: pl.pl })
             } else if x.k == 'T' {
                 let ns = namespace_at(spans, x.s)
                 let simple = text(x.a)
@@ -223,35 +270,29 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
                 if ty != NONE {
                     let (form_b, rest_b) = split_first(x.c, ';')
                     let form = text(form_b)
-                    let params: Vec<str> = []
-                    let pnames: Vec<str> = []
+                    let rest_all = text(rest_b)
+                    let pl = parse_plist(rest_all.clone())
+                    let params = pl.types
+                    let pnames = pl.names
+                    let ps = pl.ps
+                    let pe = pl.pe
+                    let plines = pl.pl
                     let defaults: Vec<bool> = []
                     let variadic: Vec<bool> = []
-                    let rest_all = text(rest_b)
-                    let rest = rest_all.split("|")[0].clone()
-                    if rest != "" {
-                        for p in rest.split(";") { if p != "" { params.push(p.clone()) } }
-                    }
                     let segs = rest_all.split("|")
-                    if segs.len() >= 3 {
-                        if segs[1] != "" {
-                            for p in segs[1].split(",") { pnames.push(if p == "-" { "" } else { p.clone() }) }
-                        }
-                        if segs[2] != "" {
-                            for p in segs[2].split(",") {
-                                defaults.push(p.contains("d"))
-                                variadic.push(p.contains("p"))
-                            }
+                    if segs.len() >= 3 && segs[2] != "" {
+                        for p in segs[2].split(",") {
+                            defaults.push(p.contains("d"))
+                            variadic.push(p.contains("p"))
                         }
                     }
-                    while pnames.len() < params.len() { pnames.push("") }
                     while defaults.len() < params.len() { defaults.push(false) }
                     while variadic.len() < params.len() { variadic.push(false) }
-                    let vis = if segs.len() >= 4 { segs[3].clone() } else { "private" }
-                    let mods = if segs.len() >= 5 { segs[4].clone() } else { "" }
+                    let vis = if segs.len() >= 5 { segs[4].clone() } else { "private" }
+                    let mods = if segs.len() >= 6 { segs[5].clone() } else { "" }
                     let is_static = mods.contains("static")
                     let t = ty.to_u64()
-                    r.tys[t].members.push(MemberRow { form, name: text(x.a), ret: text(x.b), params, pnames, defaults, variadic, vis, is_static, file: fi,
+                    r.tys[t].members.push(MemberRow { form, name: text(x.a), ret: text(x.b), params, pnames, ps, pe, pl: plines, defaults, variadic, vis, is_static, file: fi,
                         s: x.s, e: x.e, l: x.l, el: x.el })
                 }
             }

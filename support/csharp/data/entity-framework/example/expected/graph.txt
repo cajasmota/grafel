@@ -37,8 +37,17 @@ Shop.cs -IMPORTS-> outside ext:System.Collections.Generic  :2
 Shop.cs -IMPORTS-> outside ext:System.Threading.Tasks  :3
 ShopContext -EXTENDS-> outside ext:DbContext  :25
 fact ShopContext.OnModelCreating calls left out = 6
+field ClientRequest.Id: Guid  :9
+field FakeEntry.State: FakeEntry  :101
+field Order.Id: int  :13
+field Order.OrderItems: ICollection<OrderItem>  :14
+field OrderItem.Id: int  :18
 field OrderRepository._context: ShopContext  :70
 field RequestManager._context: ShopContext  :38
+field ShopContext.OrderItems: DbSet<OrderItem>  :28
+field ShopContext.Orders: DbSet<Order>  :27
+field ShopContext.Requests: DbSet<ClientRequest>  :26
+field UnknownEntity.Id: int  :22
 file Shop.cs  -:0  [Shop.Data]
 function ClientRequest.Id  Shop.cs:9
 function FakeCollection.LoadAsync  Shop.cs:106

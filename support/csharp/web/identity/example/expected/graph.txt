@@ -41,6 +41,11 @@ Order -MAPS_TO-> Orders  :5
 Product -MAPS_TO-> Products  :20
 ShopDbContext -EXTENDS-> outside ext:DbContext  :24
 fact ApplicationDbContext.OnModelCreating calls left out = 2
+field ApplicationDbContext.Orders: DbSet<Order>  :10
+field ApplicationUser.Id: string  :7
+field Order.Id: int  :6
+field Product.Id: int  :21
+field ShopDbContext.Products: DbSet<Product>  :25
 file ApplicationDbContext.cs  -:0  [Other]
 file Identity.cs  -:0  [Shop.Data]
 function ApplicationDbContext.OnModelCreating  Data/Identity.cs:11  [ModelBuilder]

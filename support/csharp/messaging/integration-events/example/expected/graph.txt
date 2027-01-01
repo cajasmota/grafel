@@ -88,6 +88,7 @@ UpdateItemHandler.ReturnValue -CALLS-> IOrderingIntegrationEventService.Resolve 
 UpdateItemHandler.UpdateItem -CALLS-> IOrderingIntegrationEventService.AddAndSaveEventAsync  :34
 UpdateItemHandler.UpdateItem -CREATES-> ProductPriceChangedIntegrationEvent  :33
 UpdateItemHandler.UpdateItem -PUBLISHES_TO-> ProductPriceChangedIntegrationEvent  :34
+field IntegrationEventLogEntry.IntegrationEvent: IntegrationEvent  :16
 field OrderNsIntegrationEvent.Id: int  :4
 field OrderPaymentFailedIntegrationEvent.OrderId: int  :8
 field OrderPaymentSucceededIntegrationEvent.OrderId: int  :7

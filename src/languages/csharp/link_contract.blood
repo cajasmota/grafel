@@ -1,0 +1,357 @@
+/// The types a C# endpoint takes and gives: the binding annotations, response annotations and answer wrappers
+/// come from the rule tables; the links go from the endpoint node to the project type node.
+namespace grafel.resolve.csharp
+
+struct ContractCfg { takes: grafel.linkrules.Contract, gives: grafel.linkrules.Contract, wrappers: Vec<str> }
+
+struct Subject {
+    file: u32
+    owner: u32
+    params: Vec<str>
+    ps: Vec<u32>
+    pe: Vec<u32>
+    pl: Vec<u32>
+    ret: str
+    line: u32
+    notes: Vec<grafel.emit.Note>
+}
+
+pub fn contract_cfg(rules: [grafel.rules.Rule]) -> ContractCfg {
+    let takes = grafel.linkrules.contract_of(rules, grafel.linkrules.CONTRACT_TAKES)
+    let gives = grafel.linkrules.contract_of(rules, grafel.linkrules.CONTRACT_GIVES)
+    let wrappers = grafel.linkrules.contract_named(gives, "wrapper".clone())
+    ContractCfg { takes, gives, wrappers }
+}
+
+fn arg_text(b: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if b.len() == 0 { return "" }
+    let p = grafel.wire.split(b)?
+    if p.len() < 1 { return "" }
+    let a = p.at(0)
+    text(b[a.from..a.to])
+}
+
+pub fn subject_of_method(r: R, t: u32, m: u32) -> Subject {
+    let mem = r.tys[t.to_u64()].members[m.to_u64()]
+    let notes = notes_of(r.files[mem.file.to_u64()].notes.view_of(), mem.s, mem.e)
+    Subject { file: mem.file, owner: t, params: mem.params.clone(), ps: mem.ps.clone(), pe: mem.pe.clone(),
+        pl: mem.pl.clone(), ret: mem.ret.clone(), line: mem.l, notes }
+}
+
+pub fn subject_of_lambda(r: R, fi: u32, start: u32) -> Option<Subject> {
+    let key = fi.to_u64() * 4294967296 + start.to_u64()
+    let .Some(sig) = r.lambdas.get_view(key) else { return .None }
+    let notes = notes_of(r.files[fi.to_u64()].notes.view_of(), sig.s, sig.e)
+    let owner = type_at(r, fi, start)
+    .Some(Subject { file: fi, owner, params: sig.params.clone(), ps: sig.ps.clone(), pe: sig.pe.clone(),
+        pl: sig.pl.clone(), ret: sig.ret.clone(), line: sig.l, notes })
+}
+
+pub fn lambda_start_expr(mut w: W, e: [u8], pos: u32, depth: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if depth > 12 || e.len() == 0 { return .None }
+    if e[0] == 'L' {
+        let p = grafel.wire.split(e)?
+        if p.len() >= 3 {
+            let a = p.at(2)
+            return .Some(grafel.extract.common.number(e[a.from..a.to]))
+        }
+        return .None
+    }
+    if e[0] == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return .None }
+        let a = p.at(0)
+        let name = text(e[a.from..a.to])
+        if grafel.extract.common.visible(w.locals, name, pos) is .Some(row) {
+            if row.c.len() > 0 { return lambda_start_expr(mut w, row.c.view_of(), row.s, depth + 1)? }
+        }
+    }
+    .None
+}
+
+fn split_type(raw: str) -> (str, Vec<str>, u32) {
+    let cur = raw.trim().clone()
+    let dim: u32 = 0
+    let done = false
+    while !done {
+        if cur.ends_with("[]") {
+            dim += 1
+            cur = cur[0..cur.len() - 2].trim().clone()
+        } else if cur.ends_with("?") {
+            cur = cur[0..cur.len() - 1].trim().clone()
+        } else {
+            done = true
+        }
+    }
+    let g = strip_global(cur.clone())
+    let lt: u64 = 0
+    let has = false
+    for i in 0..g.len() {
+        if g.byte(i) == '<' { lt = i; has = true; break }
+    }
+    if has && g.len() > 0 && g.byte(g.len() - 1) == '>' {
+        let head = g[0..lt].trim().clone()
+        let inner = g[lt + 1..g.len() - 1].clone()
+        let args = grafel.types.split_top(inner, ',')
+        return (head, args, dim)
+    }
+    (g, [], dim)
+}
+
+fn project_of_head(r: R, head: str, file: u32, at: u32) -> u32 {
+    let h = strip_global(head.trim().clone())
+    if h == "" || h == "void" { return NONE }
+    let t = parse_type(r, h.clone(), file, at)
+    if t.p != NONE { return t.p }
+    let ns = if at != NONE { r.tys[at.to_u64()].ns.clone() } else { r.files[file.to_u64()].ns.clone() }
+    find_type(r, h, ns, file, at)
+}
+
+fn add_target(mut out: Vec<u32>, p: u32) {
+    if p != NONE && !out.contains(p) { out.push(p) }
+}
+
+fn collect_targets(r: R, raw: str, file: u32, at: u32, wrappers: [str], keep_project: bool, mut out: Vec<u32>, depth: u32) {
+    if depth > 32 { return }
+    let (head, args, dim) = split_type(raw)
+    if dim > 0 || head == "" { return }
+    let simple = last_segment(head.clone())
+    if grafel.text.in_list(wrappers, simple.clone()) {
+        let p = project_of_head(r, head, file, at)
+        if keep_project && p != NONE && r.tys[p.to_u64()].kind != "interface" && args.len() == 1 {
+            add_target(mut out, p)
+        }
+        if args.len() == 1 {
+            collect_targets(r, args[0].clone(), file, at, wrappers, keep_project, mut out, depth + 1)
+        } else if args.len() > 1 {
+            for i in 0..args.len() {
+                collect_targets(r, args[i].clone(), file, at, wrappers, keep_project, mut out, depth + 1)
+            }
+        }
+        return
+    }
+    let p = project_of_head(r, head, file, at)
+    if p != NONE && r.tys[p.to_u64()].kind != "interface" {
+        add_target(mut out, p)
+        if keep_project && args.len() > 0 {
+            for i in 0..args.len() {
+                collect_targets(r, args[i].clone(), file, at, wrappers, keep_project, mut out, depth + 1)
+            }
+        }
+    }
+}
+
+fn context_type(r: R, t: u32) -> bool {
+    if t == NONE { return false }
+    let c = chain(r, self_typ(r, t))
+    for i in 0..c.libs.len() {
+        let l = c.libs[i].l.clone()
+        if last_segment(l.clone()) == "DbContext" { return true }
+        for j in 0..r.context_bases.len() {
+            if ef_type_is(l.clone(), r.context_bases[j].clone()) { return true }
+        }
+    }
+    false
+}
+
+fn service_key(project: str, p: u32) -> str { "$project|$p" }
+
+fn is_service_type(r: R, p: u32, project: str) -> bool {
+    if p == NONE { return false }
+    let kind = r.tys[p.to_u64()].kind.clone()
+    if kind == "interface" || kind == "delegate" || kind == "enum" { return true }
+    if r.services.contains(service_key(project, p)) { return true }
+    context_type(r, p)
+}
+
+/// Reads the service registrations of the run: every `Add...<T>()` on the service collection or the builder.
+pub fn mark_services(mut r: R, dir: str) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.new()
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let at: u64 = 0
+    let fi: u32 = 0
+    loop {
+        if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { break }
+        let _ = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
+        let project = r.files[fi.to_u64()].project.clone()
+        rows.sort_by { a, b => a.s.cmp(b.s).then(a.e.cmp(b.e)) }
+        let w = empty_w()
+        w.fi = fi
+        for i in 0..rows.len() {
+            let k = rows[i].k
+            if k == 'V' || k == 'W' || k == 'H' { add_local(mut w, rows[i]) }
+        }
+        for i in 0..rows.len() {
+            let x = rows[i]
+            if x.k != 'C' { continue }
+            let name = text(x.a)
+            if !name.starts_with("Add") || x.b.len() == 0 { continue }
+            let (cs, targs) = unwrap_call(x.b)?
+            if targs == "" { continue }
+            let ce = x.b[cs.from..cs.to]
+            let p = grafel.wire.split(ce)?
+            if p.len() < 2 { continue }
+            let rv = p.at(0)
+            let recv = ce[rv.from..rv.to]
+            if recv.len() == 0 { continue }
+            let ok = receiver_is_services(r, mut w, fi, recv, x.s, 0)? || expr_is_builder(r, mut w, fi, recv, x.s, 0)?
+            if !ok { continue }
+            let ts = parse_targs(r, targs, fi, type_at(r, fi, x.s))
+            for j in 0..ts.len() {
+                if ts[j].p != NONE && ts[j].dim == 0 { r.services.insert(service_key(project.clone(), ts[j].p), true) }
+            }
+        }
+        fi += 1
+    }
+}
+
+fn default_word(verb: str) -> str {
+    if verb == "POST" || verb == "PUT" || verb == "PATCH" { return "body".clone() }
+    if verb == "GET" { return "query".clone() }
+    ""
+}
+
+fn endpoint_verb(name: str) -> str {
+    if !name.starts_with("http:") { return "" }
+    let i: u64 = 5
+    while i < name.len() && name.byte(i) != ':' { i += 1 }
+    if i >= name.len() { return "" }
+    name[5..i].clone()
+}
+
+fn digits_in_range(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) >= '0' && s.byte(i) <= '9' {
+            let from = i
+            while i < s.len() && s.byte(i) >= '0' && s.byte(i) <= '9' { i += 1 }
+            let run = s[from..i].clone()
+            let v = try { std.num.parse_u64(run)? } catch { _ => 0u64 }
+            if v >= 200 && v <= 299 { return true }
+        } else {
+            i += 1
+        }
+    }
+    false
+}
+
+fn response_status_ok(note: grafel.emit.Note) -> bool fails { grafel.wire.Corrupt } {
+    for i in 0..note.args.len() {
+        let k = note.args[i].0.clone()
+        if !k.starts_with("$$raw") { continue }
+        let raw = arg_text(note.args[i].1)?.trim().clone()
+        if raw.starts_with("typeof") || raw.starts_with("\"") { continue }
+        if digits_in_range(raw) { return true }
+    }
+    false
+}
+
+fn response_type(note: grafel.emit.Note) -> Option<str> fails { grafel.wire.Corrupt } {
+    for i in 0..note.args.len() {
+        if note.args[i].0.starts_with("$$type_arg") {
+            return .Some(arg_text(note.args[i].1)?.trim().clone())
+        }
+    }
+    for i in 0..note.args.len() {
+        if !note.args[i].0.starts_with("$$raw") { continue }
+        let raw = arg_text(note.args[i].1)?.trim().clone()
+        if !raw.starts_with("typeof") { continue }
+        let open: u64 = 0
+        let has_open = false
+        for j in 0..raw.len() {
+            if raw.byte(j) == '(' { open = j; has_open = true; break }
+        }
+        if !has_open { continue }
+        let close = raw.len()
+        let j = raw.len()
+        while j > open {
+            if raw.byte(j - 1) == ')' { close = j - 1; break }
+            j -= 1
+        }
+        if close > open { return .Some(raw[open + 1..close].trim().clone()) }
+    }
+    .None
+}
+
+/// Emits the TAKES and GIVES links of one endpoint node from its handler's subject.
+pub fn emit_contract_one(r: R, mut f: grafel.lean.Facts, ep: u32, verb: str, s: Subject, cfg: ContractCfg,
+    mut counts: Map<str, u64>) fails { grafel.emit.BadEmit, grafel.wire.Corrupt }
+{
+    let used_takes = false
+    let used_body = false
+    let project = r.files[s.file.to_u64()].project.clone()
+    for j in 0..s.params.len() {
+        let raw = s.params[j].clone()
+        let (head, _args, dim) = split_type(raw.clone())
+        let simple = last_segment(head.clone())
+        if simple == "CancellationToken" { continue }
+        let ps = if j < s.ps.len() { s.ps[j] } else { 0 }
+        let pe = if j < s.pe.len() { s.pe[j] } else { 0 }
+        let pnotes = notes_of(r.files[s.file.to_u64()].notes.view_of(), ps, pe)
+        let word = grafel.linkrules.binding_of(pnotes.view_of(), cfg.takes)
+        if word == "never" { continue }
+        let line = if j < s.pl.len() && s.pl[j] > 0 { s.pl[j] } else { s.line }
+        if word == "" {
+            if dim > 0 { continue }
+            let bind = default_word(verb)
+            if bind == "" { continue }
+            let p = project_of_head(r, head, s.file, s.owner)
+            if p == NONE || is_service_type(r, p, project.clone()) { continue }
+            if bind == "body" {
+                if used_body { continue }
+                used_body = true
+            }
+            let bound = grafel.lean.Facts.rule(mut f, bind)?
+            grafel.lean.Facts.link(mut f, ep, 23, bound, r.tys[p.to_u64()].node.to_u64() * 2, line)
+            used_takes = true
+        } else {
+            let ts: Vec<u32> = []
+            collect_targets(r, raw, s.file, s.owner, cfg.wrappers, false, mut ts, 0)
+            for k in 0..ts.len() {
+                let p = ts[k]
+                let bound = grafel.lean.Facts.rule(mut f, word.clone())?
+                grafel.lean.Facts.link(mut f, ep, 23, bound, r.tys[p.to_u64()].node.to_u64() * 2, line)
+                used_takes = true
+            }
+        }
+    }
+    if used_takes { grafel.linkrules.hit_rules(cfg.takes.rules.view_of(), mut counts) }
+
+    let targets: Map<u32, u32> = []
+    let rets: Vec<u32> = []
+    collect_targets(r, s.ret.clone(), s.file, s.owner, cfg.wrappers, true, mut rets, 0)
+    for i in 0..rets.len() {
+        let p = rets[i]
+        if !targets.contains(p) { targets.insert(p, s.line) }
+    }
+    for i in 0..s.notes.len() {
+        let note = s.notes[i]
+        if grafel.linkrules.contract_word(cfg.gives, note.name.clone()) != grafel.linkrules.CONTRACT_RESPONSE { continue }
+        if !response_status_ok(note)? { continue }
+        match response_type(note)? {
+            .Some(raw) => {
+                let ts: Vec<u32> = []
+                collect_targets(r, raw, s.file, s.owner, cfg.wrappers, true, mut ts, 0)
+                for k in 0..ts.len() {
+                    let p = ts[k]
+                    if !targets.contains(p) { targets.insert(p, note.line) }
+                }
+            },
+            .None => {},
+        }
+    }
+    let used_gives = false
+    for p in targets.keys_view() {
+        let pt = p.clone()
+        let line = targets.get_cloned(pt) ?? s.line
+        let bound = grafel.lean.Facts.rule(mut f, "gives".clone())?
+        grafel.lean.Facts.link(mut f, ep, 24, bound, r.tys[pt.to_u64()].node.to_u64() * 2, line)
+        used_gives = true
+    }
+    if used_gives { grafel.linkrules.hit_rules(cfg.gives.rules.view_of(), mut counts) }
+}
+
+pub fn verb_of_endpoint(name: str) -> str { endpoint_verb(name) }

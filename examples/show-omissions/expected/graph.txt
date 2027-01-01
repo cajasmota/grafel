@@ -13,6 +13,9 @@ field Config.DESTINATION_X: -  :14
 field Config.name: string  :15
 field More.LIST: -  :3
 field More.multi: string  :8
+field ShadowContext.ShadowOrders: DbSet<ShadowOrder>  :9
+field ShadowOrder.Id: int  :4
+field ShadowOrder.Status: string  :5
 field ShadowQueries.context: ShadowContext  :16
 file Config.php  -:0  [App\Shop]
 file Head.php  -:0

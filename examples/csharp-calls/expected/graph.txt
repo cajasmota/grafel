@@ -100,12 +100,14 @@ fact Retry.All calls left out = 1
 fact Retry.Run calls left out = 1
 field BaseHandler.count: int  :22
 field Customer.name: string  :11
+field Handler.Repo: Repo  :13
 field Handler.orders: List<Order>  :12
 field Handler.repo: Repo  :11
 field Kind.First: -  :5
 field Kind.Second: -  :5
 field Service.customer: Customer  :5
 field Service.repo: Repo  :5
+field Visit.Rank: int  :10
 file Calls.cs  -:0  [Shop.Calls]
 file Handlers.cs  -:0  [Shop.Handlers]
 file Library.cs  -:0  [Shop.Library]

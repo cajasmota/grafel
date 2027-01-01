@@ -134,7 +134,7 @@ priv struct Kinds {
     f_right: u32
 }
 
-priv struct ParamList { types: Vec<Vec<u8>>, names: Vec<Vec<u8>>, flags: Vec<Vec<u8>> }
+priv struct ParamList { types: Vec<Vec<u8>>, names: Vec<Vec<u8>>, flags: Vec<Vec<u8>>, pos: Vec<Vec<u8>> }
 
 /// Facts of one file, as rows. The order of rows does not matter.
 pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { bloody.treesitter.NoSuchName } {
@@ -181,6 +181,13 @@ fn write_params(mut cbytes: std.bytes.Bytes, p: ParamList) {
         if p.flags[i].len() == 0 { flags.push_byte('x') } else { flags.push_bytes(p.flags[i]) }
     }
     cbytes.push_bytes(flags.into_vec())
+    cbytes.push_byte('|')
+    let pos = std.bytes.Bytes.new()
+    for i in 0..p.pos.len() {
+        if i > 0 { pos.push_byte(';') }
+        pos.push_bytes(p.pos[i].clone())
+    }
+    cbytes.push_bytes(pos.into_vec())
 }
 
 fn row_at(k: u8, s: u32, e: u32, l: u32, el: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
@@ -210,38 +217,6 @@ fn simple_node(t: bloody.treesitter.Tree, ids: Kinds, n: u32) -> u32 {
     if k == ids.member_access_expression { return simple_node(t, ids, t.child(n, ids.f_name)) }
     if k == ids.member_binding_expression { return simple_node(t, ids, t.child(n, ids.f_name)) }
     n
-}
-
-priv fn strip_attribute_suffix(raw: [u8]) -> Vec<u8> {
-    let s = text(raw.clone())
-    if s.len() > 9 && s.ends_with("Attribute") { return std.bytes.of_str(s[0..s.len() - 9].clone()) }
-    raw.to_vec()
-}
-
-fn emit_attrs(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, owner: u32, mut out: Vec<grafel.wire.Row>) {
-    for c in t.named(owner) {
-        if t.kind(c) != ids.attribute_list { continue }
-        for a in t.named(c) {
-            if t.kind(a) != ids.attribute { continue }
-            let nm = simple_node(t, ids, t.child(a, ids.f_name))
-            let raw_name = if nm == NONE { [] } else { t.text(nm, src) }
-            let name = strip_attribute_suffix(raw_name)
-            let args = std.bytes.Bytes.new()
-            for arglist in t.named(a) {
-                if t.kind(arglist) != ids.attribute_argument_list { continue }
-                for arg in t.named(arglist) {
-                    if t.kind(arg) != ids.attribute_argument { continue }
-                    let kids = t.named(arg)
-                    if kids.len() == 0 { continue }
-                    let key: Vec<u8> = if kids.len() >= 2 && t.kind(kids[0]) == ids.identifier { t.text(kids[0], src) } else { b"value" }
-                    grafel.wire.put_str(mut args, key)
-                    let last = kids[kids.len() - 1]
-                    grafel.wire.put_str(mut args, expr(t, src, ids, last, 0))
-                }
-            }
-            out.push(row_at('A', t.start(owner), t.end(owner), t.line(a), t.end_line(a), name, args.into_vec(), []))
-        }
-    }
 }
 
 fn init_of(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, name_node: u32) -> Vec<u8> {
@@ -648,6 +623,9 @@ priv fn emit_member(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, fo
             let r = if k == ids.method_declaration { t.child(n, ids.f_returns) } else { t.child(n, ids.f_type) }
             type_bytes(t, src, r)
         }
+    if k == ids.property_declaration && name.len() > 0 {
+        out.push(grafel.extract.common.mk('F', t, n, name.clone(), ret.clone(), []))
+    }
     let form_used = if form == "method" && is_extension_method(t, src, ids, params) { "extension" } else { form }
     let cbytes = std.bytes.Bytes.new()
     cbytes.push_str(form_used)
@@ -743,7 +721,8 @@ priv fn read_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32, b
     let types: Vec<Vec<u8>> = []
     let names: Vec<Vec<u8>> = []
     let flags: Vec<Vec<u8>> = []
-    if pl == NONE { return ParamList { types, names, flags } }
+    let pos: Vec<Vec<u8>> = []
+    if pl == NONE { return ParamList { types, names, flags, pos } }
     let kids = t.named(pl)
     let i: u64 = 0
     while i < kids.len() {
@@ -755,6 +734,9 @@ priv fn read_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32, b
             let ty = type_bytes(t, src, tnode)
             types.push(ty.clone())
             names.push(if nm == NONE { [] } else { t.text(nm, src) })
+            let pline = if nm == NONE { t.line(c) } else { t.line(nm) }
+            pos.push(std.bytes.of_str("${t.start(c)},${t.end(c)},$pline"))
+            emit_attrs(t, src, ids, c, mut out)
             let defaulted = false
             let variadic = false
             for ch in t.named(c) {
@@ -780,6 +762,7 @@ priv fn read_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32, b
             types.push(ty.clone())
             names.push(t.text(nnode, src))
             flags.push(b"p")
+            pos.push(std.bytes.of_str("${t.start(c)},${t.end(c)},${t.line(nnode)}"))
             if write_vars {
                 out.push(row_at('V', t.start(c), body_end, t.line(nnode), t.end_line(nnode), t.text(nnode, src), ty, []))
             }
@@ -788,5 +771,5 @@ priv fn read_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32, b
             i += 1
         }
     }
-    ParamList { types, names, flags }
+    ParamList { types, names, flags, pos }
 }
