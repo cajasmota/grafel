@@ -26,12 +26,55 @@ priv fn put_text_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
         } else {
             out.push_byte('?')
         }
+    } else if k == ids.function_call_expression {
+        out.push_byte('G')
+        grafel.wire.put_str(mut out, expr_words(t, src, n).view_of())
+    } else if k == ids.name {
+        out.push_byte('D')
+        grafel.wire.put_str(mut out, names_text(t, src, n).view_of())
     } else {
         out.push_byte('?')
     }
 }
 
-/// A small expression tree for call arguments: S string, T text with holes, v variable, . text concat, C name::class, A array, F function, ? unknown.
+/// The words of an expression as written, with runs of white space made one space.
+pub fn expr_words(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let raw = grafel.extract.common.trim_ws(t.text(n, src))
+    let out = std.bytes.Bytes.new()
+    let space = false
+    for c in raw {
+        if c == 32 || c == 9 || c == 10 || c == 13 {
+            if !space && out.len() > 0 { out.push_byte(' ') }
+            space = true
+        } else {
+            out.push_byte(c)
+            space = false
+        }
+    }
+    let v = out.into_vec()
+    let b = v.len()
+    while b > 0 && v[b - 1] == 32 { b -= 1 }
+    v[0..b].to_vec()
+}
+
+priv fn rooted_scope(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let cur = n
+    while cur != NONE {
+        let k = t.kind(cur)
+        if k == ids.member_call_expression || k == ids.nullsafe_member_call_expression {
+            let obj = child_of_field(t, cur, ids.f_object)
+            if obj == NONE { return NONE }
+            cur = obj
+        } else if k == ids.scoped_call_expression {
+            return child_of_field(t, cur, ids.f_scope)
+        } else {
+            return NONE
+        }
+    }
+    NONE
+}
+
+/// A small expression tree for call arguments: S string, T text with holes, v variable, . text concat, C name::class, A array, F function, G call, O new or rule chain, ? unknown.
 priv fn put_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, arrays: bool, mut out: std.bytes.Bytes) {
     if n == NONE {
         out.push_byte('?')
@@ -65,6 +108,38 @@ priv fn put_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, arrays:
         }
     } else if k == ids.anonymous_function || k == ids.arrow_function {
         out.push_byte('F')
+    } else if k == ids.function_call_expression {
+        out.push_byte('G')
+        grafel.wire.put_str(mut out, expr_words(t, src, n).view_of())
+    } else if k == ids.object_creation_expression {
+        let cls = new_class_node(ids, t, n)
+        if cls == NONE {
+            out.push_byte('?')
+        } else {
+            let raw = names_text(t, src, cls)
+            if raw.len() == 0 { out.push_byte('?') } else {
+                out.push_byte('O')
+                grafel.wire.put_str(mut out, raw.view_of())
+                grafel.wire.put_str(mut out, expr_words(t, src, n).view_of())
+            }
+        }
+    } else if k == ids.scoped_call_expression {
+        let scope = child_of_field(t, n, ids.f_scope)
+        let cls = if scope != NONE { names_text(t, src, scope) } else { [] }
+        if cls.len() == 0 { out.push_byte('?'); return }
+        out.push_byte('O')
+        grafel.wire.put_str(mut out, cls.view_of())
+        grafel.wire.put_str(mut out, expr_words(t, src, n).view_of())
+    } else if k == ids.member_call_expression || k == ids.nullsafe_member_call_expression {
+        let scope = rooted_scope(ids, t, n)
+        let cls = if scope != NONE { names_text(t, src, scope) } else { [] }
+        if cls.len() == 0 {
+            out.push_byte('?')
+        } else {
+            out.push_byte('O')
+            grafel.wire.put_str(mut out, cls.view_of())
+            grafel.wire.put_str(mut out, expr_words(t, src, n).view_of())
+        }
     } else if k == ids.array_creation_expression {
         if !arrays { out.push_byte('?'); return }
         let count: u64 = 0

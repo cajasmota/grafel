@@ -110,7 +110,8 @@ priv fn split_action(entry: str) -> Option<(str, str, str)> {
 
 priv fn emit_member_resource(mut f: grafel.lean.Facts, fid: u32, rule: grafel.rules.Rule, spec: str,
     args: [WalkExpr], line: u32, imports: Map<str, str>, ns: str, decl: Decl,
-    mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut st: Stats)
+    mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut st: Stats,
+    file_path: str, mut ct: Contract, adds: [str], removes: [str])
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     if args.len() == 0 || args[0].tag != 'S' || args[0].text.trim() == "" { return }
     let opts = resource_options(args)
@@ -134,7 +135,16 @@ priv fn emit_member_resource(mut f: grafel.lean.Facts, fid: u32, rule: grafel.ru
                 } else {
                     resource_target(explicit, controller.clone(), action.clone(), imports, ns.clone(), decl)
                 }
-                emit_route_at(mut f, fid, rid.clone(), verb, path, target, .None, line, mut seen, mut used, mut st)?
+                let ctrl_cls: Option<u32> = if explicit && controller == "" {
+                    .None
+                } else if explicit {
+                    class_option(controller.clone(), imports, ns.clone(), decl)
+                } else {
+                    controller_node(controller.clone(), decl)
+                }
+                let cnode: u32 = match ctrl_cls { .Some(c) => c, .None => grafel.lean.NONE_NODE }
+                emit_route_at(mut f, fid, rid.clone(), verb, path, target, .None, line, mut seen, mut used, mut st,
+                    file_path.clone(), mut ct, cnode, action.clone(), adds, removes)?
             },
             .None => {},
         }

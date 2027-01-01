@@ -1,0 +1,685 @@
+/// Endpoint contract of PHP: request checks, answer types and middleware guards.
+namespace grafel.resolve.php
+
+pub struct ContractVocab {
+    form_request: str, rules_method: str, authorize_method: str, validate_method: str,
+    validate_arg: u64, self_validate_arg: u64, validator_type: str, validator_method: str,
+    validator_arg: u64, rule_class: str, resource_static: str,
+    middleware_method: str, without_method: str, middleware_option: str,
+    only_method: str, except_method: str, middleware_attribute: str,
+    route_group_method: str, with_routing_method: str, kernel_groups: str,
+    dir_magic: str, takes_rule: str, gives_rule: str,
+}
+
+pub struct Param { name: str, full: str, line: u32 }
+pub struct RetRaw { raw: str, line: u32 }
+pub struct MethodInfo { owner: u32, name: str, line: u32, params: Vec<Param>, rets: Vec<RetRaw> }
+pub struct CtorMw { names: Vec<str>, only: Vec<str>, except: Vec<str> }
+pub struct RouteRec {
+    ep: u32, file: u32, file_path: str, line: u32, handler: u32, controller: u32,
+    action: str, adds: Vec<str>, removes: Vec<str>,
+}
+
+pub struct Contract {
+    cv: ContractVocab,
+    methods: Map<u32, MethodInfo>,
+    validate_checks: Map<u32, Vec<str>>,
+    rule_returns: Map<u32, Vec<str>>,
+    gives: Map<u32, Vec<(u32, u32)>>,
+    ctor_mws: Map<u32, Vec<CtorMw>>,
+    attrs: Map<u32, Vec<Vec<str>>>,
+    file_groups: Map<str, Vec<str>>,
+    routes: Vec<RouteRec>,
+    has_form: bool,
+}
+
+pub fn small_num(s: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= '0' && c <= '9' { n = n * 10 + (c - '0').to_u64() }
+    }
+    n
+}
+
+priv fn cv_set(mut v: ContractVocab, key: str, val: str) {
+    if key == "form_request" { v.form_request = val.clone() }
+    else if key == "rules_method" { v.rules_method = val.clone() }
+    else if key == "authorize_method" { v.authorize_method = val.clone() }
+    else if key == "validate_method" { v.validate_method = val.clone() }
+    else if key == "validate_arg" { v.validate_arg = small_num(val.clone()) }
+    else if key == "self_validate_arg" { v.self_validate_arg = small_num(val.clone()) }
+    else if key == "validator_type" { v.validator_type = val.clone() }
+    else if key == "validator_method" { v.validator_method = val.clone() }
+    else if key == "validator_arg" { v.validator_arg = small_num(val.clone()) }
+    else if key == "rule_class" { v.rule_class = val.clone() }
+    else if key == "resource_static" { v.resource_static = val.clone() }
+    else if key == "middleware_method" { v.middleware_method = val.clone() }
+    else if key == "without_method" { v.without_method = val.clone() }
+    else if key == "middleware_option" { v.middleware_option = val.clone() }
+    else if key == "only_method" { v.only_method = val.clone() }
+    else if key == "except_method" { v.except_method = val.clone() }
+    else if key == "middleware_attribute" { v.middleware_attribute = val.clone() }
+    else if key == "route_group_method" { v.route_group_method = val.clone() }
+    else if key == "with_routing_method" { v.with_routing_method = val.clone() }
+    else if key == "kernel_groups" { v.kernel_groups = val.clone() }
+    else if key == "dir_magic" { v.dir_magic = val.clone() }
+    else if key == "takes_rule" { v.takes_rule = val.clone() }
+    else if key == "gives_rule" { v.gives_rule = val.clone() }
+}
+
+pub fn contract_vocab() -> ContractVocab
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let v = ContractVocab { form_request: "", rules_method: "", authorize_method: "", validate_method: "",
+        validate_arg: 0, self_validate_arg: 0, validator_type: "", validator_method: "", validator_arg: 0,
+        rule_class: "", resource_static: "", middleware_method: "", without_method: "",
+        middleware_option: "", only_method: "", except_method: "", middleware_attribute: "",
+        route_group_method: "", with_routing_method: "", kernel_groups: "", dir_magic: "", takes_rule: "", gives_rule: "" }
+    if !std.sys.Fs.exists("rules/php")? { return v }
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list("rules/php")? {
+        if e.name != "library.json" && e.name.ends_with(".json") { names.push(e.name.clone()) }
+    }
+    names.sort_by { a, b => a.cmp(b) }
+    for name in names {
+        let rules = grafel.rules.parse_rules(name.clone(), std.sys.Fs.read("rules/php/$name")?)?
+        for r in rules {
+            for em in r.emit {
+                if em.fact != "contract-vocab" || !em.value.contains("=") { continue }
+                let eq = grafel.extract.common.byte_at(em.value.clone(), '=') ?? 0
+                let key = em.value[0..eq].clone()
+                let val = em.value[eq + 1..em.value.len()].clone()
+                cv_set(mut v, key, val)
+            }
+        }
+    }
+    v
+}
+
+pub fn contract_new(cv: ContractVocab) -> Contract {
+    Contract { cv: cv.clone(), methods: [], validate_checks: [], rule_returns: [], gives: [], ctor_mws: [], attrs: [], file_groups: [], routes: [], has_form: false }
+}
+
+priv fn push_list(mut m: Map<u32, Vec<str>>, node: u32, val: str) {
+    if !m.modify(node, { v => if !v.contains(val.clone()) { v.push(val.clone()) } }) {
+        m.insert(node, [val.clone()])
+    }
+}
+
+pub fn contract_add_route(mut ct: Contract, ep: u32, file: u32, file_path: str, line: u32,
+    handler: u32, controller: u32, action: str, adds: [str], removes: [str]) {
+    ct.routes.push(RouteRec { ep, file, file_path: file_path.clone(), line, handler, controller, action: action.clone(), adds: adds.to_vec(), removes: removes.to_vec() })
+}
+
+priv fn rd_b(b: [u8], mut at: u64) -> Vec<u8> fails { grafel.wire.Corrupt } {
+    let sp = grafel.wire.get_str(b, mut at)?
+    b[sp.from..sp.to].to_vec()
+}
+
+priv fn rd_s(b: [u8], mut at: u64) -> str fails { grafel.wire.Corrupt } {
+    std.text.from_utf8_slice(rd_b(b, mut at)?.view_of()) ?? ""
+}
+
+priv fn rule_o(e: WalkExpr, rule_class: str, imports: Map<str, str>, ns: str) -> str {
+    if e.text == "" { return "not known".clone() }
+    if e.text.starts_with("new ") { return e.text.clone() }
+    if rule_class != "" {
+        let full = resolve_name(e.head.clone(), imports, ns)
+        if grafel.syntax.ascii_lower(full) == rule_class { return e.text.clone() }
+    }
+    "not known".clone()
+}
+
+priv fn rule_part(e: WalkExpr, rule_class: str, imports: Map<str, str>, ns: str) -> str {
+    if e.tag == 'S' { return e.text.clone() }
+    if e.tag == 'O' { return rule_o(e, rule_class, imports, ns) }
+    "not known".clone()
+}
+
+priv fn rule_value(e: WalkExpr, rule_class: str, imports: Map<str, str>, ns: str) -> str {
+    if e.tag == 'S' { return e.text.clone() }
+    if e.tag == 'O' { return rule_o(e, rule_class, imports, ns) }
+    if e.tag == 'A' {
+        let parts: Vec<str> = []
+        for x in e.elems { parts.push(rule_part(x, rule_class.clone(), imports.clone(), ns.clone())) }
+        return std.text.join(parts, "|")
+    }
+    "not known".clone()
+}
+
+priv fn parse_checks(e: WalkExpr, rule_class: str, imports: Map<str, str>, ns: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if e.tag != 'A' { return out }
+    for item in e.elems {
+        if item.tag != 'K' || item.elems.len() < 2 { continue }
+        let k = item.elems[0].clone()
+        if k.tag != 'S' || k.text.trim() == "" { continue }
+        let v = rule_value(item.elems[1].clone(), rule_class.clone(), imports.clone(), ns.clone())
+        let line = "${k.text.trim()}: $v"
+        if !out.contains(line.clone()) { out.push(line) }
+    }
+    out
+}
+
+priv fn decode_checks(b: [u8], rule_class: str, imports: Map<str, str>, ns: str) -> Vec<str> fails { grafel.wire.Corrupt } {
+    if b.len() == 0 { return [] }
+    let at: u64 = 0
+    let e = read_expr(b, 0, mut at)?
+    parse_checks(e, rule_class, imports, ns)
+}
+
+priv fn attr_one(raw: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let r = grafel.extract.common.trim_ws(raw)
+    if r.len() == 0 { return out }
+    match grafel.extract.php.annotation_const(r.view_of(), false, "name".clone()) {
+        .Some(vals) => {
+            if vals.len() > 0 {
+                let s = vals[0].trim().clone()
+                if s.ends_with("::class") { s = s[0..s.len() - 7].trim().clone() }
+                if s != "" { out.push(s.clone()) }
+            }
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn attr_strings(raw: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let r = grafel.extract.common.trim_ws(raw)
+    if r.len() == 0 { return out }
+    if r[0] == '[' && r[r.len() - 1] == ']' {
+        let inner = r[1..r.len() - 1]
+        let start: u64 = 0
+        let depth: u32 = 0
+        let i: u64 = 0
+        while i <= inner.len() {
+            let at_end = i == inner.len()
+            let c = if at_end { ',' } else { inner[i] }
+            let q = c == '\'' || c == '"'
+            if !at_end && q {
+                let quote = c
+                i += 1
+                while i < inner.len() {
+                    if inner[i] == '\\' && i + 1 < inner.len() { i += 2; continue }
+                    if inner[i] == quote { i += 1; break }
+                    i += 1
+                }
+                continue
+            }
+            if !at_end && (c == '(' || c == '[' || c == '{') { depth += 1 }
+            else if !at_end && (c == ')' || c == ']' || c == '}') { if depth > 0 { depth -= 1 } }
+            else if c == ',' && depth == 0 {
+                if i > start {
+                    for s in attr_one(inner[start..i]) { if !out.contains(s.clone()) { out.push(s.clone()) } }
+                }
+                start = i + 1
+            }
+            i += 1
+        }
+    } else {
+        for s in attr_one(r) { if !out.contains(s.clone()) { out.push(s.clone()) } }
+    }
+    out
+}
+
+priv fn find_method_span(fns: [FnSpan], s: u32, e: u32, fid: u32) -> u32 {
+    for f in fns { if f.s == s && f.e == e { return f.node } }
+    fid
+}
+
+priv fn is_form_request(decl: Decl, cls: u32, base_lower: str, depth: u32) -> bool {
+    if depth > 16 { return false }
+    match decl.bases.get_cloned(cls) {
+        .Some(bs) => {
+            for b in bs {
+                if grafel.syntax.ascii_lower(b.clone()) == base_lower { return true }
+                match decl.by_full.get_cloned(b) {
+                    .Some(up) => if is_form_request(decl, up, base_lower.clone(), depth + 1) { return true },
+                    .None => {},
+                }
+            }
+        },
+        .None => {},
+    }
+    false
+}
+
+fn class_is_form_request(decl: Decl, cls: u32, cv: ContractVocab) -> bool {
+    if cv.form_request == "" { return false }
+    match decl.kinds.get_cloned(cls) {
+        .Some(k) => if k != "class" { return false },
+        .None => return false,
+    }
+    is_form_request(decl, cls, grafel.syntax.ascii_lower(cv.form_request.clone()), 0)
+}
+
+pub fn contract_collect_file(mut ct: Contract, decl: Decl, rows: [grafel.wire.Row], types: [Ty], fns: [FnSpan],
+    imports: Map<str, str>, ns: str, fid: u32, file_path: str, rules: [grafel.rules.Rule])
+    fails { grafel.wire.Corrupt } {
+    let cv = ct.cv.clone()
+    let rule_class = grafel.syntax.ascii_lower(cv.rule_class.clone())
+    let file_form = false
+    for ty in types {
+        if ty.kind == "class" && class_is_form_request(decl, ty.node, cv.clone()) { file_form = true; break }
+    }
+    if file_form { ct.has_form = true }
+    for x in rows {
+        if x.k != 'M' { continue }
+        let simple = text(x.a.clone())
+        if simple == "" { continue }
+        let node = find_method_span(fns, x.s, x.e, fid)
+        if node == fid { continue }
+        if !ct.methods.contains(node) {
+            let owner = owner_type(types, x.s)
+            ct.methods.insert(node, MethodInfo { owner, name: simple, line: x.l, params: [], rets: [] })
+        }
+    }
+    for x in rows {
+        if x.k == 'J' {
+            let kind = text(x.a.clone())
+            if kind == "param" {
+                let node = fn_at_pos(fns, x.s, fid)
+                if node != fid && ct.methods.contains(node) {
+                    let raw = text(x.b.clone())
+                    let ty = clean_type(raw)
+                    if ty != "" {
+                        let full = resolve_name(ty.clone(), imports.clone(), ns.clone())
+                        let pname = text(x.c.clone())
+                        let p = Param { name: pname, full: "$full", line: x.l }
+                        let _ = ct.methods.modify(node, { m => m.params.push(p.clone()) })
+                    }
+                }
+            } else if kind == "return" {
+                let node = find_method_span(fns, x.s, x.e, fid)
+                if node != fid && ct.methods.contains(node) {
+                    let is_form = file_form && match ct.methods.get_cloned(node) {
+                        .Some(m) => class_is_form_request(decl, m.owner, cv.clone()),
+                        .None => false,
+                    }
+                    let mname = match ct.methods.get_cloned(node) {
+                        .Some(m) => m.name.clone(),
+                        .None => "".clone(),
+                    }
+                    if is_form && mname == cv.authorize_method {
+                        let raw = text(x.b.clone())
+                        let ret = RetRaw { raw, line: x.l }
+                        let _ = ct.methods.modify(node, { m => m.rets.push(ret.clone()) })
+                    }
+                    if x.c.len() > 0 {
+                        let tag = x.c[0]
+                        if tag == 'A' && is_form && mname == cv.rules_method {
+                            let checks = decode_checks(x.c.clone(), rule_class.clone(), imports.clone(), ns.clone())?
+                            for s in checks { push_list(mut ct.rule_returns, node, s) }
+                        } else if tag == 'N' || tag == 'K' {
+                            let ps = grafel.wire.split(x.c.view_of())?
+                            if tag == 'N' && ps.len() >= 1 {
+                                let p0 = ps.at(0)
+                                let rawc = std.text.from_utf8_lossy(x.c[p0.from..p0.to].to_vec())
+                                let full = resolve_name(rawc, imports.clone(), ns.clone())
+                                match decl.by_full.get_cloned(full) {
+                                    .Some(t) => {
+                                        if !ct.gives.modify(node, { v => if !v.contains((t, x.l)) { v.push((t, x.l)) } }) {
+                                            ct.gives.insert(node, [(t, x.l)])
+                                        }
+                                    },
+                                    .None => {},
+                                }
+                            } else if tag == 'K' && ps.len() >= 2 {
+                                let p0 = ps.at(0)
+                                let p1 = ps.at(1)
+                                let rawc = std.text.from_utf8_lossy(x.c[p0.from..p0.to].to_vec())
+                                let meth = std.text.from_utf8_lossy(x.c[p1.from..p1.to].to_vec())
+                                if meth == cv.resource_static {
+                                    let full = resolve_name(rawc, imports.clone(), ns.clone())
+                                    match decl.by_full.get_cloned(full) {
+                                        .Some(t) => {
+                                            if !ct.gives.modify(node, { v => if !v.contains((t, x.l)) { v.push((t, x.l)) } }) {
+                                                ct.gives.insert(node, [(t, x.l)])
+                                            }
+                                        },
+                                        .None => {},
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if kind == "self-call" {
+                let node = fn_at_pos(fns, x.s, fid)
+                if node != fid && text(x.b.clone()) == cv.middleware_method {
+                    let at: u64 = 0
+                    let args_b = rd_b(x.c.view_of(), mut at)?
+                    let args = read_args(args_b.view_of())?
+                    let names = mw_names(args.view_of())
+                    let count = grafel.wire.get_uvarint(x.c.view_of(), mut at)?
+                    let only: Vec<str> = []
+                    let except: Vec<str> = []
+                    for _ in 0..count {
+                        let fname = rd_s(x.c.view_of(), mut at)?
+                        let fb = rd_b(x.c.view_of(), mut at)?
+                        let fargs = read_args(fb.view_of())?
+                        let fnames = mw_names(fargs.view_of())
+                        if fname == cv.only_method {
+                            for n in fnames { mw_push(mut only, n) }
+                        } else if fname == cv.except_method {
+                            for n in fnames { mw_push(mut except, n) }
+                        }
+                    }
+                    if names.len() > 0 {
+                        let cm = CtorMw { names, only, except }
+                        if !ct.ctor_mws.modify(node, { v => v.push(cm.clone()) }) {
+                            ct.ctor_mws.insert(node, [cm])
+                        }
+                    }
+                }
+            } else if kind == "named-call" {
+                if text(x.b.clone()) == cv.with_routing_method {
+                    let b = x.c.view_of()
+                    let at: u64 = 0
+                    let count = grafel.wire.get_uvarint(b, mut at)?
+                    for _ in 0..count {
+                        let key = rd_s(b, mut at)?
+                        let raw = rd_s(b, mut at)?
+                        match resolve_raw_path(raw, file_path.clone(), cv.dir_magic.clone()) {
+                            .Some(p) => {
+                                let allowed = false
+                                for g in cv.kernel_groups.split(",") {
+                                    if g.trim() == key { allowed = true }
+                                }
+                                if key != "" && allowed {
+                                    let k = clean_rel(p)
+                                    if !ct.file_groups.modify(k.clone(), { v => { mw_push(mut v, key.clone()) } }) {
+                                        ct.file_groups.insert(k, [key.clone()])
+                                    }
+                                }
+                            },
+                            .None => {},
+                        }
+                    }
+                }
+            }
+        } else if x.k == 'A' {
+            if text(x.a.clone()) == cv.middleware_attribute {
+                let node = fn_at_pos(fns, x.s, fid)
+                let target: u32 = if node != fid { node } else {
+                    let ot = owner_type(types, x.s)
+                    if ot != NONE { ot } else { fid }
+                }
+                let vals: Vec<str> = []
+                let pairs = grafel.extract.common.parse_note_args(x.b.clone())?
+                for p in pairs { for s in attr_strings(p.1.view_of()) { mw_push(mut vals, s) } }
+                if vals.len() > 0 {
+                    if !ct.attrs.modify(target, { v => v.push(vals.clone()) }) {
+                        ct.attrs.insert(target, [vals])
+                    }
+                }
+            }
+        } else if x.k == 'C' {
+            if text(x.a.clone()) == cv.validate_method && x.c.len() > 0 {
+                let is_this = false
+                let is_request = false
+                if x.b.len() > 0 && x.b[0] == 'c' {
+                    let p = grafel.wire.split(x.b.view_of())?
+                    if p.len() >= 1 {
+                        let r0 = p.at(0)
+                        let recv = x.b[r0.from..r0.to]
+                        if recv.len() == 1 && recv[0] == 't' {
+                            is_this = true
+                        } else if recv.len() > 0 && recv[0] == 'v' {
+                            let rp = grafel.wire.split(recv)?
+                            if rp.len() >= 1 {
+                                let s = rp.at(0)
+                                let vname = std.text.from_utf8_slice(recv[s.from..s.to]) ?? ""
+                                if vname == "request" { is_request = true } else {
+                                    let from = fn_at_pos(fns, x.s, fid)
+                                    match ct.methods.get_cloned(from) {
+                                        .Some(m) => for pp in m.params {
+                                            if pp.name == vname {
+                                                match decl.by_full.get_cloned(pp.full.clone()) {
+                                                    .Some(t) => if class_is_form_request(decl, t, cv.clone()) { is_request = true },
+                                                    .None => {},
+                                                }
+                                            }
+                                        },
+                                        .None => {},
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if is_this || is_request {
+                    let idx = if is_this { cv.self_validate_arg } else { cv.validate_arg }
+                    let args = read_args(x.c.view_of())?
+                    if idx < args.len() {
+                        let a = args[idx].clone()
+                        if a.tag == 'A' {
+                            let checks = parse_checks(a, rule_class.clone(), imports.clone(), ns.clone())
+                            let from = fn_at_pos(fns, x.s, fid)
+                            for s in checks { push_list(mut ct.validate_checks, from, s) }
+                        }
+                    }
+                }
+            }
+        } else if x.k == 'R' {
+            let raw_scope = text(x.a.clone())
+            let meth = text(x.b.clone())
+            let full = resolve_name(raw_scope.clone(), imports.clone(), ns.clone())
+            let call = read_call(x.c.view_of())?
+            if meth == cv.validator_method && grafel.syntax.ascii_lower(full.clone()) == grafel.syntax.ascii_lower(cv.validator_type.clone()) {
+                if cv.validator_arg < call.args.len() {
+                    let a = call.args[cv.validator_arg].clone()
+                    if a.tag == 'A' {
+                        let checks = parse_checks(a, rule_class.clone(), imports.clone(), ns.clone())
+                        let from = fn_at_pos(fns, x.s, fid)
+                        for s in checks { push_list(mut ct.validate_checks, from, s) }
+                    }
+                }
+            }
+            if route_scope_ok(rules, raw_scope.clone(), full.clone(), decl) {
+                let has_group = false
+                for c in call.chain { if c.name == cv.route_group_method { has_group = true; break } }
+                if has_group {
+                    let adds: Vec<str> = []
+                    if meth == cv.middleware_method {
+                        for n in mw_names(call.args.view_of()) { mw_push(mut adds, n) }
+                    }
+                    let ops = chain_mw(call.chain.view_of(), cv.clone())
+                    for n in ops.0 { mw_push(mut adds, n) }
+                    let path: Option<str> = .None
+                    for c in call.chain {
+                        if c.name != cv.route_group_method { continue }
+                        for a in c.args {
+                            match resolve_walk_path(a, file_path.clone(), cv.dir_magic.clone()) {
+                                .Some(p) => if path.is_none() { path = .Some(p) },
+                                .None => {},
+                            }
+                        }
+                    }
+                    match path {
+                        .Some(p) => {
+                            if adds.len() > 0 {
+                                let k = clean_rel(p)
+                                if !ct.file_groups.modify(k.clone(), { v => { for n in adds.view_of() { mw_push(mut v, n.clone()) } } }) {
+                                    ct.file_groups.insert(k, adds.clone())
+                                }
+                            }
+                        },
+                        .None => {},
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn handler_owner(ct: Contract, rec: RouteRec) -> u32 {
+    if rec.controller != grafel.lean.NONE_NODE { return rec.controller }
+    match ct.methods.get_view(rec.handler) {
+        .Some(m) => m.owner,
+        .None => grafel.lean.NONE_NODE,
+    }
+}
+
+priv fn guard_text(ct: Contract, decl: Decl, rec: RouteRec, auth: [str]) -> str {
+    let adds: Vec<str> = []
+    let removes: Vec<str> = []
+    match ct.file_groups.get_cloned(clean_rel(rec.file_path.clone())) {
+        .Some(vals) => for v in vals { mw_push(mut adds, v) },
+        .None => {},
+    }
+    for a in rec.adds { mw_push(mut adds, a) }
+    for r in rec.removes { mw_push(mut removes, r) }
+    let ctrl = handler_owner(ct, rec.clone())
+    if ctrl != grafel.lean.NONE_NODE {
+        let ctor: u32 = match decl.methods.get_cloned((ctrl, "__construct".clone())) {
+            .Some(c) => c,
+            .None => match inherited_constructor(decl, ctrl) {
+                .Some(c) => c,
+                .None => grafel.lean.NONE_NODE,
+            },
+        }
+        if ctor != grafel.lean.NONE_NODE {
+            let cms = ct.ctor_mws.get_cloned(ctor) ?? []
+            for cm in cms {
+                let ok_only = cm.only.len() == 0 || cm.only.contains(rec.action.clone())
+                let ok_except = !cm.except.contains(rec.action.clone())
+                if ok_only && ok_except {
+                    for n in cm.names { mw_push(mut adds, n) }
+                }
+            }
+        }
+        let attrs = ct.attrs.get_cloned(ctrl) ?? []
+        for vals in attrs { for v in vals { mw_push(mut adds, v) } }
+    }
+    if rec.handler != grafel.lean.NONE_NODE {
+        let attrs = ct.attrs.get_cloned(rec.handler) ?? []
+        for vals in attrs { for v in vals { mw_push(mut adds, v) } }
+    }
+    let kept: Vec<str> = []
+    for a in adds {
+        if !removes.contains(a.clone()) { mw_push(mut kept, a) }
+    }
+    for a in auth { mw_push(mut kept, a) }
+    std.text.join(kept, ", ")
+}
+
+pub fn contract_emit(mut f: grafel.lean.Facts, decl: Decl, ct: Contract) fails { grafel.emit.BadEmit } {
+    let cv = ct.cv.clone()
+    if cv.form_request == "" { return }
+    let seen_facts: Map<(u32, str, str), bool> = []
+    let check_vals: Map<u32, Vec<str>> = []
+    // Rules of FormRequest classes become one check fact per class, values joined in source order.
+    if ct.has_form {
+        for cls in decl.order {
+            if !class_is_form_request(decl, cls, cv.clone()) { continue }
+            match find_method(decl, cls, cv.rules_method.clone()) {
+                .One(m) => match ct.rule_returns.get_cloned(m) {
+                    .Some(checks) => {
+                        for c in checks { push_list(mut check_vals, cls, c) }
+                    },
+                    .None => {},
+                },
+                _ => {},
+            }
+        }
+    }
+    // Validation calls put check facts on the function around them.
+    for node in ct.validate_checks.keys_view() {
+        let checks = ct.validate_checks.get_cloned(node.clone()) ?? []
+        for c in checks { push_list(mut check_vals, node, c) }
+    }
+    for node in check_vals.keys_view() {
+        let vals = check_vals.get_cloned(node.clone()) ?? []
+        for c in vals { grafel.lean.Facts.node_fact(mut f, node, "check".clone(), c) }
+    }
+    let seen_links: Map<(u32, u8, u32), bool> = []
+    for rec in ct.routes {
+        let method = ct.methods.get_cloned(rec.handler)
+        let form_classes: Vec<(u32, u32)> = []
+        match method {
+            .Some(m) => {
+                // TAKES from FormRequest parameters.
+                for p in m.params {
+                    match decl.by_full.get_cloned(p.full.clone()) {
+                        .Some(t) => {
+                            if class_is_form_request(decl, t, cv.clone()) {
+                                let lk = (rec.ep, 23u8, t)
+                                if !seen_links.contains(lk.clone()) {
+                                    seen_links.insert(lk, true)
+                                    let bound = grafel.lean.Facts.rule(mut f, cv.takes_rule.clone())?
+                                    grafel.lean.Facts.link(mut f, rec.ep, 23, bound, t.to_u64() * 2, p.line)
+                                }
+                                if !form_classes.contains((t, p.line)) { form_classes.push((t, p.line)) }
+                            }
+                        },
+                        .None => {},
+                    }
+                }
+                // GIVES from the declared return type and returned resources.
+                match decl.returns.get_cloned(rec.handler) {
+                    .Some(full) => {
+                        if full != "" {
+                            match decl.by_full.get_cloned(full) {
+                                .Some(t) => {
+                                    let lk = (rec.ep, 24u8, t)
+                                    if !seen_links.contains(lk.clone()) {
+                                        seen_links.insert(lk, true)
+                                        let bound = grafel.lean.Facts.rule(mut f, cv.gives_rule.clone())?
+                                        grafel.lean.Facts.link(mut f, rec.ep, 24, bound, t.to_u64() * 2, m.line)
+                                    }
+                                },
+                                .None => {},
+                            }
+                        }
+                    },
+                    .None => {},
+                }
+                let gs = ct.gives.get_cloned(rec.handler) ?? []
+                for g in gs {
+                    let lk = (rec.ep, 24u8, g.0)
+                    if !seen_links.contains(lk.clone()) {
+                        seen_links.insert(lk, true)
+                        let bound = grafel.lean.Facts.rule(mut f, cv.gives_rule.clone())?
+                        grafel.lean.Facts.link(mut f, rec.ep, 24, bound, g.0.to_u64() * 2, g.1)
+                    }
+                }
+            },
+            .None => {},
+        }
+        let auth: Vec<str> = []
+        for fc in form_classes {
+            if cv.authorize_method == "" { continue }
+            match find_method(decl, fc.0, cv.authorize_method.clone()) {
+                .One(m) => {
+                    let more = match ct.methods.get_cloned(m) {
+                        .Some(info) => {
+                            let yes = false
+                            for r in info.rets {
+                                if r.raw.trim() != "true" { yes = true }
+                            }
+                            yes
+                        },
+                        .None => false,
+                    }
+                    if more {
+                        let simple = decl.names.get_cloned(fc.0) ?? ""
+                        let word = "${simple}::${cv.authorize_method}"
+                        mw_push(mut auth, word)
+                    }
+                },
+                _ => {},
+            }
+        }
+        let guard = guard_text(ct, decl, rec, auth.view_of())
+        if guard != "" {
+            let k = (rec.ep, "guard".clone(), guard.clone())
+            if !seen_facts.contains(k.clone()) {
+                seen_facts.insert(k, true)
+                grafel.lean.Facts.node_fact(mut f, rec.ep, "guard".clone(), guard)
+            }
+        }
+    }
+}

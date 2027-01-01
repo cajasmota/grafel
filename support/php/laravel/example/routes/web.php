@@ -8,6 +8,7 @@ use App\Http\Controllers\BookController;
 use App\Http\Controllers\FetchOverviewController;
 use App\Http\Controllers\InheritedActionController;
 use App\Http\Controllers\NoInvokeController;
+use App\Http\Controllers\ContractController;
 use Illuminate\Support\Facades\Route;
 
 Route::get("/users/{id}", [UserController::class, "show"]);
@@ -57,3 +58,10 @@ Route::group(["middleware" => "web"], function () {
     Route::patch("/plain", "UserController@edit");
 });
 Route::get('/chosen-action', $chosen::class);
+
+Route::get('/contracts', [ContractController::class, 'index']);
+Route::post('/contracts', [ContractController::class, 'store'])->middleware(['auth:sanctum', 'can:update,book']);
+Route::put('/contracts', [ContractController::class, 'update'])->middleware(['auth:sanctum', 'can:update,book'])->withoutMiddleware('auth:sanctum');
+Route::get('/contracts/{id}', [ContractController::class, 'show'])->withoutMiddleware('web');
+Route::delete('/contracts/{id}', [ContractController::class, 'destroy'])->middleware('web')->withoutMiddleware('web');
+Route::get('/plain', [ContractController::class, 'plain']);

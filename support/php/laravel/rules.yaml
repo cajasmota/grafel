@@ -109,25 +109,21 @@
   method: belongsTo
   emit:
     - {fact: "model-relation", value: "to one"}
-
 - id: laravel-relation-has-one
   on: call
   method: hasOne
   emit:
     - {fact: "model-relation", value: "to one"}
-
 - id: laravel-relation-has-many
   on: call
   method: hasMany
   emit:
     - {fact: "model-relation", value: "to many"}
-
 - id: laravel-relation-belongs-to-many
   on: call
   method: belongsToMany
   emit:
     - {fact: "model-relation", value: "many to many"}
-
 - id: laravel-relation-has-one-through
   on: call
   method: hasOneThrough
@@ -172,3 +168,32 @@
   method: morphTo
   emit:
     - {fact: "model-relation", value: "polymorphic"}
+
+# Contract words: request validation, resources and middleware of Laravel endpoints.
+- id: laravel-contract
+  on: call
+  method: laravel-contract
+  emit:
+    - {fact: contract-vocab, value: "form_request=Illuminate\\Foundation\\Http\\FormRequest"}
+    - {fact: contract-vocab, value: "rules_method=rules"}
+    - {fact: contract-vocab, value: "authorize_method=authorize"}
+    - {fact: contract-vocab, value: "validate_method=validate"}
+    - {fact: contract-vocab, value: "validate_arg=0"}
+    - {fact: contract-vocab, value: "self_validate_arg=1"}
+    - {fact: contract-vocab, value: "validator_type=Illuminate\\Support\\Facades\\Validator"}
+    - {fact: contract-vocab, value: "validator_method=make"}
+    - {fact: contract-vocab, value: "validator_arg=1"}
+    - {fact: contract-vocab, value: "rule_class=Illuminate\\Validation\\Rule"}
+    - {fact: contract-vocab, value: "resource_static=collection"}
+    - {fact: contract-vocab, value: "middleware_method=middleware"}
+    - {fact: contract-vocab, value: "without_method=withoutMiddleware"}
+    - {fact: contract-vocab, value: "middleware_option=middleware"}
+    - {fact: contract-vocab, value: "only_method=only"}
+    - {fact: contract-vocab, value: "except_method=except"}
+    - {fact: contract-vocab, value: "middleware_attribute=Middleware"}
+    - {fact: contract-vocab, value: "route_group_method=group"}
+    - {fact: contract-vocab, value: "with_routing_method=withRouting"}
+    - {fact: contract-vocab, value: "kernel_groups=web,api"}
+    - {fact: contract-vocab, value: "dir_magic=__DIR__"}
+    - {fact: contract-vocab, value: "takes_rule=form"}
+    - {fact: contract-vocab, value: "gives_rule=gives"}

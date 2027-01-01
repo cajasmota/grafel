@@ -1,0 +1,147 @@
+/// PHP contract source rows: literal returns, constructor middleware and named routing arguments.
+namespace grafel.extract.php
+
+priv fn contract_owner(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let p = t.parent(n)
+    while p != NONE {
+        let k = t.kind(p)
+        if k == ids.anonymous_function || k == ids.arrow_function { return NONE }
+        if k == ids.method_declaration || k == ids.function_definition { return p }
+        p = t.parent(p)
+    }
+    NONE
+}
+
+priv fn contract_return_expr(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    for c in t.named(n) { return c }
+    NONE
+}
+
+priv fn contract_put_pairs(mut out: std.bytes.Bytes, pairs: [(str, str)]) {
+    grafel.wire.put_uvarint(mut out, pairs.len())
+    for p in pairs {
+        grafel.wire.put_str(mut out, std.bytes.of_str(p.0.clone()).view_of())
+        grafel.wire.put_str(mut out, std.bytes.of_str(p.1.clone()).view_of())
+    }
+}
+
+priv fn contract_contains_routes(b: [u8]) -> bool {
+    let needle = b"routes/"
+    if b.len() < needle.len() { return false }
+    for i in 0..b.len() - needle.len() + 1 {
+        let ok = true
+        for j in 0..needle.len() { if b[i + j] != needle[j] { ok = false; break } }
+        if ok { return true }
+    }
+    false
+}
+
+priv fn contract_return_row(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let owner = contract_owner(ids, t, n)
+    if owner == NONE { return }
+    let expr = contract_return_expr(ids, t, n)
+    if expr == NONE { return }
+    let enc = std.bytes.Bytes.new()
+    let ek = t.kind(expr)
+    if ek == ids.array_creation_expression {
+        put_expr(ids, t, src, expr, true, mut enc)
+    } else {
+        enc.push_bytes(expr_of(ids, t, src, expr))
+    }
+    out.push(grafel.wire.Row { k: 'J', s: t.start(owner), e: t.end(owner), l: t.line(n), el: t.end_line(n),
+        a: b"return".to_vec(), b: expr_words(t, src, expr), c: enc.into_vec() })
+}
+
+priv fn contract_self_call_row(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let obj = child_of_field(t, n, ids.f_object)
+    if obj == NONE || t.kind(obj) != ids.variable_name { return }
+    if !grafel.extract.common.bytes_eq(names_text(t, src, obj).view_of(), b"$this") { return }
+    let name_node = child_of_field(t, n, ids.f_name)
+    if name_node == NONE || t.kind(name_node) != ids.name { return }
+    let owner = contract_owner(ids, t, n)
+    if owner == NONE || t.kind(owner) != ids.method_declaration { return }
+    let owner_name = child_of_field(t, owner, ids.f_name)
+    if owner_name == NONE || !grafel.extract.common.bytes_eq(names_text(t, src, owner_name).view_of(), b"__construct") { return }
+    let args = std.bytes.Bytes.new()
+    put_call_arguments(ids, t, src, child_of_field(t, n, ids.f_arguments), true, mut args)
+    let payload = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut payload, args.into_vec().view_of())
+    let filters: Vec<u32> = []
+    let cur = n
+    let done = false
+    while !done {
+        let p = t.parent(cur)
+        if p == NONE {
+            done = true
+            continue
+        }
+        if t.kind(p) != ids.member_call_expression && t.kind(p) != ids.nullsafe_member_call_expression {
+            done = true
+            continue
+        }
+        if child_of_field(t, p, ids.f_object) != cur {
+            done = true
+            continue
+        }
+        filters.push(p)
+        cur = p
+    }
+    grafel.wire.put_uvarint(mut payload, filters.len())
+    for p in filters {
+        let pn = child_of_field(t, p, ids.f_name)
+        let nm = if pn != NONE { names_text(t, src, pn) } else { [] }
+        grafel.wire.put_str(mut payload, nm.view_of())
+        let pa = std.bytes.Bytes.new()
+        put_call_arguments(ids, t, src, child_of_field(t, p, ids.f_arguments), true, mut pa)
+        grafel.wire.put_str(mut payload, pa.into_vec().view_of())
+    }
+    out.push(grafel.wire.Row { k: 'J', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n),
+        a: b"self-call".to_vec(), b: names_text(t, src, name_node), c: payload.into_vec() })
+}
+
+priv fn contract_named_call_row(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let k = t.kind(n)
+    let callee = NONE
+    if k == ids.member_call_expression || k == ids.nullsafe_member_call_expression || k == ids.scoped_call_expression {
+        callee = child_of_field(t, n, ids.f_name)
+    } else if k == ids.function_call_expression {
+        callee = child_of_field(t, n, ids.f_function)
+    }
+    if callee == NONE || t.kind(callee) != ids.name { return }
+    let args_node = child_of_field(t, n, ids.f_arguments)
+    if args_node == NONE { return }
+    let pairs: Vec<(str, str)> = []
+    for a in t.named(args_node) {
+        if t.kind(a) != ids.argument { continue }
+        let an = child_of_field(t, a, ids.f_name)
+        if an == NONE { continue }
+        let expr = NONE
+        for x in t.named(a) {
+            if x != an { expr = x; break }
+        }
+        if expr == NONE { continue }
+        let raw = expr_words(t, src, expr)
+        if !contract_contains_routes(raw.view_of()) { continue }
+        pairs.push((std.text.from_utf8_lossy(names_text(t, src, an).view_of()), std.text.from_utf8_lossy(raw.view_of())))
+    }
+    if pairs.len() == 0 { return }
+    let payload = std.bytes.Bytes.new()
+    contract_put_pairs(mut payload, pairs)
+    out.push(grafel.wire.Row { k: 'J', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n),
+        a: b"named-call".to_vec(), b: names_text(t, src, callee), c: payload.into_vec() })
+}
+
+/// Rows of kind J: param, return, self-call and named-call.
+pub fn emit_contract_rows(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
+    for n in 0..t.count() {
+        let k = t.kind(n)
+        if k == ids.return_statement {
+            contract_return_row(ids, t, src, n, mut out)
+        } else if k == ids.member_call_expression || k == ids.nullsafe_member_call_expression {
+            contract_self_call_row(ids, t, src, n, mut out)
+            contract_named_call_row(ids, t, src, n, mut out)
+        } else if k == ids.scoped_call_expression || k == ids.function_call_expression {
+            contract_named_call_row(ids, t, src, n, mut out)
+        }
+    }
+}

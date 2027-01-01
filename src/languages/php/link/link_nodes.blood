@@ -637,6 +637,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
     let seen_writes: Map<(u32, u32), bool> = []
     let rel_traits: Map<u32, bool> = []
     let forms = grafel.resolve.php.forms_new()
+    let ct = contract_new(contract_vocab()?)
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let at: u64 = 0
@@ -701,6 +702,8 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
                 vars.push(Local { name: text(rows[i].a.clone()), typ: text(rows[i].b.clone()), s: rows[i].s, e: rows[i].e, expr: rows[i].c.clone() })
             }
         }
+        let file_ns = if spans.len() > 0 { spans[0].2.clone() } else { "" }
+        contract_collect_file(mut ct, decl, rows.view_of(), types.view_of(), fns.view_of(), imports, file_ns, fid, paths[fi].clone(), rules)?
         grafel.resolve.php.emit_optional_refs(mut f, root.clone(), paths[fi].clone(), rows.view_of(), fns.view_of(), fid)?
         grafel.resolve.php.emit_features(mut f, root.clone(), paths[fi].clone(), fns.view_of(), fid)?
         apply_class_notes(mut f, class_rules, types.view_of(), fns.view_of(), rows.view_of(), fid, mut seen_shared, mut st.rules)?
@@ -719,7 +722,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
                 link_new(mut f, from, x, decl, imports, ns, types.view_of(), mut st)
             } else {
                 if is_routes {
-                    emit_member_route(mut f, x.clone(), fid, decl, imports, ns, rules, mut seen_routes, mut used_routes, mut st)?
+                    emit_member_route(mut f, x.clone(), fid, decl, imports, ns, rules, mut seen_routes, mut used_routes, mut st, paths[fi].clone(), mut ct)?
                 }
                 if grafel.resolve.php.drupal7_call(mut f, x.clone(), from, decl, imports, fn_imports, ns, vars.view_of(), d7, mut seen_shared, mut unk, mut st)? { continue }
                 if grafel.resolve.php.forms_call(mut f, from, x.clone(), decl, imports, fn_imports, ns, mut forms, mut unk, mut st)? { continue }
@@ -730,7 +733,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
                 link_member_model_call(mut f, from, x, decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), model_tables, write_rules, return_rules, 15, true, mut seen_writes, mut st)?
             }
         }
-        emit_routes(mut f, fid, rows.view_of(), decl, imports, spans.view_of(), rules, mut seen_routes, mut used_routes, mut st)?
+        emit_routes(mut f, fid, rows.view_of(), decl, imports, spans.view_of(), rules, mut seen_routes, mut used_routes, mut st, paths[fi].clone(), mut ct)?
         link_file_callables(mut f, fid, rows.view_of(), vars.view_of(), fns.view_of(), decl,
             imports, fn_imports, mut unk, mut st)?
         let menu_ns = if spans.len() > 0 { spans[0].2.clone() } else { "" }
@@ -746,6 +749,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
         grafel.resolve.php.link_model_trait_uses(mut f, decl, rel_traits, rr.base.clone(), rr.external.view_of())
     }
     grafel.resolve.php.forms_auto(mut f, decl, forms)
+    contract_emit(mut f, decl, ct)?
     grafel.linkrules.merge_rules(mut st.rules, model_counts)
     st
 }

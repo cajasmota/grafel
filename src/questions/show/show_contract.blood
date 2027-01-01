@@ -66,6 +66,11 @@ priv fn show_all_fields(db: bloody.sqlite.Db, id: i64) -> Vec<(str, str, str)>
             let chk = match checks.get_cloned(f.0.clone()) { .Some(x) => x, .None => "".clone() }
             out.push((f.0.clone(), f.1.clone(), chk))
         }
+        for c in field_check_list(db, owner)? {
+            if seen.contains(c.0.clone()) { continue }
+            seen.insert(c.0.clone(), true)
+            out.push((c.0.clone(), "".clone(), c.1.clone()))
+        }
         i += 1
     }
     out

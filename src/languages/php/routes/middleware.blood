@@ -1,0 +1,122 @@
+/// Laravel route middleware and route-file groups, read from route call chains.
+namespace grafel.resolve.php
+
+priv struct RouteGroup { s: u32, e: u32, prefix: str, adds: Vec<str>, removes: Vec<str> }
+
+pub fn mw_push(mut out: Vec<str>, s: str) {
+    let v = s.trim().clone()
+    if v == "" { return }
+    if !out.contains(v.clone()) { out.push(v) }
+}
+
+pub fn mw_names(args: [WalkExpr]) -> Vec<str> {
+    let out: Vec<str> = []
+    for a in args {
+        if a.tag == 'S' || a.tag == 'C' {
+            mw_push(mut out, a.text.clone())
+        } else if a.tag == 'A' {
+            for x in a.elems {
+                if x.tag == 'S' || x.tag == 'C' { mw_push(mut out, x.text.clone()) }
+            }
+        }
+    }
+    out
+}
+
+fn mw_option_value(e: WalkExpr, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if e.tag != 'A' { return out }
+    for item in e.elems {
+        if item.tag != 'K' || item.elems.len() < 2 { continue }
+        if item.elems[0].tag != 'S' || item.elems[0].text != key { continue }
+        let v = item.elems[1].clone()
+        if v.tag == 'S' || v.tag == 'C' {
+            mw_push(mut out, v.text.clone())
+        } else if v.tag == 'A' {
+            for x in v.elems {
+                if x.tag == 'S' || x.tag == 'C' { mw_push(mut out, x.text.clone()) }
+            }
+        }
+    }
+    out
+}
+
+pub fn chain_mw(chain: [ChainCall], cv: ContractVocab) -> (Vec<str>, Vec<str>) {
+    let adds: Vec<str> = []
+    let removes: Vec<str> = []
+    for c in chain {
+        if c.name == cv.middleware_method {
+            for n in mw_names(c.args.view_of()) { mw_push(mut adds, n) }
+        } else if c.name == cv.without_method {
+            for n in mw_names(c.args.view_of()) { mw_push(mut removes, n) }
+        } else if c.name == cv.route_group_method {
+            for a in c.args { for n in mw_option_value(a, cv.middleware_option.clone()) { mw_push(mut adds, n) } }
+        }
+    }
+    (adds, removes)
+}
+
+priv fn chain_prefix(chain: [ChainCall]) -> str {
+    let prefix = ""
+    for i in 0..chain.len() {
+        if chain[i].name == "prefix" {
+            match arg_of(chain[i].args.view_of(), 0) {
+                .Some(a) => if a.tag == 'S' { prefix = join_piece(prefix, a.text) },
+                .None => {},
+            }
+        } else if chain[i].name == "group" {
+            for j in 0..chain[i].args.len() {
+                if chain[i].args[j].tag != 'A' { continue }
+                let elems = chain[i].args[j].elems.view_of()
+                for k in 0..elems.len() {
+                    if elems[k].tag != 'K' || elems[k].elems.len() < 2 { continue }
+                    if elems[k].elems[0].tag != 'S' || elems[k].elems[0].text != "prefix" { continue }
+                    if elems[k].elems[1].tag == 'S' { prefix = join_piece(prefix, elems[k].elems[1].text) }
+                }
+            }
+        }
+    }
+    prefix
+}
+
+priv fn route_scope_ok(rules: [grafel.rules.Rule], raw: str, full: str, decl: Decl) -> bool {
+    for rule in rules {
+        if scope_ok(rule, raw.clone(), full.clone(), decl) { return true }
+    }
+    false
+}
+
+pub fn file_groups(rows: [grafel.wire.Row], decl: Decl, imports: Map<str, str>, spans: [(u32, u32, str)],
+    rules: [grafel.rules.Rule], cv: ContractVocab) -> Vec<RouteGroup> fails { grafel.wire.Corrupt } {
+    let out: Vec<RouteGroup> = []
+    for x in rows {
+        if x.k != 'G' { continue }
+        let ns = namespace_at(spans, x.s)
+        let raw_scope = text(x.a.clone())
+        let full = resolve_name(raw_scope.clone(), imports, ns)
+        if !route_scope_ok(rules, raw_scope.clone(), full, decl) { continue }
+        let chain = read_chain(x.c.view_of())?
+        if chain.len() == 0 { continue }
+        if chain[chain.len() - 1].name != cv.route_group_method { continue }
+        let ops = chain_mw(chain.view_of(), cv)
+        out.push(RouteGroup { s: x.s, e: x.e, prefix: chain_prefix(chain.view_of()), adds: ops.0, removes: ops.1 })
+    }
+    out
+}
+
+pub fn group_info(groups: [RouteGroup], pos: u32, end: u32) -> (str, Vec<str>, Vec<str>) {
+    let inside: Vec<RouteGroup> = []
+    for i in 0..groups.len() {
+        if groups[i].s <= pos && end <= groups[i].e { inside.push(groups[i].clone()) }
+    }
+    inside.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
+    let prefix = ""
+    let adds: Vec<str> = []
+    let removes: Vec<str> = []
+    for g in inside {
+        if g.prefix != "" { prefix = join_piece(prefix, g.prefix.clone()) }
+        for n in g.adds { mw_push(mut adds, n) }
+        for n in g.removes { mw_push(mut removes, n) }
+    }
+    (prefix, adds, removes)
+}

@@ -1,0 +1,81 @@
+/// PHP call argument trees read from the compact rows of the linker.
+namespace grafel.resolve.php
+
+priv fn read_expr(b: [u8], base: u64, mut at: u64) -> WalkExpr fails { grafel.wire.Corrupt } {
+    if at >= b.len() { fail grafel.wire.Corrupt { at } }
+    let start = base + at
+    let tag = b[at]
+    at += 1
+    let head = ""
+    let text = ""
+    let elems: Vec<WalkExpr> = []
+    if tag == 'S' || tag == 'C' || tag == 'T' || tag == 'v' || tag == 'G' || tag == 'D' {
+        let sp = grafel.wire.get_str(b, mut at)?
+        text = std.text.from_utf8_slice(b[sp.from..sp.to]) ?? ""
+    } else if tag == 'O' {
+        let sp1 = grafel.wire.get_str(b, mut at)?
+        head = std.text.from_utf8_slice(b[sp1.from..sp1.to]) ?? ""
+        let sp2 = grafel.wire.get_str(b, mut at)?
+        text = std.text.from_utf8_slice(b[sp2.from..sp2.to]) ?? ""
+    } else if tag == 'A' {
+        let n = grafel.wire.get_uvarint(b, mut at)?
+        for _ in 0..n { elems.push(read_expr(b, base, mut at)?) }
+    } else if tag == 'K' {
+        elems.push(read_expr(b, base, mut at)?)
+        elems.push(read_expr(b, base, mut at)?)
+    } else if tag == '.' {
+        let sp1 = grafel.wire.get_str(b, mut at)?
+        let one_at: u64 = 0
+        let one = read_expr(b[sp1.from..sp1.to], base + sp1.from, mut one_at)?
+        elems.push(one)
+        let sp2 = grafel.wire.get_str(b, mut at)?
+        let two_at: u64 = 0
+        let two = read_expr(b[sp2.from..sp2.to], base + sp2.from, mut two_at)?
+        elems.push(two)
+    } else if tag != '?' && tag != 'F' {
+        fail grafel.wire.Corrupt { at: at - 1 }
+    }
+    WalkExpr { tag, head, text, elems, raw_from: start, raw_to: base + at }
+}
+
+priv fn read_exprs(b: [u8], mut at: u64) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
+    let n = grafel.wire.get_uvarint(b, mut at)?
+    let out: Vec<WalkExpr> = []
+    for _ in 0..n { out.push(read_expr(b, 0, mut at)?) }
+    out
+}
+
+/// The arguments of a member call as expressions.
+priv fn read_args(b: [u8]) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    read_exprs(b, mut at)?
+}
+
+pub fn read_call(b: [u8]) -> CallExpr fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let args = read_exprs(b, mut at)?
+    let chain: Vec<ChainCall> = []
+    if at < b.len() {
+        let n = grafel.wire.get_uvarint(b, mut at)?
+        for _ in 0..n {
+            let sp = grafel.wire.get_str(b, mut at)?
+            let name = std.text.from_utf8_lossy(b[sp.from..sp.to])
+            let a = read_exprs(b, mut at)?
+            chain.push(ChainCall { name, args: a })
+        }
+    }
+    CallExpr { args, chain }
+}
+
+/// Calls of a group chain, from the base scope to the outer call.
+priv fn read_chain(b: [u8]) -> Vec<ChainCall> fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let n = grafel.wire.get_uvarint(b, mut at)?
+    let out: Vec<ChainCall> = []
+    for _ in 0..n {
+        let m = grafel.wire.get_text(b, mut at)?
+        let args = read_exprs(b, mut at)?
+        out.push(ChainCall { name: m, args })
+    }
+    out
+}

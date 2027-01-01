@@ -102,6 +102,7 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
     emit_returned_calls(ids, t, src, mut out)
     emit_assign_vars(ids, t, src, mut out)
     emit_schema_rows(ids, t, src, mut out)
+    emit_contract_rows(ids, t, src, mut out)
     out
 }
 
@@ -508,6 +509,8 @@ priv fn emit_method(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
                 if pn.len() > 0 {
                     out.push(grafel.wire.Row { k: 'V', s: t.start(p), e: t.end(n), l: t.line(p), el: t.end_line(p),
                         a: pn.clone(), b: pt.clone(), c: [] })
+                    out.push(grafel.wire.Row { k: 'J', s: t.start(p), e: t.end(p), l: t.line(p), el: t.end_line(p),
+                        a: b"param".to_vec(), b: pt.clone(), c: pn.clone() })
                     if k == ids.property_promotion_parameter {
                         let dv = child_of_field(t, p, ids.f_default_value)
                         let init = std.bytes.Bytes.new()

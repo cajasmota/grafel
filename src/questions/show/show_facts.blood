@@ -23,7 +23,17 @@ fn entity_facts(db: bloody.sqlite.Db, id: i64) -> Vec<(str, str)>
 fn field_checks(db: bloody.sqlite.Db, owner: i64) -> Map<str, str>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Map<str, str> = []
-    let s = db.prepare("select value from fact where subject = ?1 and key = 'check' and seq < 0 order by seq")?
+    for kv in field_check_list(db, owner)? {
+        if !out.contains(kv.0.clone()) { out.insert(kv.0.clone(), kv.1.clone()) }
+    }
+    out
+}
+
+/// The `check` facts of one type in source order, without repeats.
+fn field_check_list(db: bloody.sqlite.Db, owner: i64) -> Vec<(str, str)>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<(str, str)> = []
+    let s = db.prepare("select value from fact where subject = ?1 and key = 'check' and seq < 0 order by seq desc")?
     defer s.finalize()?
     s.bind_i64(1, owner)?
     while s.step()? {
@@ -39,7 +49,10 @@ fn field_checks(db: bloody.sqlite.Db, owner: i64) -> Map<str, str>
         if !found { continue }
         let name = std.text.from_utf8_slice(b[0..cut]) ?? ""
         let rest = std.text.from_utf8_slice(b[cut + 2..b.len()]) ?? ""
-        if name != "" && rest != "" && !out.contains(name.clone()) { out.insert(name, rest) }
+        if name == "" || rest == "" { continue }
+        let seen = false
+        for x in out { if x.0 == name.clone() { seen = true; break } }
+        if !seen { out.push((name, rest)) }
     }
     out
 }

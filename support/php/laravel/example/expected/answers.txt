@@ -49,3 +49,47 @@ User.literalOwner  app/Models/User.php:13
 User.dynamicOwner  app/Models/User.php:17
 17      public function dynamicOwner() {
 ... 3 of 4 lines not shown; read app/Models/User.php:18-20 (sampled body)
+$ show http:PUT:/contracts
+takes UserRequest (form)  app/Http/Requests/UserRequest.php:7
+  email  required|email|max:255
+  name  required|string|max:100
+  password  required|confirmed|new Unique('users')
+  role  not known
+  code  Rule::string()->max(500)
+  amount  Rule::numeric()->integer()
+  own  not known
+gives UserResource  app/Http/Resources/UserResource.php:4
+facts:
+  guard = web, can:update,book, throttle:60,1, verified, UserRequest::authorize
+ContractController.update  app/Http/Controllers/ContractController.php:22
+called by none
+22      #[Middleware('verified')]
+23      public function update(UserRequest $request) {
+24          $request->validate(['title' => 'required|string'], ['title.required' => 'Title needed']);
+25          return UserResource::collection([]);
+26      }
+uses:
+UserResource.collection  app/Http/Resources/UserResource.php:6
+6      public static function collection($items) {
+7          return $items;
+8      }
+$ show UserRequest
+UserRequest  app/Http/Requests/UserRequest.php:7
+fields:
+  email: -  required|email|max:255
+  name: -  required|string|max:100
+  password: -  required|confirmed|new Unique('users')
+  role: -  not known
+  code: -  Rule::string()->max(500)
+  amount: -  Rule::numeric()->integer()
+  own: -  not known
+taken by:
+  GET /contracts/{id}  app/Http/Controllers/ContractController.php:18
+  PUT /contracts  app/Http/Controllers/ContractController.php:23
+functions:
+UserRequest.authorize  app/Http/Requests/UserRequest.php:8
+8      public function authorize(): bool {
+... 2 of 3 lines not shown; read app/Http/Requests/UserRequest.php:9-10 (sampled body)
+UserRequest.rules  app/Http/Requests/UserRequest.php:12
+12      public function rules(): array {
+... 11 of 12 lines not shown; read app/Http/Requests/UserRequest.php:13-23 (sampled body)

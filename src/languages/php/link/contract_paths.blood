@@ -1,0 +1,204 @@
+/// Paths of route files in PHP: whole paths from the application root.
+namespace grafel.resolve.php
+
+priv fn clean_abs(raw: str) -> str {
+    let parts: Vec<str> = []
+    for seg in raw.split("/") {
+        if seg == "" || seg == "." { continue }
+        if seg == ".." {
+            if parts.len() > 0 { parts.truncate(parts.len() - 1) }
+        } else {
+            parts.push(seg.clone())
+        }
+    }
+    if parts.len() == 0 { return "/".clone() }
+    "/${std.text.join(parts, "/")}"
+}
+
+priv fn strip_root(abs: str) -> str {
+    if abs.len() > 0 && abs.byte(0) == '/' { return abs[1..abs.len()].clone() }
+    abs.clone()
+}
+
+pub fn clean_rel(p: str) -> str {
+    if p.len() > 0 && p.byte(0) == '/' { return strip_root(clean_abs(p)) }
+    strip_root(clean_abs("/$p"))
+}
+
+priv fn file_dir_abs(file_path: str) -> str {
+    let d = grafel.files.parent(file_path)
+    if d == "" { return "/".clone() }
+    "/${d}"
+}
+
+priv fn parent_of_abs(p: str) -> str {
+    let c = clean_abs(p)
+    if c == "/" { return c }
+    let d = grafel.files.parent(c)
+    if d == "" { return "/".clone() }
+    d
+}
+
+priv fn unquote_php(s: str) -> Option<str> {
+    let t = s.trim()
+    if t.len() < 2 { return .None }
+    let q = t.byte(0)
+    if q != '\'' && q != '"' { return .None }
+    if t.byte(t.len() - 1) != q { return .None }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 1
+    while i + 1 < t.len() {
+        let c = t.byte(i)
+        if c == '\\' && i + 2 < t.len() {
+            let d = t.byte(i + 1)
+            if d == q || d == '\\' { out.push_byte(d); i += 2; continue }
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    .Some(out.into_str_lossy())
+}
+
+priv fn split_concat(raw: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    let i: u64 = 0
+    let depth: u32 = 0
+    let quote: u8 = 0
+    let escaped = false
+    while i < raw.len() {
+        let c = raw.byte(i)
+        if quote != 0 {
+            if escaped {
+                escaped = false
+                i += 1
+                continue
+            }
+            if c == '\\' { escaped = true; i += 1; continue }
+            if c == quote { quote = 0 }
+            i += 1
+            continue
+        }
+        if c == '\'' || c == '"' { quote = c; i += 1; continue }
+        if c == '(' { depth += 1 }
+        else if c == ')' { if depth > 0 { depth -= 1 } }
+        else if c == '.' && depth == 0 {
+            out.push(raw[start..i].trim().clone())
+            start = i + 1
+        }
+        i += 1
+    }
+    out.push(raw[start..raw.len()].trim().clone())
+    out
+}
+
+priv fn resolve_func_call(raw: str, file_path: str, dir_magic: str) -> Option<str> {
+    let t = raw.trim()
+    let i: u64 = 0
+    while i < t.len() && t.byte(i) != '(' { i += 1 }
+    if i >= t.len() || t.byte(t.len() - 1) != ')' { return .None }
+    let name = t[0..i].trim().clone()
+    let inner = t[i + 1..t.len() - 1].trim().clone()
+    if name == "base_path" {
+        if inner == "" { return .Some("/".clone()) }
+        return resolve_raw_join(inner, file_path, dir_magic.clone())
+    }
+    if name == "dirname" {
+        let arg = "" 
+        let times: u64 = 1
+        let comma = false
+        for j in 0..inner.len() {
+            if inner.byte(j) == ',' {
+                arg = inner[0..j].trim().clone()
+                times = small_num(inner[j + 1..inner.len()].trim().clone())
+                comma = true
+                break
+            }
+        }
+        if !comma { arg = inner.clone() }
+        let p = resolve_raw_abs(arg, file_path, dir_magic.clone())?
+        for _ in 0..times { p = parent_of_abs(p) }
+        return .Some(p)
+    }
+    .None
+}
+
+priv fn resolve_raw_join(raw: str, file_path: str, dir_magic: str) -> Option<str> {
+    let t = raw.trim()
+    if t == "" { return .None }
+    let parts = split_concat(t.clone())
+    if parts.len() == 0 { return .None }
+    let out = ""
+    let first = true
+    for part in parts {
+        let p = part.trim()
+        if p == "" { return .None }
+        if p.byte(0) == '\'' || p.byte(0) == '"' {
+            let lit = unquote_php(p)?
+            if first { out = "/${lit}" } else { out = "$out$lit" }
+        } else if dir_magic != "" && grafel.syntax.ascii_lower(p.clone()) == grafel.syntax.ascii_lower(dir_magic.clone()) {
+            let v = file_dir_abs(file_path)
+            if first { out = v } else { out = "$out$v" }
+        } else {
+            match resolve_func_call(p, file_path, dir_magic.clone()) {
+                .Some(v) => if first { out = v } else { out = "$out$v" },
+                .None => return .None,
+            }
+        }
+        first = false
+    }
+    .Some(out)
+}
+
+priv fn resolve_raw_abs(raw: str, file_path: str, dir_magic: str) -> Option<str> {
+    .Some(clean_abs(resolve_raw_join(raw, file_path, dir_magic)?))
+}
+
+pub fn resolve_raw_path(raw: str, file_path: str, dir_magic: str) -> Option<str> {
+    let p = strip_root(resolve_raw_abs(raw, file_path, dir_magic.clone())?)
+    if p == "" { return .None }
+    let low = grafel.syntax.ascii_lower(p.clone())
+    if !low.contains("routes/") && !low.ends_with(".php") { return .None }
+    .Some(p)
+}
+
+priv fn resolve_walk_abs(e: WalkExpr, file_path: str, dir_magic: str) -> Option<str> {
+    if e.tag == 'S' { return .Some("/${e.text}") }
+    if e.tag == 'D' {
+        if dir_magic != "" && grafel.syntax.ascii_lower(e.text.clone()) == grafel.syntax.ascii_lower(dir_magic.clone()) {
+            return .Some(file_dir_abs(file_path))
+        }
+        return .None
+    }
+    if e.tag == 'G' { return resolve_func_call(e.text.clone(), file_path, dir_magic.clone()) }
+    if e.tag == '.' && e.elems.len() == 2 {
+        let l = resolve_walk_abs(e.elems[0].clone(), file_path.clone(), dir_magic.clone())?
+        let r = resolve_walk_frag(e.elems[1].clone(), file_path, dir_magic.clone())?
+        return .Some("$l$r")
+    }
+    .None
+}
+
+priv fn resolve_walk_frag(e: WalkExpr, file_path: str, dir_magic: str) -> Option<str> {
+    if e.tag == 'S' { return .Some(e.text.clone()) }
+    if e.tag == 'D' {
+        if dir_magic != "" && grafel.syntax.ascii_lower(e.text.clone()) == grafel.syntax.ascii_lower(dir_magic.clone()) {
+            return .Some(file_dir_abs(file_path))
+        }
+        return .None
+    }
+    if e.tag == 'G' { return resolve_func_call(e.text.clone(), file_path, dir_magic.clone()) }
+    if e.tag == '.' && e.elems.len() == 2 {
+        let l = resolve_walk_frag(e.elems[0].clone(), file_path.clone(), dir_magic.clone())?
+        let r = resolve_walk_frag(e.elems[1].clone(), file_path, dir_magic.clone())?
+        return .Some("$l$r")
+    }
+    .None
+}
+
+pub fn resolve_walk_path(e: WalkExpr, file_path: str, dir_magic: str) -> Option<str> {
+    let p = strip_root(clean_abs(resolve_walk_abs(e, file_path, dir_magic)?))
+    if p == "" { return .None }
+    .Some(p)
+}
+
