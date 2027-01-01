@@ -15,7 +15,7 @@ fn consts(r: R, mut w: W, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Ve
         if !f_row(r, f.t.to_u64(), f.f).is_final { return .None }
         return field_value(r, mut w, f, d)?
     }
-    if tag != 'S' && tag != '[' && tag != '+' && tag != 'k' { return .None }
+    if tag != 'S' && tag != '[' && tag != '+' && tag != '|' && tag != 'k' { return .None }
     let p = grafel.wire.split(e)?
     if tag == 'S' {
         let out: Vec<str> = []
@@ -47,6 +47,18 @@ fn consts(r: R, mut w: W, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Ve
             }
         }
         return .None
+    }
+    if tag == '|' {
+        let out: Vec<str> = []
+        for i in 0..p.len() {
+            let x = p.at(i)
+            let got = consts(r, mut w, e[x.from..x.to], pos, false, d + 1)?
+            if got is .Some(vs) {
+                for v in vs { if !out.contains(v.clone()) { out.push(v.clone()) } }
+            }
+        }
+        if out.len() == 0 { return .None }
+        return .Some(out)
     }
     if tag == 'k' {
         if p.len() > 1 {

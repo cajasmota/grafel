@@ -208,12 +208,12 @@ impl grafel.linkrules.AsksValue for JavaAsks {
     }
 }
 
-priv fn call_args_list(r: R, mut w: W, body: [u8], pos: u32) -> Vec<grafel.linkrules.CallArg> fails { grafel.wire.Corrupt } {
+priv fn call_args_list(r: R, mut w: W, body: [u8], pos: u32, subtypes: view Map<u32, Vec<u32>>) -> Vec<grafel.linkrules.CallArg> fails { grafel.wire.Corrupt } {
     let out: Vec<grafel.linkrules.CallArg> = []
     let at: u64 = 0
     while at < body.len() {
         let s = grafel.wire.get_str(body, mut at)?
-        out.push(call_arg(r, mut w, body[s.from..s.to], pos)?)
+        out.push(call_arg(r, mut w, body[s.from..s.to], pos, false, subtypes)?)
     }
     out
 }
@@ -295,7 +295,7 @@ fn sql_read_call(hit: bool, name: str, libs: [str], extra_methods: [str]) -> boo
 }
 
 priv fn lean_sql_literals(r: R, mut w: W, x: grafel.wire.Row, p: grafel.wire.Parts, covered: [u32], reads: bool,
-    from: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
+    from: u32, subtypes: view Map<u32, Vec<u32>>, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
     if p.len() <= 2 { return }
     let texts: Vec<str> = []
     for k in 2..p.len() {
@@ -306,7 +306,7 @@ priv fn lean_sql_literals(r: R, mut w: W, x: grafel.wire.Row, p: grafel.wire.Par
         }
         if skip { continue }
         let a = p.at(k)
-        let strs = sql_literal_texts(r, mut w, x.b[a.from..a.to], x.s, reads)?
+        let strs = sql_literal_texts(r, mut w, x.b[a.from..a.to], x.s, subtypes, reads)?
         for s in strs { texts.push(s.clone()) }
     }
     if texts.len() == 0 { return }
@@ -391,7 +391,7 @@ priv fn lean_apply_call(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
     let sql_args: Vec<u32> = if rule_ok { sql_arg_positions(rules, name.clone(), libs.view_of()) } else { [] }
     let query_args: Vec<u32> = if rule_ok { query_text_arg_positions(rules, name.clone(), libs.view_of()) } else { [] }
     let reads = sql_read_call(c.hit is .Some(_), name.clone(), libs.view_of(), meta.sql_call_methods.view_of())
-    lean_sql_literals(r, mut w, x, p, query_args.view_of(), reads, from, mut o)?
+    lean_sql_literals(r, mut w, x, p, query_args.view_of(), reads, from, meta.ctx.subtypes, mut o)?
     sql_param_links(r, mut w, x, p, c, rules, from, meta, mut o)?
     if !rule_ok && !first_ref { return 0 }
     let params = callback_params(r, mut w, c, name.clone())
@@ -404,7 +404,7 @@ priv fn lean_apply_call(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
             let a = p.at(k)
             if rule_ok {
                 let sql = sql_args.contains((k - 2).to_u32())
-                let arg = try { call_arg(r, mut w, x.b[a.from..a.to], x.s, sql)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); grafel.linkrules.CallArg { typ: "", strs: [], name: "", node: grafel.types.NONE } } }
+                let arg = try { call_arg(r, mut w, x.b[a.from..a.to], x.s, sql, meta.ctx.subtypes)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); grafel.linkrules.CallArg { typ: "", strs: [], name: "", node: grafel.types.NONE } } }
                 args.push(arg)
             }
             if k == 2 && params.len() > 0 && a.to > a.from && x.b[a.from] == 'r' {

@@ -41,7 +41,7 @@ priv fn sql_param_names(r: R, t: u32, m: u32) -> Vec<str> fails { grafel.wire.Co
 priv fn expr_has_text_start(e: [u8]) -> bool {
     if e.len() == 0 { return false }
     let tag = e[0]
-    if tag == 'S' { return true }
+    if tag == 'S' || tag == 'v' { return true }
     if tag != '+' && tag != '|' && tag != 'c' && tag != 'f' { return false }
     let sp: Option<grafel.wire.Parts> = try { Option.Some(grafel.wire.split(e)?) } catch { grafel.wire.Corrupt { .. } => Option.None }
     let .Some(p) = sp else { return false }
@@ -78,20 +78,21 @@ priv fn maybe_helper_arg(r: R, w: W, e: [u8], pos: u32) -> bool {
     }
 }
 
-fn sql_literal_texts(r: R, mut w: W, e: [u8], pos: u32, allow_helper: bool) -> Vec<str> fails { grafel.wire.Corrupt } {
+fn sql_literal_texts(r: R, mut w: W, e: [u8], pos: u32, subtypes: view Map<u32, Vec<u32>>, allow_helper: bool) -> Vec<str> fails { grafel.wire.Corrupt } {
     let out: Vec<str> = []
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return out }
     if consts(r, mut w, e, pos, false, 0)? is .Some(vs) {
         for v in vs { if sql_complete(v.clone()) { out.push(v.clone()) } }
         return out
     }
-    let no_subtypes: Map<u32, Vec<u32>> = []
-    let st = SState { active: [], cycle: false, fields: [], field_cycles: [], params: [], subtypes: no_subtypes, used_hole: false, hole_failed: false, used_helper: false, used_local: false, given_subs: false, subs_done: false, subs: [] }
+    let st = SState { active: [], cycle: false, fields: [], field_cycles: [], params: [], subtypes, used_hole: false, hole_failed: false, used_helper: false, used_local: false }
     if sql_const_text(r, mut w, e, pos, 0, mut st)? is .Some(v) {
-        if sql_complete(v.clone()) { out.push(v.clone()) }
+        for alt in split_alts(v) {
+            if sql_complete(alt.clone()) && !out.contains(alt.clone()) { out.push(alt.clone()) }
+        }
     }
     if out.len() == 0 && allow_helper && maybe_helper_arg(r, w, e, pos) {
-        let (vs, keep) = sql_arg_eval(r, mut w, e, pos)?
+        let (vs, keep) = sql_arg_eval(r, mut w, e, pos, subtypes)?
         if keep {
             for v in vs {
                 if sql_complete_loose(v.clone()) && !out.contains(v.clone()) { out.push(v.clone()) }
@@ -137,15 +138,6 @@ priv fn method_overridden(r: R, subtypes: view Map<u32, Vec<u32>>, p: u32, id: u
         if subtypes.get_cloned(cur) is .Some(kids) { for x in kids { q.push(x) } }
     }
     false
-}
-
-priv fn method_overridden_st(r: R, mut st: SState, p: u32, id: u32) -> bool {
-    if st.given_subs { return method_overridden(r, st.subtypes, p, id) }
-    if !st.subs_done {
-        st.subs = rd_subtypes(r)
-        st.subs_done = true
-    }
-    method_overridden(r, st.subs, p, id)
 }
 
 priv fn method_one_literal(r: R, t: u32, m: u32) -> str fails { grafel.wire.Corrupt } {
@@ -273,10 +265,11 @@ priv fn sql_param_tables_at(r: R, t: u32, m: u32, args: [grafel.types.Typ], rule
     let fi = r.types[t.to_u64()].file
     let w = empty_w()
     w.fi = fi
-    let st = SState { active: [mkey(t, m)], cycle: false, fields: [], field_cycles: [], params: [], subtypes, used_hole: false, hole_failed: false, used_helper: false, used_local: false, given_subs: true, subs_done: false, subs: [] }
+    let st = SState { active: [mkey(t, m)], cycle: false, fields: [], field_cycles: [], params: [], subtypes, used_hole: false, hole_failed: false, used_helper: false, used_local: false }
     let env: Map<str, str> = []
     let hole_vars: Map<str, bool> = []
     let candidates: Vec<str> = []
+    let frames: Vec<TblBranch> = []
     let at: u64 = 0
     while at < b.len() {
         let tag = b[at]
@@ -295,6 +288,47 @@ priv fn sql_param_tables_at(r: R, t: u32, m: u32, args: [grafel.types.Typ], rule
         let expr = b[es.from..es.to]
         let pos64 = x.s.to_u64() + rel
         let pos = if pos64 <= x.e.to_u64() { pos64.to_u32() } else { x.s }
+        if tag == EV_BRANCH {
+            frames.push(tbl_branch_start(env, hole_vars))
+            continue
+        }
+        if tag == EV_DROP {
+            let fr = try { frames.pop()? } catch { std.NotFound { .. } => tbl_branch_empty() }
+            fr.drop = true
+            frames.push(fr)
+            continue
+        }
+        if tag == EV_FALL {
+            let fr = try { frames.pop()? } catch { std.NotFound { .. } => tbl_branch_empty() }
+            env_union_into(mut env, fr.base_env)
+            holes_union_into(mut hole_vars, fr.base_holes)
+            frames.push(fr)
+            continue
+        }
+        if tag == EV_NEXT {
+            let fr = try { frames.pop()? } catch { std.NotFound { .. } => tbl_branch_empty() }
+            let dropped = fr.drop
+            fr.drop = false
+            if !dropped { fr = tbl_branch_next(move fr, env, hole_vars) }
+            env = copy_env(fr.base_env)
+            hole_vars = copy_holes(fr.base_holes)
+            frames.push(fr)
+            continue
+        }
+        if tag == EV_JOIN {
+            let fr = try { frames.pop()? } catch { std.NotFound { .. } => tbl_branch_empty() }
+            let dropped = fr.drop
+            fr.drop = false
+            if dropped {
+                env = if fr.any { fr.merged_env } else { copy_env(fr.base_env) }
+                hole_vars = if fr.any { fr.merged_holes } else { copy_holes(fr.base_holes) }
+            } else {
+                let done = tbl_branch_next(move fr, env, hole_vars)
+                env = done.merged_env
+                hole_vars = done.merged_holes
+            }
+            continue
+        }
         if tag == EV_PARAM {
             if rel < args.len() {
                 st.params.insert(name.clone(), args[rel].clone())
@@ -371,8 +405,8 @@ priv fn sql_param_tables_at(r: R, t: u32, m: u32, args: [grafel.types.Typ], rule
     out
 }
 
-pub fn sql_arg_text(r: R, mut w: W, e: [u8], pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
-    let vs = sql_arg_texts(r, mut w, e, pos)?
+pub fn sql_arg_text(r: R, mut w: W, e: [u8], pos: u32, subtypes: view Map<u32, Vec<u32>>) -> Option<str> fails { grafel.wire.Corrupt } {
+    let vs = sql_arg_texts(r, mut w, e, pos, subtypes)?
     if vs.len() == 0 { return .None }
     if vs.len() == 1 { return .Some(vs[0].clone()) }
     let out = ""
@@ -382,14 +416,13 @@ pub fn sql_arg_text(r: R, mut w: W, e: [u8], pos: u32) -> Option<str> fails { gr
     .Some(head_bytes(out, SQL_MAX))
 }
 
-priv fn sql_arg_texts(r: R, mut w: W, e: [u8], pos: u32) -> Vec<str> fails { grafel.wire.Corrupt } {
-    let (out, _) = sql_arg_eval(r, mut w, e, pos)?
+priv fn sql_arg_texts(r: R, mut w: W, e: [u8], pos: u32, subtypes: view Map<u32, Vec<u32>>) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let (out, _) = sql_arg_eval(r, mut w, e, pos, subtypes)?
     out
 }
 
-priv fn sql_arg_eval(r: R, mut w: W, e: [u8], pos: u32) -> (Vec<str>, bool) fails { grafel.wire.Corrupt } {
-    let no_subtypes: Map<u32, Vec<u32>> = []
-    let st = SState { active: [], cycle: false, fields: [], field_cycles: [], params: [], subtypes: no_subtypes, used_hole: false, hole_failed: false, used_helper: false, used_local: false, given_subs: false, subs_done: false, subs: [] }
+priv fn sql_arg_eval(r: R, mut w: W, e: [u8], pos: u32, subtypes: view Map<u32, Vec<u32>>) -> (Vec<str>, bool) fails { grafel.wire.Corrupt } {
+    let st = SState { active: [], cycle: false, fields: [], field_cycles: [], params: [], subtypes, used_hole: false, hole_failed: false, used_helper: false, used_local: false }
     let env: Map<str, str> = []
     let (t, m) = method_at(r, w, pos, false)
     let fi = w.fi
@@ -418,339 +451,4 @@ priv fn sql_arg_eval(r: R, mut w: W, e: [u8], pos: u32) -> (Vec<str>, bool) fail
         if h != "" { out.push(h) }
     }
     (out, keep)
-}
-
-priv fn env_of_method(r: R, mut w: W, t: u32, m: u32, limit: u64, depth: u32, mut st: SState)
-    -> Map<str, str> fails { grafel.wire.Corrupt } {
-    let env: Map<str, str> = []
-    let .Some(b) = sql_note(r, t, m) else { return env }
-    let x = m_row(r, t.to_u64(), m.to_u64())
-    let fi = r.types[t.to_u64()].file
-    let old_fi = w.fi
-    let no_memo: Map<Vec<u8>, grafel.types.Typ> = []
-    let memo = std.mem.replace(mut w.memo, move no_memo)
-    w.fi = fi
-    let _ = run_events(r, mut w, b.view_of(), x.s, limit, fi, depth, mut st, mut env, false)?
-    w.fi = old_fi
-    w.memo = move memo
-    env
-}
-
-priv fn method_text(r: R, mut w: W, t: u32, m: u32, depth: u32, mut st: SState) -> str fails { grafel.wire.Corrupt } {
-    let no_types: Map<str, grafel.types.Typ> = []
-    method_text_args(r, mut w, t, m, [], no_types, depth, mut st)?
-}
-
-priv fn method_text_args(r: R, mut w: W, t: u32, m: u32, move bind: Map<str, str>,
-    move bind_types: Map<str, grafel.types.Typ>, depth: u32, mut st: SState) -> str fails { grafel.wire.Corrupt } {
-    let key = mkey(t, m)
-    if st.cycle { return "?" }
-    if st.active.contains(key) {
-        st.cycle = true
-        return "?"
-    }
-    if depth > SQL_DEPTH { return "?" }
-    let .Some(b) = sql_note(r, t, m) else { return "?" }
-    let x = m_row(r, t.to_u64(), m.to_u64())
-    let fi = r.types[t.to_u64()].file
-    let old_fi = w.fi
-    let no_memo: Map<Vec<u8>, grafel.types.Typ> = []
-    let memo = std.mem.replace(mut w.memo, move no_memo)
-    w.fi = fi
-    let saved_names: Vec<str> = []
-    let saved_old: Vec<Option<grafel.types.Typ>> = []
-    for k in bind_types.keys_view() {
-        saved_names.push(k.clone())
-        saved_old.push(st.params.get_cloned(k.clone()))
-        let tv = match bind_types.get_cloned(k.clone()) { .Some(v) => v, .None => grafel.types.unknown() }
-        st.params.insert(k.clone(), tv)
-    }
-    st.active.push(key)
-    let env = bind
-    let out = run_events(r, mut w, b.view_of(), x.s, 4294967295, fi, depth, mut st, mut env, true)?
-    st.active.truncate(st.active.len() - 1)
-    for i in 0..saved_names.len() {
-        let old = saved_old[i].clone()
-        match old {
-            .Some(v) => { st.params.insert(saved_names[i].clone(), v) },
-            .None => { let _ = st.params.remove(saved_names[i].clone()) },
-        }
-    }
-    w.fi = old_fi
-    w.memo = move memo
-    if st.cycle { return "?" }
-    out
-}
-
-priv fn run_events(r: R, mut w: W, b: [u8], base: u32, limit: u64, fi: u32, depth: u32, mut st: SState,
-    mut env: Map<str, str>, collect: bool) -> str fails { grafel.wire.Corrupt } {
-    let out = ""
-    let seen = false
-    let at: u64 = 0
-    while at < b.len() {
-        let tag = b[at]
-        at += 1
-        let rel = grafel.wire.get_uvarint(b, mut at)?
-        let name = ""
-        if tag != EV_RETURN {
-            let ns = grafel.wire.get_str(b, mut at)?
-            name = std.text.from_utf8_lossy(b[ns.from..ns.to])
-        }
-        let es = grafel.wire.get_str(b, mut at)?
-        let expr = b[es.from..es.to]
-        if tag == EV_PARAM || tag == EV_ARG || tag == EV_NAMES { continue }
-        let pos = base.to_u64() + rel
-        if pos <= limit {
-            if tag == EV_RETURN {
-                if collect {
-                    let v = eval_expr(r, mut w, expr, mut env, fi, pos.to_u32(), depth, mut st)?
-                    if seen { out = "$out$ALT_SEP$v" } else { out = v; seen = true }
-                }
-            } else {
-                let v = eval_expr(r, mut w, expr, mut env, fi, pos.to_u32(), depth, mut st)?
-                if tag == EV_APPEND {
-                    let cur = match env.get_cloned(name.clone()) { .Some(x) => x, .None => "".clone() }
-                    env.insert(name, cat(cur, v))
-                } else {
-                    env.insert(name, v)
-                }
-            }
-        }
-    }
-    out
-}
-
-priv fn root_var(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
-    if e.len() == 0 { return .None }
-    if e[0] == 'v' {
-        let p = grafel.wire.split(e)?
-        let a = p.at(0)
-        return .Some(std.text.from_utf8_lossy(e[a.from..a.to]))
-    }
-    if e[0] == 'c' {
-        let p = grafel.wire.split(e)?
-        let o = p.at(0)
-        return root_var(e[o.from..o.to])?
-    }
-    .None
-}
-
-priv fn mark_field_cycle(mut st: SState, key: u64) {
-    let at: u64 = 0
-    for i in 0..st.fields.len() {
-        if st.fields[i] == key { at = i }
-    }
-    for i in at..st.fields.len() {
-        let k = st.fields[i]
-        if !st.field_cycles.contains(k) { st.field_cycles.push(k) }
-    }
-}
-
-priv fn field_init_text(r: R, mut w: W, f: FieldAt, depth: u32, mut st: SState) -> str fails { grafel.wire.Corrupt } {
-    if depth > SQL_DEPTH { return "?" }
-    let key = f.t.to_u64() * 4294967296 + f.f
-    if st.field_cycles.contains(key) { return "?" }
-    if st.fields.contains(key) {
-        mark_field_cycle(mut st, key)
-        return "?"
-    }
-    let t = f.t.to_u64()
-    let init = get_bytes(r.texts, f_row(r, t, f.f).init)
-    if init.len() == 0 { return "?" }
-    let at = r.types[t].s
-    let sc = field_scope_enter(r, mut w, f)
-    st.fields.push(key)
-    let env: Map<str, str> = []
-    let out = eval_expr(r, mut w, init.view_of(), mut env, sc.fi, at, depth + 1, mut st)?
-    st.fields.truncate(st.fields.len() - 1)
-    field_scope_leave(mut w, move sc)
-    if st.field_cycles.contains(key) { return "?" }
-    head_bytes(out, SQL_MAX)
-}
-
-priv fn sql_const_text(r: R, mut w: W, e: [u8], pos: u32, depth: u32, mut st: SState)
-    -> Option<str> fails { grafel.wire.Corrupt } {
-    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
-    let tag = e[0]
-    if tag == 'S' {
-        let p = grafel.wire.split(e)?
-        if p.len() == 0 { return .Some("".clone()) }
-        let a = p.at(0)
-        return .Some(head_bytes(text(e[a.from..a.to]), SQL_MAX))
-    }
-    if tag == '+' {
-        let p = grafel.wire.split(e)?
-        let a = p.at(0)
-        let b = p.at(1)
-        let .Some(left) = sql_const_text(r, mut w, e[a.from..a.to], pos, depth, mut st)? else { return .None }
-        let .Some(right) = sql_const_text(r, mut w, e[b.from..b.to], pos, depth, mut st)? else { return .None }
-        return .Some(cat(left, right))
-    }
-    if tag == 'v' || tag == 'f' {
-        if expr_field(r, mut w, e, pos)? is .Some(f) {
-            if f_row(r, f.t.to_u64(), f.f).is_final {
-                return .Some(field_init_text(r, mut w, f, depth, mut st)?)
-            }
-        }
-    }
-    .None
-}
-
-priv fn eval_expr(r: R, mut w: W, e: [u8], mut env: Map<str, str>, fi: u32, pos: u32, depth: u32, mut st: SState)
-    -> str fails { grafel.wire.Corrupt } {
-    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return "?" }
-    let tag = e[0]
-    if tag == 'S' {
-        let p = grafel.wire.split(e)?
-        if p.len() == 0 { return "".clone() }
-        let a = p.at(0)
-        return head_bytes(std.text.from_utf8_lossy(e[a.from..a.to]), SQL_MAX)
-    }
-    if tag == '+' || tag == '|' {
-        let p = grafel.wire.split(e)?
-        let a = p.at(0)
-        let b = p.at(1)
-        let left = eval_expr(r, mut w, e[a.from..a.to], mut env, fi, pos, depth, mut st)?
-        let right = eval_expr(r, mut w, e[b.from..b.to], mut env, fi, pos, depth, mut st)?
-        return cat(left, right)
-    }
-    if tag == 'v' {
-        let p = grafel.wire.split(e)?
-        let a = p.at(0)
-        let name = std.text.from_utf8_lossy(e[a.from..a.to])
-        match env.get_cloned(name.clone()) {
-            .Some(v) => {
-                st.used_local = true
-                return v
-            },
-            .None => {}
-        }
-        if consts(r, mut w, e, pos, false, 0)? is .Some(vs) {
-            if vs.len() > 0 { return head_bytes(vs[0].clone(), SQL_MAX) }
-        }
-        if expr_field(r, mut w, e, pos)? is .Some(f) {
-            if f_row(r, f.t.to_u64(), f.f).is_final {
-                return field_init_text(r, mut w, f, depth, mut st)?
-            }
-        }
-        return "?".clone()
-    }
-    if tag == 'f' {
-        let fp = grafel.wire.split(e)?
-        if fp.len() >= 2 {
-            let o = fp.at(0)
-            let obj = e[o.from..o.to]
-            if param_var_name(obj)? is .Some(vn) {
-                if st.params.get_cloned(vn.clone()) is .Some(pt) {
-                    st.used_hole = true
-                    if usable_param_type(r, pt.clone()) {
-                        let ni = fp.at(1)
-                        let fname = std.text.from_utf8_lossy(e[ni.from..ni.to])
-                        let lit = param_field_literal(r, pt, fname)?
-                        if lit != "" { return lit }
-                    }
-                    st.hole_failed = true
-                    return "?".clone()
-                }
-            }
-        }
-        if consts(r, mut w, e, pos, false, 0)? is .Some(vs) {
-            if vs.len() > 0 { return head_bytes(vs[0].clone(), SQL_MAX) }
-        }
-        if expr_field(r, mut w, e, pos)? is .Some(f) {
-            if f_row(r, f.t.to_u64(), f.f).is_final {
-                return field_init_text(r, mut w, f, depth, mut st)?
-            }
-        }
-        return "?".clone()
-    }
-    if tag == 'c' {
-        let p = grafel.wire.split(e)?
-        if p.len() < 2 { return "?".clone() }
-        let rs = p.at(0)
-        let ns = p.at(1)
-        let recv = e[rs.from..rs.to]
-        let name = std.text.from_utf8_lossy(e[ns.from..ns.to])
-        if p.len() == 2 {
-            if param_var_name(recv)? is .Some(vn) {
-                if st.params.get_cloned(vn.clone()) is .Some(pt) {
-                    st.used_hole = true
-                    if usable_param_type(r, pt.clone()) {
-                        let id = find_str(r.texts, name.clone())
-                        if !method_overridden_st(r, mut st, pt.p, id) {
-                            let lookup = lookup_id(r, mut w, pt, id, e, p, .Some(0), pos)?
-                            if lookup.hit is .Some(h) && !h.ambiguous {
-                                let lit = method_one_literal(r, h.t, h.m)?
-                                if lit != "" { return lit }
-                            }
-                        }
-                    }
-                    st.hole_failed = true
-                    return "?".clone()
-                }
-            }
-        }
-        if name == "toString" { return eval_expr(r, mut w, recv, mut env, fi, pos, depth, mut st)? }
-        if name == "replace" || name == "replaceAll" || name == "replaceFirst" {
-            return eval_expr(r, mut w, recv, mut env, fi, pos, depth, mut st)?
-        }
-        if name == "concat" && p.len() > 2 {
-            let a = eval_expr(r, mut w, recv, mut env, fi, pos, depth, mut st)?
-            let sp = p.at(2)
-            let b = eval_expr(r, mut w, e[sp.from..sp.to], mut env, fi, pos, depth, mut st)?
-            return cat(a, b)
-        }
-        if name == "append" {
-            let out = eval_expr(r, mut w, recv, mut env, fi, pos, depth, mut st)?
-            for ai in 2..p.len() {
-                let sp = p.at(ai)
-                let v = eval_expr(r, mut w, e[sp.from..sp.to], mut env, fi, pos, depth, mut st)?
-                out = cat(out, v)
-            }
-            if root_var(recv)? is .Some(rv) { env.insert(rv, out.clone()) }
-            return out
-        }
-        if name == "valueOf" && p.len() == 3 {
-            let sp = p.at(2)
-            return eval_expr(r, mut w, e[sp.from..sp.to], mut env, fi, pos, depth, mut st)?
-        }
-        if name == "format" && p.len() >= 3 {
-            let recv_name = tail_name(recv)
-            if recv_name == "String" || is_message_format(recv_name.clone()) {
-                let fe = p.at(2)
-                let fmt = eval_expr(r, mut w, e[fe.from..fe.to], mut env, fi, pos, depth, mut st)?
-                let args: Vec<str> = []
-                for ai in 3..p.len() {
-                    let sp = p.at(ai)
-                    let v = eval_expr(r, mut w, e[sp.from..sp.to], mut env, fi, pos, depth, mut st)?
-                    args.push(v)
-                }
-                if recv_name == "String" { return format_percent(fmt, args.view_of()) }
-                return format_braces(fmt, args.view_of())
-            }
-        }
-        let c = call(r, mut w, e, p, pos)?
-        if c.hit is .Some(h) {
-            st.used_helper = true
-            let names = sql_param_names(r, h.t, h.m)?
-            let vals: Map<str, str> = []
-            let types: Map<str, grafel.types.Typ> = []
-            let ai: u64 = 2
-            while ai < p.len() {
-                let sp = p.at(ai)
-                let ae = e[sp.from..sp.to]
-                let v = eval_expr(r, mut w, ae, mut env, fi, pos, depth, mut st)?
-                let argi = ai - 2
-                if argi < names.len() {
-                    let tp = arg_type_of(r, mut w, ae, pos, h, argi, st)?
-                    vals.insert(names[argi].clone(), v)
-                    types.insert(names[argi].clone(), tp)
-                }
-                ai += 1
-            }
-            return method_text_args(r, mut w, h.t, h.m, move vals, move types, depth + 1, mut st)?
-        }
-        return "?".clone()
-    }
-    "?".clone()
 }

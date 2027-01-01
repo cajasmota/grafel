@@ -1,3 +1,100 @@
+BranchDao.appendInBranch -CALLS-> outside ext:java.sql.Connection.prepareStatement  :55
+BranchDao.appendInBranch -READS-> only_append  :55
+BranchDao.buildCount -CALLS-> BranchDao.buildWhere  :180
+BranchDao.builderSwitch -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :229
+BranchDao.builderSwitch -CALLS-> outside ext:java.lang.StringBuilder.append  :219
+BranchDao.builderSwitch -CALLS-> outside ext:java.lang.StringBuilder.toString  :229
+BranchDao.builderSwitch -READS-> products  :229
+BranchDao.builderSwitch -READS-> stocks  :229
+BranchDao.builderSwitch -READS-> warehouses  :229
+BranchDao.callInsideBranch -CALLS-> outside ext:java.sql.Connection.prepareStatement  :133
+BranchDao.callInsideBranch -READS-> only_inside_else  :133
+BranchDao.earlyReturn -CALLS-> outside ext:java.sql.Connection.prepareStatement  :238
+BranchDao.earlyReturn -READS-> ret_base  :238
+BranchDao.earlyThrow -CALLS-> outside ext:java.sql.Connection.prepareStatement  :247
+BranchDao.earlyThrow -READS-> throw_base  :247
+BranchDao.emptyJoined -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :214
+BranchDao.emptyJoined -READS-> licences  :214
+BranchDao.emptyJoined -READS-> people  :214
+BranchDao.finalFieldTernary -CALLS-> outside ext:java.sql.Connection.prepareStatement  :162
+BranchDao.finalFieldTernary -READS-> only_field_else  :162
+BranchDao.finalFieldTernary -READS-> only_field_then  :162
+BranchDao.helperAppend -CALLS-> BranchDao.buildCount  :173
+BranchDao.helperAppend -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :173
+BranchDao.helperAppend -READS-> marks  :173
+BranchDao.helperAppend -READS-> owners  :173
+BranchDao.helperAppend -READS-> parts  :173
+BranchDao.helperAppend -READS-> stores  :173
+BranchDao.helperAppend -READS-> tags  :173
+BranchDao.ifAlone -CALLS-> outside ext:java.sql.Connection.prepareStatement  :21
+BranchDao.ifAlone -READS-> only_base  :21
+BranchDao.ifAlone -READS-> only_branch  :21
+BranchDao.ifElse -CALLS-> outside ext:java.sql.Connection.prepareStatement  :13
+BranchDao.ifElse -READS-> only_a  :13
+BranchDao.ifElse -READS-> only_b  :13
+BranchDao.java -IMPORTS-> outside ext:jakarta.persistence.EntityManager  :1
+BranchDao.java -IMPORTS-> outside ext:jakarta.persistence.Query  :1
+BranchDao.java -IMPORTS-> outside ext:java.sql.Connection  :1
+BranchDao.joinedHelpers -CALLS-> BranchDao.joinFrom  :190
+BranchDao.joinedHelpers -CALLS-> BranchDao.joinSelect  :190
+BranchDao.joinedHelpers -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :191
+BranchDao.joinedHelpers -READS-> activities  :191
+BranchDao.joinedHelpers -READS-> contacts  :191
+BranchDao.joinedHelpers -READS-> employee_info  :191
+BranchDao.joinedHelpers -READS-> teams  :191
+BranchDao.oneLiteralBranch -CALLS-> outside ext:java.sql.Connection.prepareStatement  :65
+BranchDao.oneLiteralBranch -READS-> only_literal  :65
+BranchDao.switchArgument -CALLS-> outside ext:java.sql.Connection.prepareStatement  :166
+BranchDao.switchArgument -READS-> only_switch_arg_a  :166
+BranchDao.switchArgument -READS-> only_switch_arg_b  :166
+BranchDao.switchBracedCase -CALLS-> outside ext:java.sql.Connection.prepareStatement  :149
+BranchDao.switchBracedCase -READS-> only_braced_a  :149
+BranchDao.switchBracedCase -READS-> only_braced_b  :149
+BranchDao.switchCase -CALLS-> outside ext:java.sql.Connection.prepareStatement  :34
+BranchDao.switchCase -READS-> only_switch_a  :34
+BranchDao.switchCase -READS-> only_switch_b  :34
+BranchDao.switchDefaultText -CALLS-> outside ext:java.sql.Connection.prepareStatement  :107
+BranchDao.switchDefaultText -READS-> only_text_base  :107
+BranchDao.switchDefaultText -READS-> only_text_case  :107
+BranchDao.switchExpression -CALLS-> outside ext:java.sql.Connection.prepareStatement  :42
+BranchDao.switchExpression -READS-> only_expr_a  :42
+BranchDao.switchExpression -READS-> only_expr_b  :42
+BranchDao.switchFallThrough -CALLS-> outside ext:java.sql.Connection.prepareStatement  :97
+BranchDao.switchFallThrough -READS-> only_fall_b  :97
+BranchDao.switchFallThrough -READS-> only_fall_default  :97
+BranchDao.switchYieldBlock -CALLS-> outside ext:java.sql.Connection.prepareStatement  :121
+BranchDao.switchYieldBlock -READS-> only_yield_a  :121
+BranchDao.switchYieldBlock -READS-> only_yield_b  :121
+BranchDao.ternary -CALLS-> outside ext:java.sql.Connection.prepareStatement  :47
+BranchDao.ternary -READS-> only_else  :47
+BranchDao.ternary -READS-> only_then  :47
+BranchDao.ternaryArgument -CALLS-> outside ext:java.sql.Connection.prepareStatement  :154
+BranchDao.ternaryArgument -READS-> only_arg_else  :154
+BranchDao.ternaryArgument -READS-> only_arg_then  :154
+BranchDao.ternaryConcat -CALLS-> outside ext:java.sql.Connection.prepareStatement  :158
+BranchDao.ternaryConcat -READS-> only_cat_else  :158
+BranchDao.ternaryConcat -READS-> only_cat_then  :158
+BranchDao.tooMany -CALLS-> outside ext:java.sql.Connection.prepareStatement  :82
+BranchDao.tooMany -READS-> many_default  :82
+BranchDao.tooMany -READS-> many_eight  :82
+BranchDao.tooMany -READS-> many_four  :82
+BranchDao.tooMany -READS-> many_nine  :82
+BranchDao.tooMany -READS-> many_one  :82
+BranchDao.tooMany -READS-> many_seven  :82
+BranchDao.tooMany -READS-> many_three  :82
+BranchDao.tooMany -READS-> many_two  :82
+ManyBranches.build -CALLS-> ManyBranches.where  :17
+ManyBranches.clause -CALLS-> outside ext:java.lang.StringBuilder.append  :31
+ManyBranches.clause -CALLS-> outside ext:java.lang.StringBuilder.toString  :32
+ManyBranches.count -CALLS-> ManyBranches.build  :10
+ManyBranches.count -CALLS-> outside ext:javax.persistence.EntityManager.createNativeQuery  :10
+ManyBranches.count -READS-> mb_marks  :10
+ManyBranches.count -READS-> mb_owners  :10
+ManyBranches.count -READS-> mb_parts  :10
+ManyBranches.count -READS-> mb_rights  :10
+ManyBranches.count -READS-> mb_tags  :10
+ManyBranches.java -IMPORTS-> outside ext:javax.persistence.EntityManager  :1
+ManyBranches.where -CALLS-> ManyBranches.clause  :23
 ShopDao.clear -CALLS-> outside ext:java.sql.Connection.prepareStatement  :20
 ShopDao.clear -WRITES-> items  :20
 ShopDao.concatenated -CALLS-> outside ext:java.sql.Connection.prepareStatement  :49
@@ -29,12 +126,54 @@ ShopDao.prose -CALLS-> outside ext:java.sql.Connection.prepareStatement  :82
 ShopDao.runQuery -CALLS-> outside ext:java.sql.Connection.prepareStatement  :40
 ShopDao.variable -CALLS-> outside ext:java.sql.Connection.prepareStatement  :45
 ShopDao.variable -READS-> hidden_table  :45
+TopicPublisher.java -IMPORTS-> outside ext:org.springframework.kafka.core.KafkaTemplate  :1
+TopicPublisher.publish -CALLS-> outside ext:org.springframework.kafka.core.KafkaTemplate.send  :11
+TopicPublisher.publish -PUBLISHES_TO-> topicA  :11
+TopicPublisher.publish -PUBLISHES_TO-> topicB  :11
+fact ManyBranches.count calls left out = 1
+field BranchDao.FIELD_TERNARY_SQL: String  :5
+field ManyBranches.em: EntityManager  :5
 field ShopDao.CLEAR: String  :4
 field ShopDao.FIND: String  :4
 field ShopDao.finalSql: String  :4
 field ShopDao.mutable: String  :4
 field ShopDao.sql: String  :4
+field TopicPublisher.kafkaTemplate: KafkaTemplate<String,String>  :3
+file BranchDao.java  -:0
+file ManyBranches.java  -:0
 file ShopDao.java  -:0
+file TopicPublisher.java  -:0
+function BranchDao.appendInBranch  BranchDao.java:50  [Connection;boolean]
+function BranchDao.buildCount  BranchDao.java:176  [boolean;boolean]
+function BranchDao.buildWhere  BranchDao.java:184  [boolean]
+function BranchDao.builderSwitch  BranchDao.java:217  [EntityManager;int]
+function BranchDao.callInsideBranch  BranchDao.java:127  [Connection;boolean]
+function BranchDao.earlyReturn  BranchDao.java:232  [Connection;boolean]
+function BranchDao.earlyThrow  BranchDao.java:241  [Connection;boolean]
+function BranchDao.emptyJoined  BranchDao.java:206  [EntityManager;boolean;boolean]
+function BranchDao.finalFieldTernary  BranchDao.java:161  [Connection]
+function BranchDao.helperAppend  BranchDao.java:172  [EntityManager;boolean;boolean]
+function BranchDao.ifAlone  BranchDao.java:16  [Connection;boolean]
+function BranchDao.ifElse  BranchDao.java:6  [Connection;boolean]
+function BranchDao.joinFrom  BranchDao.java:200  [boolean]
+function BranchDao.joinSelect  BranchDao.java:194  [boolean]
+function BranchDao.joinedHelpers  BranchDao.java:189  [EntityManager;boolean]
+function BranchDao.oneLiteralBranch  BranchDao.java:58  [Connection;boolean;String]
+function BranchDao.switchArgument  BranchDao.java:165  [Connection;int]
+function BranchDao.switchBracedCase  BranchDao.java:137  [Connection;int]
+function BranchDao.switchCase  BranchDao.java:24  [Connection;int]
+function BranchDao.switchDefaultText  BranchDao.java:100  [Connection;String]
+function BranchDao.switchExpression  BranchDao.java:37  [Connection;int]
+function BranchDao.switchFallThrough  BranchDao.java:85  [Connection;int]
+function BranchDao.switchYieldBlock  BranchDao.java:110  [Connection;int]
+function BranchDao.ternary  BranchDao.java:45  [Connection;boolean]
+function BranchDao.ternaryArgument  BranchDao.java:152  [Connection;boolean]
+function BranchDao.ternaryConcat  BranchDao.java:157  [Connection;boolean]
+function BranchDao.tooMany  BranchDao.java:68  [Connection;int]
+function ManyBranches.build  ManyBranches.java:13  [boolean;boolean;boolean]
+function ManyBranches.clause  ManyBranches.java:29  [int]
+function ManyBranches.count  ManyBranches.java:9  [boolean;boolean;boolean]
+function ManyBranches.where  ManyBranches.java:21  [boolean;boolean;boolean]
 function ShopDao.ShopDao  ShopDao.java:11
 function ShopDao.clear  ShopDao.java:19  [Connection]
 function ShopDao.concatenated  ShopDao.java:48  [Connection;String]
@@ -53,15 +192,80 @@ function ShopDao.parameterShadow  ShopDao.java:52  [Connection;String]
 function ShopDao.prose  ShopDao.java:81  [Connection]
 function ShopDao.runQuery  ShopDao.java:39  [Connection;String]
 function ShopDao.variable  ShopDao.java:43  [Connection]
+function TopicPublisher.TopicPublisher  TopicPublisher.java:6  [KafkaTemplate<String,String>]
+function TopicPublisher.publish  TopicPublisher.java:10  [boolean;String]
 table accounts  -:36  [java-sql-writes]
+table activities  -:191  [jpa-native-query-reads]
 table actual_local  -:58  [java-sql-reads]
 table audit_log  -:32  [java-sql-writes]
 table audit_view  -:74  [java-sql-reads]
+table contacts  -:191  [jpa-native-query-reads]
+table employee_info  -:191  [jpa-native-query-reads]
 table final_orders  -:62  [java-sql-reads]
 table hidden_table  -:45  [java-sql-reads]
 table invoices  -:24  [java-sql-reads]
 table items  -:16  [java-sql-reads]
+table licences  -:214  [jpa-native-query-reads]
+table many_default  -:82  [java-sql-reads]
+table many_eight  -:82  [java-sql-reads]
+table many_four  -:82  [java-sql-reads]
+table many_nine  -:82  [java-sql-reads]
+table many_one  -:82  [java-sql-reads]
+table many_seven  -:82  [java-sql-reads]
+table many_three  -:82  [java-sql-reads]
+table many_two  -:82  [java-sql-reads]
+table marks  -:173  [jpa-native-query-reads]
+table mb_marks  -:10  [jpa-native-query-reads]
+table mb_owners  -:10  [jpa-native-query-reads]
+table mb_parts  -:10  [jpa-native-query-reads]
+table mb_rights  -:10  [jpa-native-query-reads]
+table mb_tags  -:10  [jpa-native-query-reads]
+table only_a  -:13  [java-sql-reads]
+table only_append  -:55  [java-sql-reads]
+table only_arg_else  -:154  [java-sql-reads]
+table only_arg_then  -:154  [java-sql-reads]
+table only_b  -:13  [java-sql-reads]
+table only_base  -:21  [java-sql-reads]
+table only_braced_a  -:149  [java-sql-reads]
+table only_braced_b  -:149  [java-sql-reads]
+table only_branch  -:21  [java-sql-reads]
+table only_cat_else  -:158  [java-sql-reads]
+table only_cat_then  -:158  [java-sql-reads]
+table only_else  -:47  [java-sql-reads]
+table only_expr_a  -:42  [java-sql-reads]
+table only_expr_b  -:42  [java-sql-reads]
+table only_fall_b  -:97  [java-sql-reads]
+table only_fall_default  -:97  [java-sql-reads]
+table only_field_else  -:162  [java-sql-reads]
+table only_field_then  -:162  [java-sql-reads]
+table only_inside_else  -:133  [java-sql-reads]
+table only_literal  -:65  [java-sql-reads]
+table only_switch_a  -:34  [java-sql-reads]
+table only_switch_arg_a  -:166  [java-sql-reads]
+table only_switch_arg_b  -:166  [java-sql-reads]
+table only_switch_b  -:34  [java-sql-reads]
+table only_text_base  -:107  [java-sql-reads]
+table only_text_case  -:107  [java-sql-reads]
+table only_then  -:47  [java-sql-reads]
+table only_yield_a  -:121  [java-sql-reads]
+table only_yield_b  -:121  [java-sql-reads]
 table orders  -:16  [java-sql-reads]
+table owners  -:173  [jpa-native-query-reads]
+table parts  -:173  [jpa-native-query-reads]
 table payments  -:24  [java-sql-reads]
+table people  -:214  [jpa-native-query-reads]
+table products  -:229  [jpa-native-query-reads]
+table ret_base  -:238  [java-sql-reads]
 table sessions  -:28  [java-sql-writes]
+table stocks  -:229  [jpa-native-query-reads]
+table stores  -:173  [jpa-native-query-reads]
+table tags  -:173  [jpa-native-query-reads]
+table teams  -:191  [jpa-native-query-reads]
+table throw_base  -:247  [java-sql-reads]
+table warehouses  -:229  [jpa-native-query-reads]
+topic topicA  -:11  [spring-kafka-send]
+topic topicB  -:11  [spring-kafka-send]
+type BranchDao  BranchDao.java:5
+type ManyBranches  ManyBranches.java:5
 type ShopDao  ShopDao.java:4
+type TopicPublisher  TopicPublisher.java:3

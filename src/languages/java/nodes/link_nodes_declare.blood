@@ -262,7 +262,7 @@ priv fn lean_frame_rules(r: R, mut w: W, plan: LPlan, mut rows: Vec<grafel.wire.
                     grafel.linkout.out_link(mut o, from, plan.typ[t.p.to_u64()], 5, 2, rows[i].l)
                 } else if t.l != "" {
                     let libs: Vec<str> = [t.l.clone()]
-                    let args = call_args_list(r, mut w, rows[i].c, rows[i].s)?
+                    let args = call_args_list(r, mut w, rows[i].c, rows[i].s, meta.ctx.subtypes)?
                     st.unresolved += apply_call_rules(r, mut w, plan, rules, "new", move libs, move args, "", from, rows[i].s, rows[i].l, meta, mut o, mut st.rules)?
                 }
             }

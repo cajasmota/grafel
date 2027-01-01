@@ -4,6 +4,7 @@ namespace grafel.resolve.jlean
 const SQL_MAX: u64 = 65536
 const SQL_DEPTH: u32 = 8
 const ALT_SEP: str = "\x1e"
+const MAX_ALTS: u64 = 8
 const EV_DECL: u8 = 1
 const EV_SET: u8 = 2
 const EV_APPEND: u8 = 3
@@ -11,6 +12,11 @@ const EV_RETURN: u8 = 4
 const EV_PARAM: u8 = 5
 const EV_ARG: u8 = 6
 const EV_NAMES: u8 = 7
+const EV_BRANCH: u8 = 8
+const EV_NEXT: u8 = 9
+const EV_JOIN: u8 = 10
+const EV_FALL: u8 = 11
+const EV_DROP: u8 = 12
 
 struct SState {
     active: Vec<u64>,
@@ -23,9 +29,6 @@ struct SState {
     hole_failed: bool,
     used_helper: bool,
     used_local: bool,
-    given_subs: bool,
-    subs_done: bool,
-    subs: Map<u32, Vec<u32>>,
 }
 
 fn mkey(t: u32, m: u32) -> u64 { t.to_u64() * 4294967296 + m.to_u64() }
@@ -46,6 +49,31 @@ fn cat_plain(a: str, b: str) -> str {
     "$a$head"
 }
 
+fn join_alts(all: Vec<str>) -> str {
+    if all.len() == 0 { return "" }
+    let parts = few_alts(all.view_of())
+    let out = parts[0].clone()
+    for i in 1..parts.len() { out = "$out$ALT_SEP${parts[i]}" }
+    out
+}
+
+/// At most MAX_ALTS texts. A text that only begins another one goes first: the longer one has its tables too.
+/// Then the first and the last ones stay: in a row of if and else they hold each branch.
+fn few_alts(all: [str]) -> Vec<str> {
+    if all.len() <= MAX_ALTS { return all.to_vec() }
+    let parts: Vec<str> = []
+    for i in 0..all.len() {
+        let begins = false
+        for k in 0..all.len() { if k != i && all[k].len() > all[i].len() && all[k].starts_with(all[i]) { begins = true; break } }
+        if !begins { parts.push(all[i].clone()) }
+    }
+    let n = parts.len()
+    if n <= MAX_ALTS { return parts }
+    let out: Vec<str> = []
+    for i in 0..n { if i < MAX_ALTS / 2 || i >= n - MAX_ALTS / 2 { out.push(parts[i].clone()) } }
+    out
+}
+
 fn cat(a: str, b: str) -> str {
     if a == "" { return b.clone() }
     if b == "" { return a.clone() }
@@ -54,14 +82,44 @@ fn cat(a: str, b: str) -> str {
     let single_b: Vec<str> = [b.clone()]
     let sa = if a.contains(ALT_SEP) { a.split(ALT_SEP) } else { single_a }
     let sb = if b.contains(ALT_SEP) { b.split(ALT_SEP) } else { single_b }
-    let out = ""
+    let parts: Vec<str> = []
+    if sa.len() * sb.len() > MAX_ALTS {
+        // Too many pairs: each text of both sides stands in one of them.
+        for i in 0..std.num.max(sa.len(), sb.len()) {
+            let piece = cat_plain(sa[std.num.min(i, sa.len() - 1)].clone(), sb[std.num.min(i, sb.len() - 1)].clone())
+            if !parts.contains(piece.clone()) { parts.push(piece) }
+        }
+        return head_bytes(join_alts(parts), SQL_MAX)
+    }
     for aa in sa {
+        if aa == "" { continue }
         for bb in sb {
+            if bb == "" { continue }
             let piece = cat_plain(aa.clone(), bb.clone())
-            if out == "" { out = piece } else { out = "$out$ALT_SEP$piece" }
+            if !parts.contains(piece.clone()) { parts.push(piece) }
         }
     }
-    head_bytes(out, SQL_MAX)
+    head_bytes(join_alts(parts), SQL_MAX)
+}
+
+fn alt_union(a: str, b: str) -> str {
+    if a == "" { return b.clone() }
+    if b == "" { return a.clone() }
+    if a == b { return a.clone() }
+    let single_a: Vec<str> = [a.clone()]
+    let single_b: Vec<str> = [b.clone()]
+    let sa = if a.contains(ALT_SEP) { a.split(ALT_SEP) } else { single_a }
+    let sb = if b.contains(ALT_SEP) { b.split(ALT_SEP) } else { single_b }
+    let parts: Vec<str> = []
+    for x in sa {
+        if x == "" { continue }
+        if !parts.contains(x.clone()) { parts.push(x.clone()) }
+    }
+    for y in sb {
+        if y == "" { continue }
+        if !parts.contains(y.clone()) { parts.push(y.clone()) }
+    }
+    join_alts(parts)
 }
 
 fn split_alts(s: str) -> Vec<str> {

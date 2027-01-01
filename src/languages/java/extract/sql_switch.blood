@@ -1,0 +1,158 @@
+/// Switch branches of Java SQL string events.
+namespace grafel.extract.java
+
+priv fn switch_branch_default(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], br: u32) -> bool {
+    for c in named_all(t, br) {
+        if t.kind(c) != ids.switch_label { continue }
+        let s = std.text.from_utf8_lossy(t.text(c, src)).trim().clone()
+        if s.starts_with("default") {
+            if s.len() == 7 { return true }
+            let ch = s.byte(7)
+            if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')
+                || ch == '_' || ch == '$') { return true }
+        }
+    }
+    false
+}
+
+/// Whether a switch group ends without falling into the next: a rule, or a break, return, throw, continue or yield.
+priv fn branch_ends(ids: Kinds, t: bloody.treesitter.Tree, br: u32) -> bool {
+    if t.kind(br) == ids.switch_rule { return true }
+    let last = bloody.treesitter.NONE
+    for c in named_all(t, br) {
+        if t.kind(c) == ids.switch_label { continue }
+        last = c
+    }
+    if last == bloody.treesitter.NONE { return false }
+    branch_last_jump(ids, t, last)
+}
+
+priv fn branch_last_jump(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
+    let k = t.kind(n)
+    if k == ids.block {
+        let last = bloody.treesitter.NONE
+        for c in named_all(t, n) { last = c }
+        if last == bloody.treesitter.NONE { return false }
+        return branch_last_jump(ids, t, last)
+    }
+    k == ids.break_stmt || k == ids.continue_stmt || k == ids.return_stmt || k == ids.throw_stmt
+        || k == ids.yield_statement
+}
+
+/// Whether a branch leaves the method, so the code after it is not part of that path.
+priv fn branch_leaves(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
+    let k = t.kind(n)
+    if k == ids.return_stmt || k == ids.throw_stmt { return true }
+    if k == ids.if_statement {
+        let cons = t.child(n, ids.f_consequence)
+        let alt = t.child(n, ids.f_alternative)
+        if cons == bloody.treesitter.NONE || alt == bloody.treesitter.NONE { return false }
+        return branch_leaves(ids, t, cons) && branch_leaves(ids, t, alt)
+    }
+    let last = bloody.treesitter.NONE
+    let has_label = false
+    for c in named_all(t, n) {
+        if t.kind(c) == ids.switch_label { has_label = true; continue }
+        last = c
+    }
+    if last == bloody.treesitter.NONE { return false }
+    if k == ids.block || k == ids.switch_rule || has_label { return branch_leaves(ids, t, last) }
+    false
+}
+
+priv fn find_yield_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Option<Vec<u8>> {
+    for c in named_all(t, n) {
+        let k = t.kind(c)
+        if k == ids.yield_statement {
+            let kids = named_all(t, c)
+            if kids.len() > 0 { return .Some(pexpr(ids, t, src, kids[0], d + 1)) }
+        } else if k == ids.block {
+            let got = find_yield_expr(ids, t, src, c, d)
+            if got is .Some(v) { return .Some(v) }
+        }
+    }
+    .None
+}
+
+priv fn block_yield_only(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
+    let seen = false
+    for c in named_all(t, n) {
+        let k = t.kind(c)
+        if k == ids.yield_statement { seen = true; continue }
+        if k == ids.block && block_yield_only(ids, t, c) { seen = true; continue }
+        return false
+    }
+    seen
+}
+
+priv fn switch_branch_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], br: u32, d: u64) -> Vec<u8> {
+    for c in named_all(t, br) {
+        let k = t.kind(c)
+        if k == ids.switch_label { continue }
+        if k == ids.expression_stmt || k == ids.yield_statement {
+            let kids = named_all(t, c)
+            if kids.len() > 0 { return pexpr(ids, t, src, kids[0], d + 1) }
+            continue
+        }
+        if k == ids.block {
+            if !block_yield_only(ids, t, c) { return b"?".to_vec() }
+            let got = find_yield_expr(ids, t, src, c, d)
+            if got is .Some(v) { return v }
+            continue
+        }
+        return pexpr(ids, t, src, c, d + 1)
+    }
+    b"?".to_vec()
+}
+
+/// A switch expression used as a value assigns each branch's result to `target`.
+priv fn sql_switch_value(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], sw: u32, target: [u8], base: u32,
+    in_loop: bool, mut types: Map<str, bool>, params: [str], mut sym: Map<str, bool>,
+    mut out: std.bytes.Bytes, mut count: u64)
+{
+    let body = t.child(sw, ids.f_body)
+    if body == bloody.treesitter.NONE { return }
+    let branches = named_all(t, body)
+    let mpos = t.start(sw) - base
+    let first = true
+    let prev_ends = false
+    let prev = bloody.treesitter.NONE
+    put_ev(mut out, EV_BRANCH, mpos, b"", b"")
+    for br in branches {
+        if first {
+            first = false
+        } else if prev_ends {
+            put_ev(mut out, EV_NEXT, t.end(prev) - base, b"", b"")
+        } else {
+            put_ev(mut out, EV_FALL, t.end(prev) - base, b"", b"")
+        }
+        if t.kind(br) == ids.switch_rule {
+            for c in named_all(t, br) {
+                let ck = t.kind(c)
+                if ck == ids.switch_label { continue }
+                if ck == ids.block {
+                    sql_walk(ids, t, src, c, base, false, in_loop, mut types, params, mut sym, mut out, mut count, target)
+                } else if ck != ids.throw_stmt {
+                    let kids = named_all(t, c)
+                    let e = if (ck == ids.expression_stmt || ck == ids.yield_statement) && kids.len() > 0 {
+                        pexpr(ids, t, src, kids[0], 0)
+                    } else {
+                        pexpr(ids, t, src, c, 0)
+                    }
+                    put_ev(mut out, EV_SET, t.end(c) - base, target, e.view_of())
+                    count += 1
+                }
+                break
+            }
+        } else {
+            sql_walk(ids, t, src, br, base, false, in_loop, mut types, params, mut sym, mut out, mut count, target)
+        }
+        if branch_leaves(ids, t, br) {
+            put_ev(mut out, EV_DROP, t.end(br) - base, b"", b"")
+        }
+        prev_ends = branch_ends(ids, t, br)
+        prev = br
+    }
+    put_ev(mut out, EV_JOIN, t.end(sw) - base, b"", b"")
+}
+

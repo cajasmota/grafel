@@ -8,6 +8,11 @@ priv const EV_RETURN: u8 = 4
 priv const EV_PARAM: u8 = 5
 priv const EV_ARG: u8 = 6
 priv const EV_NAMES: u8 = 7
+priv const EV_BRANCH: u8 = 8
+priv const EV_NEXT: u8 = 9
+priv const EV_JOIN: u8 = 10
+priv const EV_FALL: u8 = 11
+priv const EV_DROP: u8 = 12
 
 priv fn is_sql_string_type(ty: [u8]) -> bool {
     match std.text.from_utf8_lossy(ty) {
@@ -103,7 +108,7 @@ fn sql_events(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, ret_ty: 
     let body = t.child(n, ids.f_body)
     if body == bloody.treesitter.NONE { return [] }
     let count: u64 = 0
-    sql_walk(ids, t, src, body, t.start(n), is_sql_string_type(ret_ty), false, mut types, params.view_of(), mut sym, mut out, mut count)
+    sql_walk(ids, t, src, body, t.start(n), is_sql_string_type(ret_ty), false, mut types, params.view_of(), mut sym, mut out, mut count, [])
     if count == 0 { return [] }
     if params.len() == 0 { return out.into_vec() }
     if !events_have_hole(out.view_of(), params.view_of()) {
@@ -246,9 +251,22 @@ priv fn loop_start(a: [u8], d: u64) -> u8 {
 }
 
 priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base: u32, ret_string: bool, in_loop: bool,
-    mut types: Map<str, bool>, params: [str], mut sym: Map<str, bool>, mut out: std.bytes.Bytes, mut count: u64)
+    mut types: Map<str, bool>, params: [str], mut sym: Map<str, bool>, mut out: std.bytes.Bytes, mut count: u64,
+    yield_target: [u8])
 {
     let k = t.kind(n)
+    if k == ids.yield_statement {
+        if yield_target.len() > 0 {
+            let kids = named_all(t, n)
+            if kids.len() > 0 {
+                sql_collect_args(ids, t, src, kids[0], base, params, sym, true, mut out, mut count)
+                let e = pexpr(ids, t, src, kids[0], 0)
+                put_ev(mut out, EV_SET, t.end(n) - base, yield_target, e.view_of())
+                count += 1
+            }
+        }
+        return
+    }
     if k == ids.local_decl {
         let ty = type_of(t, src, t.child(n, ids.f_type))
         let is_str = is_sql_string_type(ty)
@@ -270,6 +288,9 @@ priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base:
                 sym.insert(name_s.clone(), dep)
                 put_ev(mut out, EV_DECL, t.end(n) - base, nm, e)
                 count += 1
+                if val != bloody.treesitter.NONE && t.kind(val) == ids.switch_expression {
+                    sql_switch_value(ids, t, src, val, nm, base, in_loop, mut types, params, mut sym, mut out, mut count)
+                }
             }
             if val != bloody.treesitter.NONE {
                 sql_collect_args(ids, t, src, val, base, params, sym, true, mut out, mut count)
@@ -298,6 +319,9 @@ priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base:
             sym.insert(name_s.clone(), dep)
             put_ev(mut out, EV_DECL, t.end(n) - base, nm, e)
             count += 1
+            if val != bloody.treesitter.NONE && t.kind(val) == ids.switch_expression {
+                sql_switch_value(ids, t, src, val, nm, base, in_loop, mut types, params, mut sym, mut out, mut count)
+            }
         }
         if val != bloody.treesitter.NONE {
             sql_collect_args(ids, t, src, val, base, params, sym, true, mut out, mut count)
@@ -352,15 +376,70 @@ priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base:
         }
         return
     }
+    if k == ids.if_statement {
+        let mpos = t.start(n) - base
+        put_ev(mut out, EV_BRANCH, mpos, b"", b"")
+        let cons = t.child(n, ids.f_consequence)
+        if cons != bloody.treesitter.NONE {
+            sql_walk(ids, t, src, cons, base, ret_string, in_loop, mut types, params, mut sym, mut out, mut count, yield_target)
+        }
+        let cons_end = if cons != bloody.treesitter.NONE { t.end(cons) - base } else { mpos }
+        if cons != bloody.treesitter.NONE && branch_leaves(ids, t, cons) {
+            put_ev(mut out, EV_DROP, cons_end, b"", b"")
+        }
+        put_ev(mut out, EV_NEXT, cons_end, b"", b"")
+        let alt = t.child(n, ids.f_alternative)
+        if alt != bloody.treesitter.NONE {
+            sql_walk(ids, t, src, alt, base, ret_string, in_loop, mut types, params, mut sym, mut out, mut count, yield_target)
+            if branch_leaves(ids, t, alt) {
+                put_ev(mut out, EV_DROP, t.end(alt) - base, b"", b"")
+            }
+        }
+        put_ev(mut out, EV_JOIN, t.end(n) - base, b"", b"")
+        return
+    }
+    if k == ids.switch_expression {
+        let mpos = t.start(n) - base
+        let body = t.child(n, ids.f_body)
+        if body == bloody.treesitter.NONE { return }
+        let branches = named_all(t, body)
+        let first = true
+        let has_default = false
+        let prev_ends = false
+        let prev = bloody.treesitter.NONE
+        put_ev(mut out, EV_BRANCH, mpos, b"", b"")
+        for br in branches {
+            if first {
+                first = false
+            } else if prev_ends {
+                put_ev(mut out, EV_NEXT, t.end(prev) - base, b"", b"")
+            } else {
+                put_ev(mut out, EV_FALL, t.end(prev) - base, b"", b"")
+            }
+            if switch_branch_default(ids, t, src, br) { has_default = true }
+            sql_walk(ids, t, src, br, base, ret_string, in_loop, mut types, params, mut sym, mut out, mut count, yield_target)
+            if branch_leaves(ids, t, br) {
+                put_ev(mut out, EV_DROP, t.end(br) - base, b"", b"")
+            }
+            prev_ends = branch_ends(ids, t, br)
+            prev = br
+        }
+        if !has_default {
+            let end_pos = if prev != bloody.treesitter.NONE { t.end(prev) - base } else { mpos }
+            put_ev(mut out, EV_NEXT, end_pos, b"", b"")
+        }
+        put_ev(mut out, EV_JOIN, t.end(n) - base, b"", b"")
+        return
+    }
     if in_loops(ids, k) {
         for c in named_all(t, n) {
-            sql_walk(ids, t, src, c, base, ret_string, true, mut types, params, mut sym, mut out, mut count)
+            sql_walk(ids, t, src, c, base, ret_string, true, mut types, params, mut sym, mut out, mut count, yield_target)
         }
         return
     }
     if in_list(ids, k) {
         for c in named_all(t, n) {
-            sql_walk(ids, t, src, c, base, ret_string, in_loop, mut types, params, mut sym, mut out, mut count)
+            sql_walk(ids, t, src, c, base, ret_string, in_loop, mut types, params, mut sym, mut out, mut count, yield_target)
         }
     }
 }
@@ -388,6 +467,9 @@ priv fn sql_assign(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], ex: u32, st
         sym.insert(name.clone(), dep)
         put_ev(mut out, EV_SET, t.end(stmt) - base, nm, e)
         count += 1
+        if t.kind(right) == ids.switch_expression {
+            sql_switch_value(ids, t, src, right, nm, base, in_loop, mut types, params, mut sym, mut out, mut count)
+        }
     }
 }
 
@@ -469,6 +551,23 @@ priv fn pexpr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) 
         let a = pexpr(ids, t, src, t.child(n, ids.f_consequence), d + 1)
         let b = pexpr(ids, t, src, t.child(n, ids.f_alternative), d + 1)
         return grafel.wire.op(124, [a, b])
+    }
+    if k == ids.switch_expression {
+        let body = t.child(n, ids.f_body)
+        if body == bloody.treesitter.NONE { return b"?".to_vec() }
+        let res: Option<Vec<u8>> = .None
+        for br in named_all(t, body) {
+            let ex = switch_branch_expr(ids, t, src, br, d)
+            if res is .Some(prev) {
+                res = .Some(grafel.wire.op(124, [prev, ex]))
+            } else {
+                res = .Some(ex)
+            }
+        }
+        match res {
+            .Some(v) => return v,
+            .None => return b"?".to_vec(),
+        }
     }
     if k == ids.binary && grafel.extract.common.bytes_eq(t.text(t.child(n, ids.f_operator), src), b"+") {
         let left = pexpr(ids, t, src, t.child(n, ids.f_left), d + 1)

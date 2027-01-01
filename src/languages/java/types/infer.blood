@@ -42,6 +42,12 @@ fn infer1(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.
             let t = infer(r, mut w, e[x.from..x.to], pos)?
             if t.l == "java.lang.String" { return t }
         }
+    } else if tag == '|' {
+        for i in 0..p.len() {
+            let x = p.at(i)
+            let t = infer(r, mut w, e[x.from..x.to], pos)?
+            if t.known() { return t }
+        }
     } else if tag == 'k' {
         let tparams = tparams_at(r, w, pos)
         let x = p.at(0)
