@@ -29,26 +29,17 @@ priv fn dot_suffixes(want: str) -> Vec<str> {
     out
 }
 
-/// The entities named `want`: exact first (their shown name is `want`), else those whose shown name ends in ".want".
-pub fn find(db: bloody.sqlite.Db, want: str) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let m = memo_new()
-    find_m(db, mut m, want)?
+/// What one question names: its entities, and when it is written as an address, the endpoints it fits.
+pub struct Query { pub address: bool, pub endpoints: Vec<Ent>, pub ents: Vec<Ent> }
+
+priv fn ent_slot(e: Ent) -> i64 {
+    if e.field { 0 - e.id - 1 } else { e.id }
 }
 
-priv fn find_m(db: bloody.sqlite.Db, mut m: Memo, want: str) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+priv fn find_exact_m(db: bloody.sqlite.Db, mut m: Memo, want: str) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<Ent> = []
-    if want.is_empty() { return out }
-    if want.starts_with("/") {
-        let s = db.prepare("select id, name from node where kind = 7 order by id")?
-        defer s.finalize()?
-        while s.step()? {
-            let id = s.column_i64(0)
-            if endpoint_path(s.column_text(1)?.clone()) == want { out.push(node_ent(db, mut m, id)?) }
-        }
-        if out.len() > 0 { return sorted(out) }
-    }
-    let names = dot_suffixes(want)
-    let tail = grafel.text.after_last(want, '/')
+    let names = dot_suffixes(want.clone())
+    let tail = grafel.text.after_last(want.clone(), '/')
     let exact_names = names.clone()
     if tail != want { exact_names.push(tail.clone()) }
     for s in exact_names {
@@ -62,21 +53,69 @@ priv fn find_m(db: bloody.sqlite.Db, mut m: Memo, want: str) -> Vec<Ent> needs {
             if fe.name == want { out.push(fe) }
         }
     }
-    if out.len() == 0 {
-        for s in names {
-            for id in nodes_named(db, s)? {
-                let r = row_of(db, mut m, id)?
-                if r.kind < 2 { continue }
-                let e = node_ent(db, mut m, id)?
-                if e.name.ends_with(".${want}") { out.push(e) }
-            }
-            for f in fields_named(db, s)? {
-                let e = field_ent(db, mut m, f)?
-                if e.name.ends_with(".${want}") { out.push(e) }
-            }
+    out
+}
+
+priv fn find_suffix_m(db: bloody.sqlite.Db, mut m: Memo, want: str) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<Ent> = []
+    for s in dot_suffixes(want.clone()) {
+        for id in nodes_named(db, s)? {
+            let r = row_of(db, mut m, id)?
+            if r.kind < 2 { continue }
+            let e = node_ent(db, mut m, id)?
+            if e.name.ends_with(".${want}") { out.push(e) }
+        }
+        for f in fields_named(db, s)? {
+            let e = field_ent(db, mut m, f)?
+            if e.name.ends_with(".${want}") { out.push(e) }
         }
     }
-    sorted(out)
+    out
+}
+
+/// The entities named `want`: exact first (their shown name is `want`), else those whose shown name ends in ".want".
+/// A question written as an HTTP address finds its endpoints by path and verb, after an exact name.
+pub fn resolve(db: bloody.sqlite.Db, want: str) -> Query needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let m = memo_new()
+    if want.is_empty() { return Query { address: false, endpoints: [], ents: [] } }
+    let exact = find_exact_m(db, mut m, want.clone())?
+    match endpoint_ask(want.clone()) {
+        .Some(ask) => {
+            let eps = address_ents(db, mut m, want.clone(), ask)?
+            if eps.len() > 0 {
+                let out: Vec<Ent> = []
+                let seen: Map<i64, bool> = []
+                for e in sorted(exact) {
+                    let k = ent_slot(e.clone())
+                    if !seen.contains(k) {
+                        seen.insert(k, true)
+                        out.push(e.clone())
+                    }
+                }
+                for e in eps.clone() {
+                    let k = ent_slot(e.clone())
+                    if !seen.contains(k) {
+                        seen.insert(k, true)
+                        out.push(e.clone())
+                    }
+                }
+                return Query { address: true, endpoints: eps, ents: out }
+            }
+            let out = if exact.len() > 0 { sorted(exact) } else { [] }
+            return Query { address: true, endpoints: [], ents: out }
+        },
+        .None => {},
+    }
+    if exact.len() > 0 {
+        return Query { address: false, endpoints: [], ents: sorted(exact) }
+    }
+    let rest = find_suffix_m(db, mut m, want)?
+    Query { address: false, endpoints: [], ents: sorted(rest) }
+}
+
+pub fn find(db: bloody.sqlite.Db, want: str) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    resolve(db, want)?
+    .ents
 }
 
 priv fn ids_linking(db: bloody.sqlite.Db, id: i64, sql: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {

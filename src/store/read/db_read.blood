@@ -56,14 +56,13 @@ priv fn near_queries(name: str) -> Vec<str> {
     uniq
 }
 
-/// Whether two name parts differ by at most `max` letters. Keeps one row and walks it left to right.
-priv fn edit_at_most(a: str, b: str, max: u64) -> bool {
-    if a == b { return true }
+/// How many letters one name part must change to become the other.
+priv fn edit_distance(a: str, b: str) -> u64 {
+    if a == b { return 0 }
     let al = a.len()
     let bl = b.len()
-    let diff = if al > bl { al - bl } else { bl - al }
-    if diff > max { return false }
-    if al == 0 || bl == 0 { return al + bl <= max }
+    if al == 0 { return bl }
+    if bl == 0 { return al }
     let row = std.Vec.filled<u32>(bl + 1, 0)
     for j in 0..bl + 1 { row[j] = j.to_u32() }
     for i in 1..al + 1 {
@@ -83,7 +82,16 @@ priv fn edit_at_most(a: str, b: str, max: u64) -> bool {
             diag = old
         }
     }
-    row[bl].to_u64() <= max
+    row[bl].to_u64()
+}
+
+/// Whether two name parts differ by at most `max` letters.
+priv fn edit_at_most(a: str, b: str, max: u64) -> bool {
+    let al = a.len()
+    let bl = b.len()
+    let diff = if al > bl { al - bl } else { bl - al }
+    if diff > max { return false }
+    edit_distance(a, b) <= max
 }
 
 /// A word matches itself or a small spelling error; short words only match exactly.
@@ -116,6 +124,10 @@ priv fn close_to(query: str, line: str) -> bool {
 /// The one answer for a name no entity has: its nearest search results, from the search tables of graph.db.
 pub fn missing(dir: str, name: str) -> grafel.answers.Text
     needs { std.sys.Fs, bloody.sqlite.DbFlat } {
+    match missing_address(dir.clone(), name.clone()) {
+        .Some(t) => return t,
+        .None => {},
+    }
     let lines: Vec<str> = []
     let searched = try {
         let s = grafel.search.DbSearcher.open(dir, .None)?
@@ -252,11 +264,3 @@ pub fn ent_of(db: bloody.sqlite.Db, id: i64) -> Option<Ent> needs { bloody.sqlit
     .Some(node_ent(db, mut m, id)?)
 }
 
-/// The path of an endpoint `http:<verb>:<path>`; empty for any other name.
-pub fn endpoint_path(name: str) -> str {
-    if !name.starts_with("http:") { return "" }
-    let i: u64 = 5
-    while i < name.len() && name.byte(i) != ':' { i += 1 }
-    if i >= name.len() { return "" }
-    name[i + 1..name.len()].clone()
-}

@@ -1,0 +1,453 @@
+/// Reading an endpoint as people write it: a verb and path, a URL, a log line, or a path with a parameter.
+namespace grafel.db_read
+
+pub struct EndpointAsk { pub verb: str, pub path: str, pub has_verb: bool }
+
+pub struct EndpointHits { pub ents: Vec<Ent>, pub prefix: bool }
+
+priv fn ep_lower(c: u8) -> u8 {
+    if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+}
+
+priv fn ep_starts_ci(s: str, p: str) -> bool {
+    let b = std.bytes.of_str(s)
+    let pb = std.bytes.of_str(p)
+    if b.len() < pb.len() { return false }
+    for i in 0..pb.len() {
+        if ep_lower(b[i]) != ep_lower(pb[i]) { return false }
+    }
+    true
+}
+
+priv fn ep_is_space(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+priv fn ep_is_alpha(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+priv fn ep_upper_alpha(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    for i in 0..b.len() {
+        let c = b[i]
+        if c >= 'a' && c <= 'z' { out.push_byte(c - 32) } else { out.push_byte(c) }
+    }
+    out.into_str_lossy()
+}
+
+priv fn ep_method_word(w: str) -> bool {
+    let up = ep_upper_alpha(w.clone())
+    for m in ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE", "CONNECT", "ANY", "WS"] {
+        if up == m { return true }
+    }
+    false
+}
+
+/// The path alone of a URL: scheme and host off, query and fragment off, trailing slash gone.
+priv fn ep_url_path(tok: str) -> str {
+    let b = std.bytes.of_str(tok)
+    let i: u64 = 0
+    let at: i64 = -1
+    while i + 2 < b.len() {
+        if b[i] == ':' && b[i + 1] == '/' && b[i + 2] == '/' { at = i.to_i64(); break }
+        i += 1
+    }
+    let start: u64 = if at >= 0 { (at.to_u64()) + 3 } else { 0 }
+    let slash: i64 = -1
+    let stop: i64 = -1
+    let j = start
+    while j < b.len() {
+        let c = b[j]
+        if c == '/' || c == '?' || c == '#' {
+            if c == '/' { slash = j.to_i64() } else { stop = j.to_i64() }
+            break
+        }
+        j += 1
+    }
+    let path = if slash >= 0 {
+        let s = slash.to_u64()
+        let e = if stop >= 0 && stop.to_u64() > s { stop.to_u64() } else { b.len() }
+        std.text.from_utf8_slice(b[s..e]) ?? ""
+    } else { "/".clone() }
+    ep_norm_path(path)
+}
+
+/// A path with one leading slash, no query or fragment, and no trailing slash unless it is `/`.
+pub fn endpoint_path_norm(p: str) -> str {
+    let b = std.bytes.of_str(p)
+    let mut_end = b.len()
+    for i in 0..b.len() {
+        if b[i] == '?' || b[i] == '#' { mut_end = i; break }
+    }
+    let raw = std.text.from_utf8_slice(b[0..mut_end]) ?? ""
+    let t = std.text.trim(raw.clone()).clone()
+    let tb = std.bytes.of_str(t)
+    if tb.len() == 0 { return "/".clone() }
+    let starts = tb[0] == '/'
+    let out = std.bytes.Bytes.new()
+    if !starts { out.push_byte('/') }
+    out.push_bytes(tb)
+    let v = out.into_vec()
+    while v.len() > 1 && v[v.len() - 1] == '/' { v = v[0..v.len() - 1].to_vec() }
+    std.text.from_utf8_slice(v.view_of()) ?? "/"
+}
+
+priv fn ep_norm_path(p: str) -> str {
+    endpoint_path_norm(p.clone())
+}
+
+/// The verb and path of an address token, or None when the token is not an address.
+/// The verb is "" when the token names no verb.
+priv fn ep_parse_address(tok: str) -> Option<(str, str)> {
+    let s = std.text.trim(tok).clone()
+    if s.is_empty() { return .None }
+    let b = std.bytes.of_str(s)
+    if b[0] == '/' {
+        return .Some(("".clone(), ep_norm_path(s.clone())))
+    }
+    if ep_starts_ci(s.clone(), "http://") || ep_starts_ci(s.clone(), "https://")
+        || ep_starts_ci(s.clone(), "ws://") || ep_starts_ci(s.clone(), "wss://") {
+        return .Some(("".clone(), ep_url_path(s.clone())))
+    }
+    if ep_starts_ci(s.clone(), "http:") || ep_starts_ci(s.clone(), "https:") {
+        let after: u64 = if ep_starts_ci(s.clone(), "https:") { 6 } else { 5 }
+        let rest = s[after..s.len()].clone()
+        let rb = std.bytes.of_str(rest.clone())
+        if rb.len() == 0 { return .None }
+        if rb[0] == '/' {
+            if rb.len() >= 2 && rb[1] == '/' {
+                return .Some(("".clone(), ep_url_path("http:${rest}".clone())))
+            }
+            return .Some(("".clone(), ep_norm_path(rest.clone())))
+        }
+        let colon: i64 = -1
+        for i in 0..rb.len() {
+            if rb[i] == ':' { colon = i.to_i64(); break }
+        }
+        if colon <= 0 { return .None }
+        let ci = colon.to_u64()
+        let verb = ep_upper_alpha(rest[0..ci].clone())
+        let path = rest[ci + 1..rest.len()].clone()
+        return .Some((verb, ep_norm_path(path)))
+    }
+    .None
+}
+
+/// Scans a line, such as a log line, for an HTTP method followed by an address.
+priv fn ep_scan_method(raw: str) -> Option<(str, str)> {
+    let b = std.bytes.of_str(raw)
+    let i: u64 = 0
+    while i < b.len() {
+        let before_ok = i == 0 || !((b[i - 1] >= 'a' && b[i - 1] <= 'z')
+            || (b[i - 1] >= 'A' && b[i - 1] <= 'Z') || (b[i - 1] >= '0' && b[i - 1] <= '9') || b[i - 1] == '_')
+        if before_ok && ep_is_alpha(b[i]) {
+            let start = i
+            while i < b.len() && ep_is_alpha(b[i]) { i += 1 }
+            let word = std.text.from_utf8_slice(b[start..i]) ?? ""
+            if ep_method_word(word.clone()) {
+                let j = i
+                let spaces: u64 = 0
+                while j < b.len() && ep_is_space(b[j]) { j += 1; spaces += 1 }
+                if spaces > 0 && j < b.len() {
+                    let c = b[j]
+                    let addrish = c == '/' || ep_starts_ci(std.text.from_utf8_slice(b[j..b.len()]) ?? "", "http:")
+                        || ep_starts_ci(std.text.from_utf8_slice(b[j..b.len()]) ?? "", "https:")
+                        || ep_starts_ci(std.text.from_utf8_slice(b[j..b.len()]) ?? "", "ws:")
+                        || ep_starts_ci(std.text.from_utf8_slice(b[j..b.len()]) ?? "", "wss:")
+                    if addrish {
+                        let ts = j
+                        while j < b.len() && !ep_is_space(b[j]) && b[j] != '"' && b[j] != '\'' { j += 1 }
+                        let te = j
+                        while te > ts && (b[te - 1] == ')' || b[te - 1] == ',' || b[te - 1] == ';'
+                            || b[te - 1] == ']' || b[te - 1] == '.') { te -= 1 }
+                        if te > ts {
+                            let tok = std.text.from_utf8_slice(b[ts..te]) ?? ""
+                            return .Some((ep_upper_alpha(word), tok))
+                        }
+                    }
+                }
+            }
+            continue
+        }
+        i += 1
+    }
+    .None
+}
+
+/// Parses a question written as an HTTP address. None when it is not an address.
+pub fn endpoint_ask(raw: str) -> Option<EndpointAsk> {
+    let s = std.text.trim(raw).clone()
+    if s.is_empty() { return .None }
+    match ep_parse_address(s.clone()) {
+        .Some(p) => {
+            if p.0 != "" {
+                return .Some(EndpointAsk { verb: p.0, path: p.1, has_verb: true })
+            }
+            return .Some(EndpointAsk { verb: "".clone(), path: p.1, has_verb: false })
+        },
+        .None => {},
+    }
+    match ep_scan_method(s.clone()) {
+        .Some(m) => match ep_parse_address(m.1) {
+            .Some(p) => .Some(EndpointAsk { verb: m.0, path: p.1, has_verb: true }),
+            .None => .None,
+        },
+        .None => .None,
+    }
+}
+
+priv fn ep_split_path(p: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let b = std.bytes.of_str(p)
+    let i: u64 = 0
+    while i < b.len() {
+        while i < b.len() && b[i] == '/' { i += 1 }
+        if i >= b.len() { break }
+        let start = i
+        while i < b.len() && b[i] != '/' { i += 1 }
+        out.push(std.text.from_utf8_slice(b[start..i]) ?? "")
+    }
+    out
+}
+
+priv fn ep_is_param(part: str) -> bool {
+    let b = std.bytes.of_str(part)
+    if b.len() == 0 { return false }
+    if b[0] == ':' && b.len() > 1 { return true }
+    if b[0] == '*' { return true }
+    if b[0] == '{' && b[b.len() - 1] == '}' { return true }
+    if b[0] == '<' && b[b.len() - 1] == '>' { return true }
+    false
+}
+
+/// A key for how well a query path fits an endpoint path, higher is better; None when it does not fit.
+/// A parameter fits a parameter, a fixed part only the same fixed part; fixed parts win, left to right.
+priv fn ep_path_key(qpath: str, epath: str) -> Option<Vec<u8>> {
+    let qs = ep_split_path(qpath.clone())
+    let es = ep_split_path(epath.clone())
+    if qs.len() != es.len() { return .None }
+    let fixed: u64 = 0
+    let bits = std.bytes.Bytes.new()
+    for i in 0..qs.len() {
+        let q = qs[i].clone()
+        let e = es[i].clone()
+        let qp = ep_is_param(q.clone())
+        let ep = ep_is_param(e.clone())
+        if qp {
+            if !ep { return .None }
+            bits.push_byte(0)
+        } else if ep {
+            bits.push_byte(0)
+        } else if q == e {
+            fixed += 1
+            bits.push_byte(1)
+        } else {
+            return .None
+        }
+    }
+    let exact = qpath == epath
+    let key = std.bytes.Bytes.new()
+    key.push_byte(if exact { 1 } else { 0 })
+    key.push_u32_be(fixed.to_u32())
+    key.push_bytes(bits.view_of())
+    .Some(key.into_vec())
+}
+
+/// The path without its leading parts that come from a setting (`/{BASE_PATH}/api`): mostly empty, and nobody writes them into a question.
+pub fn ep_without_setting(ask: str, path: str) -> str {
+    let p = path.clone()
+    while p.starts_with("/{") && !ask.starts_with("/{") {
+        let end = p.len()
+        for i in 2..p.len() { if p.byte(i) == '}' { end = i; break } }
+        if end >= p.len() || end == 2 { return p }
+        for i in 2..end { if !((p.byte(i) >= 'A' && p.byte(i) <= 'Z') || p.byte(i) == '_') { return p } }
+        p = p[end + 1..p.len()].clone()
+        if p == "" { return "/" }
+    }
+    p
+}
+
+priv fn ep_verb_fits(ask: EndpointAsk, ep_verb: str) -> bool {
+    if !ask.has_verb { return true }
+    if ep_verb == ask.verb { return true }
+    ep_verb == "ANY"
+}
+
+priv fn ep_verb_and_path(name: str) -> (str, str) {
+    if !name.starts_with("http:") { return ("".clone(), "".clone()) }
+    let rest = name[5..name.len()].clone()
+    let b = std.bytes.of_str(rest.clone())
+    let colon: i64 = -1
+    for i in 0..b.len() {
+        if b[i] == ':' { colon = i.to_i64(); break }
+    }
+    if colon <= 0 { return ("".clone(), "".clone()) }
+    let ci = colon.to_u64()
+    (rest[0..ci].clone(), endpoint_path_norm(rest[ci + 1..rest.len()].clone()))
+}
+
+priv fn ep_sorted(ents: Vec<Ent>) -> Vec<Ent> {
+    sorted(ents)
+}
+
+priv fn ep_hits(db: bloody.sqlite.Db, mut m: Memo, ask: EndpointAsk) -> EndpointHits
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select id, name from node where kind = 7 order by id")?
+    defer s.finalize()?
+    let best: Vec<i64> = []
+    let best_key: Vec<u8> = []
+    let prefix: Vec<i64> = []
+    let want_below = if ask.path == "/" { "".clone() } else { "${ask.path}/".clone() }
+    while s.step()? {
+        let id = s.column_i64(0)
+        let nm = s.column_text(1)?.clone()
+        let (verb, path) = ep_verb_and_path(nm)
+        if !ep_verb_fits(ask.clone(), verb) { continue }
+        path = ep_without_setting(ask.path.clone(), path)
+        match ep_path_key(ask.path.clone(), path.clone()) {
+            .Some(key) => {
+                let better = best_key.len() == 0 || std.slice.cmp(key.view_of(), best_key.view_of()) is .Greater
+                if better {
+                    best.clear()
+                    best.push(id)
+                    best_key = key.clone()
+                } else if std.slice.cmp(key.view_of(), best_key.view_of()) is .Equal {
+                    best.push(id)
+                }
+            },
+            .None => {
+                let below = if ask.path == "/" { path != "/" } else { path.starts_with(want_below.clone()) }
+                if below { prefix.push(id) }
+            },
+        }
+    }
+    let use_ids = if best.len() > 0 { best } else { prefix };
+    let is_prefix = best.len() == 0 && use_ids.len() > 0
+    let ents: Vec<Ent> = []
+    for id in use_ids {
+        ents.push(node_ent(db, mut m, id)?)
+    }
+    EndpointHits { ents: ep_sorted(ents), prefix: is_prefix }
+}
+
+/// Folders whose path is the path of an address.
+priv fn ep_folders(db: bloody.sqlite.Db, mut m: Memo, ask: EndpointAsk) -> Vec<Ent>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let rel = if ask.path.starts_with("/") { ask.path[1..ask.path.len()].clone() } else { ask.path.clone() }
+    if rel == "" { return [] }
+    let parts = ep_split_path(ask.path.clone())
+    if parts.len() == 0 { return [] }
+    let last = parts[parts.len() - 1].clone()
+    let s = db.prepare("select id from node where kind = 1 and name = ?1 order by id")?
+    defer s.finalize()?
+    s.bind_text(1, last)?
+    let out: Vec<Ent> = []
+    while s.step()? {
+        let id = s.column_i64(0)
+        let p = path_into(db, mut m, id)?
+        if p == rel {
+            let e = node_ent(db, mut m, id)?
+            out.push(Ent { field: false, id: e.id, kind: "folder", name: p.clone(), file: e.file, line: e.line, ord: e.ord })
+        }
+    }
+    sorted(out)
+}
+
+/// Endpoints and matching folders for an address question, with exact matches handed in by the caller.
+pub fn address_ents(db: bloody.sqlite.Db, mut m: Memo, raw: str, ask: EndpointAsk) -> Vec<Ent>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let hits = ep_hits(db, mut m, ask.clone())?
+    let out: Vec<Ent> = []
+    let had = hits.ents.len()
+    let was_prefix = hits.prefix
+    for e in hits.ents { out.push(e.clone()) }
+    if !was_prefix && had > 0 && !ask.has_verb {
+        for e in ep_folders(db, mut m, ask)? { out.push(e.clone()) }
+    }
+    sorted(out)
+}
+
+/// Nearest endpoints by address, as lines: used when an address names no endpoint.
+pub fn nearest_address_lines(db: bloody.sqlite.Db, name: str, ask: EndpointAsk) -> Vec<str>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select id, name from node where kind = 7 order by id")?
+    defer s.finalize()?
+    let m = memo_new()
+    let q = grafel.syntax.ascii_lower(ask.path.clone())
+    let qs = ep_split_path(ask.path.clone())
+    let rows: Vec<(u64, Vec<u8>, Ent)> = []
+    while s.step()? {
+        let id = s.column_i64(0)
+        let nm = s.column_text(1)?.clone()
+        let (_, path) = ep_verb_and_path(nm)
+        let cmp_path = ep_distance_path(ask.path.clone(), qs.view_of(), path.clone())
+        let d = edit_distance(q.clone(), grafel.syntax.ascii_lower(cmp_path))
+        let e = node_ent(db, mut m, id)?
+        rows.push((d, key_of(e.clone()).into_vec(), e))
+    }
+    rows.sort_by { a, b =>
+        if a.0 != b.0 { a.0.cmp(b.0) }
+        else { std.slice.cmp(a.1.view_of(), b.1.view_of()) }
+    }
+    let out: Vec<str> = []
+    for i in 0..rows.len() {
+        if i >= 5 { break }
+        let e = rows[i].2.clone()
+        let line = ent_line(e)
+        if !out.contains(line.clone()) { out.push(line) }
+    }
+    out
+}
+
+/// An endpoint path with its parameter parts replaced by the query part that stands there, for distance.
+priv fn ep_distance_path(qpath: str, qs: [str], epath: str) -> str {
+    let epath = ep_without_setting(qpath.clone(), epath)
+    let es = ep_split_path(epath.clone())
+    if es.len() != qs.len() { return epath.clone() }
+    let b = std.bytes.Bytes.new()
+    for i in 0..es.len() {
+        b.push_byte('/')
+        if ep_is_param(es[i].clone()) && !ep_is_param(qs[i].clone()) {
+            b.push_bytes(std.bytes.of_str(qs[i].clone()))
+        } else {
+            b.push_bytes(std.bytes.of_str(es[i].clone()))
+        }
+    }
+    if b.len() == 0 { "/" } else { b.into_str_lossy() }
+}
+
+/// The answer for an address that fits no endpoint: nearest endpoints by address, never types.
+pub fn missing_address(dir: str, name: str) -> Option<grafel.answers.Text>
+    needs { std.sys.Fs, bloody.sqlite.DbFlat } {
+    let ask = match endpoint_ask(name.clone()) {
+        .Some(a) => a,
+        .None => return .None,
+    }
+    let lines = match nearest_at(dir.clone(), name.clone(), ask) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let head = "no entity named $name".clone()
+    if lines.len() == 0 {
+        let text = "$head; grafel indexes symbols, routes, tables and queues, not business processes or prose.".clone()
+        return .Some(grafel.answers.Text { text, bad: true, soft: true })
+    }
+    let out: Vec<str> = ["$head; nearest:".clone()]
+    for l in lines { out.push(l.clone()) }
+    .Some(grafel.answers.Text { text: std.text.join(out, "\n"), bad: true, soft: true })
+}
+
+priv fn nearest_at(dir: str, name: str, ask: EndpointAsk) -> Option<Vec<str>>
+    needs { std.sys.Fs, bloody.sqlite.DbFlat } {
+    let got = try {
+        let db = open(dir)?
+        defer close(move db)?
+        .Some(nearest_address_lines(db, name, ask)?)
+    } catch {
+        bloody.sqlite.DbError { .. } => .None,
+        std.sys.IoError { .. } => .None,
+    }
+    got
+}

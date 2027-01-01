@@ -226,45 +226,6 @@ fn show_len(db: bloody.sqlite.Db, id: i64) -> u32 needs { bloody.sqlite.DbFlat }
     0
 }
 
-priv fn show_first_space(s: str) -> u64 {
-    let b = std.bytes.of_str(s)
-    for i in 0..b.len() {
-        if b[i] == ' ' || b[i] == '\t' { return i + 1 }
-    }
-    0
-}
-
-priv fn show_looks_address(s: str) -> bool {
-    if s.starts_with("http:") || s.starts_with("/") { return true }
-    let at = show_first_space(s)
-    if at == 0 || at >= s.len() || s.byte(at) != '/' { return false }
-    for i in 0..at - 1 {
-        let c = s.byte(i)
-        if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) { return false }
-    }
-    true
-}
-
-priv fn show_endpoint_ids(db: bloody.sqlite.Db, want: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let w = std.text.trim(want)
-    let wl = grafel.syntax.ascii_lower(w.clone())
-    let s = db.prepare("select id, name from node where kind = 7 order by id")?
-    defer s.finalize()?
-    let out: Vec<i64> = []
-    while s.step()? {
-        let id = s.column_i64(0)
-        let nm = s.column_text(1)?.clone()
-        if w.starts_with("http:") {
-            if nm == w { out.push(id) }
-        } else if w.starts_with("/") {
-            if grafel.db_read.endpoint_path(nm) == w { out.push(id) }
-        } else {
-            if grafel.syntax.ascii_lower(grafel.db_read.endpoint_words(nm)) == wl { out.push(id) }
-        }
-    }
-    out
-}
-
 priv fn show_handlers(db: bloody.sqlite.Db, ep_ids: Vec<i64>) -> Vec<grafel.db_read.Ent>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if ep_ids.len() == 0 { return [] }
@@ -756,14 +717,18 @@ pub fn show_answer(dir: str, raw: str, budget: u64, grep: str, has_grep: bool, f
         .None => .None,
     }
     let found: Vec<grafel.db_read.Ent> = []
+    let query_ents: Vec<grafel.db_read.Ent> = []
     if placed is .Some(id) {
         match grafel.db_read.ent_of(db, id)? {
             .Some(e) => found.push(e),
             .None => {},
         }
-    } else if show_looks_address(text.clone()) {
-        let eps = show_endpoint_ids(db, text.clone())?
-        if eps.len() > 0 {
+    } else {
+        let q = grafel.db_read.resolve(db, text.clone())?
+        let eps: Vec<i64> = []
+        for e in q.endpoints.clone() { eps.push(e.id) }
+        for e in q.ents { query_ents.push(e.clone()) }
+        if q.address && eps.len() > 0 {
             let hs = show_handlers(db, eps.clone())?
             if hs.len() == 0 {
                 show_unanswered(mut c, db, eps, text.clone())?
@@ -774,7 +739,7 @@ pub fn show_answer(dir: str, raw: str, budget: u64, grep: str, has_grep: bool, f
         }
     }
     if found.len() == 0 {
-        for e in grafel.db_read.find(db, text.clone())? { found.push(e.clone()) }
+        for e in query_ents { found.push(e.clone()) }
     }
     if found.len() == 0 { return grafel.db_read.missing(dir, text) }
     if found.len() > 1 {

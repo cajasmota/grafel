@@ -1,0 +1,98 @@
+/// Endpoint questions in the ways people write them: verb and path, URL, log line, parameters and prefixes.
+namespace grafel.questions
+
+priv fn ep_test_ask(idx: str, question: str, name: str) -> grafel.answers.Text needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat } {
+    let g: Map<str, str> = []
+    g.insert("name", name.clone())
+    grafel.questions.ask(idx.clone(), question.clone(), g)
+}
+
+priv fn ep_test_source() -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("from fastapi import FastAPI\napp = FastAPI()\n\n")
+    b.push_str("@app.get(\"/api/user\")\ndef current():\n    return {}\n\n")
+    b.push_str("@app.put(\"/api/user\")\ndef put_user():\n    return {}\n\n")
+    b.push_str("@app.get(\"/api/user/{id}\")\ndef user_one(id: str):\n    return {}\n\n")
+    b.push_str("@app.get(\"/api/users/{id}\")\ndef user(id: str):\n    return {}\n\n")
+    b.push_str("@app.get(\"/api/users/me\")\ndef me():\n    return {}\n\n")
+    b.push_str("@app.post(\"/api/logged\")\ndef logged():\n    return {}\n\n")
+    for i in 0..22 {
+        b.push_str("@app.get(\"/api/extra/item$i\")\ndef extra$i():\n    return {}\n\n")
+    }
+    b.into_str_lossy()
+}
+
+test "endpoint questions find answers in the forms people write" {
+    provide { std.sys.Host, bloody.sqlite.DbFlat } {
+        let tmp = std.test.TempDir.with_prefix("endpoint-query")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("endpoint-query", tmp)?
+        lab.write("app.py", ep_test_source())?
+        lab.write("api/user/inside.py", "def inside():\n    return 1\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let idx = lab.idx.clone()
+
+        let f1 = ep_test_ask(idx.clone(), "find".clone(), "GET /api/user".clone())
+        assert !f1.bad && f1.text.contains("http:GET:/api/user  endpoint")
+        let f2 = ep_test_ask(idx.clone(), "find".clone(), "get /api/user/".clone())
+        assert !f2.bad && f2.text.contains("http:GET:/api/user  endpoint")
+        let f3 = ep_test_ask(idx.clone(), "find".clone(), "/api/user".clone())
+        assert !f3.bad && f3.text.contains("http:GET:/api/user  endpoint")
+        assert f3.text.contains("http:PUT:/api/user  endpoint")
+        assert f3.text.contains("api/user  folder")
+        let f4 = ep_test_ask(idx.clone(), "find".clone(), "http://host:8080/api/user?x=1".clone())
+        assert !f4.bad && f4.text.contains("http:GET:/api/user  endpoint")
+        assert f4.text.contains("http:PUT:/api/user  endpoint")
+
+        let p42 = ep_test_ask(idx.clone(), "find".clone(), "/api/users/42".clone())
+        assert !p42.bad && p42.text.contains("http:GET:/api/users/{id}  endpoint")
+        assert !p42.text.contains("/api/users/me")
+        let pcolon = ep_test_ask(idx.clone(), "find".clone(), "/api/users/:id".clone())
+        assert pcolon.text.contains("http:GET:/api/users/{id}  endpoint")
+        let pbrace = ep_test_ask(idx.clone(), "find".clone(), "/api/users/{id}".clone())
+        assert pbrace.text.contains("http:GET:/api/users/{id}  endpoint")
+        let pangle = ep_test_ask(idx.clone(), "find".clone(), "/api/users/<int:id>".clone())
+        assert pangle.text.contains("http:GET:/api/users/{id}  endpoint")
+        let pverb = ep_test_ask(idx.clone(), "find".clone(), "GET /api/users/{id}".clone())
+        assert pverb.text.contains("http:GET:/api/users/{id}  endpoint")
+        let fixed = ep_test_ask(idx.clone(), "find".clone(), "/api/users/me".clone())
+        assert fixed.text.contains("http:GET:/api/users/me  endpoint")
+        assert !fixed.text.contains("{id}")
+
+        let post = ep_test_ask(idx.clone(), "find".clone(), "POST http://host:8080/api/logged?x=1".clone())
+        assert !post.bad && post.text.contains("http:POST:/api/logged  endpoint")
+        let log = ep_test_ask(idx.clone(), "find".clone(), "2026-01-01 12:00:00 \"POST http://host:8080/api/logged?x=1 HTTP/1.1\" 200".clone())
+        assert !log.bad && log.text.contains("http:POST:/api/logged  endpoint")
+
+        let prefix = ep_test_ask(idx.clone(), "find".clone(), "/api/extra".clone())
+        assert !prefix.bad && prefix.text.contains("22") && prefix.text.contains("showing 20")
+        assert prefix.text.contains("http:GET:/api/extra/item0  endpoint")
+
+        let none = ep_test_ask(idx.clone(), "find".clone(), "/api/usre".clone())
+        assert none.bad && none.text.contains("nearest:")
+        assert none.text.contains("http:GET:/api/user  endpoint")
+        assert !none.text.contains("  type  ")
+
+        let s1 = ep_test_ask(idx.clone(), "show".clone(), "GET /api/user".clone())
+        assert !s1.bad && s1.text.contains("def current(")
+        let s2 = ep_test_ask(idx.clone(), "show".clone(), "/api/user".clone())
+        assert !s2.bad && s2.text.contains("current") && s2.text.contains("put_user")
+        let s3 = ep_test_ask(idx.clone(), "show".clone(), "/api/users/42".clone())
+        assert !s3.bad && s3.text.contains("def user(")
+
+        let c1 = ep_test_ask(idx.clone(), "callers".clone(), "GET /api/user".clone())
+        assert !c1.bad && c1.text.contains("http:GET:/api/user")
+        let i1 = ep_test_ask(idx.clone(), "impact".clone(), "/api/users/42".clone())
+        assert !i1.bad && i1.text.contains("http:GET:/api/users/{id}")
+        let k1 = ep_test_ask(idx.clone(), "pack".clone(), "GET /api/user".clone())
+        assert !k1.bad && k1.text.contains("anchor  http:GET:/api/user")
+    }
+}
+
+test "a part of an address that comes from a setting may be missing in the question" {
+    assert grafel.db_read.ep_without_setting("/api/sites", "/{BASE_PATH}/api/sites") == "/api/sites"
+    assert grafel.db_read.ep_without_setting("/", "/{BASE_PATH}") == "/"
+    assert grafel.db_read.ep_without_setting("/{x}/api", "/{BASE_PATH}/api") == "/{BASE_PATH}/api"
+    assert grafel.db_read.ep_without_setting("/api", "/{slug}/api") == "/{slug}/api"
+}
