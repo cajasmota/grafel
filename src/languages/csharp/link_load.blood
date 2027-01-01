@@ -48,6 +48,7 @@ struct R {
     context_bases: Vec<str>
     called: Map<str, bool>
     offer: grafel.values.OfferRule
+    cfg: Map<str, Vec<str>>
 }
 
 fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
@@ -110,8 +111,25 @@ priv fn count_arity(rows: [grafel.wire.Row], s: u32, e: u32) -> u32 {
     n
 }
 
+/// The values of fact rows in the rule tables, by fact name.
+pub fn rule_cfg(rules: [grafel.rules.Rule]) -> Map<str, Vec<str>> {
+    let out: Map<str, Vec<str>> = []
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        for ei in 0..ru.emit.len() {
+            let em = ru.emit[ei]
+            if em.fact == "" || em.value == "" { continue }
+            if out.modify(em.fact.clone(), { v => if !v.contains(em.value.clone()) { v.push(em.value.clone()) } }) {
+            } else {
+                out.insert(em.fact.clone(), [em.value.clone()])
+            }
+        }
+    }
+    out
+}
+
 pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let r = R { lib, files: [], tys: [], namespaces: [], by_key: [], by_full: [], children: [], global_usings: [], global_statics: [], short_types: [], lib_shorts: [], context_bases: [], called: [], offer: grafel.values.no_offers() }
+    let r = R { lib, files: [], tys: [], namespaces: [], by_key: [], by_full: [], children: [], global_usings: [], global_statics: [], short_types: [], lib_shorts: [], context_bases: [], called: [], offer: grafel.values.no_offers(), cfg: [] }
     let pdirs = csproj_dirs(dir)
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)

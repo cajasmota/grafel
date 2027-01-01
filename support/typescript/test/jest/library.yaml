@@ -1,0 +1,7 @@
+# Jest wrappers give the type of their first argument.
+"Mocked":
+  gives: first
+"MockedObject":
+  gives: first
+"jest.Mocked":
+  gives: first

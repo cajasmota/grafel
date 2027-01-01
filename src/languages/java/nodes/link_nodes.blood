@@ -16,7 +16,7 @@ priv struct LPlan { file: Vec<u32>, typ: Vec<u32>, method: Vec<Vec<u32>> }
 
 priv struct TableRef { name: str, rule: str, line: u32 }
 
-priv struct Meta { tables: Map<u32, TableRef>, annotated: Map<u32, TableRef>, entities: Map<u32, str>, queries: Map<str, Vec<QueryText>>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, ctx: TableCtx, rule_sets: Map<str, Vec<grafel.rules.Rule>>, client_built: Map<u32, bool> = [], client_only: Map<u32, bool> = [] }
+priv struct Meta { tables: Map<u32, TableRef>, annotated: Map<u32, TableRef>, entities: Map<u32, str>, queries: Map<str, Vec<QueryText>>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, ctx: TableCtx, rule_sets: Map<str, Vec<grafel.rules.Rule>>, client_built: Map<u32, bool> = [], client_only: Map<u32, bool> = [], sql_call_methods: Vec<str> = [] }
 priv enum Fault { Fine, Io { path: str, kind: std.sys.IoKind }, Bad { at: u64 }, Refused { why: str } }
 
 priv const WORKERS: u64 = 3
@@ -197,6 +197,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let r = load(dir, move lib, nn)?
     let builders = client_builder_rules(r, rules)
     let use_rules = without_client_builder_rules(r, rules)
+    let qcfg = quartz_config(rules)
+    let ds_cfg = spring_ds_config(rules)
     let built = scan_client_targets(dir.clone(), r, builders.view_of())?
     let client_only = client_only_targets(r, built)
     let tmp = "$dir/lean.facts.tmp"
@@ -213,7 +215,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let (jobs, beans, xml_jobs, xml_entries, xml_configs) = load_xml_inputs(dir, opens.clone())
     let settings_jobs = load_job_settings(dir, opens.clone())
     let ctx = table_ctx(dir, r, opens.clone())
-    let prepared = prepare_jobs(r, xml_entries.view_of(), xml_jobs.view_of(), settings_jobs.view_of(), ctx.sql_jobs.view_of())
+    let prepared = prepare_jobs(r, xml_entries.view_of(), xml_jobs.view_of(), settings_jobs.view_of(), ctx.sql_jobs.view_of(), qcfg)
     let job_paths: Map<str, bool> = []
     for job in jobs.view_of() { job_paths.insert(job.path.clone(), true) }
     for bean in beans.view_of() {
@@ -287,7 +289,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         lw_insert_facts(mut r.texts, mut w, unk)
         out_pos = write_whole(out, mut w)?
     }
-    let spring_facts = spring_beans(mut r, mut w, plan, beans.view_of(), qfiles, configs.view_of())?
+    let spring_facts = spring_beans(mut r, mut w, plan, beans.view_of(), qfiles, configs.view_of(), ds_cfg)?
     if client_facts.len() > 0 {
         for node in client_facts.keys_view() {
             let vals = client_facts.get_cloned(node) ?? []
@@ -302,7 +304,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         spring_ds_insert_facts(mut r.texts, mut w, spring_facts)
         out_pos = write_whole(out, mut w)?
     }
-    quartz_schedules(mut r, mut w, plan, jobs.view_of(), qfiles)?
+    quartz_schedules(mut r, mut w, plan, jobs.view_of(), qfiles, qcfg)?
     job_schedules(mut r, mut w, plan, prepared.jobs.view_of(), prepared.entries.view_of(), qfiles)?
     out_pos = append_tmp(out, out_pos, mut w)?
     for i in 0..slots.len() {

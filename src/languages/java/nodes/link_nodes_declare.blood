@@ -253,7 +253,6 @@ priv fn lean_frame_rules(r: R, mut w: W, plan: LPlan, mut rows: Vec<grafel.wire.
         let k = rows[i].k
         if k == 'A' {
             if !grafel.extract.common.bytes_eq(rows[i].a, std.bytes.of_str("$$sql"))
-                && !grafel.extract.common.bytes_eq(rows[i].a, std.bytes.of_str("$$android_layout"))
                 && grafel.linkrules.annotation_used(relevant, text(rows[i].a.clone())) { annotations.push(i) }
         } else if k == 'N' {
             if lean_owner(r, w, plan, rows[i].s) is .Some(from) {

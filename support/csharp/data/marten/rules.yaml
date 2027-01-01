@@ -35,3 +35,13 @@
     doc: {arg: 0, take: type, type_arg: 0, lower: true}
   emit:
     - {kind: SCOPE.Datastore, name: "mt_events:{doc}", shared: true, in: WRITES}
+
+# The library types of Marten sessions and the event store.
+- id: marten-types
+  on: call
+  method: marten-types
+  emit:
+    - {fact: marten-type, value: Marten.IQuerySession}
+    - {fact: marten-type, value: Marten.IDocumentSession}
+    - {fact: marten-type, value: Marten.IEventStore}
+    - {fact: marten-event-store, value: Marten.IEventStore}

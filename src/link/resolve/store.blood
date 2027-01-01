@@ -53,7 +53,7 @@ fn empty_w() -> W { W { state: [], sup: [], fi: 0, locals: [], memo: [], depth: 
 
 fn note_names(rules: [grafel.rules.Rule]) -> Map<str, bool> {
     let names = grafel.linkrules.annotation_names(rules)
-    for n in ["Qualifier", "Value", "Bean", "$$sql", "$$android_layout"] { names.insert(n.clone(), true) }
+    for n in ["Qualifier", "Value", "Bean", "$$sql"] { names.insert(n.clone(), true) }
     names
 }
 

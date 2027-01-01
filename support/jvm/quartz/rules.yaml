@@ -1,0 +1,9 @@
+# The Quartz job contract: its interface, the context parameter and the default handler methods.
+- id: quartz-job
+  on: call
+  method: quartz-job
+  emit:
+    - {fact: quartz-job-interface, value: org.quartz.Job}
+    - {fact: quartz-context-param, value: JobExecutionContext}
+    - {fact: quartz-execute-method, value: execute}
+    - {fact: quartz-run-method, value: run}

@@ -1,0 +1,5 @@
+App -EXTENDS-> outside ext:React.Component  :3
+App.tsx -IMPORTS-> outside ext:react  :1
+file App.tsx  -:0
+function App.render  src/App.tsx:4
+type App  src/App.tsx:3

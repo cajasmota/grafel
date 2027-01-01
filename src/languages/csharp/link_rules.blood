@@ -395,16 +395,27 @@ priv fn expr_is_lambda(mut w: W, e: [u8], pos: u32, depth: u32) -> bool fails { 
     false
 }
 
+priv fn cfg_has(r: R, fact: str, name: str) -> bool {
+    let xs = r.cfg.get_cloned(fact.clone()) ?? []
+    xs.contains(name)
+}
+
+priv fn cfg_external(r: R, fact: str, name: str) -> bool {
+    let xs = r.cfg.get_cloned(fact.clone()) ?? []
+    for full in xs { if external_is(name.clone(), full) { return true } }
+    false
+}
+
 priv fn expr_is_webapp(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) -> bool fails { grafel.wire.Corrupt } {
     if depth > 12 || e.len() == 0 { return false }
     let nm = expr_call_name(e)?
-    if nm == "Build" {
+    if cfg_has(r, "aspnet-build", nm.clone()) {
         let p = grafel.wire.split(e)?
         if p.len() < 1 { return false }
         let a = p.at(0)
         return expr_is_builder(r, mut w, fi, e[a.from..a.to], pos, depth + 1)?
     }
-    if nm == "CreateBuilder" || nm == "Create" {
+    if cfg_has(r, "aspnet-create-builder", nm.clone()) || cfg_has(r, "aspnet-create", nm.clone()) {
         return app_receiver_type(r, static_receiver_external(r, e, fi, pos)?)
     }
     false
@@ -414,7 +425,7 @@ priv fn expr_is_builder(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) 
     if depth > 12 || e.len() == 0 { return false }
     if e[0] == 'c' {
         let nm = expr_call_name(e)?
-        return nm == "CreateBuilder" && app_receiver_type(r, static_receiver_external(r, e, fi, pos)?)
+        return cfg_has(r, "aspnet-create-builder", nm.clone()) && app_receiver_type(r, static_receiver_external(r, e, fi, pos)?)
     }
     if e[0] != 'v' { return false }
     let p = grafel.wire.split(e)?
@@ -422,13 +433,13 @@ priv fn expr_is_builder(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) 
     let a = p.at(0)
     let name = text(e[a.from..a.to])
     if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
-        if external_is(external_type_name(r, text(row.b), fi, type_at(r, fi, row.s)), "Microsoft.AspNetCore.Builder.WebApplicationBuilder") { return true }
+        if cfg_external(r, "aspnet-builder-type", external_type_name(r, text(row.b), fi, type_at(r, fi, row.s))) { return true }
         if row.c.len() > 0 { return expr_is_builder(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? }
         return false
     }
     let at = type_at(r, w.fi, pos)
     if at != NONE {
-        if external_is(field_external_name(r, at, name.clone()), "Microsoft.AspNetCore.Builder.WebApplicationBuilder") { return true }
+        if cfg_external(r, "aspnet-builder-type", field_external_name(r, at, name.clone())) { return true }
         if field_init(r, at, name) is .Some(q) {
             if q.0.len() > 0 { return expr_is_builder(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? }
         }
@@ -441,11 +452,11 @@ priv fn app_receiver_type(r: R, name: str) -> bool {
 }
 
 priv fn app_or_builder_type(r: R, name: str, allow_builder: bool) -> bool {
-    app_receiver_type(r, name.clone()) || (allow_builder && external_is(name, "Microsoft.AspNetCore.Builder.IApplicationBuilder"))
+    app_receiver_type(r, name.clone()) || (allow_builder && cfg_external(r, "aspnet-app-builder-type", name))
 }
 
 priv fn use_endpoints_receiver(r: R, mut w: W, fi: u32, row: grafel.wire.Row, depth: u32) -> bool fails { grafel.wire.Corrupt } {
-    if expr_call_name(row.b.view_of())? != "UseEndpoints" { return false }
+    if !cfg_has(r, "aspnet-use-endpoints", expr_call_name(row.b.view_of())?) { return false }
     let p = grafel.wire.split(row.b.view_of())?
     if p.len() < 1 { return false }
     let recv = p.at(0)
@@ -488,7 +499,7 @@ priv fn receiver_is_webapp(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u3
 
 priv fn receiver_is_services(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u32) -> bool fails { grafel.wire.Corrupt } {
     if depth > 12 || e.len() == 0 { return false }
-    if external_is(external_typ_name(r, infer_expr(r, mut w, e, pos)?), "Microsoft.Extensions.DependencyInjection.IServiceCollection") { return true }
+    if cfg_external(r, "aspnet-services-type", external_typ_name(r, infer_expr(r, mut w, e, pos)?)) { return true }
     let tag = e[0]
     if tag == 'v' {
         let p = grafel.wire.split(e)?
@@ -496,13 +507,13 @@ priv fn receiver_is_services(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: 
         let a = p.at(0)
         let name = text(e[a.from..a.to])
         if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
-            if external_is(external_type_name(r, text(row.b), fi, type_at(r, fi, row.s)), "Microsoft.Extensions.DependencyInjection.IServiceCollection") { return true }
+            if cfg_external(r, "aspnet-services-type", external_type_name(r, text(row.b), fi, type_at(r, fi, row.s))) { return true }
             if row.c.len() > 0 { return receiver_is_services(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? }
             return false
         }
         let at = type_at(r, w.fi, pos)
         if at != NONE {
-            if external_is(field_external_name(r, at, name.clone()), "Microsoft.Extensions.DependencyInjection.IServiceCollection") { return true }
+            if cfg_external(r, "aspnet-services-type", field_external_name(r, at, name.clone())) { return true }
             if field_init(r, at, name) is .Some(q) {
                 if q.0.len() > 0 { return receiver_is_services(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? }
             }
@@ -513,7 +524,7 @@ priv fn receiver_is_services(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: 
         let p = grafel.wire.split(e)?
         if p.len() >= 2 {
             let n = p.at(1)
-            if text(e[n.from..n.to]) == "Services" {
+            if cfg_has(r, "aspnet-services-member", text(e[n.from..n.to])) {
                 let o = p.at(0)
                 return expr_is_builder(r, mut w, fi, e[o.from..o.to], pos, depth + 1)?
             }

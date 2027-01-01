@@ -156,3 +156,12 @@
   method_name: schema
   emit:
     - {fact: hook-schema, value: schema}
+
+# Drupal 7 hook dispatch functions: each names the kind of implementation lookup it does.
+- id: drupal-hook-dispatch
+  on: call
+  method: drupal-hook-dispatch
+  emit:
+    - {fact: drupal-hook-dispatch, value: "module_invoke_all:all"}
+    - {fact: drupal-hook-dispatch, value: "module_invoke:invoke"}
+    - {fact: drupal-hook-dispatch, value: "user_module_invoke:user"}

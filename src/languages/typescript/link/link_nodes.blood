@@ -197,6 +197,9 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     grafel.wire.check_facts(dir)?
     let r = load(dir, move lib)?
     defer close_r(move r)
+    r.component_libs = fact_values(rules, "react-component-type")
+    r.state_get_methods = fact_values(rules, "state-get-method")
+    r.nest_any_methods = fact_values(rules, "nest-any-method")
     let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
     let meta = build_meta(mut r, rules, mut st.rules)?
     let lit = literal_rules(r, rules)

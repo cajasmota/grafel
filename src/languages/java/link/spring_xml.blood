@@ -187,7 +187,7 @@ priv fn spring_type_node(r: R, plan: LPlan, idx: SjTypeIndex, class_name: str) -
     plan.typ[t.to_u64()]
 }
 
-priv fn spring_beans(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean], files: Map<str, u32>, configs: [SpringConfig]) -> Map<u32, Vec<(str, str)>> fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn spring_beans(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean], files: Map<str, u32>, configs: [SpringConfig], cfg: SpringDsCfg) -> Map<u32, Vec<(str, str)>> fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let seen: Map<(str, str), u32> = []
     if beans.len() > 0 {
         let idx = sj_type_index(r)
@@ -203,5 +203,5 @@ priv fn spring_beans(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean], f
             }
         }
     }
-    spring_datasource(mut r, mut w, plan, beans, seen, files, configs)?
+    spring_datasource(mut r, mut w, plan, beans, seen, files, configs, cfg)?
 }

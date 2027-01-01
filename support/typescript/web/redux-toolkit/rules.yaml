@@ -21,3 +21,10 @@
   method: useSelector
   emit:
     - {fact: state-selector, value: "0"}
+
+# A store call that gives its state.
+- id: state-get
+  on: call
+  method: state-get
+  emit:
+    - {fact: state-get-method, value: getState}

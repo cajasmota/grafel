@@ -20,3 +20,10 @@
     - kind: http_endpoint_definition
       name: "http:{verb}:{path}"
       in: IMPLEMENTS
+
+# An excluded route method that keeps every HTTP method.
+- id: nest-route-exclude
+  on: call
+  method: nest-route-exclude
+  emit:
+    - {fact: nest-any-method, value: ALL}

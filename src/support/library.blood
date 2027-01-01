@@ -19,9 +19,9 @@ fn lib_of(file: str, language: str, t: grafel.documents.Tree, n: u32) -> Lib fai
     let name = grafel.documents.child_key(t, n)
     let line = grafel.documents.line_at(t, n)
     if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
-        fail BadSupport { why: "$file:$line: library type '$name' is a map of keys: params, extends, members, methods, member_types" }
+        fail BadSupport { why: "$file:$line: library type '$name' is a map of keys: params, extends, gives, members, methods, member_types" }
     }
-    known_keys(file, t, n, ["params", "extends", "members", "methods", "member_types"])?
+    known_keys(file, t, n, ["params", "extends", "gives", "members", "methods", "member_types"])?
     let parts: Vec<str> = []
     if grafel.documents.get(t, n, "params") != grafel.documents.NONE {
         parts.push("\"params\": ${list_json(texts_field(file, t, n, "params")?)}")
@@ -56,6 +56,12 @@ fn lib_of(file: str, language: str, t: grafel.documents.Tree, n: u32) -> Lib fai
             let v = text_at(file, t, c, "member '$k'")?
             methods.push("${jstr("@member/$k")}: ${jstr(v)}")
         }
+    }
+    if grafel.documents.get(t, n, "gives") != grafel.documents.NONE {
+        let v = text_field(file, t, n, "gives")?
+        if v != "first" { fail BadSupport { why: "$file:$line: gives of '$name' is first, or it is left out" } }
+        has_methods = true
+        methods.push("${jstr("@gives")}: ${jstr(v)}")
     }
     if has_methods { parts.push("\"methods\": {${std.text.join(methods, ", ")}}") }
     if grafel.documents.get(t, n, "member_types") != grafel.documents.NONE {

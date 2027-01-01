@@ -1,0 +1,6 @@
+Job.java -IMPORTS-> outside ext:org.quartz.Job  :1
+Job.java -IMPORTS-> outside ext:org.quartz.JobExecutionContext  :1
+MyJob -IMPLEMENTS-> outside ext:org.quartz.Job  :6
+file Job.java  -:0  [com.example]
+function MyJob.execute  com/example/Job.java:7  [JobExecutionContext]
+type MyJob  com/example/Job.java:6

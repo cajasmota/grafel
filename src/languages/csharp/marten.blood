@@ -1,13 +1,15 @@
 /// Marten events: Appends without an aggregate type write the one stream read of their function.
 namespace grafel.resolve.csharp
 
-fn marten_lib(name: str) -> bool {
-    name == "Marten.IQuerySession" || name == "Marten.IDocumentSession" || name == "Marten.IEventStore"
+fn marten_lib(r: R, name: str) -> bool {
+    let types = r.cfg.get_cloned("marten-type".clone()) ?? []
+    types.contains(name)
 }
 
-pub fn marten_is_event_store(c: Called) -> bool {
+pub fn marten_is_event_store(r: R, c: Called) -> bool {
+    let stores = r.cfg.get_cloned("marten-event-store".clone()) ?? []
     for i in 0..c.libs.len() {
-        if c.libs[i].l == "Marten.IEventStore" { return true }
+        if stores.contains(c.libs[i].l.clone()) { return true }
     }
     false
 }
@@ -32,7 +34,7 @@ pub fn marten_stream_reads(r: R, mut w: W, plan: Plan, fi: u32, rows: [grafel.wi
         let c = resolve_call(r, mut w, ce, p, x.s)?
         let mart = false
         for li in 0..c.libs.len() {
-            if marten_lib(c.libs[li].l.clone()) { mart = true }
+            if marten_lib(r, c.libs[li].l.clone()) { mart = true }
         }
         if !mart { continue }
         let ts = parse_targs(r, targs, fi, type_at(r, fi, x.s))

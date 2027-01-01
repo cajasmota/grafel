@@ -625,7 +625,7 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], na
                 args.push(grafel.linkrules.CallArg { typ: "", strs: [], name: "", node })
             }
         }
-        if name == "Append" && targs == "" && marten_is_event_store(c.clone()) {
+        if name == "Append" && targs == "" && marten_is_event_store(r, c.clone()) {
             for ai in 0..args.len() { args[ai].typ = "" }
         }
         let data = grafel.linkrules.CallData { args, kws, receiver_name: "", receiver_topic: "", from, line: x.l, method: name.clone(), libs }
@@ -634,7 +634,7 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], na
         grafel.linkrules.Applied { links: [], ents: [], unresolved: 0 }
     };
     write_applied(mut f, mut seen, plan, fi, applied)?
-    if name == "Append" && targs == "" && marten_is_event_store(c.clone()) {
+    if name == "Append" && targs == "" && marten_is_event_store(r, c.clone()) {
         let agg = marten_single_stream(streams, from)
         if agg != "" {
             let a = grafel.linkrules.Applied {
@@ -752,6 +752,7 @@ priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, g
     let cs_offers = grafel.values.load_offers_for("rules/needs/offers.json", "csharp")?
     if cs_offers.len() > 0 { r.offer = cs_offers[0].clone() }
     let all_rules = every_rule(all_tables.view_of())
+    r.cfg = rule_cfg(all_rules.view_of())
     let name_rules = every_rule(all_tables.view_of())
     let gated = gate_rules(all_tables, r)
     let rules = rules_without_conventional(gated.view_of())

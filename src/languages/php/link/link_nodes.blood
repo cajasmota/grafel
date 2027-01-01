@@ -619,9 +619,10 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
     rules: [grafel.rules.Rule], class_rules: [grafel.rules.Rule], field_rules: [grafel.rules.Rule],
     read_rules: [grafel.rules.Rule], write_rules: [grafel.rules.Rule], return_rules: [grafel.rules.Rule], model_tables: Map<u32, ModelRef>,
     services: Map<str, u32>, service_call: ServiceCall, entities: Map<str, EntityTable>, facade_cfg: FacadeCfg,
-    d7: Drupal7Cfg, mut seen_shared: Map<(u8, str), u32>, mut unk: grafel.lean.Unknowns) -> Stats
+    d7: Drupal7Cfg, hook_cfg: HookDispatchCfg, mut seen_shared: Map<(u8, str), u32>, mut unk: grafel.lean.Unknowns) -> Stats
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, rules: [] }
+    let route_files = route_files()?
     let mut_qb = grafel.resolve.php.query_load()?
     let raw_sql = grafel.resolve.php.raw_sql_load()?
     let facade = grafel.resolve.php.facade_load(entities, facade_cfg, mut f, mut seen_shared)
@@ -644,7 +645,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
         let _ = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
         rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
         let fid = files[fi]
-        let is_routes = is_routes_file(paths[fi])
+        let is_routes = is_routes_file(paths[fi], route_files.view_of())
         let spans: Vec<(u32, u32, str)> = []
         for i in 0..rows.len() {
             if rows[i].k == 'P' { spans.push((rows[i].s, rows[i].e, text(rows[i].a.clone()))) }
@@ -719,7 +720,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
                 if grafel.resolve.php.forms_call(mut f, from, x.clone(), decl, imports, fn_imports, ns, mut forms, mut unk, mut st)? { continue }
                 grafel.resolve.php.query_call(mut f, mut mut_qb, x.clone(), from, imports, ns, vars.view_of(), mut st.rules)?
                 callable_link(mut f, from, x.clone(), decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), mut unk, mut st,
-                    model_tables, mut model_seen, mut model_counts, services, service_call, facade, raw_sql, mut seen_shared)?
+                    model_tables, mut model_seen, mut model_counts, services, service_call, facade, raw_sql, hook_cfg, mut seen_shared)?
                 link_member_model_call(mut f, from, x.clone(), decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), model_tables, read_rules, return_rules, 14, false, mut seen_reads, mut st)?
                 link_member_model_call(mut f, from, x, decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), model_tables, write_rules, return_rules, 15, true, mut seen_writes, mut st)?
             }
@@ -770,7 +771,7 @@ pub fn lean_run(dir: str) -> Stats
         mods, hooks, rules.view_of(),
         class_rules.view_of(), fields.view_of(), model_sets.reads.view_of(), model_sets.writes.view_of(),
         model_sets.returns.view_of(), model_tables,
-        services, service_call, entities, facade_cfg, d7, mut seen_shared, mut unk)?
+        services, service_call, entities, facade_cfg, d7, hook_dispatch_config()?, mut seen_shared, mut unk)?
     let route_counts: Map<str, u64> = []
     emit_routing(mut f, dir.clone(), root, decl, mut route_counts)?
     grafel.linkrules.merge_rules(mut st.rules, route_counts)

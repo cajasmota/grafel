@@ -241,7 +241,19 @@ priv fn param_field_literal(r: R, t: grafel.types.Typ, name: str) -> str fails {
     }
 }
 
-priv fn call_takes_sql(r: R, mut w: W, rules: [grafel.rules.Rule], e: [u8], pos: u32) -> bool fails { grafel.wire.Corrupt } {
+pub fn sql_read_methods(rules: [grafel.rules.Rule]) -> Vec<str> {
+    let out: Vec<str> = []
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        for ei in 0..ru.emit.len() {
+            let em = ru.emit[ei]
+            if em.fact == "hibernate-sql-call" && em.value != "" && !out.contains(em.value.clone()) { out.push(em.value.clone()) }
+        }
+    }
+    out
+}
+
+priv fn call_takes_sql(r: R, mut w: W, rules: [grafel.rules.Rule], e: [u8], pos: u32, extra_methods: [str]) -> bool fails { grafel.wire.Corrupt } {
     if e.len() == 0 || e[0] != 'c' { return false }
     let p = grafel.wire.split(e)?
     if p.len() < 2 { return false }
@@ -250,10 +262,10 @@ priv fn call_takes_sql(r: R, mut w: W, rules: [grafel.rules.Rule], e: [u8], pos:
     let c = call(r, mut w, e, p, pos)?
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
-    if sql_read_call(false, name.clone(), libs.view_of()) { return true }
+    if sql_read_call(false, name.clone(), libs.view_of(), extra_methods) { return true }
     if c.hit is .None {
         let exec = name.starts_with("execute") || name == "prepareStatement" || name == "prepareCall"
-            || name == "addBatch" || name == "createNativeQuery" || name == "createSQLQuery"
+            || name == "addBatch" || name == "createNativeQuery"
         if exec { return true }
     }
     if sql_arg_positions(rules, name.clone(), libs.view_of()).len() > 0 { return true }
@@ -297,12 +309,12 @@ pub fn hole_arg_type(r: R, h: Found, idx: u64, t: grafel.types.Typ) -> grafel.ty
     t.clone()
 }
 
-pub fn sql_param_tables(r: R, t: u32, m: u32, args: [grafel.types.Typ], rules: [grafel.rules.Rule],
+pub fn sql_param_tables(r: R, t: u32, m: u32, args: [grafel.types.Typ], rules: [grafel.rules.Rule], extra_methods: [str],
     subtypes: view Map<u32, Vec<u32>>) -> Vec<(str, bool)> fails { grafel.wire.Corrupt } {
-    sql_param_tables_at(r, t, m, args, rules, subtypes, 0)?
+    sql_param_tables_at(r, t, m, args, rules, extra_methods, subtypes, 0)?
 }
 
-priv fn sql_param_tables_at(r: R, t: u32, m: u32, args: [grafel.types.Typ], rules: [grafel.rules.Rule],
+priv fn sql_param_tables_at(r: R, t: u32, m: u32, args: [grafel.types.Typ], rules: [grafel.rules.Rule], extra_methods: [str],
     subtypes: view Map<u32, Vec<u32>>, depth: u32) -> Vec<(str, bool)> fails { grafel.wire.Corrupt } {
     let out: Vec<(str, bool)> = []
     if depth > 3 { return out }
@@ -344,7 +356,7 @@ priv fn sql_param_tables_at(r: R, t: u32, m: u32, args: [grafel.types.Typ], rule
         st.used_hole = dep
         st.hole_failed = false
         if tag == EV_ARG {
-            if call_takes_sql(r, mut w, rules, b[n0..n1], pos)? {
+            if call_takes_sql(r, mut w, rules, b[n0..n1], pos, extra_methods)? {
                 let v = eval_expr(r, mut w, expr, mut env, fi, pos, 0, mut st)?
                 if (st.used_hole || dep) && !st.hole_failed {
                     for alt in split_alts(v) {
@@ -381,7 +393,7 @@ priv fn sql_param_tables_at(r: R, t: u32, m: u32, args: [grafel.types.Typ], rule
                                         types.push(mut_tp)
                                         mut_i += 1
                                     }
-                                    let sub = sql_param_tables_at(r, h.t, h.m, types.view_of(), rules, subtypes, depth + 1)?
+                                    let sub = sql_param_tables_at(r, h.t, h.m, types.view_of(), rules, extra_methods, subtypes, depth + 1)?
                                     for pair in sub {
                                         if !out.contains(pair.clone()) { out.push(pair.clone()) }
                                     }

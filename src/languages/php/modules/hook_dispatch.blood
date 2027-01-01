@@ -1,5 +1,7 @@
-/// Drupal 7 literal hook dispatch calls: module_invoke_all, module_invoke and user_module_invoke.
+/// Drupal 7 literal hook dispatch calls named by the rule tables.
 namespace grafel.resolve.php
+
+pub struct HookDispatchCfg { names: Map<str, str> }
 
 priv fn ci_word(b: [u8], word: str) -> bool {
     if b.len() != word.len() { return false }
@@ -9,6 +11,35 @@ priv fn ci_word(b: [u8], word: str) -> bool {
         if lc != word.byte(i) { return false }
     }
     true
+}
+
+
+pub fn hook_dispatch_config() -> HookDispatchCfg needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let names: Map<str, str> = []
+    if !std.sys.Fs.exists("rules/php")? { return HookDispatchCfg { names } }
+    let files: Vec<str> = []
+    for e in std.sys.Fs.list("rules/php")? {
+        if e.name != "library.json" && e.name.ends_with(".json") { files.push(e.name.clone()) }
+    }
+    files.sort_by { a, b => a.cmp(b) }
+    for name in files {
+        let rules = grafel.rules.parse_rules(name.clone(), std.sys.Fs.read("rules/php/$name")?)?
+        for r in rules {
+            for em in r.emit {
+                if em.fact != "drupal-hook-dispatch" { continue }
+                let v = em.value
+                let at: u64 = v.len()
+                for i in 0..v.len() {
+                    if v.byte(i) == ':' { at = i; break }
+                }
+                if at == 0 || at + 1 >= v.len() { continue }
+                let method = grafel.syntax.ascii_lower(v[0..at].trim().clone())
+                let kind = v[at + 1..v.len()].trim().clone()
+                names.insert(method, kind)
+            }
+        }
+    }
+    HookDispatchCfg { names }
 }
 
 priv fn imported_function(raw: str, fn_imports: Map<str, str>, ns: str) -> bool {
@@ -25,15 +56,13 @@ priv fn is_project_function(raw: str, decl: Decl, imports: Map<str, str>, fn_imp
 /// Handles a literal hook dispatch row; true when the call was one and is consumed.
 pub fn hook_dispatch(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
     imports: Map<str, str>, fn_imports: Map<str, str>, ns: str,
-    mut unk: grafel.lean.Unknowns, mut st: Stats) -> bool fails { grafel.wire.Corrupt } {
+    cfg: HookDispatchCfg, mut unk: grafel.lean.Unknowns, mut st: Stats) -> bool fails { grafel.wire.Corrupt } {
     if x.k != 'C' { return false }
     let b = x.a.view_of()
     let start: u64 = if b.len() > 0 && b[0] == '\\' { 1 } else { 0 }
     let name = b[start..b.len()]
-    let kind = if ci_word(name, "module_invoke_all") { "all" }
-        else if ci_word(name, "module_invoke") { "invoke" }
-        else if ci_word(name, "user_module_invoke") { "user" }
-        else { "" }
+    let key = grafel.syntax.ascii_lower(std.text.from_utf8_lossy(name))
+    let kind = cfg.names.get_cloned(key) ?? ""
     if kind == "" { return false }
     let raw = text(x.a.clone())
     if imported_function(raw.clone(), fn_imports, ns.clone()) { return false }

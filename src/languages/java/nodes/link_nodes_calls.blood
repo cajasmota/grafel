@@ -279,11 +279,11 @@ priv fn sql_table_link(mut o: grafel.linkout.LOut, from: u32, table: str, kind: 
     grafel.linkout.out_link(mut o, from, grafel.linkout.PENDING + idx, kind, 16, line)
 }
 
-fn sql_read_call(hit: bool, name: str, libs: [str]) -> bool {
+fn sql_read_call(hit: bool, name: str, libs: [str], extra_methods: [str]) -> bool {
     if hit { return true }
     let exec = name.starts_with("execute") || name == "prepareStatement" || name == "prepareCall"
         || name == "addBatch" || name == "createQuery" || name == "createNativeQuery"
-        || name == "createNamedQuery" || name == "createSQLQuery"
+        || name == "createNamedQuery" || grafel.text.in_list(extra_methods, name.clone())
     if !exec { return false }
     for i in 0..libs.len() {
         let l = libs[i]
@@ -373,7 +373,7 @@ priv fn sql_param_links(r: R, mut w: W, x: grafel.wire.Row, p: grafel.wire.Parts
         let tp = sql_call_arg_type(r, mut w, x.b[a.from..a.to], x.s, h.clone(), (k - 2))?
         args.push(tp)
     }
-    let tables = sql_param_tables(r, h.t, h.m, args.view_of(), rules, meta.ctx.subtypes)?
+    let tables = sql_param_tables(r, h.t, h.m, args.view_of(), rules, meta.sql_call_methods.view_of(), meta.ctx.subtypes)?
     for i in 0..tables.len() {
         let kind: u8 = if tables[i].1 { 15 } else { 14 }
         sql_table_link(mut o, from, table_name_of(meta.ctx, tables[i].0.clone()), kind, x.l)
@@ -390,7 +390,7 @@ priv fn lean_apply_call(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
     let sql_args: Vec<u32> = if rule_ok { sql_arg_positions(rules, name.clone(), libs.view_of()) } else { [] }
     let query_args: Vec<u32> = if rule_ok { query_text_arg_positions(rules, name.clone(), libs.view_of()) } else { [] }
-    let reads = sql_read_call(c.hit is .Some(_), name.clone(), libs.view_of())
+    let reads = sql_read_call(c.hit is .Some(_), name.clone(), libs.view_of(), meta.sql_call_methods.view_of())
     lean_sql_literals(r, mut w, x, p, query_args.view_of(), reads, from, mut o)?
     sql_param_links(r, mut w, x, p, c, rules, from, meta, mut o)?
     if !rule_ok && !first_ref { return 0 }

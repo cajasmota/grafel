@@ -26,3 +26,12 @@
   modules: [org.springframework]
   emit:
     - {fact: called by, value: "Spring, at the end"}
+
+# Property names of a datasource bean in a Spring XML file.
+- id: spring-datasource-xml-prop
+  on: call
+  method: spring-datasource-xml-prop
+  emit:
+    - {fact: spring-datasource-xml-prop, value: jdbcUrl}
+    - {fact: spring-datasource-xml-prop, value: jdbc-url}
+    - {fact: spring-datasource-xml-prop, value: jdbc_url}

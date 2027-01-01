@@ -3,6 +3,23 @@ namespace grafel.resolve.jlean
 
 struct SpringDef { name: str, node: u32, like: bool }
 
+pub struct SpringDsCfg { xml_props: Vec<str> }
+
+pub fn spring_ds_config(rules: [grafel.rules.Rule]) -> SpringDsCfg {
+    let props: Vec<str> = []
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        for ei in 0..ru.emit.len() {
+            let em = ru.emit[ei]
+            if em.fact == "spring-datasource-xml-prop" && em.value != "" {
+                let low = grafel.syntax.ascii_lower(em.value.clone())
+                if !props.contains(low.clone()) { props.push(low) }
+            }
+        }
+    }
+    SpringDsCfg { xml_props: props }
+}
+
 struct SpringJavaBean {
     name: str
     aliases: Vec<str>
@@ -21,11 +38,12 @@ priv fn spring_ds_like_name(s: str) -> bool {
         || low.contains("dbcp") || low.contains("c3p0") || low.contains("pool")
 }
 
-priv fn spring_ds_like_xml(bean: SpringXmlBean) -> bool {
+priv fn spring_ds_like_xml(bean: SpringXmlBean, cfg: SpringDsCfg) -> bool {
     if spring_ds_like_name(bean.id.clone()) || spring_ds_like_name(bean.class_name.clone()) { return true }
     for p in bean.props {
         let low = grafel.syntax.ascii_lower(p.clone())
-        if low == "jdbcurl" || low == "jdbc-url" || low == "jdbc_url" || low.contains("datasource") { return true }
+        if low.contains("datasource") { return true }
+        for x in cfg.xml_props { if low == x { return true } }
     }
     false
 }
@@ -339,7 +357,7 @@ priv fn spring_ds_ref_like(defs: [SpringDef], name: str) -> bool {
 }
 
 pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean], xml_nodes: Map<(str, str), u32>,
-    files: Map<str, u32>, configs: [SpringConfig])
+    files: Map<str, u32>, configs: [SpringConfig], cfg: SpringDsCfg)
     -> Map<u32, Vec<(str, str)>>
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -362,7 +380,7 @@ pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean
         let node = xml_nodes.get_cloned(key) ?? grafel.types.NONE
         if node == grafel.types.NONE || xml_seen.contains(node) { continue }
         xml_seen.insert(node, true)
-        let like = spring_ds_like_xml(bean.clone())
+        let like = spring_ds_like_xml(bean.clone(), cfg.clone())
         defs.push(SpringDef { name: bean.id.clone(), node, like })
         if like {
             spring_ds_fact_add(mut facts, node, "bean", bean.id.clone())
@@ -517,7 +535,7 @@ pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean
         let key = (bean.path.clone(), bean.id.clone())
         let source = xml_nodes.get_cloned(key) ?? grafel.types.NONE
         if source == grafel.types.NONE { continue }
-        let like_src = spring_ds_like_xml(bean.clone())
+        let like_src = spring_ds_like_xml(bean.clone(), cfg.clone())
         if bean.ds_refs.len() == 1 {
             let target = spring_ds_ref_target(defs.view_of(), bean.ds_refs[0].clone())
             if target != grafel.types.NONE && target != source {

@@ -3,6 +3,26 @@ namespace grafel.android
 
 struct LayoutFile { rel: str, module: str, name: str, context: str, clicks: Vec<LayoutClick>, includes: Vec<LayoutInc> }
 
+struct LayoutCfg { prefix: str, setters: Vec<str> }
+
+fn layout_cfg() -> LayoutCfg needs { std.sys.Fs } fails { std.sys.IoError } {
+    let cfg = LayoutCfg { prefix: "", setters: [] }
+    let path = "rules/java/android-app.json"
+    if !std.sys.Fs.exists(path)? { return cfg }
+    let raw = std.sys.Fs.read(path)?
+    let rules = try { grafel.rules.parse_rules("android-app.json", raw)? } catch { grafel.rules.BadRule { .. } => [] }
+    for r in rules {
+        for em in r.emit {
+            if em.fact == "android-layout-prefix" && em.value != "" && cfg.prefix == "" {
+                cfg.prefix = em.value.clone()
+            } else if em.fact == "android-layout-setter" && em.value != "" && !cfg.setters.contains(em.value.clone()) {
+                cfg.setters.push(em.value.clone())
+            }
+        }
+    }
+    cfg
+}
+
 struct LayoutClick { method: str, line: u32 }
 
 struct LayoutInc { name: str, line: u32 }
@@ -254,20 +274,33 @@ fn method_node(db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, rel: str, m: Met
     }
 }
 
-fn parse_args(b: [u8]) -> Option<(str, bool)> {
+fn parse_args(b: [u8]) -> Option<(str, str)> {
     let name = ""
-    let sets = false
+    let call = ""
     let at: u64 = 0
     while at < b.len() {
         let ks = try { grafel.wire.get_str(b, mut at)? } catch { grafel.wire.Corrupt { .. } => return .None }
         let vs = try { grafel.wire.get_str(b, mut at)? } catch { grafel.wire.Corrupt { .. } => return .None }
         let k = std.text.from_utf8_lossy(b[ks.from..ks.to])
         let v = std.text.from_utf8_lossy(b[vs.from..vs.to])
-        if k == "name" { name = v }
-        else if k == "sets" && v == "1" { sets = true }
+        if k == "text" { name = v }
+        else if k == "call" { call = v }
     }
     if name == "" { return .None }
-    .Some((name, sets))
+    .Some((name, call))
+}
+
+fn layout_name_of(text: str, cfg: LayoutCfg) -> str {
+    if cfg.prefix == "" || !text.starts_with(cfg.prefix) || text.len() <= cfg.prefix.len() { return "" }
+    let rest = text[cfg.prefix.len()..text.len()].clone()
+    let c0 = rest.byte(0)
+    if !((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z') || c0 == '_' || c0 == '$') { return "" }
+    for i in 0..rest.len() {
+        let c = rest.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$'
+        if !ok { return "" }
+    }
+    rest
 }
 
 fn add_id(mut m: Map<str, Vec<i64>>, key: str, id: i64) {
@@ -277,7 +310,7 @@ fn add_id(mut m: Map<str, Vec<i64>>, key: str, id: i64) {
 }
 
 fn add_layout_refs(db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, rel: str, rows: [grafel.wire.Row], layouts: Map<str, Vec<str>>,
-    mut sets_cls: Map<str, Vec<i64>>, mut links: Vec<OutLink>, mut seen_links: Map<str, bool>)
+    cfg: LayoutCfg, mut sets_cls: Map<str, Vec<i64>>, mut links: Vec<OutLink>, mut seen_links: Map<str, bool>)
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let methods: Map<(u32, u32), MethodRow> = []
     for i in 0..rows.len() {
@@ -289,11 +322,11 @@ fn add_layout_refs(db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, rel: str, ro
     let cache: Map<str, Option<MethodInfo>> = []
     let module = java_module(rel.clone())
     for i in 0..rows.len() {
-        if rows[i].k != 'A' { continue }
-        if !grafel.extract.common.bytes_eq(rows[i].a, std.bytes.of_str("$$android_layout")) { continue }
+        if rows[i].k != 'Q' || rows[i].b.len() == 0 { continue }
         let .Some(parsed) = parse_args(rows[i].b.view_of()) else { continue }
-        let layout_name = parsed.0
-        let sets = parsed.1
+        let layout_name = layout_name_of(parsed.0, cfg.clone())
+        if layout_name == "" { continue }
+        let sets = parsed.1 != "" && cfg.setters.contains(parsed.1)
         let key = "${rows[i].s}:${rows[i].e}"
         let mi: Option<MethodInfo> = if cache.contains(key.clone()) {
             cache.get_cloned(key.clone()) ?? .None
@@ -399,6 +432,7 @@ pub fn layouts_write(root: str, dir: str, db: bloody.sqlite.Db, names: [str],
     let sets_cls: Map<str, Vec<i64>> = []
     let link_list: Vec<OutLink> = []
     let seen_links: Map<str, bool> = []
+    let cfg = layout_cfg()?
     let sf = std.path.join(dir, "java/syntax.facts")
     if std.sys.Fs.exists(sf.clone())? {
         let fd = std.sys.Fs.open(sf, .Read)?
@@ -413,7 +447,7 @@ pub fn layouts_write(root: str, dir: str, db: bloody.sqlite.Db, names: [str],
             let rel = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
             if !layout_mods.contains(java_module(rel.clone())) { continue }
             let _ = seen.files.insert(rel.clone())
-            add_layout_refs(db, ask, rel.clone(), rows.view_of(), by_key, mut sets_cls, mut link_list, mut seen_links)?
+            add_layout_refs(db, ask, rel.clone(), rows.view_of(), by_key, cfg.clone(), mut sets_cls, mut link_list, mut seen_links)?
         }
     }
     for lf in layouts.clone() {

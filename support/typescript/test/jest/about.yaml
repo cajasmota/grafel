@@ -1,0 +1,5 @@
+name: Jest
+language: typescript
+type: test
+packages: [jest, "@jest/globals", "@types/jest"]
+uses: []

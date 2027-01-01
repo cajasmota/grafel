@@ -1,0 +1,8 @@
+# Type names of React class components.
+- id: react-component
+  on: call
+  method: react-component
+  emit:
+    - {fact: react-component-type, value: "react.Component"}
+    - {fact: react-component-type, value: "react.default.Component"}
+    - {fact: react-component-type, value: "React.Component"}

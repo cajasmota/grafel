@@ -44,6 +44,7 @@ file localSlice.js  -:0
 file nested.js  -:0
 file other.js  -:0
 file otherSlice.js  -:0
+file partialOrder.ts  -:0
 file readCounter.js  -:0
 file readExtra.js  -:0
 file readLocal.js  -:0
@@ -55,6 +56,7 @@ file storeB.js  -:0
 file themeReducer.js  -:0
 file useAction.js  -:0
 function Header  src/Header.jsx:4
+function PartialOrder.save  src/partialOrder.ts:4
 function applyTheme  src/direct.js:3
 function counterSlice  src/counterSlice.js:3
 function counterSlice.bump  src/counterSlice.js:6
@@ -62,6 +64,7 @@ function createSlice  src/localSlice.js:1
 function extraSlice  src/extraSlice.js:3
 function extraSlice.extraReducers  src/extraSlice.js:6
 function increase  src/useAction.js:3
+function keep  src/partialOrder.ts:7
 function localSlice  src/localSlice.js:5
 function localSlice.tick  src/localSlice.js:8
 function otherSlice  src/otherSlice.js:3
@@ -80,9 +83,11 @@ function useExtra  src/extra.js:3
 function useLocal  src/localSlice.js:16
 function useOther  src/other.js:3
 increase -CALLS-> counterSlice.bump  :4
+keep -CALLS-> PartialOrder.save  :8
 nested.js -IMPORTS-> outside ext:react-redux  :1
 other.js -IMPORTS-> otherSlice.js  :1
 otherSlice.js -IMPORTS-> outside ext:other-tools  :1
+partialOrder.ts -IMPORTS-> outside ext:@reduxjs/toolkit  :1
 readCounter -CALLS-> outside ext:react-redux.useSelector.useSelector  :4
 readCounter -READS-> counterSlice  :4
 readCounter.js -IMPORTS-> outside ext:react-redux  :1
@@ -111,4 +116,5 @@ storeB.js -IMPORTS-> extraSlice.js  :1
 storeB.js -IMPORTS-> otherSlice.js  :1
 storeB.js -IMPORTS-> outside ext:@reduxjs/toolkit  :1
 themeReducer.js -IMPORTS-> outside ext:@reduxjs/toolkit  :1
+type PartialOrder  src/partialOrder.ts:3
 useAction.js -IMPORTS-> actions.js  :1

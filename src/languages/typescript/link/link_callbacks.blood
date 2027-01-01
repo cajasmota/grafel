@@ -18,7 +18,7 @@ priv fn callback_react_class(mut r: R, tid: u32) -> bool fails { grafel.wire.Cor
     let c = chain(mut r, grafel.types.project(tid, []))?
     for i in 0..c.libs.len() {
         let l = c.libs[i].l.clone()
-        if l == "react.Component" || l == "react.default.Component" || l == "React.Component" { return true }
+        if r.component_libs.contains(l) { return true }
     }
     false
 }

@@ -4,3 +4,6 @@
 "@reduxjs/toolkit.slice":
   members:
     "actions": "functions"
+# DeepPartial gives the type of its first argument.
+"DeepPartial":
+  gives: first

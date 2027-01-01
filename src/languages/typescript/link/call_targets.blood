@@ -60,7 +60,7 @@ fn state_owner(r: R, e: [u8], pos: u32) -> Option<(u32, str)> fails { grafel.wir
         if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" && meta_has_owner(r, b.f, b.name) {
             return .Some((b.f, b.name.clone()))
         }
-    } else if name == "getState" {
+    } else if r.state_get_methods.contains(name.clone()) {
         let rb = e[recv.from..recv.to]
         if rb.len() > 0 && rb[0] == 'v' {
             let rp = grafel.wire.split(rb)?

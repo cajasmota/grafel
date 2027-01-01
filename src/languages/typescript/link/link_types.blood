@@ -1,11 +1,17 @@
 /// Parses written TypeScript type text and computes supers.
 namespace grafel.resolve.typescript
 
-fn is_wrapper(s: str) -> bool {
+fn is_wrapper(r: R, s: str) -> bool {
     match s {
         "Partial" | "Readonly" | "Required" | "Omit" | "Pick" | "NonNullable" => true,
-        "Awaited" | "Mocked" | "jest.Mocked" | "DeepPartial" | "MockedObject" | "InstanceType" => true,
-        _ => false,
+        "Awaited" | "InstanceType" => true,
+        _ => match r.p.lib.get_view(s) {
+            .Some(l) => match l.methods.get_view("@gives") {
+                .Some(v) => v == "first",
+                .None => false,
+            },
+            .None => false,
+        },
     }
 }
 
@@ -125,7 +131,7 @@ fn typ_named(mut r: R, written: str, fi: u32, at: u32, m: Mref) -> grafel.types.
         if i > 0 && s.ends_with(">") {
             let a = grafel.types.split_top(s[i + 1..s.len() - 1], ',')
             s = s[0..i].trim().clone()
-            if is_wrapper(s) { return typ(mut r, a[0], fi, at, m)? }
+            if is_wrapper(r, s.clone()) { return typ(mut r, a[0], fi, at, m)? }
             typ_list(mut r, a, fi, at, m, mut args)?
         }
     }

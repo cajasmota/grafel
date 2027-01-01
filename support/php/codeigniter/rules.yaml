@@ -98,3 +98,9 @@
   method: connect
   emit:
     - {fact: query-builder-connection, value: CodeIgniter\Database\BaseConnection}
+# The file whose explicit route calls are read.
+- id: codeigniter-routes-file
+  on: call
+  method: codeigniter-routes-file
+  emit:
+    - {fact: route-file, value: Routes.php}

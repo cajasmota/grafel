@@ -13,3 +13,12 @@
   opens_class: 1
   emit:
     - {link: CREATES}
+
+# How Android code names a layout and the calls that set one.
+- id: android-layouts
+  on: call
+  method: android-layouts
+  emit:
+    - {fact: android-layout-prefix, value: R.layout.}
+    - {fact: android-layout-setter, value: setContentView}
+    - {fact: android-layout-setter, value: inflate}

@@ -56,6 +56,9 @@ linear struct R {
     model_resolved: Map<str, str>
     nest: Map<str, NestCfg>, nest_dirs: Map<str, str>, world: bool
     stores: StoreCtx
+    component_libs: Vec<str>
+    state_get_methods: Vec<str>
+    nest_any_methods: Vec<str>
 }
 
 fn close_r(move r: R) {
@@ -84,6 +87,18 @@ fn frame_rows(b: [u8], mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: V
     path
 }
 
+fn fact_values(rules: [grafel.rules.Rule], fact: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        for ei in 0..ru.emit.len() {
+            let em = ru.emit[ei]
+            if em.fact == fact && em.value != "" && !out.contains(em.value.clone()) { out.push(em.value.clone()) }
+        }
+    }
+    out
+}
+
 fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let raw_root = std.sys.Fs.read("$dir/src.path")?
     let root = std.text.from_utf8_lossy(raw_root.view_of()).trim().clone()
@@ -95,7 +110,7 @@ fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys
         facts, state: [], chains: [], arena: [], slot_of: [], free: [], clock: 0,
         fi: 0, cur: grafel.types.NONE, rets: [], depth: 0, root: root, tsconfigs: [], meta: [],
         schema_defs: [], schema_read: [], schema_cands: [], model_resolved: [], nest: [], nest_dirs: [],
-        world: world, stores: empty_stores(),
+        world: world, stores: empty_stores(), component_libs: [], state_get_methods: [], nest_any_methods: [],
     }
     errdefer close_r(move r)
     let at: u64 = 0

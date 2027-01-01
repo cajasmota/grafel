@@ -24,6 +24,28 @@ pub struct PreparedJobs {
     pub entries: Vec<PreparedEntry>,
 }
 
+pub struct QuartzCfg { job_interface: str, context_type: str, execute: str, run: str }
+
+fn quartz_fact(rules: [grafel.rules.Rule], fact: str) -> str {
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        for ei in 0..ru.emit.len() {
+            let em = ru.emit[ei]
+            if em.fact == fact && em.value != "" { return em.value.clone() }
+        }
+    }
+    ""
+}
+
+pub fn quartz_config(rules: [grafel.rules.Rule]) -> QuartzCfg {
+    QuartzCfg {
+        job_interface: quartz_fact(rules, "quartz-job-interface"),
+        context_type: quartz_fact(rules, "quartz-context-param"),
+        execute: quartz_fact(rules, "quartz-execute-method"),
+        run: quartz_fact(rules, "quartz-run-method"),
+    }
+}
+
 priv const JOB_AMBIG: str = "~ambiguous~"
 
 priv fn quartz_schedule_emit(mut t: Texts, mut w: LW, name: str, job_class: str, file: u32) -> u32 {
@@ -75,7 +97,7 @@ priv fn quartz_type(r: R, fq: str) -> u32 {
 }
 
 /// The method of the type with this name, or its nearest project superclass's, or no pair.
-priv fn quartz_method_of(r: R, t: u32, name: str, depth: u32) -> Option<(u32, u32)> {
+priv fn quartz_method_of(r: R, t: u32, name: str, depth: u32, cfg: QuartzCfg) -> Option<(u32, u32)> {
     if t == NONE || t == grafel.types.NONE || depth > 32 || name == "" { return .None }
     let count: u64 = 0
     let one: u32 = NONE
@@ -92,7 +114,7 @@ priv fn quartz_method_of(r: R, t: u32, name: str, depth: u32) -> Option<(u32, u3
         let n: u64 = 0
         for m in 0..m_count(r, t.to_u64()) {
             let row = m_row(r, t.to_u64(), m)
-            if get(r.texts, row.name) != name || param_type_name(r, t, m.to_u32(), 0) != "JobExecutionContext" { continue }
+            if get(r.texts, row.name) != name || param_type_name(r, t, m.to_u32(), 0) != cfg.context_type { continue }
             n += 1
             pick = m.to_u32()
         }
@@ -101,7 +123,7 @@ priv fn quartz_method_of(r: R, t: u32, name: str, depth: u32) -> Option<(u32, u3
     }
     let up = superclass_of(r, t)
     if up == grafel.types.NONE { return .None }
-    quartz_method_of(r, up, name, depth + 1)
+    quartz_method_of(r, up, name, depth + 1, cfg)
 }
 
 priv fn quartz_method_name(job: QuartzXmlFact) -> Option<str> {
@@ -111,14 +133,14 @@ priv fn quartz_method_name(job: QuartzXmlFact) -> Option<str> {
     .None
 }
 
-priv fn quartz_target(r: R, plan: LPlan, job: QuartzXmlFact) -> u32 {
+priv fn quartz_target(r: R, plan: LPlan, job: QuartzXmlFact, cfg: QuartzCfg) -> u32 {
     let t = quartz_type(r, job.job_class.clone())
     if t == NONE { return NONE }
     let found: Option<(u32, u32)> = match quartz_method_name(job) {
-        .Some(literal) => if literal == "" { .Some((NONE, 0)) } else { quartz_method_of(r, t, literal, 0) },
-        .None => match quartz_method_of(r, t, "execute", 0) {
+        .Some(literal) => if literal == "" { .Some((NONE, 0)) } else { quartz_method_of(r, t, literal, 0, cfg) },
+        .None => match quartz_method_of(r, t, cfg.execute.clone(), 0, cfg) {
             .Some(v) => .Some(v),
-            .None => quartz_method_of(r, t, "run", 0),
+            .None => quartz_method_of(r, t, cfg.run.clone(), 0, cfg),
         },
     }
     let .Some(hit) = found else { return NONE }
@@ -127,11 +149,11 @@ priv fn quartz_target(r: R, plan: LPlan, job: QuartzXmlFact) -> u32 {
     plan.method[ti][hit.1.to_u64()]
 }
 
-priv fn quartz_schedules(mut r: R, mut w: LW, plan: LPlan, jobs: [QuartzXmlFact], qfiles: Map<str, u32>) fails { grafel.emit.BadEmit } {
+priv fn quartz_schedules(mut r: R, mut w: LW, plan: LPlan, jobs: [QuartzXmlFact], qfiles: Map<str, u32>, cfg: QuartzCfg) fails { grafel.emit.BadEmit } {
     let seen: Map<(str, str), u32> = []
     for job in jobs {
         let file = qfiles.get_cloned(job.path.clone()) ?? NONE
-        let target = quartz_target(r, plan, job)
+        let target = quartz_target(r, plan, job, cfg)
         for name in [job.cron.clone(), job.interval.clone()] {
             if name == "" { continue }
             let key = (name.clone(), job.job_class.clone())
@@ -150,7 +172,7 @@ priv fn quartz_schedules(mut r: R, mut w: LW, plan: LPlan, jobs: [QuartzXmlFact]
     }
 }
 
-pub fn sql_method_of(r: R, t: u32, name: str, depth: u32) -> Option<(u32, u32)> {
+pub fn sql_method_of(r: R, t: u32, name: str, depth: u32, cfg: QuartzCfg) -> Option<(u32, u32)> {
     if t == NONE || t == grafel.types.NONE || depth > 32 || name == "" { return .None }
     let total: u64 = 0
     let one: u32 = NONE
@@ -167,7 +189,7 @@ pub fn sql_method_of(r: R, t: u32, name: str, depth: u32) -> Option<(u32, u32)> 
             zero_count += 1
             zero = m.to_u32()
         }
-        if name == "execute" && param_type_name(r, t, m.to_u32(), 0) == "JobExecutionContext" {
+        if name == cfg.execute && param_type_name(r, t, m.to_u32(), 0) == cfg.context_type {
             exec_count += 1
             exec_one = m.to_u32()
         }
@@ -175,12 +197,12 @@ pub fn sql_method_of(r: R, t: u32, name: str, depth: u32) -> Option<(u32, u32)> 
     if total == 1 { return .Some((t, one)) }
     if total > 1 {
         if zero_count == 1 { return .Some((t, zero)) }
-        if name == "execute" && exec_count == 1 { return .Some((t, exec_one)) }
+        if name == cfg.execute && exec_count == 1 { return .Some((t, exec_one)) }
         return .Some((NONE, 0))
     }
     let up = superclass_of(r, t)
     if up == grafel.types.NONE { return .None }
-    sql_method_of(r, up, name, depth + 1)
+    sql_method_of(r, up, name, depth + 1, cfg)
 }
 
 priv struct SjTypeIndex { exact: Map<str, u64>, loose: Map<str, u64> }
@@ -256,13 +278,13 @@ priv fn sql_name_parts(r: R, idx: SjTypeIndex, name: str) -> Option<(u32, str)> 
     .None
 }
 
-priv fn job_implements_quartz(r: R, t: u32, depth: u32) -> bool {
+priv fn job_implements_quartz(r: R, t: u32, depth: u32, cfg: QuartzCfg) -> bool {
     if t == NONE || t == grafel.types.NONE || depth > 32 { return false }
     let row = r.types[t.to_u64()]
     for k in 0..row.next_all.to_u64() {
         let x = r.sup[row.sup.to_u64() + k].clone()
-        if x.l == "org.quartz.Job" { return true }
-        if x.p != grafel.types.NONE && job_implements_quartz(r, x.p, depth + 1) { return true }
+        if x.l == cfg.job_interface { return true }
+        if x.p != grafel.types.NONE && job_implements_quartz(r, x.p, depth + 1, cfg) { return true }
     }
     false
 }
@@ -280,7 +302,7 @@ priv fn job_resolve_type(r: R, idx: SjTypeIndex, reg: Map<str, str>, raw: str) -
 }
 
 priv fn prepare_one(r: R, idx: SjTypeIndex, reg: Map<str, str>, path: str, target_raw: str, when: str, line: u32,
-    method_raw: str, has_method: bool, mut out: Vec<PreparedJob>) {
+    method_raw: str, has_method: bool, cfg: QuartzCfg, mut out: Vec<PreparedJob>) {
     if when == "" || !grafel.extract.java.job_target_literal(target_raw.clone()) { return }
     let target = std.text.trim(target_raw.clone())
     let t = job_resolve_type(r, idx, reg, target.clone())
@@ -304,17 +326,17 @@ priv fn prepare_one(r: R, idx: SjTypeIndex, reg: Map<str, str>, path: str, targe
     let has_target = false
     if explicit {
         if mname != "" && mname != JOB_BAD_METHOD && !grafel.extract.java.job_dynamic(mname.clone()) {
-            match sql_method_of(r, t, mname.clone(), 0) {
+            match sql_method_of(r, t, mname.clone(), 0, cfg) {
                 .Some(h) => { job = true; hit_t = h.0; hit_m = h.1; has_target = true },
                 .None => {},
             }
         }
-        if !job && job_implements_quartz(r, t, 0) { job = true }
-    } else if job_implements_quartz(r, t, 0) {
+        if !job && job_implements_quartz(r, t, 0, cfg) { job = true }
+    } else if job_implements_quartz(r, t, 0, cfg) {
         job = true
-        match sql_method_of(r, t, "execute", 0) {
+        match sql_method_of(r, t, cfg.execute.clone(), 0, cfg) {
             .Some(h) => { hit_t = h.0; hit_m = h.1; has_target = true },
-            .None => match sql_method_of(r, t, "run", 0) {
+            .None => match sql_method_of(r, t, cfg.run.clone(), 0, cfg) {
                 .Some(h) => { hit_t = h.0; hit_m = h.1; has_target = true },
                 .None => {},
             },
@@ -326,7 +348,7 @@ priv fn prepare_one(r: R, idx: SjTypeIndex, reg: Map<str, str>, path: str, targe
 
 /// The jobs and XML entries that name a job class of the project, checked before the lean plan is written.
 pub fn prepare_jobs(r: R, entries: [JobXmlEntryFact], xml_jobs: [JobXmlFact], settings: [JobSettingsFact],
-    sql_jobs: [SqlScheduledJob]) -> PreparedJobs {
+    sql_jobs: [SqlScheduledJob], cfg: QuartzCfg) -> PreparedJobs {
     if entries.len() == 0 && xml_jobs.len() == 0 && settings.len() == 0 && sql_jobs.len() == 0 {
         return PreparedJobs { jobs: [], entries: [] }
     }
@@ -351,18 +373,18 @@ pub fn prepare_jobs(r: R, entries: [JobXmlEntryFact], xml_jobs: [JobXmlFact], se
     let jobs: Vec<PreparedJob> = []
     for j in xml_jobs {
         prepare_one(r, idx, reg, j.path.clone(), j.target.clone(), if j.cron != "" { j.cron.clone() } else { j.interval.clone() },
-            j.line, j.method.clone(), j.has_method, mut jobs)
+            j.line, j.method.clone(), j.has_method, cfg, mut jobs)
     }
     for j in settings {
         if j.cron != "" {
-            prepare_one(r, idx, reg, j.path.clone(), j.target.clone(), j.cron.clone(), j.line, j.method.clone(), j.has_method, mut jobs)
+            prepare_one(r, idx, reg, j.path.clone(), j.target.clone(), j.cron.clone(), j.line, j.method.clone(), j.has_method, cfg, mut jobs)
         }
         if j.interval != "" {
-            prepare_one(r, idx, reg, j.path.clone(), j.target.clone(), j.interval.clone(), j.line, j.method.clone(), j.has_method, mut jobs)
+            prepare_one(r, idx, reg, j.path.clone(), j.target.clone(), j.interval.clone(), j.line, j.method.clone(), j.has_method, cfg, mut jobs)
         }
     }
     for j in sql_jobs {
-        prepare_one(r, idx, reg, j.path.clone(), j.job_name.clone(), j.when.clone(), j.line, j.method.clone(), j.method != "", mut jobs)
+        prepare_one(r, idx, reg, j.path.clone(), j.job_name.clone(), j.when.clone(), j.line, j.method.clone(), j.method != "", cfg, mut jobs)
     }
     let used: Map<str, bool> = []
     for j in jobs { used.insert(std.text.trim(j.target.clone()), true) }
@@ -378,7 +400,7 @@ pub fn prepare_jobs(r: R, entries: [JobXmlEntryFact], xml_jobs: [JobXmlFact], se
         seen_entry.insert(key.clone(), true)
         let target_type = spring_type_id(r, idx, cls.clone())
         // A log appender or a bean has a name and a class too: only a job class, or a name that a schedule uses, makes a job.
-        if target_type == NONE || !(job_implements_quartz(r, target_type, 0) || used.contains(name.clone())) { continue }
+        if target_type == NONE || !(job_implements_quartz(r, target_type, 0, cfg) || used.contains(name.clone())) { continue }
         prepared_entries.push(PreparedEntry {
             path: e.path.clone(),
             name: e.name.clone(),

@@ -75,7 +75,7 @@ fn table_of_type(r: R, meta: Meta, t: grafel.types.Typ) -> str {
 }
 
 priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut ctx: TableCtx, mut counts: Map<str, u64>) -> Meta fails { grafel.wire.Corrupt } {
-    let meta = Meta { tables: [], annotated: [], entities: [], queries: [], modifying: [], repos: [], repo_ids: [], writes: [], mod_anns: [], table_rule: "", ctx: ctx.clone(), rule_sets: rule_sets(rules, ctx) }
+    let meta = Meta { tables: [], annotated: [], entities: [], queries: [], modifying: [], repos: [], repo_ids: [], writes: [], mod_anns: [], table_rule: "", ctx: ctx.clone(), rule_sets: rule_sets(rules, ctx), sql_call_methods: sql_read_methods(rules) }
     let fbs = fallbacks(rules)
     for i in 0..rules.len() {
         let ru = rules[i]

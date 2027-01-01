@@ -45,3 +45,10 @@
   vars: {table: {arg: 1, take: named_reads}}
   emit:
     - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+# A Hibernate method whose literal SQL argument reads tables.
+- id: hibernate-sql-call
+  on: call
+  method: hibernate-sql-call
+  emit:
+    - {fact: hibernate-sql-call, value: createSQLQuery}

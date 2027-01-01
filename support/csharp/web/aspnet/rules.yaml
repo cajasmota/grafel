@@ -50,3 +50,17 @@
     template: {args: [value, Template, template, Route], optional: true}
   emit:
     - {kind: http_endpoint_definition, name: "http:{verb}:/{controller}/{action}", in: IMPLEMENTS}
+
+# Names of the ASP.NET host builder, app builder, services and their methods.
+- id: aspnet-host
+  on: call
+  method: aspnet-host
+  emit:
+    - {fact: aspnet-builder-type, value: Microsoft.AspNetCore.Builder.WebApplicationBuilder}
+    - {fact: aspnet-app-builder-type, value: Microsoft.AspNetCore.Builder.IApplicationBuilder}
+    - {fact: aspnet-services-type, value: Microsoft.Extensions.DependencyInjection.IServiceCollection}
+    - {fact: aspnet-use-endpoints, value: UseEndpoints}
+    - {fact: aspnet-create-builder, value: CreateBuilder}
+    - {fact: aspnet-create, value: Create}
+    - {fact: aspnet-build, value: Build}
+    - {fact: aspnet-services-member, value: Services}

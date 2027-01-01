@@ -290,7 +290,7 @@ fn nest_parse_exclude(mut r: R, e0: [u8], pos: u32, mut out: Vec<NestExclude>) f
         match object_field(e.view_of(), "method")? {
             .Some(me) => {
                 method = nest_method_name(mut r, me.view_of(), pos)?
-                if method == "ALL" { method = "" }
+                if r.nest_any_methods.contains(method.clone()) { method = "" }
             }
             .None => {}
         }

@@ -1,0 +1,5 @@
+name: React
+language: typescript
+type: web
+packages: [react]
+uses: []
