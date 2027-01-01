@@ -187,6 +187,39 @@ priv fn left_out(k: u8) -> bool {
     k == 'C' || k == 'N' || k == 'V' || k == 'W' || k == 'H' || k == 'B' || k == 'Z' || k == 'J' || k == 'Q' || k == 'S' || k == 'O'
 }
 
+/// The body of a branch and the `if` it belongs to are places alone.
+priv fn all_digits(d: [u8]) -> bool {
+    for i in 0..d.len() { if !is_digit(d[i]) { return false } }
+    d.len() > 0
+}
+
+priv fn digits_end(d: [u8], from: u64) -> u64 {
+    let i = from
+    while i < d.len() && is_digit(d[i]) { i += 1 }
+    i
+}
+
+/// Takes out the list `start,end,line;start,end,line` of the parameters, which C# writes in a method row.
+priv fn without_spans(d: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(d.len())
+    let i: u64 = 0
+    while i < d.len() {
+        if d[i] == '|' || d[i] == ';' {
+            let a = digits_end(d, i + 1)
+            if a > i + 1 && a < d.len() && d[a] == ',' {
+                let b = digits_end(d, a + 1)
+                if b > a + 1 && b < d.len() && d[b] == ',' {
+                    let c = digits_end(d, b + 1)
+                    if c > b + 1 && (c == d.len() || d[c] == '|' || d[c] == ';') { i = c; continue }
+                }
+            }
+        }
+        out.push_byte(d[i])
+        i += 1
+    }
+    out.into_vec()
+}
+
 priv fn outside_of(frame: [u8], lang: str) -> [u8; 32] fails { grafel.wire.Corrupt } {
     let sql_row = grafel.languages.world_sql_row(lang)
     let at: u64 = 0
@@ -203,8 +236,10 @@ priv fn outside_of(frame: [u8], lang: str) -> [u8; 32] fails { grafel.wire.Corru
         one.push_byte(r.k)
         // A returned value names its function by its place.
         if r.k != 'R' { grafel.wire.put_str(mut one, r.a) }
-        grafel.wire.put_str(mut one, grafel.wire.without_places(r.b))
-        grafel.wire.put_str(mut one, grafel.wire.without_places(r.c))
+        if !(r.k == 'L' && all_digits(r.b)) { grafel.wire.put_str(mut one, grafel.wire.without_places(r.b)) }
+        let c = grafel.wire.without_places(r.c)
+        if r.k == 'M' { c = without_spans(c.view_of()) }
+        if !(r.k == 'L' && all_digits(r.c)) { grafel.wire.put_str(mut one, c) }
         h.update(one.view_of())
     }
     h.finish()

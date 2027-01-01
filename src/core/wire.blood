@@ -299,15 +299,15 @@ priv fn same_hash(a: [u8; 32], b: [u8]) -> bool {
 
 priv fn is_figure(c: u8) -> bool { c >= '0' && c <= '9' }
 
-/// A text of a row without its places, so that a moved line does not change a digest. An unnamed function keeps its
-/// place as figures with their length before them (three or more); a text of figures (`S`) is none.
+/// A text of a row without its places. An unnamed function keeps its place as three or more figures after their length;
+/// a text of figures (`S`) is none, but nine with a zero in front are: a name before them may end in S.
 pub fn without_places(d: [u8]) -> Vec<u8> {
     let out = std.bytes.Bytes.with_capacity(d.len())
     let i: u64 = 0
     while i < d.len() {
         let c = d[i]
         let n = c.to_u64()
-        if n >= 3 && n <= 9 && i + n < d.len() && (i == 0 || d[i - 1] != 'S') && figures(d, i + 1) >= n {
+        if n >= 3 && n <= 9 && i + n < d.len() && (i == 0 || d[i - 1] != 'S' || (n == 9 && d[i + 1] == '0')) && figures(d, i + 1) >= n {
             i += 1 + n
             continue
         }

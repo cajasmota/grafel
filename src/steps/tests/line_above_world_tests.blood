@@ -19,3 +19,28 @@ test "a line added above annotated Java declarations keeps the world small" {
         assert log.contains("linked 1 files in a world of") && !log.contains("linked whole")
     }
 }
+
+test "a line added above C# parameters and Python branches keeps the world small" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("lineabove2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("lineabove2", tmp)?
+        let cs = "namespace N;\npublic class A {\n  public void First() {\n    int a = 1;\n"
+        let cs_end = "  }\n  public int Second(int q, string r = \"1,2,3\") { return q; }\n}\n"
+        let py = "# The places of a file this long have three figures, as in a real one; a shorter one has nothing to show here.\ndef first():\n    a = 1\n"
+        let py_end = "    return a\n\ndef second(q):\n    if q:\n        return 1\n    return 2\n\n@wrap\ndef third():\n    return 3\n\nK = lambda q: first()\n"
+        lab.write("A.cs", "$cs$cs_end")?
+        lab.write("B.cs", "namespace N;\nclass B { void X(A a) { a.Second(1); } }\n")?
+        lab.write("a.py", "$py$py_end")?
+        lab.write("b.py", "import a\ndef x():\n    return a.second(1)\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("A.cs", "$cs\n$cs_end")?
+        lab.write("a.py", "$py\n$py_end")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("csharp: linked 1 files in a world of") && log.contains("python: linked 1 files in a world of")
+        assert !log.contains("linked whole")
+    }
+}
