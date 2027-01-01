@@ -131,7 +131,7 @@ priv fn lw_rule(mut t: Texts, mut w: LW, id: str) -> u8 fails { grafel.emit.BadE
 
 priv fn lean_form(k: str) -> u8 fails { grafel.emit.BadEmit } {
     match k {
-        "class" => 1,
+        "class" | "abstract" => 1,
         "interface" => 2,
         "enum" => 3,
         "record" => 4,

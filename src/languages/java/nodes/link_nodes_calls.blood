@@ -306,7 +306,7 @@ priv fn lean_sql_literals(r: R, mut w: W, x: grafel.wire.Row, p: grafel.wire.Par
         }
         if skip { continue }
         let a = p.at(k)
-        let strs = sql_literal_texts(r, mut w, x.b[a.from..a.to], x.s)?
+        let strs = sql_literal_texts(r, mut w, x.b[a.from..a.to], x.s, reads)?
         for s in strs { texts.push(s.clone()) }
     }
     if texts.len() == 0 { return }
@@ -331,6 +331,37 @@ priv fn has_arg_take(rules: [grafel.rules.Rule], method: str, arg: u64, take: st
     }
     false}
 
+priv fn expr_local_type(r: R, w: W, e: [u8], pos: u32) -> str {
+    if e.len() == 0 || e[0] != 'v' { return "" }
+    let sp: Option<grafel.wire.Parts> = try { Option.Some(grafel.wire.split(e)?) } catch { grafel.wire.Corrupt { .. } => Option.None }
+    let .Some(p) = sp else { return "" }
+    if p.len() != 1 { return "" }
+    let a = p.at(0)
+    let name = text(e[a.from..a.to])
+    match wire_local_visible(w.locals, name, pos) {
+        .Some(x) => text(x.b),
+        .None => "",
+    }
+}
+
+priv fn sql_call_arg_type(r: R, mut w: W, e: [u8], pos: u32, h: Found, idx: u64) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let t = infer(r, mut w, e, pos)?
+    let wt = expr_local_type(r, w, e, pos)
+    if wt != "" {
+        let tps = t_tparams(r, h.t)
+        for i in 0..tps.len() {
+            if tps[i] == wt.trim() {
+                match bind_known(h.bind.view_of(), tps[i].clone()) {
+                    .Some(b) => return hole_arg_type(r, h, idx, b),
+                    .None => {}
+                }
+            }
+        }
+    }
+    let got = hole_arg_type(r, h, idx, t)
+    if got.known() || got.v != "" { got } else { infer(r, mut w, e, pos)? }
+}
+
 priv fn sql_param_links(r: R, mut w: W, x: grafel.wire.Row, p: grafel.wire.Parts, c: Called, rules: [grafel.rules.Rule],
     from: u32, meta: Meta, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt }
 {
@@ -339,7 +370,8 @@ priv fn sql_param_links(r: R, mut w: W, x: grafel.wire.Row, p: grafel.wire.Parts
     let args: Vec<grafel.types.Typ> = []
     for k in 2..p.len() {
         let a = p.at(k)
-        args.push(infer(r, mut w, x.b[a.from..a.to], x.s)?)
+        let tp = sql_call_arg_type(r, mut w, x.b[a.from..a.to], x.s, h.clone(), (k - 2))?
+        args.push(tp)
     }
     let tables = sql_param_tables(r, h.t, h.m, args.view_of(), rules, meta.ctx.subtypes)?
     for i in 0..tables.len() {

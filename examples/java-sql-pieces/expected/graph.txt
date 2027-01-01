@@ -1,3 +1,5 @@
+AbstractStore -EXTENDS-> BaseStore  :217
+AbstractStore.saveAbstract -CALLS-> BaseStore.insert  :219
 ActivityRepository.allRows -CALLS-> Sql.all  :34
 ActivityRepository.allRows -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :34
 ActivityRepository.allRows -READS-> asset_meta  :34
@@ -59,11 +61,85 @@ BaseDao.retrieve -CALLS-> outside ext:jakarta.persistence.EntityManager.createNa
 BaseDao.returnText -CALLS-> outside ?getTableName  :78
 BaseDao.update -CALLS-> outside ?getTableName  :21
 BaseDao.update -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :21
+BaseStore.buildCount -CALLS-> outside ext:java.text.MessageFormat.format  :104
+BaseStore.buildDelete -CALLS-> outside ext:java.lang.String.format  :94
+BaseStore.buildInsert -CALLS-> outside ext:java.lang.StringBuilder.append  :75
+BaseStore.buildInsert -CALLS-> outside ext:java.lang.StringBuilder.toString  :82
+BaseStore.buildLoop -CALLS-> outside ext:java.lang.StringBuilder.append  :117
+BaseStore.buildLoop -CALLS-> outside ext:java.lang.StringBuilder.toString  :120
+BaseStore.buildQuery -CALLS-> outside ext:java.lang.StringBuilder.append  :99
+BaseStore.buildQuery -CALLS-> outside ext:java.lang.StringBuilder.toString  :100
+BaseStore.buildUpdate -CALLS-> outside ext:java.lang.StringBuilder.append  :87
+BaseStore.buildUpdate -CALLS-> outside ext:java.lang.StringBuilder.toString  :90
+BaseStore.count -CALLS-> BaseStore.buildCount  :41
+BaseStore.count -CALLS-> StoreRow.storageName  :41
+BaseStore.count -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :42
+BaseStore.count -READS-> store_rows  :42
+BaseStore.createNew -CALLS-> BaseStore.insert  :55
+BaseStore.createNew -CALLS-> outside ext:java.lang.Class.newInstance  :55
+BaseStore.delete -CALLS-> BaseStore.buildDelete  :30
+BaseStore.delete -CALLS-> StoreRow.storageName  :30
+BaseStore.delete -CALLS-> outside ext:java.sql.Statement.executeUpdate  :32
+BaseStore.delete -WRITES-> store_rows  :32
+BaseStore.insert -CALLS-> BaseStore.buildInsert  :17
+BaseStore.insert -CALLS-> BaseStore.columns  :16
+BaseStore.insert -CALLS-> StoreRow.storageName  :16
+BaseStore.insert -CALLS-> outside ext:java.sql.Connection.prepareStatement  :19
+BaseStore.insert -CALLS-> outside ext:java.sql.PreparedStatement.executeUpdate  :20
+BaseStore.insert -CALLS-> outside ext:org.slf4j.Logger.debug  :18
+BaseStore.insert -WRITES-> store_rows  :19
+BaseStore.java -IMPORTS-> outside ext:jakarta.persistence.EntityManager  :1
+BaseStore.java -IMPORTS-> outside ext:jakarta.persistence.Query  :1
+BaseStore.java -IMPORTS-> outside ext:java.sql.Connection  :1
+BaseStore.java -IMPORTS-> outside ext:java.sql.PreparedStatement  :1
+BaseStore.java -IMPORTS-> outside ext:java.sql.Statement  :1
+BaseStore.java -IMPORTS-> outside ext:java.text.MessageFormat  :1
+BaseStore.java -IMPORTS-> outside ext:java.util.Set  :1
+BaseStore.logOnly -CALLS-> BaseStore.buildQuery  :59
+BaseStore.logOnly -CALLS-> StoreRow.storageName  :59
+BaseStore.logOnly -CALLS-> outside ext:org.slf4j.Logger.debug  :60
+BaseStore.loop -CALLS-> BaseStore.buildLoop  :64
+BaseStore.loop -CALLS-> StoreRow.storageName  :64
+BaseStore.loop -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :65
+BaseStore.pick -CALLS-> BaseStore.buildPick  :46
+BaseStore.pick -CALLS-> StoreRow.storageName  :46
+BaseStore.pick -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :47
+BaseStore.pick -READS-> store_rows  :47
+BaseStore.pick -WRITES-> store_rows  :47
+BaseStore.save -CALLS-> BaseStore.insert  :51
+BaseStore.select -CALLS-> BaseStore.buildQuery  :36
+BaseStore.select -CALLS-> StoreRow.storageName  :36
+BaseStore.select -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :37
+BaseStore.select -READS-> store_rows  :37
+BaseStore.update -CALLS-> BaseStore.buildUpdate  :25
+BaseStore.update -CALLS-> StoreRow.storageName  :25
+BaseStore.update -CALLS-> outside ext:java.sql.Connection.prepareStatement  :26
+BaseStore.update -WRITES-> store_rows  :26
 ChildRow -EXTENDS-> AbstractRow  :45
+DirectPrefixDao.find -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :317
 DynamicDao -EXTENDS-> BaseDao  :119
+LoopBase.buildQuery -CALLS-> outside ext:java.lang.StringBuilder.append  :235
+LoopBase.buildQuery -CALLS-> outside ext:java.lang.StringBuilder.toString  :236
+LoopBase.run -CALLS-> LoopBase.buildQuery  :228
+LoopBase.run -CALLS-> StoreRow.storageName  :228
+LoopBase.run -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :229
+LoopTeamStore -EXTENDS-> LoopBase  :240
+LoopTeamStore.read -CALLS-> LoopBase.run  :242
+LoopTeamStore.read -READS-> teams  :242
 NamedDao.insert -CALLS-> outside ?rowName  :129
 NamedDao.insert -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :129
+OrderARow -EXTENDS-> AbstractOrderRow  :146
+OrderBRow -EXTENDS-> AbstractOrderRow  :156
 OverrideRow -EXTENDS-> ConcreteRow  :57
+PrefixBase.prefixed -CALLS-> PrefixBase.buildLog  :298
+PrefixBase.prefixed -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :299
+PrefixTeamStore -EXTENDS-> PrefixBase  :307
+PrefixTeamStore.prefix -CALLS-> PrefixBase.prefixed  :309
+QuietBase.logVia -CALLS-> QuietBase.buildQuery  :250
+QuietBase.logVia -CALLS-> QuietBase.executeLog  :251
+QuietBase.logVia -CALLS-> StoreRow.storageName  :250
+QuietTeamStore -EXTENDS-> QuietBase  :263
+QuietTeamStore.quiet -CALLS-> QuietBase.logVia  :265
 RowDaoService.change -CALLS-> BaseDao.update  :25
 RowDaoService.change -WRITES-> shop_orders  :25
 RowDaoService.label -CALLS-> TableLabel.getTableName  :125
@@ -166,6 +242,43 @@ StorageDao.store -CALLS-> outside ext:jakarta.persistence.EntityManager.createNa
 StorageDao.storeReturning -CALLS-> outside ?storageName  :106
 StorageDao.storeReturning -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :106
 StorageItemDao -EXTENDS-> StorageDao  :122
+TeamRow -EXTENDS-> StoreRow  :130
+TeamStore -EXTENDS-> BaseStore  :166
+TeamStore.countTeam -CALLS-> BaseStore.count  :193
+TeamStore.countTeam -READS-> teams  :193
+TeamStore.createTeam -CALLS-> BaseStore.insert  :177
+TeamStore.createTeam -WRITES-> teams  :177
+TeamStore.createTeamNew -CALLS-> BaseStore.insert  :205
+TeamStore.createTeamNew -CALLS-> outside ext:java.lang.Class.newInstance  :205
+TeamStore.createTeamNew -WRITES-> teams  :205
+TeamStore.deleteTeam -CALLS-> BaseStore.delete  :185
+TeamStore.deleteTeam -WRITES-> teams  :185
+TeamStore.directLiteral -CALLS-> BaseStore.buildQuery  :173
+TeamStore.directLiteral -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :173
+TeamStore.directLiteral -READS-> squads2  :173
+TeamStore.directLocal -CALLS-> BaseStore.buildQuery  :168
+TeamStore.directLocal -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :169
+TeamStore.directLocal -READS-> squads  :169
+TeamStore.findTeam -CALLS-> BaseStore.select  :189
+TeamStore.findTeam -READS-> teams  :189
+TeamStore.logTeam -CALLS-> BaseStore.logOnly  :209
+TeamStore.loopTeam -CALLS-> BaseStore.loop  :213
+TeamStore.pickTeam -CALLS-> BaseStore.pick  :197
+TeamStore.pickTeam -READS-> teams  :197
+TeamStore.pickTeam -WRITES-> teams  :197
+TeamStore.saveTeam -CALLS-> BaseStore.save  :201
+TeamStore.saveTeam -WRITES-> teams  :201
+TeamStore.updateTeam -CALLS-> BaseStore.update  :181
+TeamStore.updateTeam -WRITES-> teams  :181
+WhereBase.buildWhere -CALLS-> outside ext:java.lang.StringBuilder.append  :279
+WhereBase.buildWhere -CALLS-> outside ext:java.lang.StringBuilder.toString  :284
+WhereBase.filtered -CALLS-> StoreRow.storageName  :273
+WhereBase.filtered -CALLS-> WhereBase.buildWhere  :273
+WhereBase.filtered -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :274
+WhereBase.filtered -READS-> store_rows  :274
+WhereTeamStore -EXTENDS-> WhereBase  :288
+WhereTeamStore.find -CALLS-> WhereBase.filtered  :290
+WhereTeamStore.find -READS-> teams  :290
 fact ActivityRepository.remove calls left out = 1
 fact BaseDao.delete calls left out = 1
 fact BaseDao.insert calls left out = 1
@@ -177,16 +290,38 @@ fact BaseDao.insertThenSelect calls left out = 1
 fact BaseDao.log calls left out = 1
 fact BaseDao.retrieve calls left out = 1
 fact BaseDao.update calls left out = 1
+fact BaseStore.buildLoop calls left out = 1
+fact BaseStore.buildQuery calls left out = 1
+fact BaseStore.buildUpdate calls left out = 2
+fact BaseStore.count calls left out = 1
+fact BaseStore.loop calls left out = 1
+fact BaseStore.pick calls left out = 1
+fact BaseStore.select calls left out = 1
+fact DirectPrefixDao.find calls left out = 1
+fact LoopBase.buildQuery calls left out = 1
+fact LoopBase.run calls left out = 1
 fact NamedDao.insert calls left out = 1
+fact PrefixBase.prefixed calls left out = 2
+fact QuietBase.executeLog calls left out = 1
 fact SimpleDao.insert calls left out = 1
 fact StorageDao.fetch calls left out = 1
 fact StorageDao.store calls left out = 1
 fact StorageDao.storeReturning calls left out = 1
+fact WhereBase.buildWhere calls left out = 1
+fact WhereBase.filtered calls left out = 1
 field ActivityRepository.em: EntityManager  :4
 field BaseDao.em: EntityManager  :4
 field BaseDao.fieldQuery: Query  :4
+field BaseStore.con: Connection  :9
+field BaseStore.em: EntityManager  :9
+field BaseStore.log: org.slf4j.Logger  :9
+field BaseStore.type: Class<T>  :9
+field DirectPrefixDao.em: EntityManager  :313
 field DynamicRow.table: String  :19
+field LoopBase.em: EntityManager  :223
 field NamedDao.em: EntityManager  :125
+field PrefixBase.em: EntityManager  :294
+field QuietBase.em: EntityManager  :246
 field RowDaoService.abstractDao: NamedDao<AbstractRow>  :1
 field RowDaoService.concreteDao: NamedDao<ConcreteRow>  :1
 field RowDaoService.dynamicDao: DynamicDao  :1
@@ -212,15 +347,21 @@ field SqlField.MESSAGE: String  :5
 field SqlField.em: EntityManager  :5
 field SqlFragments.WHERE_ACTIVE: String  :1
 field StorageDao.em: EntityManager  :94
+field TeamRow.TABLE: String  :130
+field WhereBase.em: EntityManager  :269
 file ActivityRepository.java  -:0
 file BaseDao.java  -:0
+file BaseStore.java  -:0
 file ExistingResource.java  -:0
 file RowDaoService.java  -:0
 file ShopOrderRow.java  -:0
 file Sql.java  -:0
 file SqlField.java  -:0
 file SqlFragments.java  -:0
+function AbstractOrderRow.kind  BaseStore.java:143
+function AbstractOrderRow.storageName  BaseStore.java:139
 function AbstractRow.rowName  ShopOrderRow.java:40
+function AbstractStore.saveAbstract  BaseStore.java:218  [AbstractOrderRow]
 function ActivityRepository.allRows  ActivityRepository.java:33  [boolean]
 function ActivityRepository.buildFrom  ActivityRepository.java:20  [boolean]
 function ActivityRepository.buildSelect  ActivityRepository.java:14  [boolean]
@@ -247,12 +388,45 @@ function BaseDao.log  BaseDao.java:33  [T]
 function BaseDao.retrieve  BaseDao.java:16  [T]
 function BaseDao.returnText  BaseDao.java:77  [T]
 function BaseDao.update  BaseDao.java:20  [T]
+function BaseStore.buildCount  BaseStore.java:103  [String]
+function BaseStore.buildDelete  BaseStore.java:93  [String]
+function BaseStore.buildInsert  BaseStore.java:72  [String;Set<String>]
+function BaseStore.buildLoop  BaseStore.java:114  [String]
+function BaseStore.buildPick  BaseStore.java:107  [String]
+function BaseStore.buildQuery  BaseStore.java:97  [String]
+function BaseStore.buildUpdate  BaseStore.java:85  [String]
+function BaseStore.columns  BaseStore.java:68  [String]
+function BaseStore.count  BaseStore.java:40  [StoreRow]
+function BaseStore.createNew  BaseStore.java:54
+function BaseStore.delete  BaseStore.java:29  [StoreRow]
+function BaseStore.insert  BaseStore.java:15  [StoreRow]
+function BaseStore.logOnly  BaseStore.java:58  [StoreRow]
+function BaseStore.loop  BaseStore.java:63  [StoreRow]
+function BaseStore.pick  BaseStore.java:45  [StoreRow]
+function BaseStore.save  BaseStore.java:50  [StoreRow]
+function BaseStore.select  BaseStore.java:35  [StoreRow]
+function BaseStore.update  BaseStore.java:24  [StoreRow]
 function ChildRow.rowName  ShopOrderRow.java:46
 function ConcreteRow.rowName  ShopOrderRow.java:52
+function DirectPrefixDao.find  BaseStore.java:316  [String]
 function DynamicRow.getTableName  ShopOrderRow.java:22
 function ExistingResource.close  ExistingResource.java:2  [AutoCloseable]
+function LoopBase.buildQuery  BaseStore.java:233  [String]
+function LoopBase.run  BaseStore.java:226  [T]
+function LoopTeamStore.read  BaseStore.java:241  [TeamRow]
 function NamedDao.insert  BaseDao.java:128  [T]
+function OrderARow.kind  BaseStore.java:151
+function OrderARow.storageName  BaseStore.java:147
+function OrderBRow.kind  BaseStore.java:161
+function OrderBRow.storageName  BaseStore.java:157
 function OverrideRow.rowName  ShopOrderRow.java:58
+function PrefixBase.buildLog  BaseStore.java:302  [String]
+function PrefixBase.prefixed  BaseStore.java:297  [StoreRow]
+function PrefixTeamStore.prefix  BaseStore.java:308  [TeamRow]
+function QuietBase.buildQuery  BaseStore.java:254  [String]
+function QuietBase.executeLog  BaseStore.java:258  [String]
+function QuietBase.logVia  BaseStore.java:249  [T]
+function QuietTeamStore.quiet  BaseStore.java:264  [TeamRow]
 function RowDaoService.change  RowDaoService.java:24  [ShopOrderRow]
 function RowDaoService.label  RowDaoService.java:124  [TableLabel]
 function RowDaoService.load  RowDaoService.java:16  [long]
@@ -318,7 +492,24 @@ function StorageDao.fetch  BaseDao.java:101  [T]
 function StorageDao.store  BaseDao.java:97  [T]
 function StorageDao.storeReturning  BaseDao.java:105  [T]
 function StorageRow.storageName  ShopOrderRow.java:28
+function StoreRow.storageName  BaseStore.java:125
 function TableLabel.getTableName  ShopOrderRow.java:34
+function TeamRow.storageName  BaseStore.java:133
+function TeamStore.countTeam  BaseStore.java:192  [TeamRow]
+function TeamStore.createTeam  BaseStore.java:176  [TeamRow]
+function TeamStore.createTeamNew  BaseStore.java:204
+function TeamStore.deleteTeam  BaseStore.java:184  [TeamRow]
+function TeamStore.directLiteral  BaseStore.java:172
+function TeamStore.directLocal  BaseStore.java:167
+function TeamStore.findTeam  BaseStore.java:188  [TeamRow]
+function TeamStore.logTeam  BaseStore.java:208  [TeamRow]
+function TeamStore.loopTeam  BaseStore.java:212  [TeamRow]
+function TeamStore.pickTeam  BaseStore.java:196  [TeamRow]
+function TeamStore.saveTeam  BaseStore.java:200  [TeamRow]
+function TeamStore.updateTeam  BaseStore.java:180  [TeamRow]
+function WhereBase.buildWhere  BaseStore.java:277  [String]
+function WhereBase.filtered  BaseStore.java:272  [StoreRow]
+function WhereTeamStore.find  BaseStore.java:289  [TeamRow]
 table activities  -:11  [jpa-native-query-reads]
 table asset_meta  -:34  [jpa-native-query-reads]
 table assets  -:34  [jpa-native-query-reads]
@@ -333,17 +524,33 @@ table kept_table  -:56  [jpa-native-query-reads]
 table orders  -:19  [jpa-native-query-reads]
 table shop_items  -:37  [java-sql-writes]
 table shop_orders  -:86  [jpa-native-query-writes]
+table squads  -:169  [jpa-native-query-reads]
+table squads2  -:173  [jpa-native-query-reads]
 table storage_items  -:61  [java-sql-writes]
+table store_rows  -:19  [java-sql-writes]
+table teams  -:177  [java-sql-writes]
+type AbstractOrderRow  BaseStore.java:138
 type AbstractRow  ShopOrderRow.java:39
+type AbstractStore  BaseStore.java:217
 type ActivityRepository  ActivityRepository.java:4
 type BaseDao  BaseDao.java:4
+type BaseStore  BaseStore.java:9
 type ChildRow  ShopOrderRow.java:45
 type ConcreteRow  ShopOrderRow.java:51
+type DirectPrefixDao  BaseStore.java:313
 type DynamicDao  BaseDao.java:119
 type DynamicRow  ShopOrderRow.java:19
 type ExistingResource  ExistingResource.java:1
+type LoopBase  BaseStore.java:223
+type LoopTeamStore  BaseStore.java:240
 type NamedDao  BaseDao.java:125
+type OrderARow  BaseStore.java:146
+type OrderBRow  BaseStore.java:156
 type OverrideRow  ShopOrderRow.java:57
+type PrefixBase  BaseStore.java:294
+type PrefixTeamStore  BaseStore.java:307
+type QuietBase  BaseStore.java:246
+type QuietTeamStore  BaseStore.java:263
 type RowDaoService  RowDaoService.java:1
 type ShopItemDao  BaseDao.java:116
 type ShopItemRow  ShopOrderRow.java:13
@@ -358,4 +565,9 @@ type SqlFragments  SqlFragments.java:1
 type StorageDao  BaseDao.java:94
 type StorageItemDao  BaseDao.java:122
 type StorageRow  ShopOrderRow.java:27
+type StoreRow  BaseStore.java:124
 type TableLabel  ShopOrderRow.java:33
+type TeamRow  BaseStore.java:130
+type TeamStore  BaseStore.java:166
+type WhereBase  BaseStore.java:269
+type WhereTeamStore  BaseStore.java:288

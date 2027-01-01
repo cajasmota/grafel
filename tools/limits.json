@@ -153,6 +153,7 @@
   "Marten.IEventStore": "to remove",
   "Marten.IQuerySession": "to remove",
   "MessageAttributes": "to remove",
+  "MessageFormat": "Java",
   "Microsoft.AspNetCore.Builder.IApplicationBuilder": "to remove",
   "Microsoft.AspNetCore.Builder.WebApplicationBuilder": "to remove",
   "Microsoft.Extensions.DependencyInjection.IServiceCollection": "to remove",

@@ -63,6 +63,7 @@ struct Kinds {
     f_parameters: u32
     scopes: Vec<u32>
     containers: Vec<u32>
+    loops: Vec<u32>
 }
 
 priv struct Caps {
@@ -148,6 +149,8 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         p.kind_id("catch_clause")?, p.kind_id("finally_clause")?, p.kind_id("synchronized_statement")?,
         p.kind_id("labeled_statement")?, p.kind_id("resource_specification")?,
     ]
+    let loops: Vec<u32> = [p.kind_id("for_statement")?, p.kind_id("enhanced_for_statement")?,
+        p.kind_id("while_statement")?, p.kind_id("do_statement")?]
     Kinds {
         identifier: p.kind_id("identifier")?,
         kw_this: p.kind_id("this")?,
@@ -210,6 +213,7 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         f_parameters: p.field_id("parameters")?,
         scopes,
         containers,
+        loops,
     }
 }
 
@@ -274,7 +278,8 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         let bval: Vec<u8> = if is_static { b"static" } else { b"" }
         out.push(grafel.extract.common.mk('I', t, n, a, bval, b""))
     } else if kk == caps.c_type_class {
-        out.push(grafel.extract.common.mk('T', t, n, tx(t, src, slot, caps.c_type_name), b"class", b""))
+        let kind: Vec<u8> = if type_abstract(ids, t, src, n) { b"abstract".to_vec() } else { b"class".to_vec() }
+        out.push(grafel.extract.common.mk('T', t, n, tx(t, src, slot, caps.c_type_name), kind.view_of(), b""))
     } else if kk == caps.c_type_interface {
         out.push(grafel.extract.common.mk('T', t, n, tx(t, src, slot, caps.c_type_name), b"interface", b""))
     } else if kk == caps.c_type_enum {
@@ -440,6 +445,16 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
             out.push(grafel.extract.common.mk('A', t, target, grafel.extract.common.short_name(tx(t, src, slot, caps.c_annotation_name)), args.into_vec(), b""))
         }
     }
+}
+
+priv fn type_abstract(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
+    for c in named_all(t, n) {
+        if t.kind(c) != ids.modifiers { continue }
+        for f in grafel.extract.common.fields(t.text(c, src)) {
+            if grafel.extract.common.bytes_eq(f, b"abstract") { return true }
+        }
+    }
+    false
 }
 
 /// Whether a field is immutable: `final` or an interface constant declaration.

@@ -1,0 +1,303 @@
+/// Java SQL texts put together with locals, +=, method calls and StringBuilder.
+namespace grafel.resolve.jlean
+
+const SQL_MAX: u64 = 65536
+const SQL_DEPTH: u32 = 8
+const ALT_SEP: str = "\x1e"
+const EV_DECL: u8 = 1
+const EV_SET: u8 = 2
+const EV_APPEND: u8 = 3
+const EV_RETURN: u8 = 4
+const EV_PARAM: u8 = 5
+const EV_ARG: u8 = 6
+const EV_NAMES: u8 = 7
+
+struct SState {
+    active: Vec<u64>,
+    cycle: bool,
+    fields: Vec<u64>,
+    field_cycles: Vec<u64>,
+    params: Map<str, grafel.types.Typ>,
+    subtypes: view Map<u32, Vec<u32>>,
+    used_hole: bool,
+    hole_failed: bool,
+    used_helper: bool,
+}
+
+fn mkey(t: u32, m: u32) -> u64 { t.to_u64() * 4294967296 + m.to_u64() }
+
+fn head_bytes(s: str, n: u64) -> str {
+    let bs = std.bytes.of_str(s)
+    if bs.len() <= n { return s.clone() }
+    let end = n
+    while end > 0 && (bs[end] & 192) == 128 { end -= 1 }
+    std.text.from_utf8_lossy(bs.view_of()[0..end])
+}
+
+fn cat_plain(a: str, b: str) -> str {
+    if a.len() >= SQL_MAX { return head_bytes(a, SQL_MAX) }
+    if a.len() + b.len() <= SQL_MAX { return "$a$b" }
+    let take = SQL_MAX - a.len()
+    let head = head_bytes(b, take)
+    "$a$head"
+}
+
+fn cat(a: str, b: str) -> str {
+    if a == "" { return b.clone() }
+    if b == "" { return a.clone() }
+    if !a.contains(ALT_SEP) && !b.contains(ALT_SEP) { return cat_plain(a, b) }
+    let single_a: Vec<str> = [a.clone()]
+    let single_b: Vec<str> = [b.clone()]
+    let sa = if a.contains(ALT_SEP) { a.split(ALT_SEP) } else { single_a }
+    let sb = if b.contains(ALT_SEP) { b.split(ALT_SEP) } else { single_b }
+    let out = ""
+    for aa in sa {
+        for bb in sb {
+            let piece = cat_plain(aa.clone(), bb.clone())
+            if out == "" { out = piece } else { out = "$out$ALT_SEP$piece" }
+        }
+    }
+    head_bytes(out, SQL_MAX)
+}
+
+fn split_alts(s: str) -> Vec<str> {
+    if s.contains(ALT_SEP) { return s.split(ALT_SEP) }
+    let one: Vec<str> = [s.clone()]
+    one
+}
+
+/// Whether a string expression reads a local variable whose text came from a hole.
+fn expr_uses_var(e: [u8], vars: Map<str, bool>) -> bool {
+    if e.len() == 0 { return false }
+    let tag = e[0]
+    if tag == 'S' || tag == 't' || tag == 's' || tag == '?' { return false }
+    let sp: Option<grafel.wire.Parts> = try { Option.Some(grafel.wire.split(e)?) } catch { grafel.wire.Corrupt { .. } => Option.None }
+    let .Some(p) = sp else { return false }
+    if tag == 'v' {
+        if p.len() == 0 { return false }
+        let a = p.at(0)
+        let name = std.text.from_utf8_lossy(e[a.from..a.to])
+        return vars.get_cloned(name) ?? false
+    }
+    if tag == 'f' {
+        if p.len() >= 2 {
+            let o = p.at(0)
+            return expr_uses_var(e[o.from..o.to], vars)
+        }
+        return false
+    }
+    if tag == '+' || tag == '|' {
+        for i in 0..p.len() {
+            let x = p.at(i)
+            if expr_uses_var(e[x.from..x.to], vars) { return true }
+        }
+        return false
+    }
+    if tag == 'c' {
+        if p.len() >= 1 {
+            let rs = p.at(0)
+            if expr_uses_var(e[rs.from..rs.to], vars) { return true }
+        }
+        if p.len() > 2 {
+            for i in 2..p.len() {
+                let a = p.at(i)
+                if expr_uses_var(e[a.from..a.to], vars) { return true }
+            }
+        }
+        return false
+    }
+    false
+}
+
+fn tail_name(e: [u8]) -> str {
+    if e.len() == 0 { return "" }
+    let tag = e[0]
+    if tag != 'v' && tag != 'f' { return "" }
+    let sp: Option<grafel.wire.Parts> = try { Option.Some(grafel.wire.split(e)?) } catch { grafel.wire.Corrupt { .. } => Option.None }
+    let .Some(p) = sp else { return "" }
+    if p.len() == 0 { return "" }
+    let last = if tag == 'f' && p.len() >= 2 { p.at(1) } else { p.at(0) }
+    std.text.from_utf8_lossy(e[last.from..last.to])
+}
+
+fn digits_u64(s: str, from: u64, to: u64) -> Option<u64> {
+    if from >= to { return .None }
+    let n: u64 = 0
+    for i in from..to {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    .Some(n)
+}
+
+fn is_message_format(s: str) -> bool {
+    s == "MessageFormat"
+}
+
+fn format_percent(fmt: str, args: [str]) -> str {
+    let out = ""
+    let n = fmt.len()
+    let i: u64 = 0
+    let next_arg: u64 = 0
+    while i < n {
+        if fmt.byte(i) != '%' {
+            let start = i
+            while i < n && fmt.byte(i) != '%' { i += 1 }
+            out = cat(out, fmt[start..i].clone())
+            continue
+        }
+        if i + 1 < n && fmt.byte(i + 1) == '%' {
+            out = cat(out, "%")
+            i += 2
+            continue
+        }
+        let mut_j = i + 1
+        let d0 = mut_j
+        while mut_j < n && fmt.byte(mut_j) >= '0' && fmt.byte(mut_j) <= '9' { mut_j += 1 }
+        let pos: Option<u64> = if mut_j < n && fmt.byte(mut_j) == '$' && mut_j > d0 {
+            let v = digits_u64(fmt.clone(), d0, mut_j)
+            mut_j += 1
+            match v { .Some(k) => if k > 0 { .Some(k - 1) } else { .None }, .None => .None }
+        } else {
+            mut_j = d0
+            .None
+        }
+        while mut_j < n && fmt.byte(mut_j) != '%' {
+            let c = fmt.byte(mut_j)
+            if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') { break }
+            mut_j += 1
+        }
+        if mut_j >= n {
+            out = cat(out, fmt[i..n].clone())
+            break
+        }
+        let conv = fmt.byte(mut_j)
+        mut_j += 1
+        if conv == 'n' {
+            out = cat(out, "\n")
+            i = mut_j
+            continue
+        }
+        let idx = match pos {
+            .Some(k) => k,
+            .None => { let k = next_arg; next_arg += 1; k }
+        }
+        let val = if idx < args.len() { args[idx].clone() } else { "?".clone() }
+        out = cat(out, val)
+        i = mut_j
+    }
+    out
+}
+
+fn format_braces(fmt: str, args: [str]) -> str {
+    let out = ""
+    let n = fmt.len()
+    let i: u64 = 0
+    while i < n {
+        if fmt.byte(i) != '{' {
+            let start = i
+            while i < n && fmt.byte(i) != '{' { i += 1 }
+            out = cat(out, fmt[start..i].clone())
+            continue
+        }
+        let start = i + 1
+        let j = start
+        while j < n && fmt.byte(j) >= '0' && fmt.byte(j) <= '9' { j += 1 }
+        if j > start && (j >= n || fmt.byte(j) == '}' || fmt.byte(j) == ',') {
+            let idx = digits_u64(fmt.clone(), start, j) ?? 999999
+            let k = j
+            while k < n && fmt.byte(k) != '}' { k += 1 }
+            if k < n {
+                let val = if idx < args.len() { args[idx].clone() } else { "?".clone() }
+                out = cat(out, val)
+                i = k + 1
+                continue
+            }
+        }
+        out = cat(out, "{")
+        i += 1
+    }
+    out
+}
+
+fn query_arg_positions(rules: [grafel.rules.Rule], method: str, libs: [str], jpql: bool) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        if ru.on != "call" || ru.names_class.len() > 0 || ru.repositories.len() > 0 { continue }
+        if !(ru.call_method == method || grafel.text.in_list(ru.methods, method.clone())) { continue }
+        if ru.call_type != "" && !grafel.text.in_list(libs, ru.call_type) { continue }
+        if ru.receiver_types.len() > 0 {
+            let ok = false
+            for i in 0..libs.len() {
+                for j in 0..ru.receiver_types.len() {
+                    if grafel.linkrules.glob_match(ru.receiver_types[j].clone(), libs[i].clone()) { ok = true }
+                }
+            }
+            if !ok { continue }
+        }
+        for vi in 0..ru.vars.len() {
+            let v = ru.vars[vi]
+            let ok = v.take == "sql_reads" || v.take == "sql_writes"
+                || (jpql && (v.take == "jpql_reads" || v.take == "jpql_writes"))
+            if !ok { continue }
+            if v.has_arg {
+                let a = v.arg.to_u32()
+                if !out.contains(a) { out.push(a) }
+            }
+        }
+    }
+    out
+}
+
+fn sql_arg_positions(rules: [grafel.rules.Rule], method: str, libs: [str]) -> Vec<u32> {
+    query_arg_positions(rules, method, libs, false)
+}
+
+fn query_text_arg_positions(rules: [grafel.rules.Rule], method: str, libs: [str]) -> Vec<u32> {
+    query_arg_positions(rules, method, libs, true)
+}
+
+fn sql_has_word(s: str, target: str) -> bool {
+    let i: u64 = 0
+    let n = s.len()
+    while i < n {
+        let c = s.byte(i)
+        if c == '\'' || c == '"' || c == '`' {
+            i += 1
+            while i < n {
+                if s.byte(i) == c {
+                    if i + 1 < n && s.byte(i + 1) == c { i += 2; continue }
+                    i += 1
+                    break
+                }
+                i += 1
+            }
+            continue
+        }
+        if c == '-' && i + 1 < n && s.byte(i + 1) == '-' {
+            i += 2
+            while i < n && s.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        if c == '/' && i + 1 < n && s.byte(i + 1) == '*' {
+            i += 2
+            while i + 1 < n && !(s.byte(i) == '*' && s.byte(i + 1) == '/') { i += 1 }
+            if i + 1 < n { i += 2 } else { i = n }
+            continue
+        }
+        let word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'
+        if !word { i += 1; continue }
+        let start = i
+        while i < n {
+            let x = s.byte(i)
+            if !((x >= 'a' && x <= 'z') || (x >= 'A' && x <= 'Z') || (x >= '0' && x <= '9') || x == '_' || x == '$') { break }
+            i += 1
+        }
+        let got = grafel.syntax.ascii_lower(s[start..i].clone())
+        if got == target { return true }
+    }
+    false
+}
+
