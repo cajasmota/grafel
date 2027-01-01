@@ -46,7 +46,7 @@ fn param_notes(r: R, fi: u32, x: MRow, vs: u32) -> Vec<grafel.emit.Note> fails {
     let i = a
     while i < list.len() && list[i].s < x.e {
         let row = list[i]
-        if row.e < x.e && row.s <= vs && vs < row.e { out.push(note_of_row(r, row)?) }
+        if row.e < x.e && row.s <= vs && vs < row.e && !is_str(r.texts, row.name, "$$sql") { out.push(note_of_row(r, row)?) }
         i += 1
     }
     out
@@ -371,7 +371,11 @@ fn inherited_endpoints(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
                 }
                 if !has_trig { continue }
                 let mine: Vec<grafel.emit.Note> = []
-                for ni in 0..note_idx.len() { mine.push(note_of_row(r, notes[note_idx[ni].to_u64()])?) }
+                for ni in 0..note_idx.len() {
+                    let row = notes[note_idx[ni].to_u64()]
+                    // The SQL text of a body stands among the notes, in a form of its own.
+                    if !is_str(r.texts, row.name, "$$sql") { mine.push(note_of_row(r, row)?) }
+                }
                 for ni in 0..note_idx.len() {
                     let row = notes[note_idx[ni].to_u64()]
                     let name = get(r.texts, row.name)
