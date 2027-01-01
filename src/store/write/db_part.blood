@@ -104,7 +104,7 @@ fn outside_id(mut c: Ctx, ins: bloody.sqlite.Stmt, sel: bloody.sqlite.Stmt, name
 
 /// Writes one lean.facts file (`<dir>/<name>/lean.facts`) into the open file as one transaction. `cross` reads the names of the
 /// other parts by place (docs/formats.md, "Lean graph of several languages").
-fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cross: bool, mut files: Map<str, u64>, mut digs: Map<u64, u64>) -> Ctx
+fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cross: bool, rank: u32, mut files: Map<str, u64>, mut digs: Map<u64, u64>) -> Ctx
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     // Mapped, not read: the records are taken one at a time from the file's pages.
@@ -167,6 +167,9 @@ fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cross: bo
     let dg = Dig { starts: [], sts: [], ids: [], nodes: [], fields: [], links: [], fidx: [] }
     // The folders of this part by node id, for the paths of the files below them (`note_path`).
     let fpath: Map<u64, Vec<u8>> = []
+    let tuses: Vec<TableUse> = []
+    let tuse_at: Map<str, u64> = []
+    let table_ix: Map<u32, u64> = []
     let at: u64 = 8
     let r = grafel.lean.empty_rec()
     while grafel.lean.next_rec(b, mut at, cross, mut r)? {
@@ -192,6 +195,12 @@ fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cross: bo
             let nm = local(b, strs, n.name)?
             let has_extra = n.extra != grafel.lean.NONE_NODE
             let extra = if has_extra { local(b, strs, n.extra)? } else { b[0..0] }
+            if n.kind == 9 && n.form != 25 && owner == 0 && file == 0 {
+                let tu = TableUse { spelling: std.text.from_utf8_lossy(nm), form: n.form, line: n.line, len: n.length,
+                    has_extra: has_extra, extra: extra.to_vec(), created: false, mapped: false }
+                let ix = table_use_add(mut tuses, mut tuse_at, tu)
+                table_ix.insert(li, ix)
+            }
             let shared = owner == 0 && file == 0 && has_extra && n.kind >= 6 && n.kind <= 9
             let dedupe = n.kind == 1 || n.kind == 2 || shared
             let dkey: Vec<u8> = []
@@ -239,6 +248,13 @@ fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cross: bo
             }
             put_field(ins_field, owner, r.d, name_f, type_f)?
         } else if r.tag == 'L' {
+            if r.to % 2 == 0 && r.to_part == 0 {
+                let t = (r.to / 2).to_u32()
+                if table_ix.get_cloned(t) is .Some(ti) {
+                    if r.kind == 5 { tuses[ti].created = true }
+                    if r.kind == 9 { tuses[ti].mapped = true }
+                }
+            }
             if pending {
                 put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut p, mut dg, cross, src, skey, kind, dst, bound, line, sline, dk, ext, st, mut facts)?
                 facts = []
@@ -292,6 +308,7 @@ fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cross: bo
         put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut p, mut dg, cross, src, skey, kind, dst, bound, line, sline, dk, ext, st, mut facts)?
     }
     flush(ins_link, ins_fact, mut c, mut p)?
+    let _ = table_use_put(db, name.clone(), rank, tuses.view_of())?
     if cross {
         let ids = ""
         for x in fixed.items_view() { ids = if ids == "" { "$x" } else { "$ids $x" } }

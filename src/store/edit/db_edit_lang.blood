@@ -44,7 +44,7 @@ fn links_into(db: bloody.sqlite.Db, id: u64) -> i64 needs { bloody.sqlite.DbFlat
 
 /// The edit of one language: the rows of its changed and gone files go; then the nodes, fields and links of the changed files
 /// are written with their keys, their ids kept where the key is kept.
-fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx, old: Map<str, Vec<i64>>, mut ch: Changes) needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, EditRefused } {
+fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, rank: u32, p: Plan, mut c: Ctx, old: Map<str, Vec<i64>>, mut ch: Changes) needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, EditRefused } {
     let place = grafel.lean.place_of(lang)
     let pidx: Map<str, u64> = []
     for i in 0..p.paths.len() { pidx.insert(p.paths[i].clone(), i) }
@@ -313,6 +313,7 @@ fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx, old
         if bit_get(chg, i) { now.push(own_at(q_key, p.keys[p.pnode[i].to_u64()], p.pnode[i].to_u64(), mut own, mut looked)?) }
     }
     add_changes(mut ch, before, rows_near(db, now)?)
+    if table_use_put(db, lang.clone(), rank, p.tables.view_of())? { let _ = ch.lines.insert("node\t0\t9\t") }
     db.commit()?
     say("grafel: graph.db: $lang: $changed files changed, ${gone.len()} gone, ${dels.len()} nodes removed and written again")
 }

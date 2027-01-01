@@ -34,13 +34,14 @@ create table fact(subject int, seq int, key text, value text, primary key(subjec
 create table meta(key text primary key, value text) without rowid;
 create table file(id integer primary key, path text, lang text, node int, names int, names_len int, tree int, tree_len int, tree_nodes int, source int, folder text, stem text, digest int, frame int);
 create table import(file int, seq int, name text, primary key(file, seq)) without rowid;
-create table module(name text, file int, primary key(name, file)) without rowid;")?
+create table module(name text, file int, primary key(name, file)) without rowid;
+create table table_use(spelling text, source text, rank int, form int, line int, len int, extra text, created int, mapped int, primary key(spelling, source)) without rowid;")?
 }
 
 /// The indexes, made at the end of the run by SQLite.
 fn make_indexes(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     db.exec("create unique index node_key on node(key); create index node_name on node(name); create index node_owner on node(owner); create index node_file on node(file, ord);
-create index field_owner on field(owner); create index link_back on link(dst, kind, src); create index link_cross on link(src) where seq >= 1000000;
+create index field_owner on field(owner); create index node_table on node(kind) where kind = 9; create index node_lower on node(lower(name)); create index link_back on link(dst, kind, src); create index link_cross on link(src) where seq >= 1000000;
 create unique index file_path on file(path); create index file_folder on file(folder); create index file_stem on file(stem);
 create index file_lang on file(lang); create index file_of_node on file(node);
 create index fact_key on fact(key, subject, seq);")?

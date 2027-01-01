@@ -1,0 +1,402 @@
+/// Table spellings from every part, and the one node each set of case variants becomes in graph.db.
+namespace grafel.dbgraph
+
+/// One spelling of a table in one source part (a language or `cross`), with the place and rule it was first written at.
+pub struct TableUse {
+    spelling: str
+    form: u8
+    line: u32
+    len: u32
+    has_extra: bool
+    extra: Vec<u8>
+    created: bool
+    mapped: bool
+}
+
+/// One row of `table_use` as read back.
+pub struct UseRow {
+    spelling: str
+    source: str
+    rank: u32
+    form: u8
+    line: u32
+    len: u32
+    has_extra: bool
+    extra: Vec<u8>
+    created: bool
+    mapped: bool
+}
+
+/// One table node of graph.db that may take part in a merge.
+struct TableNode { id: u64, name: str }
+
+/// One spelling of one case group, with how many uses it has and whether a CREATE or a model maps it.
+struct Spell {
+    spelling: str
+    count: u64
+    created: bool
+    mapped: bool
+}
+
+/// Adds one spelling to a part's list; a spelling twice in one part keeps its first place and gains the flags.
+pub fn table_use_add(mut out: Vec<TableUse>, mut at: Map<str, u64>, u: TableUse) -> u64 {
+    let key = "${u.spelling}\u{1}${u.form}"
+    if at.get_cloned(key.clone()) is .Some(i) {
+        let old = out[i.clone()]
+        let was = TableUse { spelling: old.spelling.clone(), form: old.form, line: old.line, len: old.len,
+            has_extra: old.has_extra, extra: old.extra.clone(), created: old.created || u.created, mapped: old.mapped || u.mapped }
+        out[i] = was
+        return i
+    }
+    at.insert(key, out.len())
+    out.push(u.clone())
+    out.len() - 1
+}
+
+/// The bytes that name a row of `table_use`, for comparing a source with its old rows.
+fn use_row_key(u: UseRow) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_str(u.spelling.clone())
+    b.push_byte(1)
+    b.push_str(u.source.clone())
+    b.push_byte(1)
+    b.push_u32_le(u.rank)
+    b.push_byte(u.form)
+    b.push_u32_le(u.line)
+    b.push_u32_le(u.len)
+    b.push_byte(if u.has_extra { 1 } else { 0 })
+    if u.has_extra { b.push_bytes(u.extra.view_of()) }
+    b.push_byte(if u.created { 1 } else { 0 })
+    b.push_byte(if u.mapped { 1 } else { 0 })
+    b.into_vec()
+}
+
+fn use_order(a: UseRow, b: UseRow) -> std.Ordering {
+    if a.spelling != b.spelling { return a.spelling.cmp(b.spelling) }
+    if a.source != b.source { return a.source.cmp(b.source) }
+    if a.rank != b.rank { return a.rank.cmp(b.rank) }
+    if a.form != b.form { return a.form.cmp(b.form) }
+    if a.line != b.line { return a.line.cmp(b.line) }
+    if a.len != b.len { return a.len.cmp(b.len) }
+    if a.has_extra != b.has_extra { return if a.has_extra { std.Ordering.Less } else { std.Ordering.Greater } }
+    if a.has_extra && a.extra != b.extra { return std.slice.cmp(a.extra.view_of(), b.extra.view_of()) }
+    if a.created != b.created { return if a.created { std.Ordering.Less } else { std.Ordering.Greater } }
+    if a.mapped != b.mapped { return if a.mapped { std.Ordering.Less } else { std.Ordering.Greater } }
+    std.Ordering.Equal
+}
+
+/// All rows of `table_use` in the database.
+pub fn table_use_load(db: bloody.sqlite.Db) -> Vec<UseRow> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<UseRow> = []
+    let q = db.prepare("select spelling, source, rank, form, line, len, extra, created, mapped from table_use")?
+    defer q.finalize()?
+    while q.step()? {
+        let has_extra = !q.column_is_null(6)
+        let extra: Vec<u8> = []
+        if has_extra { extra = q.column_bytes(6) }
+        out.push(UseRow {
+            spelling: q.column_text(0)?.clone(), source: q.column_text(1)?.clone(), rank: q.column_i64(2).to_u32(),
+            form: q.column_i64(3).to_u8(), line: q.column_i64(4).to_u32(), len: q.column_i64(5).to_u32(),
+            has_extra: has_extra, extra: extra, created: q.column_i64(7) != 0, mapped: q.column_i64(8) != 0,
+        })
+    }
+    q.reset()?
+    out
+}
+
+/// Replaces the rows of one source. True when they differ from what was there.
+pub fn table_use_put(db: bloody.sqlite.Db, source: str, rank: u32, tables: [TableUse]) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let old = table_use_source(db, source.clone())?
+    let made: Vec<UseRow> = []
+    for u in tables {
+        made.push(UseRow { spelling: u.spelling.clone(), source: source.clone(), rank: rank, form: u.form, line: u.line,
+            len: u.len, has_extra: u.has_extra, extra: u.extra.clone(), created: u.created, mapped: u.mapped })
+    }
+    old.sort_by { a, b => use_order(a.clone(), b.clone()) }
+    made.sort_by { a, b => use_order(a.clone(), b.clone()) }
+    if old.len() == made.len() {
+        let same = true
+        for i in 0..old.len() {
+            if use_row_key(old[i].clone()) != use_row_key(made[i].clone()) { same = false; break }
+        }
+        if same { return false }
+    }
+    let d = db.prepare("delete from table_use where source = ?1")?
+    defer d.finalize()?
+    d.bind_text(1, source.clone())?
+    let _ = d.step()?
+    d.reset()?
+    let ins = db.prepare("insert into table_use(spelling, source, rank, form, line, len, extra, created, mapped) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?
+    defer ins.finalize()?
+    for u in made {
+        ins.bind_text(1, u.spelling.clone())?
+        ins.bind_text(2, u.source.clone())?
+        ins.bind_i64(3, u.rank.to_i64())?
+        ins.bind_i64(4, u.form.to_i64())?
+        ins.bind_i64(5, u.line.to_i64())?
+        ins.bind_i64(6, u.len.to_i64())?
+        if u.has_extra { ins.bind_bytes(7, u.extra.view_of())? } else { ins.bind_null(7)? }
+        ins.bind_i64(8, if u.created { 1 } else { 0 })?
+        ins.bind_i64(9, if u.mapped { 1 } else { 0 })?
+        let _ = ins.step()?
+        ins.reset()?
+    }
+    true
+}
+
+/// The rows of one source.
+fn table_use_source(db: bloody.sqlite.Db, source: str) -> Vec<UseRow> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<UseRow> = []
+    let q = db.prepare("select spelling, source, rank, form, line, len, extra, created, mapped from table_use where source = ?1")?
+    defer q.finalize()?
+    q.bind_text(1, source)?
+    while q.step()? {
+        let has_extra = !q.column_is_null(6)
+        let extra: Vec<u8> = []
+        if has_extra { extra = q.column_bytes(6) }
+        out.push(UseRow {
+            spelling: q.column_text(0)?.clone(), source: q.column_text(1)?.clone(), rank: q.column_i64(2).to_u32(),
+            form: q.column_i64(3).to_u8(), line: q.column_i64(4).to_u32(), len: q.column_i64(5).to_u32(),
+            has_extra: has_extra, extra: extra, created: q.column_i64(7) != 0, mapped: q.column_i64(8) != 0,
+        })
+    }
+    q.reset()?
+    out
+}
+
+/// Records in the `cross` rows who CREATES or MAPS_TO a table, for links that cross makes to a language's table node.
+pub fn tables_note_cross(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select name, form, line, len, extra, exists(select 1 from link l where l.dst = node.id and l.kind = 5 and l.seq >= 1000000), exists(select 1 from link l where l.dst = node.id and l.kind = 9 and l.seq >= 1000000) from node where kind = 9 and owner is null and file is null and form <> 25")?
+    defer q.finalize()?
+    let ins = db.prepare("insert into table_use(spelling, source, rank, form, line, len, extra, created, mapped) values (?1, 'cross', 255, ?2, ?3, ?4, ?5, ?6, ?7) on conflict(spelling, source) do update set created = max(table_use.created, excluded.created), mapped = max(table_use.mapped, excluded.mapped)")?
+    defer ins.finalize()?
+    while q.step()? {
+        let created = q.column_i64(5) != 0
+        let mapped = q.column_i64(6) != 0
+        if !created && !mapped { continue }
+        ins.bind_text(1, q.column_text(0)?.clone())?
+        ins.bind_i64(2, q.column_i64(1))?
+        ins.bind_i64(3, q.column_i64(2))?
+        ins.bind_i64(4, q.column_i64(3))?
+        if q.column_is_null(4) { ins.bind_null(5)? } else {
+            let ex = q.column_bytes(4)
+            if std.bytes.is_valid_utf8(ex.view_of()) { ins.bind_text_bytes(5, ex.view_of())? } else { ins.bind_bytes(5, ex.view_of())? }
+        }
+        ins.bind_i64(6, if created { 1 } else { 0 })?
+        ins.bind_i64(7, if mapped { 1 } else { 0 })?
+        let _ = ins.step()?
+        ins.reset()?
+    }
+    q.reset()?
+}
+
+/// The table nodes that can merge: shared tables, not buckets and not tables owned by a file.
+fn table_nodes(db: bloody.sqlite.Db) -> Vec<TableNode> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<TableNode> = []
+    let q = db.prepare("select id, name from node where kind = 9 and owner is null and file is null and form <> 25 order by id")?
+    defer q.finalize()?
+    while q.step()? { out.push(TableNode { id: q.column_i64(0).to_u64(), name: q.column_text(1)?.clone() }) }
+    q.reset()?
+    out
+}
+
+fn move_node_facts(db: bloody.sqlite.Db, from: u64, to: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let rows: Vec<(i64, Vec<u8>, Vec<u8>)> = []
+    let q = db.prepare("select seq, key, value from fact where subject = ?1")?
+    defer q.finalize()?
+    q.bind_i64(1, from.to_i64())?
+    while q.step()? { rows.push((q.column_i64(0), q.column_bytes(1), q.column_bytes(2))) }
+    q.reset()?
+    if rows.len() == 0 { return }
+    let ins = db.prepare("insert or ignore into fact(subject, seq, key, value) values (?1, ?2, ?3, ?4)")?
+    defer ins.finalize()?
+    for r in rows {
+        ins.bind_i64(1, to.to_i64())?
+        ins.bind_i64(2, r.0)?
+        if std.bytes.is_valid_utf8(r.1.view_of()) { ins.bind_text_bytes(3, r.1.view_of())? } else { ins.bind_bytes(3, r.1.view_of())? }
+        if std.bytes.is_valid_utf8(r.2.view_of()) { ins.bind_text_bytes(4, r.2.view_of())? } else { ins.bind_bytes(4, r.2.view_of())? }
+        let _ = ins.step()?
+        ins.reset()?
+    }
+    let d = db.prepare("delete from fact where subject = ?1")?
+    defer d.finalize()?
+    d.bind_i64(1, from.to_i64())?
+    let _ = d.step()?
+    d.reset()?
+}
+
+fn move_node_links(db: bloody.sqlite.Db, from: u64, to: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("update link set dst = ?1 where dst = ?2")?
+    defer q.finalize()?
+    q.bind_i64(1, to.to_i64())?
+    q.bind_i64(2, from.to_i64())?
+    let _ = q.step()?
+    q.reset()?
+    let s = db.prepare("update link set src = ?1 where src = ?2")?
+    defer s.finalize()?
+    s.bind_i64(1, to.to_i64())?
+    s.bind_i64(2, from.to_i64())?
+    let _ = s.step()?
+    s.reset()?
+}
+
+fn table_node_update(db: bloody.sqlite.Db, id: u64, spelling: str, u: UseRow) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("update node set name = ?2, form = ?3, line = ?4, len = ?5, extra = ?6 where id = ?1")?
+    defer q.finalize()?
+    q.bind_i64(1, id.to_i64())?
+    q.bind_text(2, spelling)?
+    q.bind_i64(3, u.form.to_i64())?
+    q.bind_i64(4, u.line.to_i64())?
+    q.bind_i64(5, u.len.to_i64())?
+    if u.has_extra {
+        if std.bytes.is_valid_utf8(u.extra.view_of()) { q.bind_text_bytes(6, u.extra.view_of())? } else { q.bind_bytes(6, u.extra.view_of())? }
+    } else { q.bind_null(6)? }
+    let _ = q.step()?
+    q.reset()?
+}
+
+/// The groups of spellings that differ only in ASCII case, and the first row of each spelling.
+priv fn table_groups(rows: [UseRow], mut metas: Map<str, UseRow>) -> Map<str, Vec<Spell>> {
+    let groups: Map<str, Vec<Spell>> = []
+    for r in rows {
+        let lower = grafel.syntax.ascii_lower(r.spelling.clone())
+        let list = groups.get_cloned(lower.clone()) ?? []
+        let found = false
+        for i in 0..list.len() {
+            if list[i].spelling != r.spelling { continue }
+            let s = list[i]
+            list[i] = Spell { spelling: s.spelling.clone(), count: s.count + 1, created: s.created || r.created, mapped: s.mapped || r.mapped }
+            found = true
+            break
+        }
+        if !found { list.push(Spell { spelling: r.spelling.clone(), count: 1, created: r.created, mapped: r.mapped }) }
+        groups.insert(lower, move list)
+        let meta = metas.get_cloned(r.spelling.clone())
+        match meta {
+            .None => metas.insert(r.spelling.clone(), r.clone()),
+            .Some(m) => {
+                let before = if r.rank != m.rank { r.rank < m.rank }
+                    else if r.form != m.form { r.form < m.form }
+                    else if r.line != m.line { r.line < m.line }
+                    else if r.len != m.len { r.len < m.len }
+                    else if r.has_extra != m.has_extra { !r.has_extra }
+                    else if r.has_extra && r.extra != m.extra { std.slice.cmp(r.extra.view_of(), m.extra.view_of()) is .Less }
+                    else { false }
+                if before { metas.insert(r.spelling.clone(), r.clone()) }
+            },
+        }
+    }
+    groups
+}
+
+/// Maps every spelling to its table node: one CREATE leads; two or more CREATE stay apart and the rest go to the first.
+/// With no CREATE, a mapped spelling leads, else the most used, else the first in byte order.
+priv fn table_canon_with(rows: [UseRow], mut metas: Map<str, UseRow>) -> Map<str, str> {
+    let groups = table_groups(rows, mut metas)
+    let out: Map<str, str> = []
+    for lower in groups.keys_view() {
+        let list = groups.get_cloned(lower.clone()) ?? []
+        let created: Vec<str> = []
+        let mapped: Vec<str> = []
+        for s in list.view_of() {
+            if s.created { created.push(s.spelling.clone()) }
+            if s.mapped { mapped.push(s.spelling.clone()) }
+        }
+        if created.len() > 1 {
+            created.sort_by { a, b => a.cmp(b) }
+            let lead = created[0].clone()
+            for s in list.view_of() {
+                let target = if s.created { s.spelling.clone() } else { lead.clone() }
+                out.insert(s.spelling.clone(), target)
+            }
+        } else if created.len() == 1 {
+            let target = created[0].clone()
+            for s in list.view_of() { out.insert(s.spelling.clone(), target.clone()) }
+        } else {
+            let pool: Vec<Spell> = []
+            for s in list.view_of() {
+                if mapped.len() == 0 || s.mapped { pool.push(s.clone()) }
+            }
+            let best = pool[0].clone()
+            for i in 1..pool.len() {
+                let s = pool[i].clone()
+                if s.count > best.count || (s.count == best.count && s.spelling.cmp(best.spelling.clone()) is .Less) { best = s }
+            }
+            for s in list.view_of() { out.insert(s.spelling.clone(), best.spelling.clone()) }
+        }
+    }
+    out
+}
+
+/// The table name each spelling in `rows` belongs to.
+pub fn table_canon(rows: [UseRow]) -> Map<str, str> {
+    let metas: Map<str, UseRow> = []
+    table_canon_with(rows, mut metas)
+}
+
+/// Whether a spelling in `affected` belongs to another table node after the edit. A case group that only went or
+/// only came is a table that went or came, not a spelling of a table that is still there.
+pub fn table_canon_differs(old: [UseRow], now: [UseRow], affected: Set<str>) -> bool {
+    if affected.len() == 0 { return false }
+    let old_map = table_canon(old)
+    let new_map = table_canon(now)
+    let old_lowers: Set<str> = Set.new()
+    let new_lowers: Set<str> = Set.new()
+    for s in old_map.keys_view() { let _ = old_lowers.insert(grafel.syntax.ascii_lower(s.clone())) }
+    for s in new_map.keys_view() { let _ = new_lowers.insert(grafel.syntax.ascii_lower(s.clone())) }
+    for s in old_map.keys_view() {
+        let lower = grafel.syntax.ascii_lower(s.clone())
+        if !affected.contains(lower.clone()) || !new_lowers.contains(lower.clone()) { continue }
+        if (old_map.get_cloned(s.clone()) ?? "") != (new_map.get_cloned(s.clone()) ?? "") { return true }
+    }
+    for s in new_map.keys_view() {
+        let lower = grafel.syntax.ascii_lower(s.clone())
+        if !affected.contains(lower.clone()) || !old_lowers.contains(lower.clone()) { continue }
+        if (old_map.get_cloned(s.clone()) ?? "") != (new_map.get_cloned(s.clone()) ?? "") { return true }
+    }
+    false
+}
+
+/// Makes one node of every group of table spellings that differ only in case, from the rows of `table_use` now.
+pub fn tables_normalize(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let _ = db.exec("create index if not exists node_table on node(kind) where kind = 9")?
+    let rows = table_use_load(db)?
+    let metas: Map<str, UseRow> = []
+    let canon = table_canon_with(rows.view_of(), mut metas)
+    let by_canon: Map<str, Vec<TableNode>> = []
+    for n in table_nodes(db)? {
+        let target = canon.get_cloned(n.name.clone()) ?? n.name.clone()
+        let list = by_canon.get_cloned(target.clone()) ?? []
+        list.push(TableNode { id: n.id, name: n.name.clone() })
+        by_canon.insert(target, move list)
+    }
+    for canonical in by_canon.keys_view() {
+        let list = by_canon.get_cloned(canonical.clone()) ?? []
+        if list.len() == 0 { continue }
+        let keep = list[0].id
+        let keep_primary = list[0].name == canonical
+        let keep_lang = list[0].id < CROSS_BASE
+        for i in 0..list.len() {
+            let n = list[i]
+            let n_lang = n.id < CROSS_BASE
+            let n_primary = n.name == canonical
+            let better = (n_lang && !keep_lang) || (n_lang == keep_lang && n_primary && !keep_primary)
+            if better { keep = n.id; keep_primary = n_primary; keep_lang = n_lang }
+        }
+        for i in 0..list.len() {
+            let n = list[i]
+            if n.id == keep { continue }
+            move_node_links(db, n.id, keep)?
+            move_node_facts(db, n.id, keep)?
+            let d = db.prepare("delete from node where id = ?1")?
+            defer d.finalize()?
+            d.bind_i64(1, n.id.to_i64())?
+            let _ = d.step()?
+            d.reset()?
+        }
+        match metas.get_cloned(canonical.clone()) {
+            .Some(meta) => table_node_update(db, keep, canonical.clone(), meta)?,
+            .None => {},
+        }
+    }
+}

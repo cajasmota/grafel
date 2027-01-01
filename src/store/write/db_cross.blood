@@ -43,29 +43,48 @@ pub fn rows_kept(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fa
 pub fn write_cross(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = bloody.sqlite.Db.reopen_new("$dir/graph.db")?
     let kept = false
+    let redo = false
+    let redo_langs: Vec<str> = []
     let ok = try {
         tune_cache(db)?
         if cross_kept(db, dir)? {
             kept = true
         } else {
+            let editing = std.text.from_utf8_lossy(meta_get(db, "ids")?.view_of()) == "kept"
+            let before = if editing { table_use_load(db)? } else { [] }
+            let langs_now = langs_of(db)?
+            redo_langs = langs_now.clone()
             // The rows of the last run go before the state is read: its next id is then that of `cross` alone.
             let owners = delete_cross(db)?
             let c = load_ctx(db)?
             // The keys of each language's local nodes, from the first pass of its lean.facts (no writing); `cross` finds the
             // ids of the keys it refers to in graph.db.
-            for l in langs_of(db)? {
+            for l in langs_now {
                 let p = plan_lang(dir, l.clone())?
                 c.pkeys.push((grafel.lean.place_of(l), p.keys.clone()))
             }
             let dummy: Map<str, u64> = []
             let dummy_d: Map<u64, u64> = []
-            let c2 = write_part(db, move c, "$dir/cross/lean.facts", "cross", true, mut dummy, mut dummy_d)?
-            gc_folders(db, owners)?
-            save_meta(db, c2)?
-            let have = cross_digest(dir)?
-            let b = std.bytes.Bytes.new()
-            for x in have { b.push_byte(x) }
-            meta_put(db, "cross", b.view_of())?
+            let c2 = write_part(db, move c, "$dir/cross/lean.facts", "cross", true, 255, mut dummy, mut dummy_d)?
+            tables_note_cross(db)?
+            let changed = false
+            if editing {
+                let now = table_use_load(db)?
+                let affected: Set<str> = Set.new()
+                for r in before.view_of() { if r.source == "cross" { let _ = affected.insert(grafel.syntax.ascii_lower(r.spelling.clone())) } }
+                for r in now.view_of() { if r.source == "cross" { let _ = affected.insert(grafel.syntax.ascii_lower(r.spelling.clone())) } }
+                changed = table_canon_differs(before.view_of(), now.view_of(), affected)
+            }
+            redo = changed
+            if !changed {
+                tables_normalize(db)?
+                gc_folders(db, owners)?
+                save_meta(db, c2)?
+                let have = cross_digest(dir)?
+                let b = std.bytes.Bytes.new()
+                for x in have { b.push_byte(x) }
+                meta_put(db, "cross", b.view_of())?
+            }
         }
         true
     } catch {
@@ -77,6 +96,14 @@ pub fn write_cross(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Env, 
     if !ok {
         db.close()?
         fail bloody.sqlite.DbError { code: 1006, text: "graph.db is not written" }
+    }
+    if redo {
+        db.close()?
+        let cp = std.path.join(dir.clone(), "graph.changed")
+        if std.sys.Fs.exists(cp.clone())? { std.sys.Fs.remove(cp)? }
+        say("grafel: graph.db: whole, not edited: the spelling of a table changed")
+        write_base(dir, redo_langs)?
+        return write_cross(dir)?
     }
     if kept { say("grafel: cross: kept, nothing it read has changed") }
     // The part stays open: stage-db-search adds the search tables, then stage-db-finish checks and renames it.

@@ -1,0 +1,22 @@
+Order -EXTENDS-> outside ext:models.Model  :4
+Order -MAPS_TO-> orders  :4
+Order -MAPS_TO-> orders  :6
+Order.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
+Order.java -IMPORTS-> outside ext:javax.persistence.Table  :1
+fact money calls left out = 1
+field Order.Meta.db_table: -  :7
+field Order.total: -  :4
+field Order.total: int  :6
+file Order.java  -:0  [shop]
+file base.py  -:0
+file models.py  -:0
+file schema.sql  -:0
+function Order.getTotal  java/shop/Order.java:11
+function money  app/base.py:1
+models.py -CALLS-> outside ext:django.db.models.IntegerField  :5
+models.py -IMPORTS-> outside ext:django.db  :1
+schema.sql -CREATES-> orders  :1
+table orders  -:6  [jpa-table]
+type Order  app/models.py:4
+type Order  java/shop/Order.java:6
+type Order.Meta  app/models.py:7

@@ -73,6 +73,30 @@ priv fn find_suffix_m(db: bloody.sqlite.Db, mut m: Memo, want: str) -> Vec<Ent> 
     out
 }
 
+priv fn tables_folded(db: bloody.sqlite.Db, own: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select id from node where kind = 9 and form <> 25 and owner is null and file is null and lower(name) = lower(?1)")?
+    defer s.finalize()?
+    s.bind_text(1, own)?
+    ids_of(s)?
+}
+
+/// Tables whose name is `want` in another case, when no entity has that exact name.
+priv fn find_table_folded_m(db: bloody.sqlite.Db, mut m: Memo, want: str) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<Ent> = []
+    let seen: Map<i64, bool> = []
+    let names = dot_suffixes(want.clone())
+    let tail = grafel.text.after_last(want, '/')
+    if tail != want { names.push(tail.clone()) }
+    for s in names {
+        for id in tables_folded(db, s)? {
+            if seen.contains(id) { continue }
+            seen.insert(id, true)
+            out.push(node_ent(db, mut m, id)?)
+        }
+    }
+    out
+}
+
 /// The entities named `want`: exact first (their shown name is `want`), else those whose shown name ends in ".want".
 /// A question written as an HTTP address finds its endpoints by path and verb, after an exact name.
 pub fn resolve(db: bloody.sqlite.Db, want: str) -> Query needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
@@ -109,6 +133,8 @@ pub fn resolve(db: bloody.sqlite.Db, want: str) -> Query needs { bloody.sqlite.D
     if exact.len() > 0 {
         return Query { address: false, endpoints: [], ents: sorted(exact) }
     }
+    let folded = find_table_folded_m(db, mut m, want.clone())?
+    if folded.len() > 0 { return Query { address: false, endpoints: [], ents: sorted(folded) } }
     let rest = find_suffix_m(db, mut m, want)?
     Query { address: false, endpoints: [], ents: sorted(rest) }
 }

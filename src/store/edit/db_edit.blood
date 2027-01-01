@@ -16,12 +16,40 @@ delete from node where id >= 1000000000 and kind != 1;")?
     owners
 }
 
+/// Whether the edited plans change which table node any of their spellings belongs to.
+priv fn table_spelling_changed(db: bloody.sqlite.Db, langs: [str], changed: [bool], plans: [Plan]) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let old = table_use_load(db)?
+    let changed_src: Set<str> = Set.new()
+    for i in 0..langs.len() { if changed[i] { let _ = changed_src.insert(langs[i].clone()) } }
+    let affected: Set<str> = Set.new()
+    let now: Vec<UseRow> = []
+    for r in old.view_of() {
+        if changed_src.contains(r.source.clone()) {
+            let _ = affected.insert(grafel.syntax.ascii_lower(r.spelling.clone()))
+        } else {
+            now.push(r.clone())
+        }
+    }
+    let pk: u64 = 0
+    for i in 0..langs.len() {
+        if !changed[i] { continue }
+        let p = plans[pk]
+        for u in p.tables.view_of() {
+            let _ = affected.insert(grafel.syntax.ascii_lower(u.spelling.clone()))
+            now.push(UseRow { spelling: u.spelling.clone(), source: langs[i].clone(), rank: i.to_u32(), form: u.form,
+                line: u.line, len: u.len, has_extra: u.has_extra, extra: u.extra.clone(), created: u.created, mapped: u.mapped })
+        }
+        pk += 1
+    }
+    table_canon_differs(old.view_of(), now.view_of(), affected)
+}
+
 /// The edit of the whole graph.db (`edit_all` runs on the part): the checks, the cross rows out, each language, the shared nodes
 /// no plan gives any more, and the state. Returns "" when done.
 priv fn edit_all(db: bloody.sqlite.Db, dir: str, langs: [str], changed: [bool], plans: [Plan], mut ch: Changes) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, EditRefused } {
     let c = edit_ctx(db)?
     let olds: Vec<Map<str, Vec<i64>>> = []
-    let why = edit_refusal(db, langs, changed, plans, c, mut olds)?
+    let why = if table_spelling_changed(db, langs, changed, plans)? { "the spelling of a table changed" } else { edit_refusal(db, langs, changed, plans, c, mut olds)? }
     if why != "" { fail EditRefused { why: why } }
     db.exec("create index if not exists module_file on module(file); create index if not exists fact_key on fact(key, subject, seq)")?
     let shared = shared_rows(db)?
@@ -35,7 +63,7 @@ priv fn edit_all(db: bloody.sqlite.Db, dir: str, langs: [str], changed: [bool], 
     let pk: u64 = 0
     for i in 0..langs.len() {
         if !changed[i] { continue }
-        edit_lang(db, dir, langs[i].clone(), plans[pk], mut c, olds[pk], mut ch)?
+        edit_lang(db, dir, langs[i].clone(), i.to_u32(), plans[pk], mut c, olds[pk], mut ch)?
         place.push(i)
         pk += 1
     }

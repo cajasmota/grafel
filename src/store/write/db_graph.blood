@@ -29,12 +29,13 @@ pub fn write_base(dir: str, langs: [str]) needs { bloody.sqlite.DbFlat, std.sys.
         make_schema(db)?
         let c = ctx_new()
         let first: u64 = 1
-        for l in langs {
+        for i in 0..langs.len() {
+            let l = langs[i].clone()
             let files: Map<str, u64> = []
             let digs: Map<u64, u64> = []
             let lean_path = "$dir/$l/lean.facts"
             let syntax_path = "$dir/$l/syntax.facts"
-            c = try { write_part(db, move c, lean_path, l, false, mut files, mut digs)? } catch {
+            c = try { write_part(db, move c, lean_path, l, false, i.to_u32(), mut files, mut digs)? } catch {
                 grafel.wire.Corrupt { at } => fail grafel.emit.BadEmit { why: "$lean_path (language $l) is damaged at record $at" }
                 _ => ?
             }

@@ -28,7 +28,7 @@ ClaimsRepository.java -IMPORTS-> outside ext:org.springframework.data.jpa.reposi
 ClaimsRepository.java -IMPORTS-> outside ext:org.springframework.data.jpa.repository.Query  :1
 ClaimsRepository.java -IMPORTS-> outside ext:org.springframework.data.repository.query.Param  :1
 ClaimsRepository.nativeById -READS-> claims  :19
-ClaimsRepository.nativeUpper -READS-> Claims  :22
+ClaimsRepository.nativeUpper -READS-> claims  :22
 ClaimsRepository.tenants -READS-> shop_tenants  :25
 Customer -MAPS_TO-> customer  :5
 Customer.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
@@ -192,7 +192,6 @@ function RepositoryService.allLocal  com/example/shop/RepositoryService.java:22
 function RepositoryService.allOther  com/example/shop/RepositoryService.java:26
 function RepositoryService.allVets  com/example/shop/RepositoryService.java:18
 function VetRepository.findAll  com/example/shop/VetRepository.java:7
-table Claims  -:22  [spring-data-native-query-reads]
 table accounts_one  -:6  [jpa-table]
 table accounts_two  -:9  [spring-data-query-reads]
 table claim_audit  -:23  [spring-data-native-query-reads]

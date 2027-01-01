@@ -1,0 +1,108 @@
+/// Edit tests for one table however its name is written: an edited index must equal a fresh one.
+namespace grafel.steps
+
+priv fn spelling_repo(lab: grafel.testkit.Lab, java_name: str, py_name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    lab.write("java/Order.java", "package m;\n\nimport javax.persistence.Entity;\nimport javax.persistence.Table;\n\n@Entity\n@Table(name = \"$java_name\")\npublic class Order {\n    private int id;\n}\n")?
+    lab.write("app/models.py", "from django.db import models\n\n\nclass Order(models.Model):\n    class Meta:\n        db_table = \"$py_name\"\n")?
+}
+
+test "a changed table spelling gives the table of a fresh index" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("ts1")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("ts1", tmp)?
+        lab.fillers(12)?
+        spelling_repo(lab, "Orders", "orders")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("table Orders  ")
+        spelling_repo(lab, "orders", "orders")?
+        lab.save("spelling")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("table orders  ") && !after.contains("table Orders  ")
+    }
+}
+
+test "two tables the project creates in different case stay two" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("ts2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("ts2", tmp)?
+        lab.write("db/upper.sql", "CREATE TABLE Orders (id INT);\n")?
+        lab.write("db/lower.sql", "CREATE TABLE orders (id INT);\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let text = lab.dump()?
+        assert text.contains("table Orders  ") && text.contains("table orders  ")
+    }
+}
+
+test "a second CREATE in capitals is added and deleted again" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("ts3")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("ts3", tmp)?
+        lab.fillers(12)?
+        let one = "CREATE TABLE orders (id INT);\n"
+        let two = "CREATE TABLE orders (id INT);\nCREATE TABLE ORDERS (id INT);\n"
+        spelling_repo(lab, "orders", "orders")?
+        lab.write("db/schema.sql", one.clone())?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("db/schema.sql", two)? 
+        lab.save("second")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        let added = lab.dump()?
+        assert added.contains("table orders  ") && added.contains("table ORDERS  ")
+        assert log.contains("the spelling of a table changed")
+        lab.write("db/schema.sql", one)?
+        lab.save("deleted")?
+        let log2 = lab.index()?
+        lab.same_as_fresh()?
+        let back = lab.dump()?
+        assert back.contains("table orders  ") && !back.contains("table ORDERS  ")
+        assert log2.contains("the spelling of a table changed")
+    }
+}
+
+test "the last use in capitals goes" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("ts4")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("ts4", tmp)?
+        lab.fillers(12)?
+        lab.write("db/schema.sql", "CREATE TABLE orders (id INT);\n")?
+        spelling_repo(lab, "orders", "Orders")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("table orders  ")
+        spelling_repo(lab, "orders", "orders")?
+        lab.save("lower")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("table orders  ") && !after.contains("table Orders  ")
+    }
+}
+
+test "an edit that touches no table is not whole" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("ts5")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("ts5", tmp)?
+        lab.fillers(12)?
+        lab.write("db/schema.sql", "CREATE TABLE orders (id INT);\n")?
+        spelling_repo(lab, "orders", "orders")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let text = grafel.testkit.read_file("${lab.repo}/app/models.py")?
+        lab.write("app/models.py", "${text}\n\ndef helper():\n    return 1\n")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert !log.contains("whole, not edited") && !log.contains("base, because")
+    }
+}

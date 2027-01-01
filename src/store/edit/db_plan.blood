@@ -23,6 +23,8 @@ pub struct Plan {
     shared_extra: Vec<Vec<u8>>
     /// The links that have no file at either end: no digest covers them, so an edit cannot be trusted with them.
     unfiled: u64
+    /// The table spellings of this language, for the table names shared by all languages.
+    tables: Vec<TableUse>
 }
 
 /// One group of equal links of a source: the hash of kind, target and facts, the link's `seq`, and its count.
@@ -142,6 +144,9 @@ priv fn plan_pass(b: [u8], flagged: [u64]) -> Plan fails { grafel.wire.Corrupt, 
     let shared_len: Vec<u32> = []
     let shared_extra: Vec<Vec<u8>> = []
     let unfiled: u64 = 0
+    let tuses: Vec<TableUse> = []
+    let tuse_at: Map<str, u64> = []
+    let table_ix: Map<u32, u64> = []
     let at: u64 = 8
     let r = grafel.lean.empty_rec()
     let ls = LinkState { cur_src: 18446744073709551615, cur: [], ret: [], gcount: [] }
@@ -170,6 +175,12 @@ priv fn plan_pass(b: [u8], flagged: [u64]) -> Plan fails { grafel.wire.Corrupt, 
             let nm = local(b, strs, n.name)?
             let has_extra = n.extra != grafel.lean.NONE_NODE
             let extra = if has_extra { local(b, strs, n.extra)? } else { b[0..0] }
+            if n.kind == 9 && n.form != 25 && n.owner == grafel.lean.NONE_NODE && n.file == grafel.lean.NONE_NODE {
+                let tu = TableUse { spelling: std.text.from_utf8_lossy(nm), form: n.form, line: n.line, len: n.length,
+                    has_extra: has_extra, extra: extra.to_vec(), created: false, mapped: false }
+                let ix = table_use_add(mut tuses, mut tuse_at, tu)
+                table_ix.insert(li, ix)
+            }
             let is_shared = n.owner == grafel.lean.NONE_NODE && n.file == grafel.lean.NONE_NODE && has_extra && n.kind >= 6 && n.kind <= 9
             let dedupe = n.kind == 1 || n.kind == 2 || is_shared
             let base = base_key(owner_key, file_key, n.kind, n.form, nm)
@@ -239,6 +250,13 @@ priv fn plan_pass(b: [u8], flagged: [u64]) -> Plan fails { grafel.wire.Corrupt, 
             let sf = sts[r.a.to_u64()]
             if sf != NO_ST { dg.fields[sf.to_u64()] = field_item(dg.fields[sf.to_u64()], oy, r.d, local(b, strs, r.b)?, local(b, strs, r.c)?) }
         } else if r.tag == 'L' {
+            if r.to % 2 == 0 {
+                let t = (r.to / 2).to_u32()
+                if table_ix.get_cloned(t) is .Some(ti) {
+                    if r.kind == 5 { tuses[ti].created = true }
+                    if r.kind == 9 { tuses[ti].mapped = true }
+                }
+            }
             if pend {
                 let adds = plan_link(c, mut ls, bit_get(flagged, src), src, skey, kind, dk, ext, line, bound, mut facts)
                 for a in adds { link_add(mut dg, lst, a) }
@@ -290,7 +308,7 @@ priv fn plan_pass(b: [u8], flagged: [u64]) -> Plan fails { grafel.wire.Corrupt, 
         digs.push(file_digest(dg.nodes[i], dg.fields[i], dg.links[i]))
     }
     Plan { keys: keys, filev: filev, sts: sts, paths: paths, pnode: pnode, digs: digs, shared: shared, shared_line: shared_line,
-        shared_len: shared_len, shared_extra: shared_extra, unfiled: unfiled }
+        shared_len: shared_len, shared_extra: shared_extra, unfiled: unfiled, tables: tuses }
 }
 
 /// The first pass of one language: its lean.facts is mapped and read once; nothing is written.
