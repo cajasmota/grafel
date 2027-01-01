@@ -6,6 +6,8 @@ namespace Web;
 
 public static class ContractEndpoints {
     public static void MapContracts(this IEndpointRouteBuilder api) {
+        api.MapGet("/cost-reports", (Shop.Infrastructure.CostReports reports) => reports.Year());
+        api.MapPost("/cost-reports", (Shop.Infrastructure.CostReports reports) => reports.Year());
         api.MapPost("/contracts/items", CreateItem);
         api.MapPost("/contracts/result", GetResult);
         api.MapPost("/contracts/lambda", (CreateOrderRequest request) => new OrderDto());

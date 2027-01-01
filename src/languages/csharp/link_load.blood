@@ -48,7 +48,7 @@ struct R {
     short_types: Map<str, str>
     lib_shorts: Map<str, bool>
     context_bases: Vec<str>
-    services: Map<str, bool>
+    services: Map<u32, bool>
     called: Map<str, bool>
     offer: grafel.values.OfferRule
     cfg: Map<str, Vec<str>>

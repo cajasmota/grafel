@@ -154,13 +154,12 @@ fn context_type(r: R, t: u32) -> bool {
     false
 }
 
-fn service_key(project: str, p: u32) -> str { "$project|$p" }
-
-fn is_service_type(r: R, p: u32, project: str) -> bool {
+// A service is registered in one project (Infrastructure) and used in another (Api): it counts for the whole repository.
+fn is_service_type(r: R, p: u32) -> bool {
     if p == NONE { return false }
     let kind = r.tys[p.to_u64()].kind.clone()
     if kind == "interface" || kind == "delegate" || kind == "enum" { return true }
-    if r.services.contains(service_key(project, p)) { return true }
+    if r.services.contains(p) { return true }
     context_type(r, p)
 }
 
@@ -176,7 +175,6 @@ pub fn mark_services(mut r: R, dir: str) needs { std.sys.Fs } fails { std.sys.Io
     loop {
         if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { break }
         let _ = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
-        let project = r.files[fi.to_u64()].project.clone()
         rows.sort_by { a, b => a.s.cmp(b.s).then(a.e.cmp(b.e)) }
         let w = empty_w()
         w.fi = fi
@@ -201,7 +199,7 @@ pub fn mark_services(mut r: R, dir: str) needs { std.sys.Fs } fails { std.sys.Io
             if !ok { continue }
             let ts = parse_targs(r, targs, fi, type_at(r, fi, x.s))
             for j in 0..ts.len() {
-                if ts[j].p != NONE && ts[j].dim == 0 { r.services.insert(service_key(project.clone(), ts[j].p), true) }
+                if ts[j].p != NONE && ts[j].dim == 0 { r.services.insert(ts[j].p, true) }
             }
         }
         fi += 1
@@ -299,7 +297,7 @@ pub fn emit_contract_one(r: R, mut f: grafel.lean.Facts, ep: u32, verb: str, s: 
             let bind = default_word(verb)
             if bind == "" { continue }
             let p = project_of_head(r, head, s.file, s.owner)
-            if p == NONE || is_service_type(r, p, project.clone()) { continue }
+            if p == NONE || is_service_type(r, p) { continue }
             if bind == "body" {
                 if used_body { continue }
                 used_body = true
