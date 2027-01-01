@@ -56,7 +56,7 @@ pub fn shape_cfg(rules: [grafel.rules.Rule]) -> ShapeCfg {
 }
 
 fn flag_matches(note: grafel.emit.Note, arg: str, value: str, const_of: ([u8], bool, str) -> Option<Vec<str>>) -> bool {
-    let .Some(e) = grafel.linkrules.arg_of_note(note, arg) else { return value == "false" }
+    let .Some(e) = grafel.linkrules.arg_of_note(note, arg) else { return false }
     match const_of(e, true, "") {
         .Some(vals) => {
             for i in 0..vals.len() {

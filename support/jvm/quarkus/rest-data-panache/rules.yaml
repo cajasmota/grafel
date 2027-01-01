@@ -1,0 +1,121 @@
+# Panache resources generate CRUD endpoints; @ResourceProperties and @MethodProperties change them.
+- id: quarkus-rest-data-panache
+  on: class
+  implements: [io.quarkus.hibernate.orm.rest.data.panache.PanacheEntityResource, io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource]
+  class_ends: [Resource]
+  method_name: [list]
+  vars:
+    base:
+      join: path
+      default: self
+      lower: true
+      parts:
+        - {on: class, annotation: ResourceProperties, args: [path]}
+    extra:
+      join: path
+      optional: true
+      parts:
+        - {annotation: MethodProperties, args: [path]}
+    skip: {optional: true, when: {arg: exposed, value: false, text: skip}}
+  emit:
+    - {kind: http_endpoint_definition, name: "http:GET:{base}{extra}", in: IMPLEMENTS}
+- id: quarkus-rest-data-panache
+  on: class
+  implements: [io.quarkus.hibernate.orm.rest.data.panache.PanacheEntityResource, io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource]
+  class_ends: [Resource]
+  method_name: [count]
+  vars:
+    base:
+      join: path
+      default: self
+      lower: true
+      parts:
+        - {on: class, annotation: ResourceProperties, args: [path]}
+    extra:
+      join: path
+      optional: true
+      parts:
+        - {annotation: MethodProperties, args: [path]}
+    skip: {optional: true, when: {arg: exposed, value: false, text: skip}}
+  emit:
+    - {kind: http_endpoint_definition, name: "http:GET:{base}{extra}/count", in: IMPLEMENTS}
+- id: quarkus-rest-data-panache
+  on: class
+  implements: [io.quarkus.hibernate.orm.rest.data.panache.PanacheEntityResource, io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource]
+  class_ends: [Resource]
+  method_name: [get]
+  vars:
+    base:
+      join: path
+      default: self
+      lower: true
+      parts:
+        - {on: class, annotation: ResourceProperties, args: [path]}
+    extra:
+      join: path
+      optional: true
+      parts:
+        - {annotation: MethodProperties, args: [path]}
+    skip: {optional: true, when: {arg: exposed, value: false, text: skip}}
+  emit:
+    - {kind: http_endpoint_definition, name: "http:GET:{base}{extra}/{id}", in: IMPLEMENTS}
+- id: quarkus-rest-data-panache
+  on: class
+  implements: [io.quarkus.hibernate.orm.rest.data.panache.PanacheEntityResource, io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource]
+  class_ends: [Resource]
+  method_name: [add]
+  vars:
+    base:
+      join: path
+      default: self
+      lower: true
+      parts:
+        - {on: class, annotation: ResourceProperties, args: [path]}
+    extra:
+      join: path
+      optional: true
+      parts:
+        - {annotation: MethodProperties, args: [path]}
+    skip: {optional: true, when: {arg: exposed, value: false, text: skip}}
+  emit:
+    - {kind: http_endpoint_definition, name: "http:POST:{base}{extra}", in: IMPLEMENTS}
+- id: quarkus-rest-data-panache
+  on: class
+  implements: [io.quarkus.hibernate.orm.rest.data.panache.PanacheEntityResource, io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource]
+  class_ends: [Resource]
+  method_name: [update]
+  vars:
+    base:
+      join: path
+      default: self
+      lower: true
+      parts:
+        - {on: class, annotation: ResourceProperties, args: [path]}
+    extra:
+      join: path
+      optional: true
+      parts:
+        - {annotation: MethodProperties, args: [path]}
+    skip: {optional: true, when: {arg: exposed, value: false, text: skip}}
+  emit:
+    - {kind: http_endpoint_definition, name: "http:PUT:{base}{extra}/{id}", in: IMPLEMENTS}
+- id: quarkus-rest-data-panache
+  on: class
+  implements: [io.quarkus.hibernate.orm.rest.data.panache.PanacheEntityResource, io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource]
+  class_ends: [Resource]
+  method_name: [delete]
+  vars:
+    base:
+      join: path
+      default: self
+      lower: true
+      parts:
+        - {on: class, annotation: ResourceProperties, args: [path]}
+    extra:
+      join: path
+      optional: true
+      parts:
+        - {annotation: MethodProperties, args: [path]}
+    skip: {optional: true, when: {arg: exposed, value: false, text: skip}}
+  emit:
+    - {kind: http_endpoint_definition, name: "http:DELETE:{base}{extra}/{id}", in: IMPLEMENTS}

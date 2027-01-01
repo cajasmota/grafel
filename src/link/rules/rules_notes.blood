@@ -110,7 +110,9 @@ pub fn class_ok(rule: grafel.rules.Rule, class_notes: [grafel.emit.Note], class_
     for i in 0..rule.class_none.len() {
         if has_note(class_notes, rule.class_none[i]) { ok = false }
     }
-    ok && supers_ok(rule, class_names) && class_ends_ok(rule, class_name)
+    // A class rule with method_name uses class_ends as suffixes to strip, not as a name test.
+    let check_ends = !(rule.on == "class" && rule.method_name.len() > 0)
+    ok && supers_ok(rule, class_names) && (!check_ends || class_ends_ok(rule, class_name))
 }
 
 fn flag_is_true(note: grafel.emit.Note, v: grafel.rules.Var, const_of: ([u8], bool, str) -> Option<Vec<str>>) -> bool {
@@ -124,6 +126,16 @@ fn flag_is_true(note: grafel.emit.Note, v: grafel.rules.Var, const_of: ([u8], bo
         }
         .None => false,
     }
+}
+
+fn fallback_self(note: grafel.emit.Note, v: grafel.rules.Var, const_of: ([u8], bool, str) -> Option<Vec<str>>) -> str {
+    let .Some(e) = arg_of_note(note, "$$self") else { return "" }
+    let .Some(vals) = const_of(e, false, "") else { return "" }
+    let s = if vals.len() > 0 { vals[0].clone() } else { "" }
+    if s == "" { return "" }
+    if v.path && s.byte(0) != '/' { s = "/$s" }
+    if v.lower { s = grafel.syntax.ascii_lower(s.clone()) }
+    s
 }
 
 fn resolve_var<A: AsksValue>(rule: grafel.rules.Rule, ti: u64, note: grafel.emit.Note, mine: [grafel.emit.Note],
@@ -170,17 +182,20 @@ fn resolve_var<A: AsksValue>(rule: grafel.rules.Rule, ti: u64, note: grafel.emit
             if refused { return .None }
             let pname = if v.take != "" && v.has_param && v.take == "type" { param_type(v.param) } else { "" }
             let add_flag = v.flag_arg != "" && flag_is_true(note, v, const_of)
+            let self_fb = v.fallback == "self"
             for i in 0..vals.len() {
                 if vals[i] == "" {
                     if pname != "" {
                         vals[i] = pname.clone()
+                    } else if self_fb {
+                        vals[i] = fallback_self(note, v, const_of)
                     } else if v.fallback != "" {
                         vals[i] = v.fallback.clone()
                     } else if v.path && found {
                         vals[i] = "/"
                     }
                 }
-                if v.lower { vals[i] = grafel.syntax.ascii_lower(vals[i].clone()) }
+                if v.lower && !self_fb { vals[i] = grafel.syntax.ascii_lower(vals[i].clone()) }
                 if add_flag {
                     if v.join != "" { vals[i] = "${vals[i]}${v.join}${v.flag_text}" }
                     else { vals[i] = "${vals[i]}${v.flag_text}" }

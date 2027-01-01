@@ -1,0 +1,116 @@
+AdminResource -EXTENDS-> outside ext:io.quarkus.hibernate.orm.rest.data.panache.PanacheEntityResource  :6
+AdminResource -IMPLEMENTS-> http:DELETE:/admin/{id}  :6
+AdminResource -IMPLEMENTS-> http:GET:/admin  :6
+AdminResource -IMPLEMENTS-> http:GET:/admin/count  :6
+AdminResource -IMPLEMENTS-> http:GET:/admin/{id}  :6
+AdminResource -IMPLEMENTS-> http:POST:/admin  :6
+AdminResource -IMPLEMENTS-> http:PUT:/admin/{id}  :6
+AdminResource.java -IMPORTS-> outside ext:io.quarkus.hibernate.orm.rest.data.panache.PanacheEntityResource  :1
+AdminResource.java -IMPORTS-> outside ext:io.quarkus.rest.data.panache.ResourceProperties  :1
+FakeResource -EXTENDS-> PanacheEntityResource  :3
+HiddenResource -EXTENDS-> outside ext:io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource  :7
+HiddenResource -IMPLEMENTS-> http:GET:/hidden  :7
+HiddenResource -IMPLEMENTS-> http:GET:/hidden/count  :7
+HiddenResource -IMPLEMENTS-> http:GET:/hidden/{id}  :7
+HiddenResource -IMPLEMENTS-> http:POST:/hidden  :7
+HiddenResource -IMPLEMENTS-> http:PUT:/hidden/{id}  :7
+HiddenResource.java -IMPORTS-> outside ext:io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource  :1
+HiddenResource.java -IMPORTS-> outside ext:io.quarkus.rest.data.panache.MethodProperties  :1
+HiddenResource.java -IMPORTS-> outside ext:io.quarkus.rest.data.panache.ResourceProperties  :1
+ItemsResource -EXTENDS-> outside ext:io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource  :10
+ItemsResource -IMPLEMENTS-> http:GET:/items/all  :10
+ItemsResource -IMPLEMENTS-> http:GET:/items/count  :10
+ItemsResource -IMPLEMENTS-> http:GET:/items/{id}  :10
+ItemsResource -IMPLEMENTS-> http:POST:/items  :10
+ItemsResource -IMPLEMENTS-> http:PUT:/items/{id}  :10
+ItemsResource.java -IMPORTS-> outside ext:io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource  :1
+ItemsResource.java -IMPORTS-> outside ext:io.quarkus.panache.common.Page  :1
+ItemsResource.java -IMPORTS-> outside ext:io.quarkus.panache.common.Sort  :1
+ItemsResource.java -IMPORTS-> outside ext:io.quarkus.rest.data.panache.MethodProperties  :1
+ItemsResource.java -IMPORTS-> outside ext:java.util.List  :1
+ManualPlain.list -IMPLEMENTS-> http:GET:/plain  :13
+PathResource -EXTENDS-> outside ext:io.quarkus.hibernate.orm.rest.data.panache.PanacheEntityResource  :11
+PathResource -IMPLEMENTS-> http:GET:/my-people/all  :11
+PathResource -IMPLEMENTS-> http:GET:/my-people/count  :11
+PathResource -IMPLEMENTS-> http:GET:/my-people/{id}  :11
+PathResource -IMPLEMENTS-> http:POST:/my-people  :11
+PathResource -IMPLEMENTS-> http:PUT:/my-people/{id}  :11
+PathResource.java -IMPORTS-> outside ext:io.quarkus.hibernate.orm.rest.data.panache.PanacheEntityResource  :1
+PathResource.java -IMPORTS-> outside ext:io.quarkus.panache.common.Page  :1
+PathResource.java -IMPORTS-> outside ext:io.quarkus.panache.common.Sort  :1
+PathResource.java -IMPORTS-> outside ext:io.quarkus.rest.data.panache.MethodProperties  :1
+PathResource.java -IMPORTS-> outside ext:io.quarkus.rest.data.panache.ResourceProperties  :1
+PathResource.java -IMPORTS-> outside ext:java.util.List  :1
+PlainResource -EXTENDS-> outside ext:io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource  :8
+PlainResource -IMPLEMENTS-> http:DELETE:/plain/{id}  :8
+PlainResource -IMPLEMENTS-> http:GET:/plain  :8
+PlainResource -IMPLEMENTS-> http:GET:/plain/count  :8
+PlainResource -IMPLEMENTS-> http:GET:/plain/{id}  :8
+PlainResource -IMPLEMENTS-> http:POST:/plain  :8
+PlainResource -IMPLEMENTS-> http:PUT:/plain/{id}  :8
+PlainResource.java -IMPORTS-> outside ext:io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource  :1
+PlainResource.java -IMPORTS-> outside ext:jakarta.ws.rs.GET  :1
+PlainResource.java -IMPORTS-> outside ext:jakarta.ws.rs.Path  :1
+StarResource -EXTENDS-> outside ext:io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource  :5
+StarResource -IMPLEMENTS-> http:DELETE:/star/{id}  :5
+StarResource -IMPLEMENTS-> http:GET:/star  :5
+StarResource -IMPLEMENTS-> http:GET:/star/count  :5
+StarResource -IMPLEMENTS-> http:GET:/star/{id}  :5
+StarResource -IMPLEMENTS-> http:POST:/star  :5
+StarResource -IMPLEMENTS-> http:PUT:/star/{id}  :5
+endpoint http:DELETE:/admin/{id}  com/example/rest/AdminResource.java:6  [quarkus-rest-data-panache]
+endpoint http:DELETE:/plain/{id}  com/example/rest/PlainResource.java:8  [quarkus-rest-data-panache]
+endpoint http:DELETE:/star/{id}  com/example/rest/StarResource.java:5  [quarkus-rest-data-panache]
+endpoint http:GET:/admin  com/example/rest/AdminResource.java:6  [quarkus-rest-data-panache]
+endpoint http:GET:/admin/count  com/example/rest/AdminResource.java:6  [quarkus-rest-data-panache]
+endpoint http:GET:/admin/{id}  com/example/rest/AdminResource.java:6  [quarkus-rest-data-panache]
+endpoint http:GET:/hidden  com/example/rest/HiddenResource.java:7  [quarkus-rest-data-panache]
+endpoint http:GET:/hidden/count  com/example/rest/HiddenResource.java:7  [quarkus-rest-data-panache]
+endpoint http:GET:/hidden/{id}  com/example/rest/HiddenResource.java:7  [quarkus-rest-data-panache]
+endpoint http:GET:/items/all  com/example/rest/ItemsResource.java:10  [quarkus-rest-data-panache]
+endpoint http:GET:/items/count  com/example/rest/ItemsResource.java:10  [quarkus-rest-data-panache]
+endpoint http:GET:/items/{id}  com/example/rest/ItemsResource.java:10  [quarkus-rest-data-panache]
+endpoint http:GET:/my-people/all  com/example/rest/PathResource.java:11  [quarkus-rest-data-panache]
+endpoint http:GET:/my-people/count  com/example/rest/PathResource.java:11  [quarkus-rest-data-panache]
+endpoint http:GET:/my-people/{id}  com/example/rest/PathResource.java:11  [quarkus-rest-data-panache]
+endpoint http:GET:/plain  com/example/rest/PlainResource.java:13  [jaxrs-endpoint]
+endpoint http:GET:/plain/count  com/example/rest/PlainResource.java:8  [quarkus-rest-data-panache]
+endpoint http:GET:/plain/{id}  com/example/rest/PlainResource.java:8  [quarkus-rest-data-panache]
+endpoint http:GET:/star  com/example/rest/StarResource.java:5  [quarkus-rest-data-panache]
+endpoint http:GET:/star/count  com/example/rest/StarResource.java:5  [quarkus-rest-data-panache]
+endpoint http:GET:/star/{id}  com/example/rest/StarResource.java:5  [quarkus-rest-data-panache]
+endpoint http:POST:/admin  com/example/rest/AdminResource.java:6  [quarkus-rest-data-panache]
+endpoint http:POST:/hidden  com/example/rest/HiddenResource.java:7  [quarkus-rest-data-panache]
+endpoint http:POST:/items  com/example/rest/ItemsResource.java:10  [quarkus-rest-data-panache]
+endpoint http:POST:/my-people  com/example/rest/PathResource.java:11  [quarkus-rest-data-panache]
+endpoint http:POST:/plain  com/example/rest/PlainResource.java:8  [quarkus-rest-data-panache]
+endpoint http:POST:/star  com/example/rest/StarResource.java:5  [quarkus-rest-data-panache]
+endpoint http:PUT:/admin/{id}  com/example/rest/AdminResource.java:6  [quarkus-rest-data-panache]
+endpoint http:PUT:/hidden/{id}  com/example/rest/HiddenResource.java:7  [quarkus-rest-data-panache]
+endpoint http:PUT:/items/{id}  com/example/rest/ItemsResource.java:10  [quarkus-rest-data-panache]
+endpoint http:PUT:/my-people/{id}  com/example/rest/PathResource.java:11  [quarkus-rest-data-panache]
+endpoint http:PUT:/plain/{id}  com/example/rest/PlainResource.java:8  [quarkus-rest-data-panache]
+endpoint http:PUT:/star/{id}  com/example/rest/StarResource.java:5  [quarkus-rest-data-panache]
+file AdminResource.java  -:0  [com.example.rest]
+file FakeResource.java  -:0  [com.example.rest]
+file HiddenResource.java  -:0  [com.example.rest]
+file ItemsResource.java  -:0  [com.example.rest]
+file PanacheEntityResource.java  -:0  [com.example.rest]
+file PathResource.java  -:0  [com.example.rest]
+file PlainResource.java  -:0  [com.example.rest]
+file StarResource.java  -:0  [com.example.rest]
+function HiddenResource.delete  com/example/rest/HiddenResource.java:10  [Long]
+function ItemsResource.delete  com/example/rest/ItemsResource.java:15  [Long]
+function ItemsResource.list  com/example/rest/ItemsResource.java:12  [Page;Sort]
+function ManualPlain.list  com/example/rest/PlainResource.java:13
+function PathResource.delete  com/example/rest/PathResource.java:17  [Long]
+function PathResource.list  com/example/rest/PathResource.java:14  [Page;Sort]
+type AdminResource  com/example/rest/AdminResource.java:6
+type FakeResource  com/example/rest/FakeResource.java:3
+type HiddenResource  com/example/rest/HiddenResource.java:7
+type ItemsResource  com/example/rest/ItemsResource.java:10
+type ManualPlain  com/example/rest/PlainResource.java:11
+type PanacheEntityResource  com/example/rest/PanacheEntityResource.java:3
+type PathResource  com/example/rest/PathResource.java:11
+type PlainResource  com/example/rest/PlainResource.java:8
+type StarResource  com/example/rest/StarResource.java:5

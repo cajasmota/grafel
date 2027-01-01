@@ -1,0 +1,4 @@
+"io.quarkus.hibernate.orm.rest.data.panache.PanacheEntityResource":
+  params: ["E", "I"]
+"io.quarkus.hibernate.orm.rest.data.panache.PanacheRepositoryResource":
+  params: ["R", "E", "I"]

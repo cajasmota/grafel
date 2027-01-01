@@ -398,6 +398,47 @@ priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     unresolved
 }
 
+priv fn class_short(simple: str, ends: [str]) -> str {
+    for i in 0..ends.len() {
+        let e = ends[i]
+        if e != "" && simple.ends_with(e.clone()) && simple.len() > e.len() {
+            return simple[0..simple.len() - e.len()].clone()
+        }
+    }
+    simple.clone()
+}
+
+priv fn class_ready(s: u32, e: u32, line: u32, self_name: str) -> grafel.emit.Note {
+    let ready = grafel.emit.Note { name: "", args: [], s, e, line }
+    ready.args.push(("$$self", grafel.wire.op(83, [std.bytes.of_str(self_name.clone())])))
+    ready.args.push(("$$self_snake", grafel.wire.op(83, [std.bytes.of_str(grafel.extract.common.snake_name(self_name.clone()))])))
+    ready
+}
+
+priv fn apply_class_rule(r: R, mut w: W, plan: LPlan, shape: grafel.resolve.java.ShapeCfg,
+    ru: grafel.rules.Rule, simple: str, class_names: [str], class_notes: [grafel.emit.Note], mine: [grafel.emit.Note],
+    ready: grafel.emit.Note, me: u32, meta: Meta,
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let one = ru.clone()
+    let fake = grafel.rules.Trigger { annotation: "", fixed: [] }
+    one.triggers.push(fake)
+    let rs: Vec<grafel.rules.Rule> = []
+    rs.push(one)
+    let bad: Option<u64> = .None
+    let pos = ready.s
+    let asks = JavaAsks { r, meta, fi: w.fi, pos, plan }
+    let applied = grafel.linkrules.apply_annotation(rs.view_of(), ready, mine, class_notes, "class", me, class_names, simple.clone(),
+        { e, en, take => try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
+        { _ => "" }, asks, mut counts)?
+    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    let shaped = grafel.resolve.java.shape_result(shape, ready, move applied,
+        { e, en, take => try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } }, mut counts)
+    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    fix_applied(meta.ctx, mut shaped)
+    let _ = grafel.linkout.apply_applied(mut o, shaped)
+}
+
 priv fn lean_class_rules(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], shape: grafel.resolve.java.ShapeCfg,
     on: Map<u64, Vec<grafel.emit.Note>>, meta: Meta,
     mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
@@ -420,25 +461,32 @@ priv fn lean_class_rules(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule]
             let ru = rules[ri]
             if ru.on != "class" || ru.triggers.len() != 0 { continue }
             if !grafel.linkrules.class_ok(ru, class_notes.view_of(), class_names.view_of(), simple.clone()) { continue }
-            let ready = grafel.emit.Note { name: "", args: [], s: x.s, e: x.e, line: x.l }
-            ready.args.push(("$$self", grafel.wire.op(83, [std.bytes.of_str(simple.clone())])))
-            ready.args.push(("$$self_snake", grafel.wire.op(83, [std.bytes.of_str(grafel.extract.common.snake_name(simple.clone()))])))
-            let one = ru.clone()
-            let fake = grafel.rules.Trigger { annotation: "", fixed: [] }
-            one.triggers.push(fake)
-            let rs: Vec<grafel.rules.Rule> = []
-            rs.push(one)
-            let bad: Option<u64> = .None
-            let asks = JavaAsks { r, meta, fi: w.fi, pos: x.s, plan }
-            let applied = grafel.linkrules.apply_annotation(rs.view_of(), ready, class_notes.view_of(), class_notes.view_of(), "class", me, class_names.view_of(), simple.clone(),
-                { e, en, take => try { consts(r, mut w, e, x.s, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
-                { _ => "" }, asks, mut counts)?
-            if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
-            let shaped = grafel.resolve.java.shape_result(shape, ready, move applied,
-                { e, en, take => try { consts(r, mut w, e, x.s, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } }, mut counts)
-            if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
-            fix_applied(meta.ctx, mut shaped)
-            let _ = grafel.linkout.apply_applied(mut o, shaped)
+            let short = class_short(simple.clone(), ru.class_ends)
+            let self_name = if ru.method_name.len() == 0 { simple.clone() } else { short }
+            let ready = class_ready(x.s, x.e, x.l, self_name)
+            if ru.method_name.len() == 0 {
+                apply_class_rule(r, mut w, plan, shape, ru.clone(), simple.clone(), class_names.view_of(), class_notes.view_of(),
+                    class_notes.view_of(), ready, me, meta, mut o, mut counts)?
+                continue
+            }
+            let matched = false
+            for m in 0..m_count(r, t.to_u64()) {
+                let mx = m_row(r, t.to_u64(), m)
+                if !grafel.text.in_list(ru.method_name, get(r.texts, mx.name)) { continue }
+                matched = true
+                let mine: Vec<grafel.emit.Note> = on.get_cloned(grafel.resolve.java.range_key(mx.s, mx.e)) ?? []
+                let with = grafel.emit.Note { name: ready.name.clone(), args: ready.args.clone(), s: ready.s, e: ready.e, line: ready.line }
+                for mi in 0..mine.len() {
+                    for ai in 0..mine[mi].args.len() { with.args.push(mine[mi].args[ai].clone()) }
+                }
+                apply_class_rule(r, mut w, plan, shape, ru.clone(), simple.clone(), class_names.view_of(), class_notes.view_of(),
+                    mine.view_of(), with, me, meta, mut o, mut counts)?
+            }
+            if !matched {
+                let no_notes: Vec<grafel.emit.Note> = []
+                apply_class_rule(r, mut w, plan, shape, ru.clone(), simple.clone(), class_names.view_of(), class_notes.view_of(),
+                    no_notes.view_of(), ready, me, meta, mut o, mut counts)?
+            }
         }
     }
 }

@@ -1,0 +1,5 @@
+name: Quarkus REST Data Panache
+language: java
+type: web
+packages: [io.quarkus.rest.data.panache, io.quarkus.hibernate.orm.rest.data.panache]
+uses: [quarkus/panache]
