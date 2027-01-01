@@ -1,0 +1,26 @@
+namespace grafel.resolve.php
+
+test "an edit of a table name in hook_schema gives a fresh graph" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("drupal7-schema")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("d7schema", tmp)?
+        lab.write("shop.info", "name = Shop\ncore = 7.x\n")?
+        lab.write("shop.module", "<?php\nfunction shop_hello() {}\n")?
+        let install1 = "<?php\n\nfunction shop_schema() {\n  $$schema['shop_item'] = array(\n    'fields' => array(),\n  );\n  return $$schema;\n}\n"
+        lab.write("shop.install", install1)?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("table shop_item")
+        assert !before.contains("table shop_ixem")
+        let install2 = "<?php\n\nfunction shop_schema() {\n  $$schema['shop_ixem'] = array(\n    'fields' => array(),\n  );\n  return $$schema;\n}\n"
+        lab.write("shop.install", install2)?
+        lab.save("edit")?
+        let _ = lab.index()?
+        let after = lab.dump()?
+        assert after.contains("table shop_ixem")
+        assert !after.contains("table shop_item")
+        lab.same_as_fresh()?
+    }
+}

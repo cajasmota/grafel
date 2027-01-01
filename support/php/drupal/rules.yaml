@@ -108,3 +108,51 @@
   vars: {field: {self: name, take: name}, type: {args: [value]}}
   emit:
     - {fact: field, value: "{field}: {type}"}
+
+# Drupal 7 database API: literal table names from db_query SQL, db_select and its joins, and the write builders.
+- id: drupal-db-query
+  on: call
+  methods: [db_query]
+  vars:
+    sql: {arg: 0, take: string}
+  emit:
+    - {fact: drupal-db-query, value: reads}
+
+- id: drupal-db-select
+  on: call
+  method: db_select
+  vars:
+    table: {arg: 0, take: string}
+  emit:
+    - {fact: drupal-db-select, value: reads}
+
+- id: drupal-db-write
+  on: call
+  methods: [db_insert, db_update, db_delete, db_merge]
+  vars:
+    table: {arg: 0, take: string}
+  emit:
+    - {fact: drupal-db-write, value: writes}
+
+- id: drupal-db-join
+  on: call
+  methods: [join, leftJoin, innerJoin]
+  vars:
+    table: {arg: 0, take: string}
+  emit:
+    - {fact: drupal-db-join, value: reads}
+
+- id: drupal-db-join
+  on: call
+  method: addJoin
+  vars:
+    table: {arg: 1, take: string}
+  emit:
+    - {fact: drupal-db-join, value: reads}
+
+# Drupal 7 hook_schema table definitions: $schema['table'] = array(..).
+- id: drupal-schema
+  on: method
+  method_name: schema
+  emit:
+    - {fact: hook-schema, value: schema}

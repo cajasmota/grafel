@@ -65,3 +65,50 @@ function shop_optional_dynamic($module) {
   $text = "module_exists('string_module')";
   return $text;
 }
+
+function shop_tables_select() {
+  $query = db_select('shop_order', 'o');
+  $query->join('shop_customer', 'c', 'c.cid = o.cid');
+  $query->leftJoin('shop_address', 'a', 'a.aid = c.aid');
+  $query->innerJoin('shop_region', 'r', 'r.rid = a.rid');
+  $query->addJoin('LEFT', 'shop_country', 'co', 'co.coid = r.coid');
+  db_select('shop_invoice', 'i')->leftJoin('shop_payment', 'p', 'p.pid = i.pid')->execute();
+}
+
+function shop_tables_dynamic($table, $sql) {
+  db_select($table, 't');
+  db_query($sql);
+  db_insert($table);
+  $query = db_select('shop_order', 'o');
+  $query->join($table, 'x', 'x.id = o.id');
+}
+
+function shop_tables_comments() {
+  // db_query("SELECT * FROM {shop_comment}");
+  $text = "SELECT * FROM {shop_comment}";
+  $prose = "The {shop_comment} table";
+  return $text . $prose;
+}
+
+function shop_tables_sql() {
+  db_query("SELECT n.nid FROM {shop_order} o INNER JOIN {shop_customer} c ON c.cid = o.cid");
+  db_query("INSERT INTO {shop_order} SELECT * FROM {shop_import}");
+  db_query('SELECT 1 -- FROM {shop_comment}');
+  db_query("UPDATE {shop_history} SET state = 'done'");
+}
+
+function shop_tables_writes() {
+  db_insert('shop_order')->fields(array('title' => 'x'))->execute();
+  db_update('shop_item')->fields(array('qty' => 1))->condition('iid', 1)->execute();
+  db_delete('shop_history')->condition('hid', 1)->execute();
+  db_merge('shop_stock')->key(array('skuid' => 1))->fields(array('qty' => 2))->execute();
+}
+
+function shop_tables_lookalike($table) {
+  my_db_query("SELECT * FROM {shop_lookalike_1}");
+  $helper->db_query("SELECT * FROM {shop_lookalike_2}");
+  $other->join('shop_lookalike_3', 'x', 'x.id = 1');
+  db_query("The {shop_lookalike_4} table");
+  $sql = 'SELECT * FROM {shop_lookalike_5}';
+  return $sql;
+}

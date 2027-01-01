@@ -52,6 +52,7 @@ priv struct Ids {
     anonymous_class: u32
     assignment_expression: u32
     augmented_assignment_expression: u32
+    subscript_expression: u32
     relative_name: u32
     relative_scope: u32
     arguments: u32
@@ -97,6 +98,7 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
     emit_anonymous(ids, t, mut out)
     emit_calls(ids, t, src, mut out)
     emit_assign_vars(ids, t, src, mut out)
+    emit_schema_rows(ids, t, src, mut out)
     out
 }
 
@@ -150,6 +152,7 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         anonymous_class: p.kind_id("anonymous_class")?,
         assignment_expression: p.kind_id("assignment_expression")?,
         augmented_assignment_expression: p.kind_id("augmented_assignment_expression")?,
+        subscript_expression: p.kind_id("subscript_expression")?,
         relative_name: p.kind_id("relative_name")?,
         relative_scope: p.kind_id("relative_scope")?,
         arguments: p.kind_id("arguments")?,
@@ -223,6 +226,41 @@ priv fn variable_name(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
 
 priv fn child_of_field(t: bloody.treesitter.Tree, n: u32, f: u32) -> u32 {
     grafel.extract.common.field_child(t, n, f)
+}
+
+/// Literal `$schema['table'] = array(..)` assignments inside a function, for Drupal 7 hook_schema.
+priv fn emit_schema_rows(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
+    for n in 0..t.count() {
+        if t.kind(n) != ids.assignment_expression { continue }
+        let left = child_of_field(t, n, ids.f_left)
+        let right = child_of_field(t, n, ids.f_right)
+        if left == NONE || right == NONE || t.kind(left) != ids.subscript_expression { continue }
+        if t.kind(right) != ids.array_creation_expression { continue }
+        let kids = t.named(left)
+        if kids.len() != 2 || t.kind(kids[0]) != ids.variable_name { continue }
+        if !grafel.extract.common.bytes_eq(txt(t, src, kids[0]).view_of(), b"$schema") { continue }
+        let key = kids[1]
+        let kk = t.kind(key)
+        if kk != ids.string && kk != ids.encapsed_string { continue }
+        let .Some(table) = string_literal(ids, t, src, key) else { continue }
+        if table.len() == 0 { continue }
+        let p = t.parent(n)
+        let fname: Vec<u8> = []
+        let stop = false
+        while p != NONE && !stop {
+            let pk = t.kind(p)
+            if pk == ids.function_definition || pk == ids.method_declaration {
+                if pk == ids.function_definition {
+                    let fn_name = child_of_field(t, p, ids.f_name)
+                    if fn_name != NONE { fname = names_text(t, src, fn_name) }
+                }
+                stop = true
+            }
+            p = t.parent(p)
+        }
+        if fname.len() == 0 { continue }
+        out.push(grafel.wire.Row { k: 'K', s: t.start(key), e: t.end(key), l: t.line(key), el: t.end_line(key), a: table, b: fname, c: [] })
+    }
 }
 
 /// Records loose comparisons in a frame, for the linker to put on the function or file around them.

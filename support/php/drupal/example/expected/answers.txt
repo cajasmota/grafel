@@ -13,7 +13,7 @@ http:GET:/shop/orders  sites/all/modules/custom/shop/shop.module:11
     answers GET /shop/orders
 $ modules --depth 1
 modules	6	4
-module	sites	.	14	IMPLEMENTS=4	MAPS_TO=5	READS=3	WRITES=2
+module	sites	.	31	IMPLEMENTS=4	MAPS_TO=5	READS=14	WRITES=8
 module	shop	other_module	2	DECLARES=1	OPTIONAL=1
 module	ghostinfo	other_module	1	OPTIONAL=1
 module	shop	unknown_module	1	OPTIONAL=1

@@ -1,0 +1,15 @@
+<?php
+function shop_load($id) {
+  return db_query("SELECT * FROM {shop_item} i INNER JOIN {shop_price} p ON p.id = i.id WHERE i.id = :id", array(':id' => $id));
+}
+
+function shop_list() {
+  $query = db_select('shop_item', 'i');
+  $query->join('shop_owner', 'o', 'o.id = i.owner');
+  return $query->execute();
+}
+
+function shop_save($row) {
+  db_insert('shop_item')->fields($row)->execute();
+  db_update('shop_price')->fields($row)->condition('id', 1)->execute();
+}

@@ -1,0 +1,28 @@
+<?php
+
+function shop_schema() {
+  $schema['shop_order'] = array(
+    'description' => 'Orders',
+    'fields' => array(
+      'oid' => array('type' => 'serial'),
+    ),
+  );
+  $schema['shop_item'] = array(
+    'fields' => array(
+      'iid' => array('type' => 'serial'),
+    ),
+  );
+  $schema['shop_stock'] = array(
+    'fields' => array(
+      'skuid' => array('type' => 'serial'),
+    ),
+  );
+  $table = 'shop_dynamic_schema';
+  $schema[$table] = array('fields' => array());
+  $schema['shop_not_array'] = 'text';
+  return $schema;
+}
+
+function shop_update_7001() {
+  $schema['shop_update_only'] = array('fields' => array());
+}

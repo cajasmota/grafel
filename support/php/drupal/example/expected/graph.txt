@@ -316,6 +316,10 @@ fact shop_optional_unknown calls left out = 1
 fact shop_optional_unknown module-optional = unknown_module
 fact shop_short_user_default_permissions permission-role = sell short items: editor;ship short items: admin
 fact shop_short_user_default_roles permission-role = count packed items: packer;scan packed items: packer;ship short items: shipper;view shop orders: packer
+fact shop_tables_dynamic calls left out = 4
+fact shop_tables_lookalike calls left out = 2
+fact shop_tables_select calls left out = 1
+fact shop_tables_writes calls left out = 10
 fact shop_user_default_permissions permission-role = manage shop orders: admin;manage shop orders: editor
 fact shop_user_default_roles permission-role = view shop orders: admin;view shop orders: editor
 field Article.author: -  :16
@@ -381,10 +385,13 @@ file features_lookalike.inc  -:0
 file ghostinfo.inc  -:0
 file gnu.module  -:0
 file helpers.inc  -:0
+file own_query.inc  -:0  [Other\Lib]
 file plain.module  -:0
 file shop.features.inc  -:0
+file shop.install  -:0
 file shop.module  -:0
 file shop.php  -:0
+file vendor_query.inc  -:0
 function AltRepo.save  sites/all/modules/custom/shop/CoalescePropCalls.php:9
 function AltRepo.save  sites/all/modules/custom/shop/CoalesceReturnCalls.php:9
 function AltRepo.save  sites/all/modules/custom/shop/MatchCalls.php:9
@@ -523,6 +530,7 @@ function _shop_access  sites/all/modules/custom/shop/shop.module:44
 function altProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:14
 function commented_help  sites/all/modules/custom/commented/commented.module:2
 function create_inherited_ctors  sites/all/modules/custom/shop/InheritedCtor.php:18
+function db_query  sites/all/modules/custom/shop/own_query.inc:5
 function eighth_lookalike  sites/all/modules/custom/eighth/eighth.module:2
 function empty_debug  sites/all/modules/custom/empty/empty.module:2
 function externalProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:93
@@ -534,6 +542,7 @@ function make_alt  sites/all/modules/custom/shop/CoalescePropCalls.php:84
 function misplaced  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:29
 function noReturnProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:16
 function other_help  sites/all/modules/custom/shop/shop.module:5
+function own_query  sites/all/modules/custom/shop/own_query.inc:7
 function plain_help  sites/all/modules/custom/plain/plain.module:2
 function repoProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:12
 function shop_after_page  sites/all/modules/custom/shop/shop.module:47
@@ -552,22 +561,62 @@ function shop_optional_other  sites/all/modules/custom/shop/shop.module:53
 function shop_optional_unknown  sites/all/modules/custom/shop/shop.module:56
 function shop_order_edit  sites/all/modules/custom/shop/shop.module:43
 function shop_orders_page  sites/all/modules/custom/shop/shop.module:42
+function shop_schema  sites/all/modules/custom/shop/shop.install:3
 function shop_short_user_default_permissions  sites/all/modules/custom/shop/shop.features.inc:83
 function shop_short_user_default_roles  sites/all/modules/custom/shop/shop.features.inc:106
+function shop_tables_comments  sites/all/modules/custom/shop/shop.module:86
+function shop_tables_dynamic  sites/all/modules/custom/shop/shop.module:78  [;]
+function shop_tables_lookalike  sites/all/modules/custom/shop/shop.module:107
+function shop_tables_select  sites/all/modules/custom/shop/shop.module:69
+function shop_tables_sql  sites/all/modules/custom/shop/shop.module:93
+function shop_tables_writes  sites/all/modules/custom/shop/shop.module:100
+function shop_update_7001  sites/all/modules/custom/shop/shop.install:26
 function shop_user_default_permissions  sites/all/modules/custom/shop/shop.features.inc:10
 function shop_user_default_roles  sites/all/modules/custom/shop/shop.features.inc:47
 function shop_user_edit  sites/all/modules/custom/shop/shop.module:46
+function shop_vendor_query  sites/all/modules/custom/shop/vendor_query.inc:5
 function wrong_help  sites/all/modules/custom/shop/includes/helpers.inc:4
 make_alt -CREATES-> AltRepo  :85
+own_query -CALLS-> db_query  :7
 shop_after_page -IMPLEMENTS-> http:GET:/shop/after  :33
 shop_node_page -IMPLEMENTS-> http:GET:/node/{}  :24
 shop_order_edit -IMPLEMENTS-> http:GET:/shop/{}/edit  :17
 shop_orders_page -IMPLEMENTS-> http:GET:/shop/orders  :11
+shop_tables_dynamic -READS-> shop_order  :82
+shop_tables_lookalike -CALLS-> outside ?db_query  :109
+shop_tables_select -READS-> shop_address  :72
+shop_tables_select -READS-> shop_country  :74
+shop_tables_select -READS-> shop_customer  :71
+shop_tables_select -READS-> shop_invoice  :75
+shop_tables_select -READS-> shop_order  :70
+shop_tables_select -READS-> shop_payment  :75
+shop_tables_select -READS-> shop_region  :73
+shop_tables_sql -READS-> shop_customer  :94
+shop_tables_sql -READS-> shop_import  :95
+shop_tables_sql -READS-> shop_order  :94
+shop_tables_sql -WRITES-> shop_history  :97
+shop_tables_sql -WRITES-> shop_order  :95
+shop_tables_writes -WRITES-> shop_history  :103
+shop_tables_writes -WRITES-> shop_item  :102
+shop_tables_writes -WRITES-> shop_order  :101
+shop_tables_writes -WRITES-> shop_stock  :104
 shop_user_edit -IMPLEMENTS-> http:GET:/user/{}/edit  :28
+shop_vendor_query -CALLS-> outside ?db_query  :5
 table articles  -:8  [drupal-content-entity]
 table attrs  -:7  [drupal-content-entity]
 table const_table  -:5  [drupal-content-entity]
 table pages  -:7  [drupal-content-entity]
+table shop_address  -:72  [drupal-db-join]
+table shop_country  -:74  [drupal-db-join]
+table shop_customer  -:71  [drupal-db-join]
+table shop_history  -:97  [drupal-db-query]
+table shop_import  -:95  [drupal-db-query]
+table shop_invoice  -:75  [drupal-db-select]
+table shop_item  -:10  [drupal-schema]
+table shop_order  -:4  [drupal-schema]
+table shop_payment  -:75  [drupal-db-join]
+table shop_region  -:73  [drupal-db-join]
+table shop_stock  -:15  [drupal-schema]
 type AltRepo  sites/all/modules/custom/shop/CoalescePropCalls.php:8
 type AltRepo  sites/all/modules/custom/shop/CoalesceReturnCalls.php:8
 type AltRepo  sites/all/modules/custom/shop/MatchCalls.php:8
@@ -663,3 +712,4 @@ type StorageLookalike  sites/all/modules/custom/shop/DataCalls.php:38
 type TraitStaticPropHolder  sites/all/modules/custom/shop/TraitStaticProp.php:16
 type TraitUser  sites/all/modules/custom/shop/ParentCalls.php:76
 type TypedStaticHolder  sites/all/modules/custom/shop/StaticPropCalls.php:31
+vendor_query.inc -IMPORTS-> outside ext:Vendor\Lib\db_query  :3

@@ -1,0 +1,291 @@
+/// Drupal 7 tables: hook_schema definitions, db_query SQL and db_select/join/write calls.
+namespace grafel.resolve.php
+
+pub struct Drupal7Cfg {
+    query_methods: Map<str, (u64, str)>,
+    select_methods: Map<str, (u64, str)>,
+    write_methods: Map<str, (u64, str)>,
+    join_methods: Map<str, (u64, str)>,
+    schema_suffix: str,
+    schema_rule: str,
+}
+
+pub fn is_drupal7(infos: [ModuleInfo]) -> bool {
+    for info in infos {
+        if info.core == "7.x" { return true }
+    }
+    false
+}
+
+priv fn first_arg(r: grafel.rules.Rule) -> u64 {
+    for v in r.vars {
+        if v.has_arg { return v.arg }
+    }
+    0
+}
+
+priv fn add_method(mut m: Map<str, (u64, str)>, r: grafel.rules.Rule) {
+    let arg = first_arg(r.clone())
+    let rule = r.id.clone()
+    if r.call_method != "" { m.insert(grafel.syntax.ascii_lower(r.call_method), (arg, rule.clone())) }
+    for x in r.methods { m.insert(grafel.syntax.ascii_lower(x), (arg, rule.clone())) }
+}
+
+pub fn drupal7_config(enabled: bool) -> Drupal7Cfg
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let query_methods: Map<str, (u64, str)> = []
+    let select_methods: Map<str, (u64, str)> = []
+    let write_methods: Map<str, (u64, str)> = []
+    let join_methods: Map<str, (u64, str)> = []
+    let schema_suffix = ""
+    let schema_rule = ""
+    if enabled && std.sys.Fs.exists("rules/php")? {
+        let names: Vec<str> = []
+        for e in std.sys.Fs.list("rules/php")? {
+            if e.name != "library.json" && e.name.ends_with(".json") { names.push(e.name.clone()) }
+        }
+        names.sort_by { a, b => a.cmp(b) }
+        for name in names {
+            let rules = grafel.rules.parse_rules(name.clone(), std.sys.Fs.read("rules/php/$name")?)?
+            for r in rules {
+                if r.on != "call" && r.on != "method" { continue }
+                for em in r.emit {
+                    if em.fact == "drupal-db-query" { add_method(mut query_methods, r.clone()) }
+                    else if em.fact == "drupal-db-select" { add_method(mut select_methods, r.clone()) }
+                    else if em.fact == "drupal-db-write" { add_method(mut write_methods, r.clone()) }
+                    else if em.fact == "drupal-db-join" { add_method(mut join_methods, r.clone()) }
+                    else if em.fact == "hook-schema" {
+                        schema_rule = r.id.clone()
+                        schema_suffix = em.value.clone()
+                    }
+                }
+            }
+        }
+    }
+    Drupal7Cfg { query_methods, select_methods, write_methods, join_methods, schema_suffix, schema_rule }
+}
+
+priv fn schema_module_prefix(path: str, mods: Map<str, str>) -> str {
+    let base = grafel.text.after_last(path.clone(), '/')
+    if path.ends_with(".install") && base.len() > 8 { return base[0..base.len() - 8].clone() }
+    if path.ends_with(".module") && base.len() > 7 { return base[0..base.len() - 7].clone() }
+    if path.ends_with(".inc") { return module_for(path, mods) }
+    ""
+}
+
+priv fn schema_ident(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let c = s.byte(0)
+    if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_') { return false }
+    for i in 1..s.len() {
+        let d = s.byte(i)
+        if !((d >= 'a' && d <= 'z') || (d >= 'A' && d <= 'Z') || (d >= '0' && d <= '9') || d == '_' || d == '.') {
+            return false
+        }
+    }
+    true
+}
+
+/// Removes the braces Drupal writes around table names, keeping other brace text.
+pub fn strip_drupal_braces(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < raw.len() {
+        if raw.byte(i) == '{' {
+            let j = i + 1
+            while j < raw.len() && raw.byte(j) != '}' { j += 1 }
+            if j < raw.len() && schema_ident(raw[i + 1..j].clone()) {
+                out.push_str(raw[i + 1..j].clone())
+                i = j + 1
+                continue
+            }
+        }
+        out.push_byte(raw.byte(i))
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+/// Writes the table node of each schema table row in a hook_schema function.
+pub fn emit_schema_tables(mut f: grafel.lean.Facts, dir: str, paths: [str],
+    mods: Map<str, str>, cfg: Drupal7Cfg, mut seen: Map<(u8, str), u32>, mut counts: Map<str, u64>)
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if cfg.schema_suffix == "" || cfg.schema_rule == "" { return }
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let at: u64 = 0
+    let buf = std.bytes.Bytes.new()
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let fi: u64 = 0
+    while grafel.extract.common.read_frame(fd, mut at, mut buf)? {
+        let path = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
+        rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
+        if fi < paths.len() {
+            let prefix = schema_module_prefix(path.clone(), mods)
+            if prefix != "" {
+                let target = "${prefix}_${cfg.schema_suffix}"
+                for x in rows {
+                    if x.k != 'K' || text(x.b.clone()) != target { continue }
+                    let table = grafel.linkrules.table_plain(text(x.a.clone()).trim().clone())
+                    if table == "" { continue }
+                    let _ = shared_table(mut f, mut seen, table, cfg.schema_rule.clone(), x.l)
+                    grafel.linkrules.hit_rule(mut counts, cfg.schema_rule.clone())
+                }
+            }
+        }
+        fi += 1
+    }
+}
+
+priv fn count_open(mut unk: grafel.lean.Unknowns, from: u32) {
+    let _ = grafel.lean.Unknowns.take(mut unk, from, "?")
+}
+
+priv fn link_table(mut f: grafel.lean.Facts, mut seen: Map<(u8, str), u32>, mut st: Stats,
+    from: u32, line: u32, table: str, kind: u8, rule: str) fails { grafel.emit.BadEmit } {
+    let name = grafel.linkrules.table_plain(table.trim().clone())
+    if name == "" { return }
+    let target = shared_table(mut f, mut seen, name, rule.clone(), line)
+    let bound = grafel.lean.Facts.rule(mut f, rule.clone())?
+    grafel.lean.Facts.link(mut f, from, kind, bound, target.to_u64() * 2, line)
+    grafel.linkrules.hit_rule(mut st.rules, rule)
+}
+
+priv fn select_chain(e: [u8], vars: [Local], pos: u32, cfg: Drupal7Cfg, decl: Decl,
+    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, depth: u64) -> bool
+    fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || depth > 12 { return false }
+    let ps = grafel.wire.split(e)?
+    if e[0] == 'F' {
+        if ps.len() < 1 { return false }
+        let raw = text(e[ps.at(0).from..ps.at(0).to].to_vec())
+        let name = if raw.len() > 0 && raw.byte(0) == '\\' { raw[1..raw.len()].clone() } else { raw.clone() }
+        if name == "" || name.contains("\\") { return false }
+        if raw.byte(0) != '\\' && imported_function(raw.clone(), fn_imports, ns.clone()) { return false }
+        if namespaced_lookalike(raw, decl, imports, fn_imports, ns) { return false }
+        return cfg.select_methods.contains(grafel.syntax.ascii_lower(name))
+    }
+    if e[0] == 'M' {
+        if ps.len() < 1 { return false }
+        return select_chain(e[ps.at(0).from..ps.at(0).to], vars, pos, cfg, decl, imports, fn_imports, ns, depth + 1)?
+    }
+    if e[0] == 'v' {
+        if ps.len() < 1 { return false }
+        let name = text(e[ps.at(0).from..ps.at(0).to].to_vec())
+        let inner = local_expr(vars, name, pos)
+        if inner.len() == 0 { return false }
+        return select_chain(inner.view_of(), vars, pos, cfg, decl, imports, fn_imports, ns, depth + 1)?
+    }
+    false
+}
+
+/// A function of this name in a namespace of the project. One without a namespace exists once in PHP: it is the one of Drupal.
+priv fn namespaced_lookalike(raw: str, decl: Decl, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str) -> bool {
+    let full = grafel.syntax.ascii_lower(resolve_fn(raw, imports, fn_imports, ns))
+    full.contains("\\") && decl.fns.contains(full)
+}
+
+priv fn project_has_select(decl: Decl, cfg: Drupal7Cfg) -> bool {
+    for k in cfg.select_methods.keys_view() { if decl.fns.contains(k.clone()) { return true } }
+    false
+}
+
+/// Handles one Drupal 7 database call; true when the call is consumed.
+pub fn drupal7_call(mut f: grafel.lean.Facts, x: grafel.wire.Row, from: u32, decl: Decl,
+    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, vars: [Local], cfg: Drupal7Cfg,
+    mut seen: Map<(u8, str), u32>, mut unk: grafel.lean.Unknowns, mut st: Stats) -> bool
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if x.k != 'C' || x.b.len() == 0 || x.b[0] != 'c' { return false }
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 2 { return false }
+    let recv = x.b[p.at(0).from..p.at(0).to]
+    let called = text(x.b[p.at(1).from..p.at(1).to].to_vec())
+    if recv.len() == 0 {
+        let raw = text(x.a.clone())
+        let name = if raw.len() > 0 && raw.byte(0) == '\\' { raw[1..raw.len()].clone() } else { raw.clone() }
+        if name == "" || name.contains("\\") { return false }
+        if raw.byte(0) != '\\' && imported_function(raw.clone(), fn_imports, ns.clone()) { return false }
+        if namespaced_lookalike(raw, decl, imports, fn_imports, ns) { return false }
+        let low = grafel.syntax.ascii_lower(name.clone())
+        // Drupal itself lies in the project: the call of its function is linked as well.
+        let own = decl.fns.contains(low.clone())
+        match cfg.query_methods.get_cloned(low.clone()) {
+            .Some(ent) => {
+                let arg_i = ent.0
+                let rule = ent.1
+                let call = read_call(x.c.view_of())?
+                let open = arg_i >= call.args.len() || call.args[arg_i].tag != 'S'
+                if open {
+                    count_open(mut unk, from)
+                } else {
+                    let fixed = strip_drupal_braces(call.args[arg_i].text.clone())
+                    for u in grafel.documents.sql_uses(fixed) {
+                        let kind: u8 = if u.write { 15 } else { 14 }
+                        let target = grafel.linkrules.table_plain(u.table.trim().clone())
+                        if target != "" {
+                            let node = shared_table(mut f, mut seen, target, rule.clone(), x.l)
+                            let bound = grafel.lean.Facts.rule(mut f, rule.clone())?
+                            grafel.lean.Facts.link(mut f, from, kind, bound, node.to_u64() * 2, x.l)
+                            grafel.linkrules.hit_rule(mut st.rules, rule.clone())
+                        }
+                    }
+                }
+                if own { return false }
+                st.calls += 1
+                return true
+            },
+            .None => {},
+        }
+        match cfg.select_methods.get_cloned(low.clone()) {
+            .Some(ent) => {
+                let arg_i = ent.0
+                let rule = ent.1
+                let call = read_call(x.c.view_of())?
+                let open = arg_i >= call.args.len() || call.args[arg_i].tag != 'S'
+                if open {
+                    count_open(mut unk, from)
+                } else {
+                    link_table(mut f, mut seen, mut st, from, x.l, call.args[arg_i].text.clone(), 14, rule)?
+                }
+                if own { return false }
+                st.calls += 1
+                return true
+            },
+            .None => {},
+        }
+        match cfg.write_methods.get_cloned(low) {
+            .Some(ent) => {
+                let arg_i = ent.0
+                let rule = ent.1
+                let call = read_call(x.c.view_of())?
+                let open = arg_i >= call.args.len() || call.args[arg_i].tag != 'S'
+                if open {
+                    count_open(mut unk, from)
+                } else {
+                    link_table(mut f, mut seen, mut st, from, x.l, call.args[arg_i].text.clone(), 15, rule)?
+                }
+                if own { return false }
+                st.calls += 1
+                return true
+            },
+            .None => {},
+        }
+        return false
+    }
+    let low = grafel.syntax.ascii_lower(called)
+    let .Some(ent) = cfg.join_methods.get_cloned(low) else { return false }
+    if !select_chain(recv, vars, x.s, cfg, decl, imports, fn_imports, ns, 0)? { return false }
+    let call = read_call(x.c.view_of())?
+    let arg_i = ent.0
+    let rule = ent.1
+    let open = arg_i >= call.args.len() || call.args[arg_i].tag != 'S'
+    if !open {
+        link_table(mut f, mut seen, mut st, from, x.l, call.args[arg_i].text.clone(), 14, rule)?
+    } else {
+        count_open(mut unk, from)
+    }
+    if project_has_select(decl, cfg) { return false }
+    st.calls += 1
+    true
+}

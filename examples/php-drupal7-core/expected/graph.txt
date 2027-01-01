@@ -1,0 +1,34 @@
+db_select -CALLS-> SelectQuery.__construct  :3
+db_select -CREATES-> SelectQuery  :3
+fact shop.module module = Shop
+fact shop.module module-core = 7.x
+fact shop_save calls left out = 3
+file database.inc  -:0
+file shop.module  -:0
+function SelectQuery.__construct  includes/database/database.inc:8
+function SelectQuery.execute  includes/database/database.inc:10
+function SelectQuery.join  includes/database/database.inc:9  [;;]
+function db_insert  includes/database/database.inc:4  [;array]
+function db_query  includes/database/database.inc:2  [;array;array]
+function db_select  includes/database/database.inc:3  [;;array]
+function db_update  includes/database/database.inc:5  [;array]
+function shop_list  modules/shop/shop.module:6
+function shop_load  modules/shop/shop.module:2
+function shop_save  modules/shop/shop.module:12
+shop_list -CALLS-> db_select  :7
+shop_list -CALLS-> outside ?execute  :9
+shop_list -CALLS-> outside ?join  :8
+shop_list -READS-> shop_item  :7
+shop_list -READS-> shop_owner  :8
+shop_load -CALLS-> db_query  :3
+shop_load -READS-> shop_item  :3
+shop_load -READS-> shop_price  :3
+shop_save -CALLS-> db_insert  :13
+shop_save -CALLS-> db_update  :14
+shop_save -CALLS-> outside ?execute  :13
+shop_save -WRITES-> shop_item  :13
+shop_save -WRITES-> shop_price  :14
+table shop_item  -:3  [drupal-db-query]
+table shop_owner  -:8  [drupal-db-join]
+table shop_price  -:3  [drupal-db-query]
+type SelectQuery  includes/database/database.inc:7
