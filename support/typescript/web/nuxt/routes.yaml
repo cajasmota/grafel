@@ -50,7 +50,6 @@ servers:
     packages: [nuxt]
     configs: [nuxt.config.]
     extensions: [.ts, .js, .mjs, .cjs, .mts, .cts]
-    default_export: default
     verbs: [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
     handlers: [defineEventHandler, eventHandler, defineCachedEventHandler, cachedEventHandler, defineLazyEventHandler]
   - id: nuxt-server-routes
@@ -59,7 +58,6 @@ servers:
     packages: [nuxt]
     configs: [nuxt.config.]
     extensions: [.ts, .js, .mjs, .cjs, .mts, .cts]
-    default_export: default
     verbs: [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
     handlers: [defineEventHandler, eventHandler, defineCachedEventHandler, cachedEventHandler, defineLazyEventHandler]
   - id: nitro-api
@@ -68,7 +66,6 @@ servers:
     packages: [nitropack, nitro]
     configs: [nitro.config.]
     extensions: [.ts, .js, .mjs, .cjs, .mts, .cts]
-    default_export: default
     verbs: [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
     handlers: [defineEventHandler, eventHandler, defineCachedEventHandler, cachedEventHandler, defineLazyEventHandler]
   - id: nitro-routes
@@ -77,6 +74,5 @@ servers:
     packages: [nitropack, nitro]
     configs: [nitro.config.]
     extensions: [.ts, .js, .mjs, .cjs, .mts, .cts]
-    default_export: default
     verbs: [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
     handlers: [defineEventHandler, eventHandler, defineCachedEventHandler, cachedEventHandler, defineLazyEventHandler]

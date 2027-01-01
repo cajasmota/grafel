@@ -49,7 +49,7 @@ fn router_keys() -> Vec<KeyDef> {
 
 fn server_keys() -> Vec<KeyDef> {
     let out: Vec<KeyDef> = []
-    for k in ["id", "root", "prefix", "default_export"] {
+    for k in ["id", "root", "prefix"] {
         out.push(KeyDef { name: k.clone(), want: .Text })
     }
     for k in ["packages", "configs", "extensions", "verbs", "handlers", "skip"] {

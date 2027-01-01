@@ -3,7 +3,7 @@ namespace grafel.resolve.typescript
 
 pub struct ServerKind {
     id: str, root: str, prefix: str, packages: Vec<str>, configs: Vec<str>,
-    extensions: Vec<str>, default_export: str, verbs: Vec<str>, handlers: Vec<str>, skip: Vec<str>, index: str,
+    extensions: Vec<str>, verbs: Vec<str>, handlers: Vec<str>, skip: Vec<str>, index: str,
 }
 
 pub struct TypeTables {
@@ -17,7 +17,6 @@ fn server_kind_of(file: str, who: str, c: std.json.Cursor, index: str) -> Server
     let id = ""
     let root = ""
     let prefix = ""
-    let default_export = "default"
     let packages: Vec<str> = []
     let configs: Vec<str> = []
     let extensions: Vec<str> = []
@@ -36,7 +35,6 @@ fn server_kind_of(file: str, who: str, c: std.json.Cursor, index: str) -> Server
                 if k == "id" { id = grafel.linkrules.json_want_str(file, "$who: server 'id'", f.value)? }
                 else if k == "root" { root = grafel.linkrules.json_want_str(file, "$who: server 'root'", f.value)? }
                 else if k == "prefix" { prefix = grafel.linkrules.json_want_str(file, "$who: server 'prefix'", f.value)? }
-                else if k == "default_export" { default_export = grafel.linkrules.json_want_str(file, "$who: server 'default_export'", f.value)? }
                 else if k == "packages" { packages = grafel.linkrules.json_want_strs(file, "$who: server 'packages'", f.value)? }
                 else if k == "configs" { configs = grafel.linkrules.json_want_strs(file, "$who: server 'configs'", f.value)? }
                 else if k == "extensions" { extensions = grafel.linkrules.json_want_strs(file, "$who: server 'extensions'", f.value)? }
@@ -50,7 +48,7 @@ fn server_kind_of(file: str, who: str, c: std.json.Cursor, index: str) -> Server
     if id == "" || root == "" || extensions.len() == 0 {
         fail grafel.rules.BadRule { file: file.clone(), why: "$who: a server needs 'id', 'root' and 'extensions'" }
     }
-    ServerKind { id, root, prefix, packages, configs, extensions, default_export, verbs, handlers, skip, index: index.clone() }
+    ServerKind { id, root, prefix, packages, configs, extensions, verbs, handlers, skip, index: index.clone() }
 }
 
 fn server_list_of(file: str, who: str, c: std.json.Cursor, index: str) -> Vec<ServerKind> fails { grafel.rules.BadRule, std.json.Bad, std.Malformed } {
@@ -135,6 +133,20 @@ fn table_from_json(file: str, text: [u8], rule: str) -> TypeTables fails { grafe
                 else { fail grafel.rules.BadRule { file: file.clone(), why: "unknown key '$k'" } }
             }
         }
+    }
+    if param_style != "" && param_style != "braces" {
+        fail grafel.rules.BadRule { file: file.clone(), why: "'keys.params' is '$param_style'; it must be 'braces' or empty" }
+    }
+    let object = tag != "" || lazy.len() > 0 || path_key != "" || element_key != "" || component_key != "" || children_key != "" || index_key != "" || name_key != ""
+    if object {
+        if package == "" || path_key == "" || component_key == "" || children_key == "" {
+            fail grafel.rules.BadRule { file: file.clone(), why: "an object route table needs 'package' and 'keys' path, component and children" }
+        }
+        if tag != "" && (element_key == "" || index_key == "") {
+            fail grafel.rules.BadRule { file: file.clone(), why: "a tagged object route table needs 'keys' element and index" }
+        }
+    } else if package == "" || routers.len() == 0 {
+        fail grafel.rules.BadRule { file: file.clone(), why: "a route table needs 'package' and 'routers'" }
     }
     if packages.len() == 0 && package != "" { packages.push(package.clone()) }
     let table = grafel.linkrules.RouteTable { package, packages, config, index, segments, routers,

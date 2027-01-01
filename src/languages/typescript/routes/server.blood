@@ -6,7 +6,7 @@ pub struct ServerCache { seen: Map<str, bool> }
 pub fn new_server_cache() -> ServerCache { ServerCache { seen: [] } }
 
 pub struct ServerRoute {
-    id: str, address: str, verb: str, default_export: str, handlers: Vec<str>, verbs: Vec<str>, index: str,
+    id: str, address: str, verb: str, handlers: Vec<str>, verbs: Vec<str>, index: str,
 }
 
 fn srv_read_file(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
@@ -146,7 +146,7 @@ pub fn server_route_of_path(servers: [ServerKind], segs: [grafel.linkrules.Route
             for j in 0..pref.len() { parts.push(pref[j].clone()) }
             for j in 0..routed.len() { parts.push(routed[j].clone()) }
             let address = if parts.len() == 0 { "/".clone() } else { "/${std.text.join(parts, "/")}" }
-            return .Some(ServerRoute { id: sr.id.clone(), address, verb, default_export: sr.default_export.clone(),
+            return .Some(ServerRoute { id: sr.id.clone(), address, verb,
                 handlers: sr.handlers.clone(), verbs: sr.verbs.clone(), index: sr.index.clone() })
         }
     }

@@ -1,0 +1,26 @@
+/// Tests for the route table reader's checks.
+namespace grafel.resolve.typescript
+
+fn route_table_error(dir: str) -> str needs { std.sys.Fs } {
+    try {
+        let _ = read_type_tables(dir)?
+        ""
+    } catch {
+        grafel.rules.BadRule { file, why } => "$file: $why",
+        std.sys.IoError { .. } => "io error",
+    }
+}
+
+test "wrong route tables name the file and the reason" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/unknown")?
+        std.sys.Fs.write("/unknown/unknown.routes", std.bytes.of_str("{\"package\": \"p\", \"routers\": [{\"id\": \"k\", \"root\": \"app\", \"extensions\": [\".ts\"], \"methods\": [\"GET\"]}], \"servers\": [{\"id\": \"s\", \"root\": \"srv\", \"extensions\": [\".ts\"], \"default_export\": \"default\"}]}"))?
+        assert route_table_error("/unknown") == "unknown.routes: the table: unknown server key 'default_export'"
+        std.sys.Fs.make_dir_all("/type")?
+        std.sys.Fs.write("/type/type.routes", std.bytes.of_str("{\"package\": \"p\", \"routers\": [{\"id\": \"k\", \"root\": \"app\", \"extensions\": [\".ts\"], \"methods\": [\"GET\"]}], \"servers\": [{\"id\": \"s\", \"root\": \"srv\", \"extensions\": \"ts\"}]}"))?
+        assert route_table_error("/type") == "type.routes: the table: server 'extensions' must be an array of strings"
+        std.sys.Fs.make_dir_all("/missing")?
+        std.sys.Fs.write("/missing/missing.routes", std.bytes.of_str("{\"package\": \"p\", \"routers\": [{\"id\": \"k\", \"root\": \"app\", \"extensions\": [\".ts\"], \"methods\": [\"GET\"]}], \"servers\": [{\"root\": \"srv\", \"extensions\": [\".ts\"]}]}"))?
+        assert route_table_error("/missing") == "missing.routes: the table: a server needs 'id', 'root' and 'extensions'"
+    }
+}

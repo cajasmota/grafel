@@ -170,6 +170,8 @@ test "a small model.yaml and routes.yaml give their JSON" {
     assert routes_error("output: r.routes\npackage: p\nextra: 1\n") == "support/a/routes.yaml:3: unknown key 'extra'; the known keys are output, package, config, index, segments, routers, keys, tag, lazy, navigation, server_segments, servers"
     assert routes_error("output: r.routes\nsegments:\n  - prefix: x\n    extra: 1\n") == "support/a/routes.yaml:4: unknown key 'extra'; the known keys are prefix, suffix, replace"
     assert routes_error("output: r.routes\nrouters:\n  - id: k\n    extra: 1\n") == "support/a/routes.yaml:4: unknown key 'extra'; the known keys are id, root, under, file, default_export, verb, page, extensions, methods, skip"
+    assert routes_error("output: r.routes\nservers:\n  - id: s\n    extra: 1\n") == "support/a/routes.yaml:4: unknown key 'extra'; the known keys are id, root, prefix, packages, configs, extensions, verbs, handlers, skip"
+    assert routes_error("output: r.routes\nservers:\n  - id: s\n    default_export: default\n") == "support/a/routes.yaml:4: unknown key 'default_export'; the known keys are id, root, prefix, packages, configs, extensions, verbs, handlers, skip"
 }
 
 test "the paths written before and not now are the ones to remove" {
