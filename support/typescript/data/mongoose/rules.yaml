@@ -15,3 +15,15 @@
   repositories: {Model: 0}
   writes: [create, insertMany, update, findOneAndUpdate, findOneAndReplace, findOneAndDelete, findOneAndRemove, findByIdAndUpdate, findByIdAndDelete, replaceOne, delete, save, bulkWrite]
   neither: [hydrate, init, model, schema]
+
+# Model references: Prop refs give REFERENCES links from the model to the referenced class.
+- id: mongoose-relation-config
+  on: field
+  annotations:
+    Prop: {role: "to one"}
+    Schema: {marker: entity}
+  emit:
+    - {fact: model-relation-package, value: "@nestjs/mongoose"}
+    - {fact: model-relation-ref-key, value: ref}
+    - {fact: model-relation-ref-path-key, value: refPath}
+    - {fact: model-relation-type-key, value: type}

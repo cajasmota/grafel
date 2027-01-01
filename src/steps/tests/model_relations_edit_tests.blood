@@ -1,0 +1,56 @@
+/// Edits of TypeORM and Mongoose relation decorators give the graph of a fresh index.
+namespace grafel.steps
+
+test "a TypeORM decorator target edit and a target class rename give a fresh index" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("relts")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("relts", tmp)?
+        lab.write("author.ts", "import { Column, Entity } from 'typeorm';\n\n@Entity('authors')\nexport class Author {\n  @Column() id: number;\n}\n")?
+        lab.write("editor.ts", "import { Column, Entity } from 'typeorm';\n\n@Entity('editors')\nexport class Editor {\n  @Column() id: number;\n}\n")?
+        lab.write("book.ts", "import { Column, Entity, ManyToOne } from 'typeorm';\nimport { Author } from './author';\n\n@Entity('books')\nexport class Book {\n  @Column() id: number;\n  @ManyToOne(() => Author) author: Author;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("Book -REFERENCES-> Author")
+        lab.write("book.ts", "import { Column, Entity, ManyToOne } from 'typeorm';\nimport { Editor } from './editor';\n\n@Entity('books')\nexport class Book {\n  @Column() id: number;\n  @ManyToOne(() => Editor) author: Editor;\n}\n")?
+        lab.save("target changed")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("Book -REFERENCES-> Editor") && !after.contains("Book -REFERENCES-> Author")
+        lab.write("editor.ts", "import { Column, Entity } from 'typeorm';\n\n@Entity('editors')\nexport class Writer {\n  @Column() id: number;\n}\n")?
+        lab.save("target renamed")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let end = lab.dump()?
+        assert !end.contains("Book -REFERENCES-> Editor")
+    }
+}
+
+test "a Mongoose Prop ref edit and a target class rename give a fresh index" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("relmg")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("relmg", tmp)?
+        lab.write("cat.ts", "import { Prop, Schema } from '@nestjs/mongoose';\n\n@Schema({ collection: 'cats' })\nexport class Cat {\n  @Prop() name: string;\n}\n")?
+        lab.write("dog.ts", "import { Prop, Schema } from '@nestjs/mongoose';\n\n@Schema({ collection: 'dogs' })\nexport class Dog {\n  @Prop() name: string;\n}\n")?
+        lab.write("owner.ts", "import { Prop, Schema } from '@nestjs/mongoose';\nimport { Types } from 'mongoose';\n\n@Schema({ collection: 'owners' })\nexport class Owner {\n  @Prop({ type: Types.ObjectId, ref: 'Cat' }) cat: any;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("Owner -REFERENCES-> Cat")
+        lab.write("owner.ts", "import { Prop, Schema } from '@nestjs/mongoose';\nimport { Types } from 'mongoose';\n\n@Schema({ collection: 'owners' })\nexport class Owner {\n  @Prop({ type: Types.ObjectId, ref: 'Dog' }) pet: any;\n}\n")?
+        lab.save("ref changed")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("Owner -REFERENCES-> Dog") && !after.contains("Owner -REFERENCES-> Cat")
+        lab.write("dog.ts", "import { Prop, Schema } from '@nestjs/mongoose';\n\n@Schema({ collection: 'dogs' })\nexport class Hound {\n  @Prop() name: string;\n}\n")?
+        lab.save("target renamed")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let end = lab.dump()?
+        assert !end.contains("Owner -REFERENCES-> Dog")
+    }
+}

@@ -46,3 +46,15 @@
     table: {arg: 0, take: sql_writes}
   emit:
     - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+# Relations of entities: decorators on fields give REFERENCES links.
+- id: typeorm-relation-config
+  on: field
+  annotations:
+    ManyToOne: {role: "to one"}
+    OneToOne: {role: "to one"}
+    OneToMany: {role: "to many"}
+    ManyToMany: {role: "many to many"}
+    Entity: {marker: entity}
+  emit:
+    - {fact: model-relation-package, value: typeorm}

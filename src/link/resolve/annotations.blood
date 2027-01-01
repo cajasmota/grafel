@@ -1,7 +1,7 @@
 /// Annotation notes, packages, owners and getter fields shared by annotation readers.
 namespace grafel.resolve.jlean
 
-priv fn note_arg(note: grafel.emit.Note, key: str) -> Option<Vec<u8>> {
+pub fn note_arg(note: grafel.emit.Note, key: str) -> Option<Vec<u8>> {
     for i in 0..note.args.len() {
         if note.args[i].0 == key { return .Some(note.args[i].1.clone()) }
     }

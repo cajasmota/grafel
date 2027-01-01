@@ -1,0 +1,15 @@
+$ show Book
+Book  src/relations/relations.ts:9
+refers to Author (to one) :10 author
+refers to Author (to one) :11 writer
+refers to Author (to many) :12 coauthors
+refers to Author (to one) :13 editor
+refers to Author (many to many) :14 contributors
+fields:
+  author: -  src/relations/relations.ts:10
+  writer: -  src/relations/relations.ts:11
+  coauthors: -  src/relations/relations.ts:12
+  editor: -  src/relations/relations.ts:13
+  contributors: -  src/relations/relations.ts:14
+functions:
+  none

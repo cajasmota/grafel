@@ -67,6 +67,7 @@ linear struct R {
     autoload_dirs: Vec<(str, str)>
     autoload_projects: Vec<str>
     route_handlers: Vec<RouteHandler>
+    rel: RelMeta
 }
 
 fn close_r(move r: R) {
@@ -119,7 +120,7 @@ fn load(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.Li
         fi: 0, cur: grafel.types.NONE, rets: [], depth: 0, root: root, tsconfigs: [], meta: [],
         schema_defs: [], schema_read: [], schema_cands: [], model_resolved: [], nest: [], nest_dirs: [],
         world: world, stores: empty_stores(), component_libs: [], state_get_methods: [], nest_any_methods: [],
-        route_on: [], register_calls: [], route_project: [], autoload_dirs: [], autoload_projects: [], route_handlers: [],
+        route_on: [], register_calls: [], route_project: [], autoload_dirs: [], autoload_projects: [], route_handlers: [], rel: empty_rel(),
     }
     errdefer close_r(move r)
     let at: u64 = 0

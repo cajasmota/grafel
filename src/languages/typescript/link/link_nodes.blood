@@ -168,6 +168,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
     lean_framework(mut r, rules, p, rows, annotations, path, nest, mut walk.outs[oi], mut st.rules)?
     nest_guard_file(mut r, gctx, p, rows.view_of(), mut walk)?
     class_facts(mut r, mut f, p, rules, rows, annotations, mut st.rules)?
+    relation_links(mut r, p, fi, rows.view_of(), mut walk.outs[oi])?
     route_links(mut r, p, fi, tables, path.clone(), servers, ssegs, mut cache, mut scache, mut walk.outs[oi], mut st.rules)?
     grafel.resolve.typescript.route_call_links(mut r, p, rules, rows.view_of(), fi, mut walk.outs[oi], mut st)?
     route_object_links(mut r, p, tables, path.clone(), rows.view_of(), mut cache, mut walk, false, mut st)?
@@ -211,6 +212,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let gctx = nest_guard_ctx(mut r, rules)?
     let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
     let meta = build_meta(mut r, rules, mut st.rules)?
+    build_relations(mut r, rules)?
     let lit = literal_rules(r, rules)
     let litdeps: Map<u64, Vec<LitDep>> = []
     let nrules = ngrx_rules_of(rules)

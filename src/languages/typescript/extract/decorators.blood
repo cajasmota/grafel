@@ -34,6 +34,13 @@ priv fn emit_annotation(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32
         grafel.wire.put_str(mut args, b"$type")
         grafel.wire.put_str(mut args, grafel.extract.common.type_of(t, src, grafel.extract.common.field_child(t, tn, ids.f_type)))
     }
+    for i in 0..name.len() {
+        if name[i] == '.' {
+            grafel.wire.put_str(mut args, b"$qual")
+            grafel.wire.put_str(mut args, name.clone())
+            break
+        }
+    }
     grafel.wire.put_str(mut args, b"$raw")
     grafel.wire.put_str(mut args, txt(t, src, n))
     if t.kind(tn) == ids.field_def || t.kind(tn) == ids.property_sig {

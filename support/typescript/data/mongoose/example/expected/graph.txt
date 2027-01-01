@@ -6,18 +6,47 @@ CatsService.count -CALLS-> outside ext:mongoose.Model.countDocuments  :25
 CatsService.count -READS-> collection:cats  :25
 CatsService.rename -CALLS-> outside ext:mongoose.Model.findByIdAndUpdate  :21
 CatsService.rename -WRITES-> collection:cats  :21
+Dup -MAPS_TO-> collection:dups  :4
+Dup -MAPS_TO-> collection:dups  :4
+Owner -MAPS_TO-> collection:owners  :6
+Owner -REFERENCES-> Cat  :11
+Owner -REFERENCES-> Cat  :12
+Owner -REFERENCES-> Cat  :8
+Owner -REFERENCES-> Cat  :9
 cats.ts -CALLS-> outside ext:@nestjs/mongoose.SchemaFactory.createForClass  :10
 cats.ts -IMPORTS-> outside ext:@nestjs/common  :1
 cats.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
 cats.ts -IMPORTS-> outside ext:mongoose  :1
+dup-a.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
+dup-b.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
 field Cat.name: -  :6
 field CatsService.catModel: -  :13
+field Dup.id: -  :4
+field Dup.id: -  :4
+field Owner.cat: -  :6
+field Owner.dup: -  :6
+field Owner.dynamicCat: -  :6
+field Owner.mainCat: -  :6
+field Owner.many: -  :6
+field Owner.name: -  :6
+field Owner.namedRef: -  :6
 field cats.ts.CatSchema: -  :0
 file cats.ts  -:0
+file dup-a.ts  -:0
+file dup-b.ts  -:0
+file owners.ts  -:0
 function CatsService.add  src/cats.ts:16
 function CatsService.constructor  src/cats.ts:14
 function CatsService.count  src/cats.ts:24
 function CatsService.rename  src/cats.ts:20
+owners.ts -IMPORTS-> cats.ts  :1
+owners.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
+owners.ts -IMPORTS-> outside ext:mongoose  :1
 table collection:cats  -:6  [mongoose-collection]
+table collection:dups  -:4  [mongoose-collection]
+table collection:owners  -:6  [mongoose-collection]
 type Cat  src/cats.ts:6
 type CatsService  src/cats.ts:13
+type Dup  src/dup-a.ts:4
+type Dup  src/dup-b.ts:4
+type Owner  src/owners.ts:6

@@ -1,3 +1,10 @@
+Author -MAPS_TO-> author  :4
+Book -MAPS_TO-> book  :9
+Book -REFERENCES-> Author  :10
+Book -REFERENCES-> Author  :11
+Book -REFERENCES-> Author  :12
+Book -REFERENCES-> Author  :13
+Book -REFERENCES-> Author  :14
 Customer -MAPS_TO-> collection:customers  :5
 CustomersService.all -CALLS-> outside ext:mongoose.Model.find  :10
 CustomersService.all -READS-> collection:customers  :10
@@ -133,6 +140,9 @@ OrdersService.updateOne -WRITES-> orders  :28
 OrdersService.upsertOne -CALLS-> outside ext:typeorm.Repository.upsert  :29
 OrdersService.upsertOne -CREATES-> Order  :29
 OrdersService.upsertOne -WRITES-> orders  :29
+Quote -MAPS_TO-> quote  :6
+Rack -MAPS_TO-> rack  :5
+Rack -REFERENCES-> Rack  :8
 Role -MAPS_TO-> roles  :4
 RolesService.constructor -CALLS-> outside ext:@nestjs/typeorm.InjectRepository.InjectRepository  :11
 RolesService.createAndSave -CALLS-> outside ext:typeorm.Repository.create  :15
@@ -146,6 +156,8 @@ RolesService.managerSave -WRITES-> roles  :20
 RolesService.mergeOne -CALLS-> outside ext:typeorm.Repository.merge  :16
 RolesService.mergeOne -CREATES-> Role  :16
 RolesService.viaHelper -CALLS-> built  :18
+Shelf -MAPS_TO-> shelf  :9
+Shelf -REFERENCES-> Shelf  :12
 SimpleOrdersService.constructor -CALLS-> outside ext:@nestjs/typeorm.InjectRepository.InjectRepository  :71
 SimpleOrdersService.first -CALLS-> outside ext:typeorm.Repository.find  :73
 SimpleOrdersService.first -READS-> orders  :73
@@ -205,6 +217,12 @@ fact OrdersService.queryBuilderSelectFrom calls left out = 1
 fact TransactionsService.asCall calls left out = 1
 fact audit-queue qname = cdk:name:queue:audit-queue
 fact orders-queue qname = cdk:name:queue:orders-queue
+field Author.id: -  :4
+field Book.author: -  :9
+field Book.coauthors: -  :9
+field Book.contributors: -  :9
+field Book.editor: -  :9
+field Book.writer: -  :9
 field Customer.name: -  :5
 field CustomersService.model: -  :7
 field Invoice.id: -  :10
@@ -214,11 +232,18 @@ field OrderJobs.boss: -  :6
 field OrdersService.dataSource: -  :7
 field OrdersService.manager: -  :7
 field OrdersService.orders: -  :7
+field Quote.author: -  :6
+field Rack.bare: -  :5
+field Rack.id: -  :5
+field Rack.linked: -  :5
 field Role.count: -  :4
 field Role.id: -  :4
 field RolesService.manager: -  :9
 field RolesService.roles: -  :9
 field Row.name: -  :5
+field Shelf.id: -  :9
+field Shelf.next: -  :9
+field Shelf.prev: -  :9
 field SimpleOrdersService.repo: -  :70
 field TransactionsService.dataSource: -  :16
 field TransactionsService.manager: -  :16
@@ -229,12 +254,16 @@ field queues.ts.ORDERS_QUEUE: -  :0
 field transactions.service.ts.PURGE_SQL: -  :0
 file customer.schema.ts  -:0
 file customers.service.ts  -:0
+file local-decorator.ts  -:0
 file order-jobs.ts  -:0
 file order.entity.ts  -:0
 file orders.service.ts  -:0
+file outside.ts  -:0
 file queues.ts  -:0
+file relations.ts  -:0
 file role.entity.ts  -:0
 file roles.service.ts  -:0
+file star-bare.ts  -:0
 file transactions.service.ts  -:0
 file versions.entity.ts  -:0
 function Cache.query  src/transactions/transactions.service.ts:10
@@ -252,6 +281,7 @@ function CustomersService.saveNew  src/customers/customers.service.ts:20
 function CustomersService.updateOne  src/customers/customers.service.ts:17
 function InvoiceRepository.close  src/orders/orders.service.ts:79
 function InvoiceRepository.open  src/orders/orders.service.ts:78
+function ManyToOne  src/relations/local-decorator.ts:4
 function OrderJobs.configure  src/jobs/order-jobs.ts:19
 function OrderJobs.constructor  src/jobs/order-jobs.ts:7
 function OrderJobs.enqueue  src/jobs/order-jobs.ts:9
@@ -311,6 +341,7 @@ function TransactionsService.swap  src/transactions/transactions.service.ts:34
 function TransactionsService.unrelated  src/transactions/transactions.service.ts:78
 function TransactionsService.viaRunner  src/transactions/transactions.service.ts:49
 function built  src/roles/roles.service.ts:6
+local-decorator.ts -IMPORTS-> outside ext:typeorm  :1
 order-jobs.ts -IMPORTS-> outside ext:@nestjs/common  :1
 order-jobs.ts -IMPORTS-> outside ext:pg-boss  :1
 order-jobs.ts -IMPORTS-> queues.ts  :1
@@ -319,20 +350,29 @@ orders.service.ts -IMPORTS-> order.entity.ts  :1
 orders.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
 orders.service.ts -IMPORTS-> outside ext:@nestjs/typeorm  :1
 orders.service.ts -IMPORTS-> outside ext:typeorm  :1
+outside.ts -IMPORTS-> outside ext:some-library  :1
+outside.ts -IMPORTS-> outside ext:typeorm  :1
+relations.ts -IMPORTS-> outside ext:typeorm  :1
 role.entity.ts -IMPORTS-> outside ext:typeorm  :1
 roles.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
 roles.service.ts -IMPORTS-> outside ext:@nestjs/typeorm  :1
 roles.service.ts -IMPORTS-> outside ext:typeorm  :1
 roles.service.ts -IMPORTS-> role.entity.ts  :1
+star-bare.ts -IMPORTS-> outside ext:typeorm  :1
 table audits  -:31  [typeorm-sql-writes]
+table author  -:4  [typeorm-table]
+table book  -:9  [typeorm-table]
 table buildings  -:23  [typeorm-sql-writes]
 table clients  -:27  [typeorm-sql-reads]
 table collection:customers  -:5  [mongoose-collection]
 table invoice  -:10  [typeorm-table]
 table locks  -:45  [typeorm-sql-writes]
 table orders  -:4  [typeorm-table]
+table quote  -:6  [typeorm-table]
+table rack  -:5  [typeorm-table]
 table roles  -:4  [typeorm-table]
 table sessions  -:75  [typeorm-sql-writes]
+table shelf  -:9  [typeorm-table]
 table templates  -:7  [typeorm-table]
 table versions  -:4  [typeorm-table]
 topic audit-queue  -:0
@@ -340,6 +380,8 @@ topic orders-queue  -:0
 transactions.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
 transactions.service.ts -IMPORTS-> outside ext:typeorm  :1
 transactions.service.ts -IMPORTS-> versions.entity.ts  :1
+type Author  src/relations/relations.ts:4
+type Book  src/relations/relations.ts:9
 type Cache  src/transactions/transactions.service.ts:9
 type Customer  src/customers/customer.schema.ts:5
 type CustomerDocument  src/customers/customer.schema.ts:9
@@ -349,9 +391,12 @@ type InvoiceRepository  src/orders/orders.service.ts:77
 type Order  src/orders/order.entity.ts:4
 type OrderJobs  src/jobs/order-jobs.ts:6
 type OrdersService  src/orders/orders.service.ts:7
+type Quote  src/relations/outside.ts:6
+type Rack  src/relations/star-bare.ts:5
 type Role  src/roles/role.entity.ts:4
 type RolesService  src/roles/roles.service.ts:9
 type Row  src/transactions/transactions.service.ts:5
+type Shelf  src/relations/local-decorator.ts:9
 type SimpleOrdersService  src/orders/orders.service.ts:70
 type Template  src/transactions/versions.entity.ts:7
 type TransactionsService  src/transactions/transactions.service.ts:16

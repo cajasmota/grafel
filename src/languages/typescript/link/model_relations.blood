@@ -1,0 +1,308 @@
+/// Entity relations: REFERENCES links from an entity to the class its relation field names.
+namespace grafel.resolve.typescript
+
+struct RelTrigger { ann: str, role: str, marker: str }
+struct RelCfg {
+    packages: Vec<str>
+    triggers: Vec<RelTrigger>
+    ref_keys: Vec<str>
+    ref_path_keys: Vec<str>
+    type_keys: Vec<str>
+}
+pub struct RelMeta {
+    cfgs: Vec<RelCfg>
+    names: Map<str, Vec<u32>>
+}
+pub fn empty_rel() -> RelMeta {
+    RelMeta { cfgs: [], names: [] }
+}
+fn cfg_of(rules: [grafel.rules.Rule]) -> Vec<RelCfg> {
+    let out: Vec<RelCfg> = []
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        let packages: Vec<str> = []
+        let ref_keys: Vec<str> = []
+        let ref_path_keys: Vec<str> = []
+        let type_keys: Vec<str> = []
+        for ei in 0..ru.emit.len() {
+            let em = ru.emit[ei]
+            let v = em.value.clone()
+            if em.fact == "model-relation-package" && v != "" {
+                if !packages.contains(v.clone()) { packages.push(v) }
+            } else if em.fact == "model-relation-ref-key" && v != "" {
+                if !ref_keys.contains(v.clone()) { ref_keys.push(v) }
+            } else if em.fact == "model-relation-ref-path-key" && v != "" {
+                if !ref_path_keys.contains(v.clone()) { ref_path_keys.push(v) }
+            } else if em.fact == "model-relation-type-key" && v != "" {
+                if !type_keys.contains(v.clone()) { type_keys.push(v) }
+            }
+        }
+        if packages.len() == 0 { continue }
+        let triggers: Vec<RelTrigger> = []
+        for ti in 0..ru.triggers.len() {
+            let tr = ru.triggers[ti]
+            let role = ""
+            let marker = ""
+            for fi in 0..tr.fixed.len() {
+                if tr.fixed[fi].0 == "role" { role = tr.fixed[fi].1.clone() }
+                else if tr.fixed[fi].0 == "marker" { marker = tr.fixed[fi].1.clone() }
+            }
+            if role != "" || marker != "" {
+                triggers.push(RelTrigger { ann: tr.annotation.clone(), role, marker })
+            }
+        }
+        out.push(RelCfg { packages, triggers, ref_keys, ref_path_keys, type_keys })
+    }
+    out
+}
+fn module_in(pkgs: [str], module: str) -> bool {
+    for i in 0..pkgs.len() {
+        let p = pkgs[i].clone()
+        if module == p || module.starts_with("$p/") { return true }
+    }
+    false
+}
+fn import_of(r: R, fi: u32, local: str) -> Option<(str, str)> {
+    if fi >= r.p.files.len().to_u32() { return .None }
+    match r.p.files[fi.to_u64()].imports.get_view(local.clone()) {
+        .Some(x) => .Some((x.module.clone(), x.name.clone())),
+        .None => .None,
+    }
+}
+fn ann_from_pkg(r: R, fi: u32, note: grafel.emit.Note, ann: str, pkgs: [str]) -> bool {
+    match grafel.resolve.jlean.note_arg(note.clone(), "$$qual".clone()) {
+        .Some(q) => {
+            let qs = std.text.from_utf8_lossy(q)
+            let cut: u64 = 0
+            for i in 0..qs.len() { if qs.byte(i) == '.' { cut = i } }
+            if cut == 0 || cut + 1 >= qs.len() || qs[cut + 1..qs.len()].clone() != ann { return false }
+            match import_of(r, fi, qs[0..cut].clone()) {
+                .Some(x) => return module_in(pkgs, x.0.clone()) && (x.1 == "*" || x.1 == "default"),
+                .None => return false,
+            }
+        },
+        .None => {}
+    }
+    match import_of(r, fi, note.name.clone()) {
+        .Some(x) => {
+            if !module_in(pkgs, x.0.clone()) { return false }
+            return x.1 == ann || x.1 == note.name
+        },
+        .None => {}
+    }
+    false
+}
+fn trigger_for(r: R, fi: u32, note: grafel.emit.Note, cfg: RelCfg) -> Option<RelTrigger> {
+    for ti in 0..cfg.triggers.len() {
+        let tr = cfg.triggers[ti]
+        if note.name == tr.ann {
+            if ann_from_pkg(r, fi, note.clone(), tr.ann.clone(), cfg.packages.view_of()) { return .Some(tr.clone()) }
+        } else {
+            match import_of(r, fi, note.name.clone()) {
+                .Some(x) => {
+                    if module_in(cfg.packages.view_of(), x.0.clone()) && x.1 == tr.ann { return .Some(tr.clone()) }
+                },
+                .None => {}
+            }
+        }
+    }
+    .None
+}
+fn rel_marker_cfg(r: R, fi: u32, notes: [grafel.emit.Note]) -> i64 {
+    for ci in 0..r.rel.cfgs.len() {
+        let cfg = r.rel.cfgs[ci].clone()
+        for ni in 0..notes.len() {
+            match trigger_for(r, fi, notes[ni].clone(), cfg.clone()) {
+                .Some(tr) => if tr.marker != "" { return ci.to_i64() },
+                .None => {}
+            }
+        }
+    }
+    -1
+}
+fn class_entity_cfg(r: R, fi: u32, owner: u32, notes_by: Map<(u32, u32), Vec<grafel.emit.Note>>) -> i64 {
+    let t = r.p.types[owner.to_u64()]
+    let notes: Vec<grafel.emit.Note> = notes_by.get_cloned((t.s, t.e)) ?? []
+    rel_marker_cfg(r, fi, notes.view_of())
+}
+fn rel_note_has(note: grafel.emit.Note, key: str) -> bool {
+    for i in 0..note.args.len() {
+        if note.args[i].0 == key { return true }
+    }
+    false
+}
+fn add_name(mut names: Map<str, Vec<u32>>, name: str, tid: u32) {
+    if name == "" { return }
+    match names.get_cloned(name.clone()) {
+        .Some(old) => {
+            let xs = old.clone()
+            if !xs.contains(tid) {
+                xs.push(tid)
+                names.insert(name.clone(), xs)
+            }
+        },
+        .None => { names.insert(name.clone(), [tid]) }
+    }
+}
+fn is_class(r: R, tid: u32) -> bool {
+    tid != grafel.types.NONE && tid < r.p.types.len().to_u32() && r.p.types[tid.to_u64()].kind == "class"
+}
+fn name_target(r: R, name: str) -> Option<u32> {
+    match r.rel.names.get_view(name.clone()) {
+        .Some(ids) => if ids.len() == 1 && is_class(r, ids[0]) { .Some(ids[0]) } else { .None },
+        .None => .None,
+    }
+}
+fn str_of(mut r: R, e: [u8], pos: u32) -> str {
+    if e.len() == 0 { return "" }
+    if e[0] == 'S' {
+        let p = try { grafel.wire.split(e)? } catch { grafel.wire.Corrupt { .. } => return "" }
+        if p.len() > 0 {
+            let x = p.at(0)
+            return std.text.from_utf8_lossy(e[x.from..x.to])
+        }
+    }
+    match try { consts(mut r, e, pos, 0)? } catch { grafel.wire.Corrupt { .. } => .None } {
+        .Some(vs) => if vs.len() == 1 { return vs[0].clone() },
+        .None => {}
+    }
+    ""
+}
+fn target_from_expr(mut r: R, e: [u8], pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'w' || tag == 'g' {
+        if p.len() < 1 { return .None }
+        let x = if tag == 'w' { p.at(0) } else if p.len() >= 2 { p.at(1) } else { return .None }
+        if x.to <= x.from { return .None }
+        return target_from_expr(mut r, e[x.from..x.to], pos)?
+    }
+    if tag == 'A' {
+        if p.len() < 1 { return .None }
+        let x = p.at(0)
+        return target_from_expr(mut r, e[x.from..x.to], pos)?
+    }
+    if tag == 'L' {
+        if p.len() >= 2 {
+            let x = p.at(1)
+            if x.to > x.from { return target_from_expr(mut r, e[x.from..x.to], pos)? }
+        }
+        return .None
+    }
+    let sv = str_of(mut r, e, pos)
+    if sv != "" {
+        match name_target(r, sv.clone()) { .Some(t) => return .Some(t), .None => {} }
+    }
+    if tag == 'f' {
+        if p.len() >= 2 {
+            let o = p.at(0)
+            let m = p.at(1)
+            let member = std.text.from_utf8_lossy(e[m.from..m.to])
+            let recv = e[o.from..o.to]
+            if member == "name" {
+                let t = infer(mut r, recv, pos)?
+                if is_class(r, t.p) { return .Some(t.p) }
+            }
+        }
+    }
+    if tag == 'v' {
+        let t = infer(mut r, e, pos)?
+        if is_class(r, t.p) { return .Some(t.p) }
+    }
+    .None
+}
+fn emit_ref(mut o: grafel.linkout.LOut, p: Plan, r: R, source: u32, target: u32, line: u32, role: str) {
+    if source == grafel.types.NONE || target == grafel.types.NONE { return }
+    if source >= r.p.types.len().to_u32() || target >= r.p.types.len().to_u32() { return }
+    let sn = p.typ[source.to_u64()]
+    let tn = p.typ[target.to_u64()]
+    if sn == grafel.linkout.NODE_NONE || tn == grafel.linkout.NODE_NONE { return }
+    let at = if line > 0 { line } else { r.p.types[source.to_u64()].l }
+    grafel.linkout.out_link_rule(mut o, sn, tn, 25, 16, at, role.clone())
+}
+/// Collects the relation rule configs and the project classes a text target names.
+pub fn build_relations(mut r: R, rules: [grafel.rules.Rule]) fails { grafel.wire.Corrupt } {
+    r.rel.cfgs = cfg_of(rules)
+    if r.rel.cfgs.len() == 0 { return }
+    for ti in 0..r.p.types.len() {
+        let t = r.p.types[ti]
+        if t.kind != "class" || t.name == "" { continue }
+        add_name(mut r.rel.names, t.name.clone(), ti.to_u32())
+    }
+}
+fn type_is_array(mut r: R, cfg: RelCfg, note: grafel.emit.Note, field_type: [u8]) -> bool {
+    for k in 0..cfg.type_keys.len() {
+        match grafel.resolve.jlean.note_arg(note.clone(), cfg.type_keys[k].clone()) {
+            .Some(e) => if e.len() > 0 && e[0] == '[' { return true },
+            .None => {}
+        }
+    }
+    let _ = r
+    if field_type.len() >= 2 && field_type[field_type.len() - 2] == '[' && field_type[field_type.len() - 1] == ']' { return true }
+    match grafel.resolve.jlean.note_arg(note, "$$type".clone()) {
+        .Some(t) => t.len() >= 2 && t[t.len() - 2] == '[' && t[t.len() - 1] == ']',
+        .None => false,
+    }
+}
+fn relation_links_for_prop(mut r: R, cfg: RelCfg, source: u32, note: grafel.emit.Note, role: str, field_type: [u8], p: Plan, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
+    for k in 0..cfg.ref_path_keys.len() {
+        if rel_note_has(note.clone(), cfg.ref_path_keys[k].clone()) { return }
+    }
+    let ref_expr: Vec<u8> = []
+    let have = false
+    for k in 0..cfg.ref_keys.len() {
+        match grafel.resolve.jlean.note_arg(note.clone(), cfg.ref_keys[k].clone()) {
+            .Some(v) => { ref_expr = v; have = true; break },
+            .None => {}
+        }
+    }
+    if !have { return }
+    let rl = role.clone()
+    if type_is_array(mut r, cfg.clone(), note.clone(), field_type) { rl = "to many" }
+    match target_from_expr(mut r, ref_expr.view_of(), note.s)? {
+        .Some(t) => emit_ref(mut o, p, r, source, t, note.line, rl),
+        .None => {}
+    }
+}
+/// Adds the REFERENCES links of the relation decorators on fields of one file.
+pub fn relation_links(mut r: R, p: Plan, fi: u32, rows: [grafel.wire.Row], mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
+    if r.rel.cfgs.len() == 0 { return }
+    let notes_by: Map<(u32, u32), Vec<grafel.emit.Note>> = []
+    for i in 0..rows.len() {
+        if rows[i].k != 'A' { continue }
+        let n = grafel.extract.common.note_of(rows[i].clone())?
+        notes_by.push_entry((n.s, n.e), move n)
+    }
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if row.k != 'F' { continue }
+        let notes: Vec<grafel.emit.Note> = notes_by.get_cloned((row.s, row.e)) ?? []
+        if notes.len() == 0 { continue }
+        let owner = grafel.extract.common.type_at(r.p, fi, row.s)
+        if !is_class(r, owner) { continue }
+        let ci = class_entity_cfg(r, fi, owner, notes_by)
+        if ci < 0 { continue }
+        let cfg = r.rel.cfgs[ci.to_u64()].clone()
+        for ni in 0..notes.len() {
+            let note = notes[ni].clone()
+            match trigger_for(r, fi, note.clone(), cfg.clone()) {
+                .Some(tr) => {
+                    if tr.role == "" { continue }
+                    if cfg.ref_keys.len() > 0 {
+                        relation_links_for_prop(mut r, cfg.clone(), owner, note.clone(), tr.role.clone(), row.b.view_of(), p, mut o)?
+                    } else {
+                        match grafel.resolve.jlean.note_arg(note.clone(), "value".clone()) {
+                            .Some(e) => match target_from_expr(mut r, e.view_of(), note.s)? {
+                                .Some(t) => emit_ref(mut o, p, r, owner, t, note.line, tr.role.clone()),
+                                .None => {}
+                            },
+                            .None => {}
+                        }
+                    }
+                },
+                .None => {}
+            }
+        }
+    }
+}
