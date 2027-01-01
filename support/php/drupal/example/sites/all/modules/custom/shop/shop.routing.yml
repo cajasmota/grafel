@@ -19,3 +19,25 @@ shop.missing:
     _controller: 'Drupal\shop\MissingController::show'
 openapi: 3.0.0
 paths: {}
+shop.permission:
+  path: '/shop/permission'
+  methods: [GET]
+  defaults:
+    _controller: 'Drupal\shop\ShopController::permission'
+  requirements:
+    _permission: 'a+b'
+shop.role:
+  path: '/shop/role'
+  methods: [GET]
+  defaults:
+    _form: 'Drupal\shop\ShopForm'
+  requirements:
+    _role: 'administrator'
+    _access: 'ignored'
+shop.custom:
+  path: '/shop/custom'
+  methods: [GET]
+  defaults:
+    _controller: 'Drupal\shop\ShopController::custom'
+  requirements:
+    _custom_access: 'Drupal\shop\ShopController::access'

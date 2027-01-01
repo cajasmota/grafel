@@ -3,7 +3,8 @@ namespace grafel.resolve.php
 
 struct RouteYaml {
     id: str, suffix: str, path_key: str, methods_key: str, defaults_key: str,
-    controller_key: str, form_key: str, verb: str,
+    controller_key: str, form_key: str, requirements_key: str,
+    permission_key: str, role_key: str, custom_key: str, verb: str,
 }
 
 priv fn route_yaml_config() -> Option<RouteYaml> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
@@ -16,13 +17,15 @@ priv fn route_yaml_config() -> Option<RouteYaml> needs { std.sys.Fs } fails { st
     for name in names {
         let rules = grafel.rules.parse_rules(name.clone(), std.sys.Fs.read("rules/php/$name")?)?
         for r in rules {
-            if r.keys.len() < 5 || r.modules.len() == 0 { continue }
+            if r.keys.len() < 9 || r.modules.len() == 0 { continue }
             for em in r.emit {
                 if em.fact != "route-yaml" || em.value == "" { continue }
                 return .Some(RouteYaml {
                     id: r.id.clone(), suffix: r.modules[0].clone(),
                     path_key: r.keys[0].clone(), methods_key: r.keys[1].clone(), defaults_key: r.keys[2].clone(),
-                    controller_key: r.keys[3].clone(), form_key: r.keys[4].clone(), verb: em.value.clone(),
+                    controller_key: r.keys[3].clone(), form_key: r.keys[4].clone(), requirements_key: r.keys[5].clone(),
+                    permission_key: r.keys[6].clone(), role_key: r.keys[7].clone(), custom_key: r.keys[8].clone(),
+                    verb: em.value.clone(),
                 })
             }
         }
@@ -113,6 +116,32 @@ priv fn route_target(t: grafel.documents.Tree, route: u32, cfg: RouteYaml, decl:
     .None
 }
 
+priv fn route_guard(t: grafel.documents.Tree, route: u32, cfg: RouteYaml, decl: Decl, mut f: grafel.lean.Facts, fid: u32) -> str {
+    let rn = grafel.documents.get(t, route, cfg.requirements_key.clone())
+    if rn == grafel.documents.NONE || !grafel.documents.is_map(t, rn) { return "" }
+    let parts: Vec<str> = []
+    let unknown = false
+    for c in grafel.documents.children(t, rn) {
+        let k = grafel.documents.child_key(t, c)
+        if k != cfg.permission_key && k != cfg.role_key && k != cfg.custom_key { continue }
+        match scalar_text(t, c) {
+            .Some(v) => {
+                parts.push("$k: $v")
+                if k == cfg.custom_key && fid != grafel.lean.NONE_NODE {
+                    match controller_target(v, decl) {
+                        .Some(m) => grafel.extract.common.link_node(mut f, fid, m, 10, 2, grafel.documents.line_at(t, c)),
+                        .None => {},
+                    }
+                }
+            },
+            .None => unknown = true,
+        }
+    }
+    if unknown { return "not known" }
+    if parts.len() == 0 { return "" }
+    std.text.join(parts, ";")
+}
+
 priv fn route_file(mut f: grafel.lean.Facts, root: str, path: str, cfg: RouteYaml, decl: Decl,
     mut seen: Map<str, u32>, mut used: Map<(u32, u32), bool>, mut counts: Map<str, u64>,
     mut folders: Map<str, u32>, repo: u32)
@@ -145,6 +174,7 @@ priv fn route_file(mut f: grafel.lean.Facts, root: str, path: str, cfg: RouteYam
                 n
             },
         }
+        let guard = route_guard(t, route, cfg.clone(), decl, mut f, fnode)
         let rid_s = grafel.lean.Facts.str(mut f, cfg.id.clone())
         let made = false
         for verb in verbs {
@@ -159,6 +189,10 @@ priv fn route_file(mut f: grafel.lean.Facts, root: str, path: str, cfg: RouteYam
                 },
             }
             made = true
+            if guard != "" && !used.contains((ep, grafel.lean.NONE_NODE)) {
+                used.insert((ep, grafel.lean.NONE_NODE), true)
+                grafel.lean.Facts.node_fact(mut f, ep, "guard", guard.clone())
+            }
             if src != grafel.lean.NONE_NODE {
                 let lk = (src, ep)
                 if !used.contains(lk.clone()) {

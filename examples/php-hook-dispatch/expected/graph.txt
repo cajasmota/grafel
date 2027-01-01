@@ -1,4 +1,5 @@
 endpoint http:GET:/shop/help  sites/all/modules/custom/shop/shop.module:10  [drupal-menu]
+fact http:GET:/shop/help guard = shop_access()
 fact other.module module = Other
 fact other.module module-core = 7.x
 fact other_help hook = help
@@ -43,7 +44,6 @@ function shop_user_invoke  sites/all/modules/custom/shop/shop.module:32
 function shop_user_login  sites/all/modules/custom/shop/shop.module:3
 function wrong_help  sites/all/modules/custom/shop/shop.module:6
 imported.php -IMPORTS-> outside ext:Lib\module_invoke_all  :4
-shop_access -IMPLEMENTS-> http:GET:/shop/help  :10
 shop_alias_trigger -CALLS-> outside ?module_invoke_all  :7
 shop_direct -CALLS-> shop_help  :56
 shop_help_page -IMPLEMENTS-> http:GET:/shop/help  :10
@@ -53,6 +53,7 @@ shop_invoke_other -MAY_CALL-> other_help  :29
 shop_invoke_shop -MAY_CALL-> shop_help  :25
 shop_lookalikes -CALLS-> module_invoke_all  :46
 shop_lookalikes -CALLS-> outside ?module_invoke_all  :50
+shop_menu -MAY_CALL-> shop_access  :10
 shop_trigger -CALLS-> module_invoke_all  :21
 shop_trigger -MAY_CALL-> other_help  :21
 shop_trigger -MAY_CALL-> shop_help  :21

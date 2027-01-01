@@ -15,7 +15,7 @@
 # Routing YAML: path, methods, defaults, _controller and _form keys; GET when methods is missing.
 - id: drupal-route
   on: literal
-  keys: [path, methods, defaults, _controller, _form]
+  keys: [path, methods, defaults, _controller, _form, requirements, _permission, _role, _custom_access]
   modules: [".routing.yml"]
   emit:
     - {fact: route-yaml, value: GET}

@@ -3,9 +3,11 @@ namespace grafel.resolve.php
 
 priv struct MenuOpt {
     has_page: bool, page: str, page_dyn: bool, page_unknown: bool, page_arg: str,
-    has_access: bool, access: str, access_dyn: bool,
-    args: Vec<str>, args_dyn: bool,
+    has_access: bool, access: str, access_dyn: bool, access_bool: str,
+    has_args: bool, args: Vec<str>, args_dyn: bool, guard_args: str, guard_args_ok: bool,
 }
+
+priv struct MenuEntry { raw_path: str, opt: MenuOpt, line: u32, guard: str }
 
 priv fn tok_at(toks: [PhpTok], i: u64, s: str) -> bool {
     i < toks.len() && toks[i].s == s
@@ -102,6 +104,53 @@ priv fn menu_string_list(toks: [PhpTok], lo: u64, hi: u64) -> Option<Vec<str>> {
                 out.push(toks[r.0].s.clone())
             }
             .Some(out)
+        },
+        .None => .None,
+    }
+}
+
+priv fn menu_tok_text(src: [u8], toks: [PhpTok], i: u64) -> str {
+    if i >= toks.len() { return "" }
+    if toks[i].k != 's' { return toks[i].s.clone() }
+    let start = toks[i].at
+    if start >= src.len() { return "'${toks[i].s}'" }
+    let q = src[start]
+    if q != 39 && q != 34 { return "'${toks[i].s}'" }
+    let j = start + 1
+    while j < src.len() {
+        if src[j] == 92 && j + 1 < src.len() { j += 2; continue }
+        if src[j] == q { return std.text.from_utf8_lossy(src[start..j + 1]) }
+        j += 1
+    }
+    "'${toks[i].s}'"
+}
+
+priv fn menu_guard_arg(src: [u8], toks: [PhpTok], lo: u64, hi: u64) -> Option<str> {
+    if lo >= hi || hi != lo + 1 { return .None }
+    let k = toks[lo].k
+    if k == 's' { return .Some(menu_tok_text(src, toks, lo)) }
+    if k == 'w' {
+        let s = toks[lo].s.clone()
+        if s.len() > 0 && s.byte(0) >= '0' && s.byte(0) <= '9' { return .Some(s) }
+        let low = grafel.syntax.ascii_lower(s.clone())
+        if low == "true" || low == "false" || low == "null" { return .Some(s) }
+    }
+    .None
+}
+
+priv fn menu_guard_args(src: [u8], toks: [PhpTok], lo: u64, hi: u64) -> Option<str> {
+    if lo >= hi { return .None }
+    if hi == lo + 1 && toks[lo].k == 's' { return .Some(menu_tok_text(src, toks, lo)) }
+    match array_expr(toks, lo, hi) {
+        .Some(ac) => {
+            let out: Vec<str> = []
+            for r in array_ranges(toks, ac.0, ac.1) {
+                match menu_guard_arg(src, toks, r.0, r.1) {
+                    .Some(v) => out.push(v),
+                    .None => return .None,
+                }
+            }
+            .Some(std.text.join(out, ", "))
         },
         .None => .None,
     }
@@ -361,25 +410,26 @@ priv fn mutation_end(toks: [PhpTok], j: u64) -> u64 {
 }
 
 /// Parses the options array of one menu entry.
-priv fn parse_options(toks: [PhpTok], lo: u64, hi: u64) -> MenuOpt {
+priv fn parse_options(src: [u8], toks: [PhpTok], lo: u64, hi: u64) -> MenuOpt {
     match array_expr(toks, lo, hi) {
         .Some(ac) => {
             let states: Vec<(str, KeyState)> = []
             for e in entries_from_array(toks, ac.0, ac.1) {
                 states.push((e.0.clone(), KeyState.Known(e.1, e.2)))
             }
-            options_from_states(toks, states, false)
+            options_from_states(src, toks, states, false)
         },
         .None => {
             let opt = MenuOpt { has_page: false, page: "", page_dyn: true, page_unknown: false, page_arg: "",
-                has_access: false, access: "", access_dyn: false, args: [], args_dyn: false }
+                has_access: false, access: "", access_dyn: false, access_bool: "",
+                has_args: false, args: [], args_dyn: false, guard_args: "", guard_args_ok: false }
             opt
         },
     }
 }
 
 /// Parses one entry's options, merging joined defaults with PHP's precedence.
-priv fn parse_options_expr(toks: [PhpTok], lo: u64, hi: u64, vars: MenuVars) -> MenuOpt {
+priv fn parse_options_expr(src: [u8], toks: [PhpTok], lo: u64, hi: u64, vars: MenuVars) -> MenuOpt {
     let parts = plus_parts(toks, lo, hi)
     if parts.len() > 1 {
         let acc: Vec<(str, KeyState)> = []
@@ -388,7 +438,7 @@ priv fn parse_options_expr(toks: [PhpTok], lo: u64, hi: u64, vars: MenuVars) -> 
             let op = operand_entries(toks, p.0, p.1, vars)
             saw_unknown = merge_plus(mut acc, op, saw_unknown)
         }
-        return options_from_states(toks, acc, saw_unknown)
+        return options_from_states(src, toks, acc, saw_unknown)
     }
     match array_merge_args(toks, lo, hi) {
         .Some(args) => {
@@ -398,16 +448,17 @@ priv fn parse_options_expr(toks: [PhpTok], lo: u64, hi: u64, vars: MenuVars) -> 
                 let op = operand_entries(toks, a.0, a.1, vars)
                 saw_unknown = merge_right(mut acc, op, saw_unknown)
             }
-            return options_from_states(toks, acc, saw_unknown)
+            return options_from_states(src, toks, acc, saw_unknown)
         },
         .None => {},
     }
-    parse_options(toks, lo, hi)
+    parse_options(src, toks, lo, hi)
 }
 
-priv fn options_from_states(toks: [PhpTok], entries: [(str, KeyState)], saw_unknown: bool) -> MenuOpt {
+priv fn options_from_states(src: [u8], toks: [PhpTok], entries: [(str, KeyState)], saw_unknown: bool) -> MenuOpt {
     let opt = MenuOpt { has_page: false, page: "", page_dyn: false, page_unknown: false, page_arg: "",
-        has_access: false, access: "", access_dyn: false, args: [], args_dyn: false }
+        has_access: false, access: "", access_dyn: false, access_bool: "",
+        has_args: false, args: [], args_dyn: false, guard_args: "", guard_args_ok: false }
     match resolved_state(entries, "page callback", saw_unknown) {
         .Some(st) => {
             opt.has_page = true
@@ -436,8 +487,13 @@ priv fn options_from_states(toks: [PhpTok], entries: [(str, KeyState)], saw_unkn
             opt.has_access = true
             match st {
                 .Known(lo, hi) => {
-                    if hi == lo + 1 && toks[lo].k == 's' { opt.access = toks[lo].s.clone() }
-                    else { opt.access_dyn = true }
+                    if hi == lo + 1 && toks[lo].k == 's' { opt.access = toks[lo].s.trim().clone() }
+                    else if hi == lo + 1 && toks[lo].k == 'w' {
+                        let w = toks[lo].s.clone()
+                        let low = grafel.syntax.ascii_lower(w.clone())
+                        if low == "true" || low == "false" { opt.access_bool = w }
+                        else { opt.access_dyn = true }
+                    } else { opt.access_dyn = true }
                 },
                 .Unknown => opt.access_dyn = true,
             }
@@ -445,12 +501,24 @@ priv fn options_from_states(toks: [PhpTok], entries: [(str, KeyState)], saw_unkn
         .None => {},
     }
     match resolved_state(entries, "access arguments", saw_unknown) {
-        .Some(st) => match st {
-            .Known(lo, hi) => match menu_string_list(toks, lo, hi) {
-                .Some(v) => opt.args = v,
-                .None => opt.args_dyn = true,
-            },
-            .Unknown => opt.args_dyn = true,
+        .Some(st) => {
+            opt.has_args = true
+            match st {
+                .Known(lo, hi) => {
+                    match menu_string_list(toks, lo, hi) {
+                        .Some(v) => opt.args = v,
+                        .None => opt.args_dyn = true,
+                    }
+                    match menu_guard_args(src, toks, lo, hi) {
+                        .Some(g) => {
+                            opt.guard_args = g
+                            opt.guard_args_ok = true
+                        },
+                        .None => {},
+                    }
+                },
+                .Unknown => opt.args_dyn = true,
+            }
         },
         .None => {},
     }
@@ -499,7 +567,7 @@ priv fn menu_endpoint(mut f: grafel.lean.Facts, fid: u32, rule: str, path: str, 
     }
 }
 
-priv fn emit_menu_entry(mut f: grafel.lean.Facts, fid: u32, raw_path: str, opt: MenuOpt, line: u32,
+priv fn emit_menu_entry(mut f: grafel.lean.Facts, fid: u32, raw_path: str, opt: MenuOpt, line: u32, guard: str,
     decl: Decl, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, menu_fn: u32,
     mut forms: FormsState, mut unk: grafel.lean.Unknowns,
     mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut counts: Map<str, u64>)
@@ -548,21 +616,52 @@ priv fn emit_menu_entry(mut f: grafel.lean.Facts, fid: u32, raw_path: str, opt: 
             grafel.lean.Facts.link(mut f, page, 4, bound, ep.to_u64() * 2, line)
         }
     }
-    if opt.access != "" && !opt.access_dyn {
-        match callable_function(opt.access.clone(), decl, imports, fn_imports, ns) {
-            .Some(ac) => {
-                let ak = (ac, ep)
-                if !used.contains(ak.clone()) {
-                    used.insert(ak, true)
-                    grafel.lean.Facts.link(mut f, ac, 4, bound, ep.to_u64() * 2, line)
-                }
-            },
+    if guard != "" && !used.contains((ep, grafel.lean.NONE_NODE)) {
+        used.insert((ep, grafel.lean.NONE_NODE), true)
+        grafel.lean.Facts.node_fact(mut f, ep, "guard", guard)
+    }
+    let cb_name = if opt.has_access && !opt.access_dyn && opt.access_bool == "" {
+        opt.access.clone()
+    } else if !opt.has_access && opt.has_args {
+        "user_access".clone()
+    } else { "".clone() }
+    if cb_name != "" {
+        match callable_function(cb_name, decl, imports, fn_imports, ns) {
+            .Some(ac) => grafel.extract.common.link_node(mut f, menu_fn, ac, 10, 2, line),
             .None => {},
         }
     }
     if !opt.args_dyn && opt.args.len() > 0 {
         grafel.lean.Facts.node_fact(mut f, ep, "access-arguments", std.text.join(opt.args, ";"))
     }
+}
+
+priv fn menu_opt_guard(opt: MenuOpt, parent: str) -> str {
+    if !opt.has_access && !opt.has_args { return parent.clone() }
+    if opt.has_access {
+        if opt.access_bool != "" { return opt.access_bool.clone() }
+        if opt.access_dyn || opt.access == "" { return "not known" }
+        if opt.has_args && !opt.guard_args_ok { return "not known" }
+        let args = if opt.has_args { opt.guard_args.clone() } else { "".clone() }
+        return "${opt.access}(${args})"
+    }
+    if !opt.guard_args_ok { return "not known" }
+    "user_access(${opt.guard_args})"
+}
+
+priv fn menu_parent_path(raw: str) -> str {
+    let path = menu_path(raw)
+    let i = path.len()
+    while i > 0 && path.byte(i - 1) != '/' { i -= 1 }
+    if i <= 1 { return "" }
+    path[0..i - 1].clone()
+}
+
+priv fn menu_depth(raw: str) -> u64 {
+    let p = menu_path(raw)
+    let d: u64 = 0
+    for i in 0..p.len() { if p.byte(i) == '/' { d += 1 } }
+    d
 }
 
 /// Reads one parsed file's menu hook function bodies and emits literal entries.
@@ -592,16 +691,17 @@ pub fn hook_menu_file(mut f: grafel.lean.Facts, root: str, path: str, fid: u32, 
         let toks = php_tokens(src.view_of(), x.l, false)
         let vars = menu_vars(toks.view_of())
         let menu_fn = fn_at_pos(fns, x.s, fid)
-        scan_menu(mut f, fid, toks.view_of(), decl, imports, fn_imports, ns.clone(), menu_fn, vars,
+        scan_menu(mut f, fid, src.view_of(), toks.view_of(), decl, imports, fn_imports, ns.clone(), menu_fn, vars,
             mut forms, mut unk, mut seen, mut used, mut counts)?
     }
 }
 
-priv fn scan_menu(mut f: grafel.lean.Facts, fid: u32, toks: [PhpTok], decl: Decl,
+priv fn scan_menu(mut f: grafel.lean.Facts, fid: u32, src: [u8], toks: [PhpTok], decl: Decl,
     imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, menu_fn: u32, vars: MenuVars,
     mut forms: FormsState, mut unk: grafel.lean.Unknowns,
     mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut counts: Map<str, u64>)
     fails { grafel.emit.BadEmit } {
+    let entries: Vec<MenuEntry> = []
     let i: u64 = 0
     while i < toks.len() {
         if toks[i].k != 'v' || toks[i].s != "$$items" { i += 1; continue }
@@ -611,9 +711,8 @@ priv fn scan_menu(mut f: grafel.lean.Facts, fid: u32, toks: [PhpTok], decl: Decl
             let p = toks[j + 1].s.clone()
             let line = toks[j + 1].line
             let end = expr_end(toks, j + 4)
-            let opt = parse_options_expr(toks, j + 4, end, vars)
-            emit_menu_entry(mut f, fid, p, opt, line, decl, imports, fn_imports, ns.clone(), menu_fn,
-                mut forms, mut unk, mut seen, mut used, mut counts)?
+            let opt = parse_options_expr(src, toks, j + 4, end, vars)
+            entries.push(MenuEntry { raw_path: p, opt, line, guard: "" })
             i = if end > i { end } else { i + 1 }
             continue
         }
@@ -627,9 +726,8 @@ priv fn scan_menu(mut f: grafel.lean.Facts, fid: u32, toks: [PhpTok], decl: Decl
                         if a != r.0 + 1 || toks[r.0].k != 's' { continue }
                         let p = toks[r.0].s.clone()
                         let line = toks[r.0].line
-                        let opt = parse_options_expr(toks, a + 1, r.1, vars)
-                        emit_menu_entry(mut f, fid, p, opt, line, decl, imports, fn_imports, ns.clone(), menu_fn,
-                            mut forms, mut unk, mut seen, mut used, mut counts)?
+                        let opt = parse_options_expr(src, toks, a + 1, r.1, vars)
+                        entries.push(MenuEntry { raw_path: p, opt, line, guard: "" })
                     }
                 },
                 .None => {},
@@ -638,5 +736,25 @@ priv fn scan_menu(mut f: grafel.lean.Facts, fid: u32, toks: [PhpTok], decl: Decl
             continue
         }
         i += 1
+    }
+    let by_path: Map<str, u64> = []
+    for k in 0..entries.len() {
+        let p = menu_path(entries[k].raw_path.clone())
+        if p != "" { by_path.insert(p, k) }
+    }
+    let order: Vec<u64> = []
+    for k in 0..entries.len() { order.push(k) }
+    order.sort_by { a, b => menu_depth(entries[a].raw_path.clone()).cmp(menu_depth(entries[b].raw_path.clone())).then(a.cmp(b)) }
+    for k in order {
+        let parent = menu_parent_path(entries[k].raw_path.clone())
+        let pg = if parent != "" && by_path.contains(parent.clone()) {
+            let pi = by_path.get_cloned(parent) ?? 0
+            entries[pi].guard.clone()
+        } else { "".clone() }
+        entries[k].guard = menu_opt_guard(entries[k].opt.clone(), pg)
+    }
+    for e in entries {
+        emit_menu_entry(mut f, fid, e.raw_path, e.opt, e.line, e.guard, decl, imports, fn_imports, ns.clone(), menu_fn,
+            mut forms, mut unk, mut seen, mut used, mut counts)?
     }
 }

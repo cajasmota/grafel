@@ -14,6 +14,41 @@ function shop_menu() {
     'access callback' => '_shop_access',
     'access arguments' => array('manage orders'),
   );
+  $items['shop/default_access'] = array(
+    'title' => 'Default access',
+    'page callback' => 'shop_default_access_page',
+    'access arguments' => array('administer shop'),
+  );
+  $items['shop/true_access'] = array(
+    'title' => 'True access',
+    'page callback' => 'shop_true_access_page',
+    'access callback' => TRUE,
+  );
+  $items['shop/var_access'] = array(
+    'title' => 'Variable access',
+    'page callback' => 'shop_var_access_page',
+    'access callback' => $callback,
+  );
+  $items['shop/same_callback'] = array(
+    'title' => 'Same callback',
+    'page callback' => 'shop_same_callback',
+    'access callback' => 'shop_same_callback',
+  );
+  $items['shop/parent'] = array(
+    'title' => 'Parent',
+    'page callback' => 'shop_parent_page',
+    'access callback' => '_shop_access',
+    'access arguments' => array('administer shop'),
+  );
+  $items['shop/parent/child'] = array(
+    'title' => 'Child',
+    'page callback' => 'shop_child_page',
+  );
+  $items['shop/parent/tab'] = array(
+    'title' => 'Tab',
+    'type' => MENU_DEFAULT_LOCAL_TASK,
+    'page callback' => 'shop_tab_page',
+  );
   $items['shop/%/edit'] = array(
     'title' => 'Edit order',
     'page callback' => 'shop_order_edit',
@@ -143,6 +178,13 @@ function shop_menu() {
   return $items;
 }
 function shop_orders_page() {}
+function shop_default_access_page() {}
+function shop_true_access_page() {}
+function shop_var_access_page() {}
+function shop_same_callback() {}
+function shop_parent_page() {}
+function shop_child_page() {}
+function shop_tab_page() {}
 function shop_order_edit() {}
 function _shop_access() {}
 function shop_node_page() {}

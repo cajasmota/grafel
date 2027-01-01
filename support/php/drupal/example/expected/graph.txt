@@ -162,10 +162,13 @@ ServiceCalls.run -CALLS-> outside ?unknown  :8
 SharedParent.viaShared -CALLS-> outside ?save  :82
 SharedUserA -EXTENDS-> ParentBase  :86
 SharedUserB -EXTENDS-> ParentBase  :90
+ShopController.custom -IMPLEMENTS-> http:GET:/shop/custom  :38
+ShopController.permission -IMPLEMENTS-> http:GET:/shop/permission  :23
 ShopController.save -IMPLEMENTS-> http:GET:/shop/{id}/save  :7
 ShopController.save -IMPLEMENTS-> http:POST:/shop/{id}/save  :7
 ShopController.show -IMPLEMENTS-> http:GET:/shop/{id}  :2
 ShopForm -IMPLEMENTS-> http:GET:/shop/new  :12
+ShopForm -IMPLEMENTS-> http:GET:/shop/role  :30
 StaticPropChild -EXTENDS-> StaticPropHolder  :21
 StaticPropChild.run -CALLS-> Repo.save  :23
 StaticPropHolder.plain -CALLS-> outside ?save  :17
@@ -177,11 +180,6 @@ TypedStaticHolder.instanceLookalike -CALLS-> outside ?save  :40
 TypedStaticHolder.selfType -CALLS-> ExtraBase.shared  :38
 TypedStaticHolder.staticType -CALLS-> ExtraBase.shared  :39
 TypedStaticHolder.unionLookalike -CALLS-> outside ?save  :41
-_shop_access -IMPLEMENTS-> http:GET:/shop/five  :57
-_shop_access -IMPLEMENTS-> http:GET:/shop/four  :47
-_shop_access -IMPLEMENTS-> http:GET:/shop/orders  :11
-_shop_access -IMPLEMENTS-> http:GET:/shop/seven  :75
-_shop_access -IMPLEMENTS-> http:GET:/shop/six  :65
 create_inherited_ctors -CALLS-> OverridingCtor.__construct  :20
 create_inherited_ctors -CALLS-> ParentCtor.__construct  :19
 create_inherited_ctors -CREATES-> ChildWithParentCtor  :19
@@ -198,29 +196,39 @@ endpoint http:GET:/changes/preset  sites/all/modules/custom/shop_changes/shop_ch
 endpoint http:GET:/changes/ref  sites/all/modules/custom/shop_changes/shop_changes.module:18  [drupal-menu]
 endpoint http:GET:/changes/unset  sites/all/modules/custom/shop_changes/shop_changes.module:15  [drupal-menu]
 endpoint http:GET:/forms/order  sites/all/modules/custom/forms/forms.module:4  [drupal-menu]
-endpoint http:GET:/node/{}  sites/all/modules/custom/shop/shop.module:24  [drupal-menu]
-endpoint http:GET:/shop/added_between  sites/all/modules/custom/shop/shop.module:139  [drupal-menu]
-endpoint http:GET:/shop/after  sites/all/modules/custom/shop/shop.module:33  [drupal-menu]
-endpoint http:GET:/shop/after_assign  sites/all/modules/custom/shop/shop.module:118  [drupal-menu]
-endpoint http:GET:/shop/changed_between  sites/all/modules/custom/shop/shop.module:129  [drupal-menu]
-endpoint http:GET:/shop/five  sites/all/modules/custom/shop/shop.module:57  [drupal-menu]
-endpoint http:GET:/shop/four  sites/all/modules/custom/shop/shop.module:47  [drupal-menu]
-endpoint http:GET:/shop/loop  sites/all/modules/custom/shop/shop.module:87  [drupal-menu]
-endpoint http:GET:/shop/loop_only  sites/all/modules/custom/shop/shop.module:91  [drupal-menu]
-endpoint http:GET:/shop/merge_first  sites/all/modules/custom/shop/shop.module:110  [drupal-menu]
-endpoint http:GET:/shop/merge_last  sites/all/modules/custom/shop/shop.module:114  [drupal-menu]
+endpoint http:GET:/node/{}  sites/all/modules/custom/shop/shop.module:59  [drupal-menu]
+endpoint http:GET:/shop/added_between  sites/all/modules/custom/shop/shop.module:174  [drupal-menu]
+endpoint http:GET:/shop/after  sites/all/modules/custom/shop/shop.module:68  [drupal-menu]
+endpoint http:GET:/shop/after_assign  sites/all/modules/custom/shop/shop.module:153  [drupal-menu]
+endpoint http:GET:/shop/changed_between  sites/all/modules/custom/shop/shop.module:164  [drupal-menu]
+endpoint http:GET:/shop/custom  sites/all/modules/custom/shop/shop.routing.yml:38  [drupal-route]
+endpoint http:GET:/shop/default_access  sites/all/modules/custom/shop/shop.module:17  [drupal-menu]
+endpoint http:GET:/shop/five  sites/all/modules/custom/shop/shop.module:92  [drupal-menu]
+endpoint http:GET:/shop/four  sites/all/modules/custom/shop/shop.module:82  [drupal-menu]
+endpoint http:GET:/shop/loop  sites/all/modules/custom/shop/shop.module:122  [drupal-menu]
+endpoint http:GET:/shop/loop_only  sites/all/modules/custom/shop/shop.module:126  [drupal-menu]
+endpoint http:GET:/shop/merge_first  sites/all/modules/custom/shop/shop.module:145  [drupal-menu]
+endpoint http:GET:/shop/merge_last  sites/all/modules/custom/shop/shop.module:149  [drupal-menu]
 endpoint http:GET:/shop/missing  sites/all/modules/custom/shop/shop.routing.yml:16  [drupal-route]
 endpoint http:GET:/shop/new  sites/all/modules/custom/shop/shop.routing.yml:12  [drupal-route]
 endpoint http:GET:/shop/orders  sites/all/modules/custom/shop/shop.module:11  [drupal-menu]
-endpoint http:GET:/shop/seven  sites/all/modules/custom/shop/shop.module:75  [drupal-menu]
-endpoint http:GET:/shop/six  sites/all/modules/custom/shop/shop.module:65  [drupal-menu]
-endpoint http:GET:/shop/unknown_base  sites/all/modules/custom/shop/shop.module:78  [drupal-menu]
-endpoint http:GET:/shop/unknown_left  sites/all/modules/custom/shop/shop.module:102  [drupal-menu]
-endpoint http:GET:/shop/unknown_right  sites/all/modules/custom/shop/shop.module:106  [drupal-menu]
+endpoint http:GET:/shop/parent  sites/all/modules/custom/shop/shop.module:37  [drupal-menu]
+endpoint http:GET:/shop/parent/child  sites/all/modules/custom/shop/shop.module:43  [drupal-menu]
+endpoint http:GET:/shop/parent/tab  sites/all/modules/custom/shop/shop.module:47  [drupal-menu]
+endpoint http:GET:/shop/permission  sites/all/modules/custom/shop/shop.routing.yml:23  [drupal-route]
+endpoint http:GET:/shop/role  sites/all/modules/custom/shop/shop.routing.yml:30  [drupal-route]
+endpoint http:GET:/shop/same_callback  sites/all/modules/custom/shop/shop.module:32  [drupal-menu]
+endpoint http:GET:/shop/seven  sites/all/modules/custom/shop/shop.module:110  [drupal-menu]
+endpoint http:GET:/shop/six  sites/all/modules/custom/shop/shop.module:100  [drupal-menu]
+endpoint http:GET:/shop/true_access  sites/all/modules/custom/shop/shop.module:22  [drupal-menu]
+endpoint http:GET:/shop/unknown_base  sites/all/modules/custom/shop/shop.module:113  [drupal-menu]
+endpoint http:GET:/shop/unknown_left  sites/all/modules/custom/shop/shop.module:137  [drupal-menu]
+endpoint http:GET:/shop/unknown_right  sites/all/modules/custom/shop/shop.module:141  [drupal-menu]
+endpoint http:GET:/shop/var_access  sites/all/modules/custom/shop/shop.module:27  [drupal-menu]
 endpoint http:GET:/shop/{id}  sites/all/modules/custom/shop/shop.routing.yml:2  [drupal-route]
 endpoint http:GET:/shop/{id}/save  sites/all/modules/custom/shop/shop.routing.yml:7  [drupal-route]
-endpoint http:GET:/shop/{}/edit  sites/all/modules/custom/shop/shop.module:17  [drupal-menu]
-endpoint http:GET:/user/{}/edit  sites/all/modules/custom/shop/shop.module:28  [drupal-menu]
+endpoint http:GET:/shop/{}/edit  sites/all/modules/custom/shop/shop.module:52  [drupal-menu]
+endpoint http:GET:/user/{}/edit  sites/all/modules/custom/shop/shop.module:63  [drupal-menu]
 endpoint http:POST:/shop/{id}/save  sites/all/modules/custom/shop/shop.routing.yml:7  [drupal-route]
 fact AltRepo.save return-type = void
 fact Article attribute = ContentEntityType(id="article", base_table="articles");FieldType("string")
@@ -331,9 +339,45 @@ fact ghostinfo.inc module-dir = sites/all/modules/custom/ghostinfo
 fact ghostinfo.inc module-machine = ghostinfo
 fact ghostinfo_optional calls left out = 1
 fact ghostinfo_optional module-optional = other_module
+fact http:GET:/changes/append guard = not known
+fact http:GET:/changes/branch guard = not known
+fact http:GET:/changes/condition guard = not known
+fact http:GET:/changes/global guard = not known
+fact http:GET:/changes/or guard = not known
+fact http:GET:/changes/plus guard = not known
+fact http:GET:/changes/preset guard = not known
+fact http:GET:/changes/ref guard = not known
+fact http:GET:/changes/unset guard = not known
+fact http:GET:/shop/added_between guard = not known
+fact http:GET:/shop/after_assign guard = not known
+fact http:GET:/shop/changed_between guard = not known
+fact http:GET:/shop/custom guard = _custom_access: Drupal\shop\ShopController::access
+fact http:GET:/shop/default_access access-arguments = administer shop
+fact http:GET:/shop/default_access guard = user_access('administer shop')
+fact http:GET:/shop/five guard = _shop_access()
 fact http:GET:/shop/four access-arguments = orders
+fact http:GET:/shop/four guard = _shop_access('orders')
+fact http:GET:/shop/loop guard = not known
+fact http:GET:/shop/loop_only guard = not known
+fact http:GET:/shop/merge_first guard = not known
+fact http:GET:/shop/merge_last guard = not known
 fact http:GET:/shop/orders access-arguments = manage orders
+fact http:GET:/shop/orders guard = _shop_access('manage orders')
+fact http:GET:/shop/parent access-arguments = administer shop
+fact http:GET:/shop/parent guard = _shop_access('administer shop')
+fact http:GET:/shop/parent/child guard = _shop_access('administer shop')
+fact http:GET:/shop/parent/tab guard = _shop_access('administer shop')
+fact http:GET:/shop/permission guard = _permission: a+b
+fact http:GET:/shop/role guard = _role: administrator
+fact http:GET:/shop/same_callback guard = shop_same_callback()
+fact http:GET:/shop/seven guard = _shop_access()
 fact http:GET:/shop/six access-arguments = manage orders
+fact http:GET:/shop/six guard = _shop_access('manage orders')
+fact http:GET:/shop/true_access guard = TRUE
+fact http:GET:/shop/unknown_base guard = not known
+fact http:GET:/shop/unknown_left guard = not known
+fact http:GET:/shop/unknown_right guard = not known
+fact http:GET:/shop/var_access guard = not known
 fact make_alt return-type = AltRepo
 fact plain.module module = Plain
 fact plain.module module-core = 7.x
@@ -570,6 +614,9 @@ function Repo.save  sites/all/modules/custom/shop/TraitStaticProp.php:5
 function ServiceCalls.run  sites/all/modules/custom/shop/ServiceCalls.php:5
 function SharedParent.viaShared  sites/all/modules/custom/shop/ParentCalls.php:81
 function ShopCart.add  sites/all/modules/custom/shop/ShopCart.php:5
+function ShopController.access  sites/all/modules/custom/shop/ShopController.php:9
+function ShopController.custom  sites/all/modules/custom/shop/ShopController.php:8
+function ShopController.permission  sites/all/modules/custom/shop/ShopController.php:7
 function ShopController.save  sites/all/modules/custom/shop/ShopController.php:6
 function ShopController.show  sites/all/modules/custom/shop/ShopController.php:5
 function ShopForm.buildForm  sites/all/modules/custom/shop/ShopForm.php:5
@@ -584,7 +631,7 @@ function TypedStaticHolder.instanceLookalike  sites/all/modules/custom/shop/Stat
 function TypedStaticHolder.selfType  sites/all/modules/custom/shop/StaticPropCalls.php:38
 function TypedStaticHolder.staticType  sites/all/modules/custom/shop/StaticPropCalls.php:39
 function TypedStaticHolder.unionLookalike  sites/all/modules/custom/shop/StaticPropCalls.php:41
-function _shop_access  sites/all/modules/custom/shop/shop.module:147
+function _shop_access  sites/all/modules/custom/shop/shop.module:189
 function altProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:14
 function commented_help  sites/all/modules/custom/commented/commented.module:2
 function create_inherited_ctors  sites/all/modules/custom/shop/InheritedCtor.php:18
@@ -622,128 +669,145 @@ function other_help  sites/all/modules/custom/shop/shop.module:5
 function own_query  sites/all/modules/custom/shop/own_query.inc:7
 function plain_help  sites/all/modules/custom/plain/plain.module:2
 function repoProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:12
-function shop_added_access  sites/all/modules/custom/shop/shop.module:165
-function shop_added_between_page  sites/all/modules/custom/shop/shop.module:166
-function shop_after_page  sites/all/modules/custom/shop/shop.module:150
-function shop_alter_dispatch  sites/all/modules/custom/shop/shop.module:235  [;]
-function shop_alter_list  sites/all/modules/custom/shop/shop.module:263
-function shop_base_page  sites/all/modules/custom/shop/shop.module:156
-function shop_batch_append  sites/all/modules/custom/shop/shop.module:271
-function shop_batch_appended  sites/all/modules/custom/shop/shop.module:278
-function shop_batch_dispatch  sites/all/modules/custom/shop/shop.module:243
-function shop_batch_finished  sites/all/modules/custom/shop/shop.module:260
-function shop_batch_op  sites/all/modules/custom/shop/shop.module:259
-function shop_batch_padded  sites/all/modules/custom/shop/shop.module:281
-function shop_changed_access  sites/all/modules/custom/shop/shop.module:163
-function shop_changed_between_page  sites/all/modules/custom/shop/shop.module:164
+function shop_added_access  sites/all/modules/custom/shop/shop.module:207
+function shop_added_between_page  sites/all/modules/custom/shop/shop.module:208
+function shop_after_page  sites/all/modules/custom/shop/shop.module:192
+function shop_alter_dispatch  sites/all/modules/custom/shop/shop.module:277  [;]
+function shop_alter_list  sites/all/modules/custom/shop/shop.module:305
+function shop_base_page  sites/all/modules/custom/shop/shop.module:198
+function shop_batch_append  sites/all/modules/custom/shop/shop.module:313
+function shop_batch_appended  sites/all/modules/custom/shop/shop.module:320
+function shop_batch_dispatch  sites/all/modules/custom/shop/shop.module:285
+function shop_batch_finished  sites/all/modules/custom/shop/shop.module:302
+function shop_batch_op  sites/all/modules/custom/shop/shop.module:301
+function shop_batch_padded  sites/all/modules/custom/shop/shop.module:323
+function shop_changed_access  sites/all/modules/custom/shop/shop.module:205
+function shop_changed_between_page  sites/all/modules/custom/shop/shop.module:206
 function shop_changes_menu  sites/all/modules/custom/shop_changes/shop_changes.module:3
 function shop_changes_page  sites/all/modules/custom/shop_changes/shop_changes.module:33
-function shop_collect  sites/all/modules/custom/shop/shop.module:285
+function shop_child_page  sites/all/modules/custom/shop/shop.module:186
+function shop_collect  sites/all/modules/custom/shop/shop.module:327
+function shop_default_access_page  sites/all/modules/custom/shop/shop.module:181
 function shop_entity_insert  sites/all/modules/custom/shop/shop.module:3
-function shop_five_page  sites/all/modules/custom/shop/shop.module:152
+function shop_five_page  sites/all/modules/custom/shop/shop.module:194
 function shop_form_alter  sites/all/modules/custom/shop/shop.module:2  [;;]
 function shop_form_alter_extra  sites/all/modules/custom/shop/shop.module:4
-function shop_form_view_alter  sites/all/modules/custom/shop/shop.module:257
-function shop_four_page  sites/all/modules/custom/shop/shop.module:151
+function shop_form_view_alter  sites/all/modules/custom/shop/shop.module:299
+function shop_four_page  sites/all/modules/custom/shop/shop.module:193
 function shop_help  sites/all/modules/custom/shop/includes/helpers.inc:3
-function shop_late_page  sites/all/modules/custom/shop/shop.module:162
+function shop_late_page  sites/all/modules/custom/shop/shop.module:204
 function shop_lookalike_permission_roles  sites/all/modules/custom/shop/features_lookalike.inc:3
-function shop_loop_page  sites/all/modules/custom/shop/shop.module:155
+function shop_loop_page  sites/all/modules/custom/shop/shop.module:197
 function shop_menu  sites/all/modules/custom/shop/shop.module:9
 function shop_menu  sites/all/modules/custom/shop/shop.php:2
-function shop_menu_lookalike  sites/all/modules/custom/shop/shop.module:168
-function shop_merge_first_page  sites/all/modules/custom/shop/shop.module:160
-function shop_merge_last_page  sites/all/modules/custom/shop/shop.module:161
+function shop_menu_lookalike  sites/all/modules/custom/shop/shop.module:210
+function shop_merge_first_page  sites/all/modules/custom/shop/shop.module:202
+function shop_merge_last_page  sites/all/modules/custom/shop/shop.module:203
 function shop_node_insert  sites/all/modules/custom/shop/includes/helpers.inc:2
-function shop_node_page  sites/all/modules/custom/shop/shop.module:148
-function shop_optional_dynamic  sites/all/modules/custom/shop/shop.module:178
-function shop_optional_other  sites/all/modules/custom/shop/shop.module:172
-function shop_optional_unknown  sites/all/modules/custom/shop/shop.module:175
-function shop_order_edit  sites/all/modules/custom/shop/shop.module:146
-function shop_orders_page  sites/all/modules/custom/shop/shop.module:145
+function shop_node_page  sites/all/modules/custom/shop/shop.module:190
+function shop_optional_dynamic  sites/all/modules/custom/shop/shop.module:220
+function shop_optional_other  sites/all/modules/custom/shop/shop.module:214
+function shop_optional_unknown  sites/all/modules/custom/shop/shop.module:217
+function shop_order_edit  sites/all/modules/custom/shop/shop.module:188
+function shop_orders_page  sites/all/modules/custom/shop/shop.module:180
+function shop_parent_page  sites/all/modules/custom/shop/shop.module:185
+function shop_same_callback  sites/all/modules/custom/shop/shop.module:184
 function shop_schema  sites/all/modules/custom/shop/shop.install:3
-function shop_seven_page  sites/all/modules/custom/shop/shop.module:154
-function shop_shop_badges  sites/all/modules/custom/shop/shop.module:289
-function shop_shop_stock_alter  sites/all/modules/custom/shop/shop.module:267
+function shop_seven_page  sites/all/modules/custom/shop/shop.module:196
+function shop_shop_badges  sites/all/modules/custom/shop/shop.module:331
+function shop_shop_stock_alter  sites/all/modules/custom/shop/shop.module:309
 function shop_short_user_default_permissions  sites/all/modules/custom/shop/shop.features.inc:83
 function shop_short_user_default_roles  sites/all/modules/custom/shop/shop.features.inc:106
-function shop_six_page  sites/all/modules/custom/shop/shop.module:153
-function shop_tables_comments  sites/all/modules/custom/shop/shop.module:205
-function shop_tables_dynamic  sites/all/modules/custom/shop/shop.module:197  [;]
-function shop_tables_lookalike  sites/all/modules/custom/shop/shop.module:226
-function shop_tables_select  sites/all/modules/custom/shop/shop.module:188
-function shop_tables_sql  sites/all/modules/custom/shop/shop.module:212
-function shop_tables_writes  sites/all/modules/custom/shop/shop.module:219
-function shop_theme_dispatch  sites/all/modules/custom/shop/shop.module:252
-function shop_unknown_left_page  sites/all/modules/custom/shop/shop.module:158
-function shop_unknown_right_page  sites/all/modules/custom/shop/shop.module:159
+function shop_six_page  sites/all/modules/custom/shop/shop.module:195
+function shop_tab_page  sites/all/modules/custom/shop/shop.module:187
+function shop_tables_comments  sites/all/modules/custom/shop/shop.module:247
+function shop_tables_dynamic  sites/all/modules/custom/shop/shop.module:239  [;]
+function shop_tables_lookalike  sites/all/modules/custom/shop/shop.module:268
+function shop_tables_select  sites/all/modules/custom/shop/shop.module:230
+function shop_tables_sql  sites/all/modules/custom/shop/shop.module:254
+function shop_tables_writes  sites/all/modules/custom/shop/shop.module:261
+function shop_theme_dispatch  sites/all/modules/custom/shop/shop.module:294
+function shop_true_access_page  sites/all/modules/custom/shop/shop.module:182
+function shop_unknown_left_page  sites/all/modules/custom/shop/shop.module:200
+function shop_unknown_right_page  sites/all/modules/custom/shop/shop.module:201
 function shop_update_7001  sites/all/modules/custom/shop/shop.install:26
 function shop_user_default_permissions  sites/all/modules/custom/shop/shop.features.inc:10
 function shop_user_default_roles  sites/all/modules/custom/shop/shop.features.inc:47
-function shop_user_edit  sites/all/modules/custom/shop/shop.module:149
+function shop_user_edit  sites/all/modules/custom/shop/shop.module:191
+function shop_var_access_page  sites/all/modules/custom/shop/shop.module:183
 function shop_vendor_query  sites/all/modules/custom/shop/vendor_query.inc:5
-function shop_wrong_page  sites/all/modules/custom/shop/shop.module:157
-function theme_user_list  sites/all/modules/custom/shop/shop.module:261
-function wrong_form_alter  sites/all/modules/custom/shop/shop.module:258
+function shop_wrong_page  sites/all/modules/custom/shop/shop.module:199
+function theme_user_list  sites/all/modules/custom/shop/shop.module:303
+function wrong_form_alter  sites/all/modules/custom/shop/shop.module:300
 function wrong_help  sites/all/modules/custom/shop/includes/helpers.inc:4
 make_alt -CREATES-> AltRepo  :85
 own_query -CALLS-> db_query  :7
-shop_added_between_page -IMPLEMENTS-> http:GET:/shop/added_between  :139
-shop_after_page -IMPLEMENTS-> http:GET:/shop/after  :33
-shop_alter_dispatch -MAY_CALL-> shop_form_alter  :236
-shop_alter_dispatch -MAY_CALL-> shop_form_view_alter  :238
-shop_alter_list -MAY_CALL-> shop_shop_stock_alter  :264
-shop_batch_append -MAY_CALL-> shop_batch_appended  :273
-shop_batch_dispatch -MAY_CALL-> shop_batch_finished  :248
-shop_batch_dispatch -MAY_CALL-> shop_batch_op  :246
-shop_changed_between_page -IMPLEMENTS-> http:GET:/shop/changed_between  :129
+shop.routing.yml -MAY_CALL-> ShopController.access  :43
+shop_added_between_page -IMPLEMENTS-> http:GET:/shop/added_between  :174
+shop_after_page -IMPLEMENTS-> http:GET:/shop/after  :68
+shop_alter_dispatch -MAY_CALL-> shop_form_alter  :278
+shop_alter_dispatch -MAY_CALL-> shop_form_view_alter  :280
+shop_alter_list -MAY_CALL-> shop_shop_stock_alter  :306
+shop_batch_append -MAY_CALL-> shop_batch_appended  :315
+shop_batch_dispatch -MAY_CALL-> shop_batch_finished  :290
+shop_batch_dispatch -MAY_CALL-> shop_batch_op  :288
+shop_changed_between_page -IMPLEMENTS-> http:GET:/shop/changed_between  :164
 shop_changes_page -IMPLEMENTS-> http:GET:/changes/plain  :29
-shop_collect -MAY_CALL-> shop_shop_badges  :286
-shop_five_page -IMPLEMENTS-> http:GET:/shop/five  :57
-shop_four_page -IMPLEMENTS-> http:GET:/shop/four  :47
-shop_loop_page -IMPLEMENTS-> http:GET:/shop/loop  :87
-shop_merge_first_page -IMPLEMENTS-> http:GET:/shop/merge_first  :110
-shop_node_page -IMPLEMENTS-> http:GET:/node/{}  :24
-shop_order_edit -IMPLEMENTS-> http:GET:/shop/{}/edit  :17
+shop_child_page -IMPLEMENTS-> http:GET:/shop/parent/child  :43
+shop_collect -MAY_CALL-> shop_shop_badges  :328
+shop_default_access_page -IMPLEMENTS-> http:GET:/shop/default_access  :17
+shop_five_page -IMPLEMENTS-> http:GET:/shop/five  :92
+shop_four_page -IMPLEMENTS-> http:GET:/shop/four  :82
+shop_loop_page -IMPLEMENTS-> http:GET:/shop/loop  :122
+shop_menu -MAY_CALL-> _shop_access  :11
+shop_menu -MAY_CALL-> shop_same_callback  :32
+shop_merge_first_page -IMPLEMENTS-> http:GET:/shop/merge_first  :145
+shop_node_page -IMPLEMENTS-> http:GET:/node/{}  :59
+shop_order_edit -IMPLEMENTS-> http:GET:/shop/{}/edit  :52
 shop_orders_page -IMPLEMENTS-> http:GET:/shop/orders  :11
-shop_seven_page -IMPLEMENTS-> http:GET:/shop/seven  :75
-shop_six_page -IMPLEMENTS-> http:GET:/shop/six  :65
-shop_tables_dynamic -READS-> shop_order  :201
-shop_tables_lookalike -CALLS-> outside ?db_query  :228
-shop_tables_select -READS-> shop_address  :191
-shop_tables_select -READS-> shop_country  :193
-shop_tables_select -READS-> shop_customer  :190
-shop_tables_select -READS-> shop_invoice  :194
-shop_tables_select -READS-> shop_order  :189
-shop_tables_select -READS-> shop_payment  :194
-shop_tables_select -READS-> shop_region  :192
-shop_tables_sql -READS-> shop_customer  :213
-shop_tables_sql -READS-> shop_import  :214
-shop_tables_sql -READS-> shop_order  :213
-shop_tables_sql -WRITES-> shop_history  :216
-shop_tables_sql -WRITES-> shop_order  :214
-shop_tables_writes -WRITES-> shop_history  :222
-shop_tables_writes -WRITES-> shop_item  :221
-shop_tables_writes -WRITES-> shop_order  :220
-shop_tables_writes -WRITES-> shop_stock  :223
-shop_theme_dispatch -MAY_CALL-> theme_user_list  :253
-shop_unknown_right_page -IMPLEMENTS-> http:GET:/shop/unknown_right  :106
-shop_user_edit -IMPLEMENTS-> http:GET:/user/{}/edit  :28
+shop_parent_page -IMPLEMENTS-> http:GET:/shop/parent  :37
+shop_same_callback -IMPLEMENTS-> http:GET:/shop/same_callback  :32
+shop_seven_page -IMPLEMENTS-> http:GET:/shop/seven  :110
+shop_six_page -IMPLEMENTS-> http:GET:/shop/six  :100
+shop_tab_page -IMPLEMENTS-> http:GET:/shop/parent/tab  :47
+shop_tables_dynamic -READS-> shop_order  :243
+shop_tables_lookalike -CALLS-> outside ?db_query  :270
+shop_tables_select -READS-> shop_address  :233
+shop_tables_select -READS-> shop_country  :235
+shop_tables_select -READS-> shop_customer  :232
+shop_tables_select -READS-> shop_invoice  :236
+shop_tables_select -READS-> shop_order  :231
+shop_tables_select -READS-> shop_payment  :236
+shop_tables_select -READS-> shop_region  :234
+shop_tables_sql -READS-> shop_customer  :255
+shop_tables_sql -READS-> shop_import  :256
+shop_tables_sql -READS-> shop_order  :255
+shop_tables_sql -WRITES-> shop_history  :258
+shop_tables_sql -WRITES-> shop_order  :256
+shop_tables_writes -WRITES-> shop_history  :264
+shop_tables_writes -WRITES-> shop_item  :263
+shop_tables_writes -WRITES-> shop_order  :262
+shop_tables_writes -WRITES-> shop_stock  :265
+shop_theme_dispatch -MAY_CALL-> theme_user_list  :295
+shop_true_access_page -IMPLEMENTS-> http:GET:/shop/true_access  :22
+shop_unknown_right_page -IMPLEMENTS-> http:GET:/shop/unknown_right  :141
+shop_user_edit -IMPLEMENTS-> http:GET:/user/{}/edit  :63
+shop_var_access_page -IMPLEMENTS-> http:GET:/shop/var_access  :27
 shop_vendor_query -CALLS-> outside ?db_query  :5
 table articles  -:8  [drupal-content-entity]
 table attrs  -:7  [drupal-content-entity]
 table const_table  -:5  [drupal-content-entity]
 table pages  -:7  [drupal-content-entity]
-table shop_address  -:191  [drupal-db-join]
-table shop_country  -:193  [drupal-db-join]
-table shop_customer  -:190  [drupal-db-join]
-table shop_history  -:216  [drupal-db-query]
-table shop_import  -:214  [drupal-db-query]
-table shop_invoice  -:194  [drupal-db-select]
+table shop_address  -:233  [drupal-db-join]
+table shop_country  -:235  [drupal-db-join]
+table shop_customer  -:232  [drupal-db-join]
+table shop_history  -:258  [drupal-db-query]
+table shop_import  -:256  [drupal-db-query]
+table shop_invoice  -:236  [drupal-db-select]
 table shop_item  -:10  [drupal-schema]
 table shop_order  -:4  [drupal-schema]
-table shop_payment  -:194  [drupal-db-join]
-table shop_region  -:192  [drupal-db-join]
+table shop_payment  -:236  [drupal-db-join]
+table shop_region  -:234  [drupal-db-join]
 table shop_stock  -:15  [drupal-schema]
 type AltRepo  sites/all/modules/custom/shop/CoalescePropCalls.php:8
 type AltRepo  sites/all/modules/custom/shop/CoalesceReturnCalls.php:8
