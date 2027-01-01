@@ -213,7 +213,7 @@ pub fn link_kind_number(k: [u8]) -> u8 {
 pub fn link_kinds() -> Vec<str> {
     ["", "CALLS", "IMPORTS", "EXTENDS", "IMPLEMENTS", "CREATES", "ROUTES_TO", "SUBSCRIBES_TO", "PUBLISHES_TO", "MAPS_TO",
         "MAY_CALL", "RUNS", "SENDS_TO", "RECEIVES_FROM", "READS", "WRITES", "MAY_READ", "MAY_WRITE", "TRIGGERS", "PASSES_NAME",
-        "EXPORTS", "CONTAINS", "REQUESTS", "TAKES", "GIVES"]
+        "EXPORTS", "CONTAINS", "REQUESTS", "TAKES", "GIVES", "REFERENCES"]
 }
 
 pub fn form_word(kind: u8, form: u8) -> str {

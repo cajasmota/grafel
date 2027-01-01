@@ -14,6 +14,9 @@ pub const NONE: u32 = 4294967295
 
 pub fn kind_at(kind: [u8], q: u64) -> u64 { kind[2 * q].to_u64() | (kind[2 * q + 1].to_u64() << 8) }
 
+/// False too for a kind that the list of names does not have yet.
+priv fn counts(ok: [bool], kind: u64) -> bool { kind < ok.len() && ok[kind] }
+
 /// The number of the kind called `name`, or a number no link has.
 pub fn kind_number(kinds: [str], name: str) -> u64 {
     for i in 0..kinds.len() { if kinds[i] == name { return i } }
@@ -34,7 +37,7 @@ priv fn entity_graph(o: Out) -> Csr {
     off.push(0)
     for u in 0..o.n {
         for q in o.off[u].to_u64()..o.off[u + 1].to_u64() {
-            if ok[kind_at(o.kind, q)] { to.push(o.to[q]) }
+            if counts(ok, kind_at(o.kind, q)) { to.push(o.to[q]) }
         }
         off.push(to.len().to_u32())
     }
@@ -49,7 +52,7 @@ priv fn file_graph(o: Out, of: [u32], n: u64) -> Csr {
         let a = of[u]
         if a == NONE { continue }
         for q in o.off[u].to_u64()..o.off[u + 1].to_u64() {
-            if !ok[kind_at(o.kind, q)] { continue }
+            if !counts(ok, kind_at(o.kind, q)) { continue }
             let b = of[o.to[q].to_u64()]
             if b != NONE && b != a { off[a.to_u64() + 1] += 1 }
         }
@@ -62,7 +65,7 @@ priv fn file_graph(o: Out, of: [u32], n: u64) -> Csr {
         let a = of[u]
         if a == NONE { continue }
         for q in o.off[u].to_u64()..o.off[u + 1].to_u64() {
-            if !ok[kind_at(o.kind, q)] { continue }
+            if !counts(ok, kind_at(o.kind, q)) { continue }
             let b = of[o.to[q].to_u64()]
             if b != NONE && b != a {
                 let p = pos[a.to_u64()]
@@ -182,7 +185,7 @@ priv fn top_three(o: Out, unit: [u32], g: Groups, units: u64) -> Vec<u32> {
         let a = unit[u]
         if a == NONE || group_of[a.to_u64()] == NONE { continue }
         for q in o.off[u].to_u64()..o.off[u + 1].to_u64() {
-            if !ok[kind_at(o.kind, q)] { continue }
+            if !counts(ok, kind_at(o.kind, q)) { continue }
             let b = unit[o.to[q].to_u64()]
             if b != NONE && b != a && group_of[b.to_u64()] == group_of[a.to_u64()] {
                 cnt[a.to_u64()] += 1
