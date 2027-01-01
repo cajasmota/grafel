@@ -1,0 +1,5 @@
+model Message {
+  id       Int  @id
+  senderId Int
+  sender   User @relation(fields: [senderId], references: [id])
+}

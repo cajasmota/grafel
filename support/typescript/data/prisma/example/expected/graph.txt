@@ -1,6 +1,14 @@
 Db -EXTENDS-> outside ext:PrismaClient  :3
 Db.readUsers -CALLS-> outside ext:@prisma/client.PrismaClient.user.findMany  :4
 Db.readUsers -READS-> people  :4
+Link -MAPS_TO-> Link  :52
+Message -MAPS_TO-> Message  :1
+Message -REFERENCES-> User  :4
+OrderBase -MAPS_TO-> orders  :1
+OrderItem -MAPS_TO-> OrderItem  :6
+Post -MAPS_TO-> Post  :31
+Post -REFERENCES-> Tag  :36
+Post -REFERENCES-> User  :34
 Repo.add -CALLS-> outside ext:@prisma/client.PrismaClient.orderItem.create  :7
 Repo.add -WRITES-> OrderItem  :7
 Repo.both -CALLS-> outside ext:@prisma/client.PrismaClient.$transaction  :8
@@ -33,6 +41,12 @@ Repo.typed -CALLS-> outside ext:@prisma/client.PrismaClient.$transaction  :10
 Repo.typed -READS-> orders  :10
 Repo.viaMethod -CALLS-> Repo.inTx  :12
 Repo.viaMethod -CALLS-> outside ext:@prisma/client.PrismaClient.$transaction  :12
+Tag -MAPS_TO-> Tag  :39
+Tag -REFERENCES-> Post  :41
+Trade -MAPS_TO-> Trade  :44
+Trade -REFERENCES-> User  :48
+Trade -REFERENCES-> User  :49
+User -MAPS_TO-> people  :21
 addLink -CALLS-> outside ext:@prisma/client.PrismaClient.link.create  :4
 addLink -WRITES-> Link  :4
 countImported -CALLS-> outside ext:@prisma/client.PrismaClient.link.count  :6
@@ -60,8 +74,10 @@ file db.ts  -:0
 file extended.ts  -:0
 file factory.ts  -:0
 file imported.ts  -:0
+file message.prisma  -:0
 file or-client.ts  -:0
 file repo.ts  -:0
+file schema.prisma  -:0
 file singleton-use.ts  -:0
 file singleton.ts  -:0
 file sub.ts  -:0
@@ -113,14 +129,26 @@ singleton.ts -CALLS-> make  :4
 singleton.ts -IMPORTS-> outside ext:@prisma/client  :1
 sub.ts -IMPORTS-> outside ext:@prisma/client  :1
 table Link  -:5  [prisma-model-reads]
+table Message  -:1  [prisma-model]
 table OrderItem  -:7  [prisma-model-writes]
+table Post  -:31  [prisma-model]
+table Tag  -:39  [prisma-model]
+table Trade  -:44  [prisma-model]
 table invoices  -:14  [prisma-raw-reads]
 table orders  -:6  [prisma-model-reads]
 table people  -:4  [prisma-model-reads]
 table shipments  -:13  [prisma-raw-reads]
 type Db  src/sub.ts:3
+type Link  prisma/schema.prisma:52
+type Message  prisma/message.prisma:1
+type OrderBase  prisma/schema.prisma:1
+type OrderItem  prisma/schema.prisma:6
 type OtherClient  src/imported.ts:8
+type Post  prisma/schema.prisma:31
 type Repo  src/repo.ts:3
+type Tag  prisma/schema.prisma:39
+type Trade  prisma/schema.prisma:44
+type User  prisma/schema.prisma:21
 type ledger  src/repo.ts:25
 userCount -CALLS-> outside ext:@prisma/client.PrismaClient.user.count  :4
 userCount -READS-> people  :4

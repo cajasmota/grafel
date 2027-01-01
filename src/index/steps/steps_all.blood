@@ -106,7 +106,10 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
         let p = plan(lang, root, "$dir/$lang", o.no_calls)?
         p.lean = true
         p.inputs = table_inputs.get_cloned(lang.clone()) ?? []
-        if grafel.resolve.typescript.has_pages_kind(l) { p.watch = grafel.resolve.typescript.pages_of(names.view_of()) }
+        if grafel.resolve.typescript.has_pages_kind(l) {
+            p.watch = grafel.resolve.typescript.pages_of(names.view_of())
+            for s in grafel.resolve.typescript.prisma_of(names.view_of()) { p.watch.push(s.clone()) }
+        }
         let sources = by_lang.get_cloned(lang.clone()) ?? []
         std.sys.Fs.make_dir_all("$dir/$lang")?
         let seen = grafel.facts.look(p, sources)

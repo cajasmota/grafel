@@ -599,6 +599,7 @@ priv fn show_queue(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
 priv fn show_table(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let _ = show_put(mut c, show_place(e.clone()))
+    show_relations(mut c, db, e.clone())?
     let writers = show_acts(db, e.id, "15", "0")?
     let readers = show_acts(db, e.id, "14", "0")?
     show_group(mut c, db, "writers", writers)

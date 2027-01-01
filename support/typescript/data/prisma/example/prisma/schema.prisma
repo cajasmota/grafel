@@ -13,10 +13,40 @@ datasource db {
   url      = "postgresql://x/{y?model Shipment { @@map(\"wrong\")"
 }
 
+enum Role {
+  USER
+  ADMIN
+}
+
 model User {
-  id   Int    @id
-  note String @default("}")
+  id       Int    @id
+  note     String @default("}")
+  posts    Post[]
+  bought   Trade[] @relation("Buy")
+  sold     Trade[] @relation("Sell")
+  messages Message[]
   @@map(name: "people")
+}
+
+model Post {
+  id       String @id @db.Text
+  authorId String @db.Uuid
+  author   User @relation(fields: [authorId], references: [id])
+  role     Role
+  tags     Tag[]
+}
+
+model Tag {
+  id    Int    @id
+  posts Post[]
+}
+
+model Trade {
+  id       Int  @id
+  buyerId  Int
+  sellerId Int
+  buyer    User @relation("Buy", fields: [buyerId], references: [id])
+  seller   User @relation("Sell", fields: [sellerId], references: [id])
 }
 
 model Link {

@@ -1,0 +1,37 @@
+/// An edit of a Prisma schema gives the model types and relations of a fresh index.
+namespace grafel.steps
+
+test "a Prisma relation removed and a model renamed gives a fresh index" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("prisma")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("prisma", tmp)?
+        lab.fillers(12)?
+        lab.write("app.ts", "export function use() {\n  return 1;\n}\n")?
+        let first = "model User {\n  id    Int    @id\n  posts Post[]\n}\n\nmodel Post {\n  id       Int  @id\n  authorId Int\n  author   User @relation(fields: [authorId], references: [id])\n}\n"
+        lab.write("prisma/schema.prisma", first)?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("type Post  prisma/schema.prisma:6")
+        assert before.contains("Post -MAPS_TO-> Post  :6")
+        assert before.contains("Post -REFERENCES-> User  :9")
+        let removed = "model User {\n  id    Int    @id\n  posts Post[]\n}\n\nmodel Post {\n  id Int @id\n}\n"
+        lab.write("prisma/schema.prisma", removed)?
+        lab.save("relation removed")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert !log.contains("whole, not edited")
+        let after = lab.dump()?
+        assert !after.contains("Post -REFERENCES->") && after.contains("Post -MAPS_TO-> Post  :6")
+        let renamed = "model Account {\n  id    Int    @id\n  posts Post[]\n}\n\nmodel Post {\n  id       Int  @id\n  authorId Int\n  author   Account @relation(fields: [authorId], references: [id])\n}\n"
+        lab.write("prisma/schema.prisma", renamed)?
+        lab.save("model renamed")?
+        let log2 = lab.index()?
+        lab.same_as_fresh()?
+        assert !log2.contains("whole, not edited")
+        let end = lab.dump()?
+        assert end.contains("type Account  prisma/schema.prisma:1") && !end.contains("type User  prisma")
+        assert end.contains("Post -REFERENCES-> Account  :9")
+    }
+}

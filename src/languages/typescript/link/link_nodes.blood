@@ -1,6 +1,6 @@
 namespace grafel.resolve.typescript
 
-pub struct Plan { file: Vec<u32>, typ: Vec<u32>, fun: Vec<Vec<u32>> }
+pub struct Plan { file: Vec<u32>, typ: Vec<u32>, fun: Vec<Vec<u32>>, prisma_model: Vec<u32> }
 
 struct TableRef { name: str, rule: str, line: u32 }
 
@@ -223,7 +223,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
     let f = grafel.lean.facts_new()
-    let p = declare_nodes(mut r, mut f)?
+    let schemas = grafel.resolve.typescript.prisma_load(mut r, dir.clone())
+    let p = declare_nodes(mut r, mut f, schemas.view_of())?
     let ValFields { fields: vfields, files: vfiles } = validation_fields(mut r, rules)?
     build_stores(mut r, p, rules, mut st.rules)?
     let state = build_state(mut r, p, rules, mut st.rules)?
@@ -256,7 +257,10 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let outs = walk.outs
     let file_paths: Vec<str> = []
     for fi in 0..r.p.files.len() { file_paths.push(r.p.files[fi].path.clone()) }
-    let ent_nodes = grafel.linkout.ent_nodes_for(mut f, outs, p.file, file_paths.view_of(), r.root.clone(), route_tables, mut route_cache)
+    let node_files = p.file.clone()
+    let node_paths = file_paths.clone()
+    grafel.resolve.typescript.prisma_schema_add(mut outs, mut node_files, mut node_paths, schemas.view_of(), p.prisma_model.clone())
+    let ent_nodes = grafel.linkout.ent_nodes_for(mut f, outs, node_files.view_of(), node_paths.view_of(), r.root.clone(), route_tables, mut route_cache)
     for gi in 0..guard_facts.len() {
         let gf = guard_facts[gi]
         let fi = gf.fi.to_u64()
@@ -323,7 +327,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             }
         }
     }
-    let (unresolved, left_out) = grafel.linkout.write_links_for(mut f, mut unk, outs, ent_nodes, file_paths.view_of(), r.root.clone(), route_tables, mut route_cache)?
+    let (unresolved, left_out) = grafel.linkout.write_links_for(mut f, mut unk, outs, ent_nodes, node_paths.view_of(), r.root.clone(), route_tables, mut route_cache)?
     st.unresolved += unresolved
     st.left_out += left_out
     grafel.lean.Facts.left_out(mut f, unk)

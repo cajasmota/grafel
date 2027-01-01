@@ -1,141 +1,6 @@
 /// The table that a model name stands for, from the nearest schema file at or above its call.
 namespace grafel.resolve.typescript
 
-fn ident_char(c: u8) -> bool {
-    if c >= 'a' && c <= 'z' { return true }
-    if c >= 'A' && c <= 'Z' { return true }
-    if c >= '0' && c <= '9' { return true }
-    c == '_'
-}
-
-fn skip_string(text: [u8], from: u64) -> u64 {
-    let n = text.len()
-    let i = from
-    while i < n {
-        let c = text[i]
-        if c == '\\' && i + 1 < n { i += 2; continue }
-        i += 1
-        if c == '"' { return i }
-    }
-    i
-}
-
-fn skip_space_comments(text: [u8], from: u64) -> u64 {
-    let n = text.len()
-    let i = from
-    loop {
-        if i >= n { break }
-        let c = text[i]
-        if c == ' ' || c == '\t' || c == '\n' || c == '\r' { i += 1; continue }
-        if c == '/' && i + 1 < n && text[i + 1] == '/' {
-            i += 2
-            while i < n && text[i] != '\n' { i += 1 }
-            continue
-        }
-        if c == '/' && i + 1 < n && text[i + 1] == '*' {
-            i += 2
-            while i + 1 < n && !(text[i] == '*' && text[i + 1] == '/') { i += 1 }
-            if i + 1 < n { i += 2 } else { i = n }
-            continue
-        }
-        break
-    }
-    i
-}
-
-fn schema_string(text: [u8], from: u64) -> (str, u64) {
-    let out: Vec<u8> = []
-    let n = text.len()
-    let i = from
-    while i < n {
-        let c = text[i]
-        if c == '"' { i += 1; break }
-        if c == '\\' && i + 1 < n {
-            i += 1
-            out.push(text[i])
-            i += 1
-            continue
-        }
-        out.push(c)
-        i += 1
-    }
-    (std.text.from_utf8_lossy(out.view_of()), i)
-}
-
-/// Reads `model X { ... @@map("table") }` and puts each model with its table; a model without @@map keeps its name.
-fn parse_schema(text: [u8], prefix: str, mut defs: Map<str, str>) {
-    let n = text.len()
-    let i: u64 = 0
-    let depth: u32 = 0
-    let model = ""
-    let in_model = false
-    while i < n {
-        let c = text[i]
-        if c == '/' && i + 1 < n && text[i + 1] == '/' {
-            i += 2
-            while i < n && text[i] != '\n' { i += 1 }
-            continue
-        }
-        if c == '/' && i + 1 < n && text[i + 1] == '*' {
-            i += 2
-            while i + 1 < n && !(text[i] == '*' && text[i + 1] == '/') { i += 1 }
-            if i + 1 < n { i += 2 } else { i = n }
-            continue
-        }
-        if c == '"' { i = skip_string(text, i + 1); continue }
-        if c == '{' {
-            depth += 1
-            if depth == 1 && model != "" {
-                in_model = true
-                defs.insert("$prefix\x1f${model}", model.clone())
-            }
-            i += 1
-            continue
-        }
-        if c == '}' {
-            if depth > 0 { depth -= 1 }
-            if depth == 0 && in_model { in_model = false; model = "" }
-            i += 1
-            continue
-        }
-        if depth == 0 {
-            if c == 'm' && i + 5 <= n && text[i..i + 5] == b"model" && (i == 0 || !ident_char(text[i - 1])) && (i + 5 == n || !ident_char(text[i + 5])) {
-                let j = skip_space_comments(text, i + 5)
-                let ns = j
-                while j < n && ident_char(text[j]) { j += 1 }
-                if j > ns {
-                    let name = std.text.from_utf8_lossy(text[ns..j])
-                    let k = skip_space_comments(text, j)
-                    if k < n && text[k] == '{' {
-                        model = name
-                        i = k
-                        continue
-                    }
-                }
-            }
-            i += 1
-            continue
-        }
-        if in_model && depth == 1 && c == '@' && i + 5 <= n && text[i..i + 5] == b"@@map" && (i + 5 == n || !ident_char(text[i + 5])) {
-            let j = skip_space_comments(text, i + 5)
-            if j < n && text[j] == '(' {
-                j = skip_space_comments(text, j + 1)
-                if j + 4 <= n && text[j..j + 4] == b"name" {
-                    j = skip_space_comments(text, j + 4)
-                    if j < n && text[j] == ':' { j = skip_space_comments(text, j + 1) }
-                }
-                if j < n && text[j] == '"' {
-                    let (val, next) = schema_string(text, j + 1)
-                    defs.insert("$prefix\x1f${model}", val)
-                    i = next
-                    continue
-                }
-            }
-        }
-        i += 1
-    }
-}
-
 fn model_rule(rules: [grafel.rules.Rule], id: str) -> bool {
     for i in 0..rules.len() {
         let ru = rules[i]
@@ -168,7 +33,8 @@ fn schema_candidates(mut r: R, dir: str) -> Vec<str> needs { std.sys.Fs } {
         let lvl: Vec<str> = []
         add_schema_dir(mut lvl, r.root.clone(), d.clone())
         let pd = if d == "" { "prisma" } else { "$d/prisma" }
-        add_schema_dir(mut lvl, r.root.clone(), pd)
+        add_schema_dir(mut lvl, r.root.clone(), pd.clone())
+        add_schema_dir(mut lvl, r.root.clone(), "$pd/schema")
         lvl.sort_by { a, b => a.cmp(b) }
         for p in lvl {
             if !out.contains(p.clone()) { out.push(p.clone()) }
@@ -185,7 +51,11 @@ fn load_schema(mut r: R, path: str) needs { std.sys.Fs } {
     r.schema_read.insert(path.clone(), true)
     let full = if r.root == "" { path.clone() } else { "${r.root}/$path" }
     let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => return }
-    parse_schema(raw.view_of(), path, mut r.schema_defs)
+    let file = parse_prisma(raw.view_of(), path.clone(), grafel.files.parent(path.clone()))
+    for i in 0..file.models.len() {
+        let m = file.models[i]
+        r.schema_defs.insert("$path\x1f${m.name}", m.table.clone())
+    }
 }
 
 fn schema_table(mut r: R, from_path: str, model: str) -> str needs { std.sys.Fs } {

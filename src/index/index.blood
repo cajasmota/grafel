@@ -19,6 +19,9 @@ pub fn resolve_inputs(lang: str, dir: str, files: str) -> Vec<str> needs { std.s
         let root = (std.text.from_utf8_slice(raw.view_of()) ?? "").trim().clone()
         let names = grafel.files.names(root.clone(), files)?
         for t in grafel.places.inputs(names.view_of(), lang)? { out.push(std.path.join(root, t)) }
+        if grafel.resolve.typescript.has_pages_lang(lang.clone()) {
+            for p in grafel.resolve.typescript.prisma_of(names.view_of()) { out.push(std.path.join(root.clone(), p)) }
+        }
     }
     out
 }

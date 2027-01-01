@@ -16,9 +16,33 @@ priv fn func_form_of(sub: str) -> u8 fails { grafel.emit.BadEmit } {
     }
 }
 
+priv fn declare_file_path(mut f: grafel.lean.Facts, mut folders: Map<str, u32>, repo: u32, path: str, form: u8) -> u32 {
+    let empty = grafel.lean.Facts.str(mut f, "")
+    let owner = repo
+    let from: u64 = 0
+    for i in 0..path.len() {
+        if path.byte(i) != '/' { continue }
+        let dir = path[0..i].clone()
+        let n = match folders.get_cloned(dir.clone()) {
+            .Some(n) => n,
+            .None => {
+                let own = grafel.lean.Facts.str(mut f, path[from..i])
+                let n = grafel.lean.Facts.node(mut f, 1, 0, owner, grafel.linkout.NODE_NONE, own, grafel.linkout.NODE_NONE, 0, 0)
+                folders.insert(dir, n)
+                n
+            },
+        }
+        owner = n
+        from = i + 1
+    }
+    let base = path[from..path.len()].clone()
+    let name = grafel.lean.Facts.str(mut f, base)
+    grafel.lean.Facts.node(mut f, 2, form, owner, grafel.linkout.NODE_NONE, name, empty, 0, 0)
+}
+
 /// The repository, folders and files; then the types, with a node for each old identity; then the functions.
-priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel.emit.BadEmit } {
-    let p = Plan { file: [], typ: std.Vec.filled<u32>(r.p.types.len(), grafel.linkout.NODE_NONE), fun: [] }
+priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts, schemas: [PrismaFile]) -> Plan fails { grafel.emit.BadEmit } {
+    let p = Plan { file: [], typ: std.Vec.filled<u32>(r.p.types.len(), grafel.linkout.NODE_NONE), fun: [], prisma_model: [] }
     for t in 0..r.p.types.len() {
         p.fun.push(std.Vec.filled<u32>(r.p.types[t].methods.len(), grafel.linkout.NODE_NONE))
     }
@@ -27,29 +51,20 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
     let folders: Map<str, u32> = []
     for fi in 0..r.p.files.len() {
         let path = r.p.files[fi].path.clone()
-        let owner = repo
-        let from: u64 = 0
-        for i in 0..path.len() {
-            if path.byte(i) != '/' { continue }
-            let dir = path[0..i].clone()
-            let n = match folders.get_cloned(dir) {
-                .Some(n) => n,
-                .None => {
-                    let own = grafel.lean.Facts.str(mut f, path[from..i])
-                    let n = grafel.lean.Facts.node(mut f, 1, 0, owner, grafel.linkout.NODE_NONE, own, grafel.linkout.NODE_NONE, 0, 0)
-                    folders.insert(dir, n)
-                    n
-                }
-            }
-            owner = n
-            from = i + 1
-        }
-        let base = path[from..path.len()].clone()
-        let name = grafel.lean.Facts.str(mut f, base)
-        let n = grafel.lean.Facts.node(mut f, 2, 2, owner, grafel.linkout.NODE_NONE, name, empty, 0, 0)
+        let n = declare_file_path(mut f, mut folders, repo, path, 2)
         p.file.push(n)
         let md = r.p.files[fi].types[0].to_u64()
         p.typ[md] = n
+    }
+    for si in 0..schemas.len() {
+        let sf = schemas[si]
+        let n = declare_file_path(mut f, mut folders, repo, sf.path.clone(), 2)
+        for mi in 0..sf.models.len() {
+            let m = sf.models[mi]
+            let own = grafel.lean.Facts.str(mut f, m.name.clone())
+            let tn = grafel.lean.Facts.node(mut f, 3, 11, n, n, own, grafel.linkout.NODE_NONE, m.line, 0)
+            p.prisma_model.push(tn)
+        }
     }
     let types_seen: Map<u64, u32> = []
     for fi in 0..r.p.files.len() {
