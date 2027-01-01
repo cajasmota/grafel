@@ -1,0 +1,15 @@
+"org.eclipse.microprofile.rest.client.RestClientBuilder":
+  params: []
+  methods:
+    "newBuilder": "org.eclipse.microprofile.rest.client.RestClientBuilder"
+    "baseUri": "org.eclipse.microprofile.rest.client.RestClientBuilder"
+    "baseUrl": "org.eclipse.microprofile.rest.client.RestClientBuilder"
+    "connectTimeout": "org.eclipse.microprofile.rest.client.RestClientBuilder"
+    "readTimeout": "org.eclipse.microprofile.rest.client.RestClientBuilder"
+    "executorService": "org.eclipse.microprofile.rest.client.RestClientBuilder"
+    "sslContext": "org.eclipse.microprofile.rest.client.RestClientBuilder"
+    "hostnameVerifier": "org.eclipse.microprofile.rest.client.RestClientBuilder"
+    "register": "org.eclipse.microprofile.rest.client.RestClientBuilder"
+    "property": "org.eclipse.microprofile.rest.client.RestClientBuilder"
+    "withConfig": "org.eclipse.microprofile.rest.client.RestClientBuilder"
+    "build": "$T"

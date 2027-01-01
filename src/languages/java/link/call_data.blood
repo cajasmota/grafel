@@ -1,5 +1,16 @@
 namespace grafel.resolve.jlean
 
+/// The written class name of a class literal, or "" when the expression is not one.
+fn class_literal_core(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'k' { return "" }
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return "" }
+    let a = p.at(0)
+    if text(e[a.from..a.to]) != "Class" { return "" }
+    let b = p.at(1)
+    text(e[b.from..b.to])
+}
+
 fn call_arg(r: R, mut w: W, e: [u8], pos: u32, sql: bool = false) -> grafel.linkrules.CallArg fails { grafel.wire.Corrupt } {
     let typ_s = ""
     let strs: Vec<str> = []
@@ -23,19 +34,14 @@ fn call_arg(r: R, mut w: W, e: [u8], pos: u32, sql: bool = false) -> grafel.link
             for v in vs { strs.push(v.clone()) }
         }
         if e[0] == 'k' {
-            let p = grafel.wire.split(e)?
-            if p.len() >= 2 {
-                let first = p.at(0)
-                if grafel.extract.common.bytes_eq(e[first.from..first.to], b"Class") {
-                    let second = p.at(1)
-                    let core = std.text.from_utf8_lossy(e[second.from..second.to])
-                    let ct = typ(r, mut w, core, w.fi, type_at(r, w, pos), [])
-                    let name = if ct.p != grafel.types.NONE { get(r.texts, r.types[ct.p.to_u64()].fq) }
-                        else if ct.l != "" && !ct.l.starts_with("?") { ct.l.clone() } else { core.clone() }
-                    class_literal = name.clone()
-                    strs.clear()
-                    strs.push(name)
-                }
+            let core = class_literal_core(e)?
+            if core != "" {
+                let ct = typ(r, mut w, core, w.fi, type_at(r, w, pos), [])
+                let name = if ct.p != grafel.types.NONE { get(r.texts, r.types[ct.p.to_u64()].fq) }
+                    else if ct.l != "" && !ct.l.starts_with("?") { ct.l.clone() } else { core.clone() }
+                class_literal = name.clone()
+                strs.clear()
+                strs.push(name)
             }
         }
     }

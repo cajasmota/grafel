@@ -1,11 +1,110 @@
 CatalogClient.add -REQUESTS-> http:POST:/catalog/items  :13
 CatalogClient.item -REQUESTS-> http:GET:/catalog/items/{}  :9
 CatalogClient.java -IMPORTS-> outside ext:org.eclipse.microprofile.rest.client.inject.RegisterRestClient  :1
+ChildClient -EXTENDS-> ParentClient  :5
+Factory.builder -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.newBuilder  :7
+Factory.java -IMPORTS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder  :1
+FactoryCaller.chain -CALLS-> Factory.builder  :10
+FactoryCaller.chain -CALLS-> FactoryClient.go  :10
+FactoryCaller.chain -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.baseUri  :10
+FactoryCaller.chain -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.build  :10
+FactoryCaller.chain -IMPLEMENTS-> http:GET:/factory  :7
+FactoryCaller.chain -REQUESTS-> http:GET:/factory/go  :7
+ImplementedClient.ping -IMPLEMENTS-> http:GET:/server/ping  :7
+ImplementedClientImpl -IMPLEMENTS-> ImplementedClient  :12
+NeverBuiltClient.run -IMPLEMENTS-> http:POST:/never/run  :7
+TracedCaller -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.baseUri  :8
+TracedCaller -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.build  :8
+TracedCaller -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.newBuilder  :8
+TracedCaller.chain -CALLS-> ResourceClient.hello  :13
+TracedCaller.chain -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.baseUri  :13
+TracedCaller.chain -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.build  :13
+TracedCaller.chain -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.newBuilder  :13
+TracedCaller.chain -IMPLEMENTS-> http:GET:/chain  :10
+TracedCaller.chain -REQUESTS-> http:GET:/hello  :10
+TracedCaller.implemented -CALLS-> ImplementedClient.ping  :38
+TracedCaller.implemented -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.baseUri  :38
+TracedCaller.implemented -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.build  :38
+TracedCaller.implemented -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.newBuilder  :38
+TracedCaller.implemented -IMPLEMENTS-> http:GET:/implemented  :35
+TracedCaller.implemented -REQUESTS-> http:GET:/server/ping  :35
+TracedCaller.inherited -CALLS-> ParentClient.p  :32
+TracedCaller.inherited -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.baseUri  :32
+TracedCaller.inherited -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.build  :32
+TracedCaller.inherited -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.newBuilder  :32
+TracedCaller.inherited -IMPLEMENTS-> http:GET:/inherited  :29
+TracedCaller.inherited -REQUESTS-> http:GET:/parent/p  :29
+TracedCaller.java -IMPORTS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder  :1
+TracedCaller.unknown -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.baseUri  :44
+TracedCaller.unknown -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.build  :44
+TracedCaller.unknown -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.newBuilder  :44
+TracedCaller.unknown -IMPLEMENTS-> http:GET:/unknown  :41
+TracedCaller.useField -CALLS-> ResourceClient.hello  :26
+TracedCaller.useField -IMPLEMENTS-> http:GET:/field  :23
+TracedCaller.useField -REQUESTS-> http:GET:/hello  :23
+TracedCaller.variable -CALLS-> ResourceClient.hello  :20
+TracedCaller.variable -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.baseUri  :19
+TracedCaller.variable -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.build  :19
+TracedCaller.variable -CALLS-> outside ext:org.eclipse.microprofile.rest.client.RestClientBuilder.newBuilder  :19
+TracedCaller.variable -IMPLEMENTS-> http:GET:/variable  :16
+TracedCaller.variable -REQUESTS-> http:GET:/hello  :16
 endpoint http:GET:/catalog/items/{}  -:0
+endpoint http:GET:/chain  com/example/client/TracedCaller.java:10  [jaxrs-endpoint]
+endpoint http:GET:/factory  com/example/client/FactoryCaller.java:7  [jaxrs-endpoint]
+endpoint http:GET:/factory/go  -:0
+endpoint http:GET:/field  com/example/client/TracedCaller.java:23  [jaxrs-endpoint]
+endpoint http:GET:/hello  -:0
+endpoint http:GET:/implemented  com/example/client/TracedCaller.java:35  [jaxrs-endpoint]
+endpoint http:GET:/inherited  com/example/client/TracedCaller.java:29  [jaxrs-endpoint]
+endpoint http:GET:/parent/p  -:0
+endpoint http:GET:/server/ping  com/example/client/ImplementedClient.java:7  [jaxrs-endpoint]
+endpoint http:GET:/unknown  com/example/client/TracedCaller.java:41  [jaxrs-endpoint]
+endpoint http:GET:/variable  com/example/client/TracedCaller.java:16  [jaxrs-endpoint]
 endpoint http:POST:/catalog/items  -:0
+endpoint http:POST:/never/run  com/example/client/NeverBuiltClient.java:7  [jaxrs-endpoint]
 fact CatalogClient.add http = POST /catalog/items
 fact CatalogClient.item http = GET /catalog/items/{id}
+fact FactoryCaller.chain http = GET /factory/go
+fact TracedCaller.chain http = GET /hello
+fact TracedCaller.implemented http = GET /server/ping
+fact TracedCaller.inherited http = GET /parent/p
+fact TracedCaller.useField http = GET /hello
+fact TracedCaller.variable http = GET /hello
+field TracedCaller.field: ResourceClient  :6
 file CatalogClient.java  -:0  [com.example.client]
+file ChildClient.java  -:0  [com.example.client]
+file Factory.java  -:0  [com.example.client]
+file FactoryCaller.java  -:0  [com.example.client]
+file FactoryClient.java  -:0  [com.example.client]
+file ImplementedClient.java  -:0  [com.example.client]
+file NeverBuiltClient.java  -:0  [com.example.client]
+file ParentClient.java  -:0  [com.example.client]
+file ResourceClient.java  -:0  [com.example.client]
+file TracedCaller.java  -:0  [com.example.client]
 function CatalogClient.add  com/example/client/CatalogClient.java:13  [String]
 function CatalogClient.item  com/example/client/CatalogClient.java:9  [String]
+function Factory.builder  com/example/client/Factory.java:6
+function FactoryCaller.chain  com/example/client/FactoryCaller.java:7
+function FactoryClient.go  com/example/client/FactoryClient.java:7
+function ImplementedClient.ping  com/example/client/ImplementedClient.java:7
+function ImplementedClientImpl.ping  com/example/client/ImplementedClient.java:13
+function NeverBuiltClient.run  com/example/client/NeverBuiltClient.java:7
+function ParentClient.p  com/example/client/ParentClient.java:7
+function ResourceClient.hello  com/example/client/ResourceClient.java:7
+function TracedCaller.chain  com/example/client/TracedCaller.java:10
+function TracedCaller.implemented  com/example/client/TracedCaller.java:35
+function TracedCaller.inherited  com/example/client/TracedCaller.java:29
+function TracedCaller.unknown  com/example/client/TracedCaller.java:41
+function TracedCaller.useField  com/example/client/TracedCaller.java:23
+function TracedCaller.variable  com/example/client/TracedCaller.java:16
 type CatalogClient  com/example/client/CatalogClient.java:6
+type ChildClient  com/example/client/ChildClient.java:5
+type Factory  com/example/client/Factory.java:5
+type FactoryCaller  com/example/client/FactoryCaller.java:5
+type FactoryClient  com/example/client/FactoryClient.java:5
+type ImplementedClient  com/example/client/ImplementedClient.java:5
+type ImplementedClientImpl  com/example/client/ImplementedClient.java:12
+type NeverBuiltClient  com/example/client/NeverBuiltClient.java:5
+type ParentClient  com/example/client/ParentClient.java:5
+type ResourceClient  com/example/client/ResourceClient.java:5
+type TracedCaller  com/example/client/TracedCaller.java:6

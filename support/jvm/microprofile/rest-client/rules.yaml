@@ -1,7 +1,14 @@
 - id: jaxrs-client
   on: method
-  class_any: [RegisterRestClient]
+  class_any: [RegisterRestClient, "__client"]
   annotations: {GET: {verb: GET}, POST: {verb: POST}, PUT: {verb: PUT}, DELETE: {verb: DELETE}, PATCH: {verb: PATCH}}
   vars: {verb: {}, path: {join: path, parts: [{on: class, annotation: Path, args: [value]}, {annotation: Path, args: [value]}]}}
   emit:
     - {fact: http, value: "{verb} {path}"}
+- id: rest-client-builder
+  on: call
+  type: org.eclipse.microprofile.rest.client.RestClientBuilder
+  method: build
+  opens_class: 0
+  emit:
+    - {link: CREATES}

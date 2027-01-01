@@ -1,0 +1,168 @@
+/// Programmatic REST clients: an interface built by a client builder, not a server endpoint.
+namespace grafel.resolve.jlean
+
+fn client_builder_rule(r: R, ru: grafel.rules.Rule) -> bool {
+    if ru.on != "call" || !ru.has_opens_class || ru.call_type == "" { return false }
+    r.lib.contains(ru.call_type.clone())
+}
+
+fn client_builder_rules(r: R, rules: [grafel.rules.Rule]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for i in 0..rules.len() {
+        if client_builder_rule(r, rules[i]) { out.push(rules[i].clone()) }
+    }
+    out
+}
+
+fn without_client_builder_rules(r: R, rules: [grafel.rules.Rule]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for i in 0..rules.len() {
+        if !client_builder_rule(r, rules[i]) { out.push(rules[i].clone()) }
+    }
+    out
+}
+
+fn scan_client_targets(dir: str, r: R, builders: [grafel.rules.Rule]) -> Map<u32, bool>
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let out: Map<u32, bool> = []
+    if builders.len() == 0 { return out }
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.new()
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let w = empty_w()
+    for fi in 0..r.files.len() {
+        let at = r.files[fi].off
+        if !grafel.resolve.java.read_frame(fd, mut at, mut buf)? { continue }
+        let _ = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
+        rows.sort_by { a, b => a.s.cmp(b.s) }
+        w.fi = fi.to_u32()
+        w.locals.clear()
+        w.memo.clear()
+        for i in 0..rows.len() {
+            let k = rows[i].k
+            if k == 'V' || k == 'W' || k == 'H' { add_local(mut w, rows[i]) }
+        }
+        for i in 0..rows.len() {
+            if rows[i].k != 'C' { continue }
+            let name = text(rows[i].a.clone())
+            let wanted = false
+            for b in builders {
+                if b.call_method == name || grafel.text.in_list(b.methods, name.clone()) { wanted = true }
+            }
+            if !wanted { continue }
+            let p = grafel.wire.split(rows[i].b)?
+            if p.len() < 2 { continue }
+            let got = call(r, mut w, rows[i].b, p, rows[i].s)?
+            for b in builders {
+                let method_ok = b.call_method == name || grafel.text.in_list(b.methods, name.clone())
+                if !method_ok { continue }
+                let lib_ok = false
+                for j in 0..got.libs.len() { if got.libs[j].l == b.call_type { lib_ok = true } }
+                if !lib_ok { continue }
+                let idx = b.opens_class.to_u64()
+                if p.len() <= 2 + idx { continue }
+                let a = p.at(2 + idx)
+                let cname = class_literal_core(rows[i].b[a.from..a.to])?
+                if cname == "" { continue }
+                let at = type_at(r, w, rows[i].s)
+                let ty = typ(r, mut w, cname, fi.to_u32(), at, [])
+                if ty.p != grafel.types.NONE && ty.dim == 0 && t_kind_is(r, ty.p, "interface") {
+                    out.insert(ty.p, true)
+                }
+            }
+        }
+    }
+    add_superinterfaces(r, mut out)
+    out
+}
+
+fn add_superinterfaces(r: R, mut built: Map<u32, bool>) {
+    let q: Vec<u32> = []
+    for t in built.keys_view() { q.push(t) }
+    let at: u64 = 0
+    while at < q.len() {
+        let t = q[at]
+        at += 1
+        let row = r.types[t.to_u64()]
+        for k in 0..row.next_all.to_u64() {
+            let p = r.sup[row.sup.to_u64() + k].p
+            if p == grafel.types.NONE || !t_kind_is(r, p, "interface") || built.contains(p) { continue }
+            built.insert(p, true)
+            q.push(p)
+        }
+    }
+}
+
+fn client_only_targets(r: R, built: Map<u32, bool>) -> Map<u32, bool> {
+    let implemented: Map<u32, bool> = []
+    let q: Vec<u32> = []
+    let seen: Vec<u32> = []
+    for ui in 0..r.types.len() {
+        let u = ui.to_u32()
+        if r.types[ui].simple == 0 || built.contains(u) { continue }
+        q.clear()
+        seen.clear()
+        q.push(u)
+        let at: u64 = 0
+        while at < q.len() {
+            let t = q[at]
+            at += 1
+            if seen.contains(t) { continue }
+            seen.push(t)
+            if built.contains(t) { implemented.insert(t, true) }
+            let row = r.types[t.to_u64()]
+            for k in 0..row.next_all.to_u64() {
+                let p = r.sup[row.sup.to_u64() + k].p
+                if p != grafel.types.NONE { q.push(p) }
+            }
+        }
+    }
+    let out: Map<u32, bool> = []
+    for target in built.keys_view() {
+        if !implemented.contains(target) { out.insert(target, true) }
+    }
+    out
+}
+
+fn caller_http_add(mut m: Map<u32, Vec<str>>, node: u32, value: str) {
+    if node == grafel.types.NONE || value == "" { return }
+    let list = m.get_cloned(node) ?? []
+    if !list.contains(value.clone()) { list.push(value.clone()) }
+    m.insert(node, move list)
+}
+
+fn client_http_address(r: R, rules: [grafel.rules.Rule], t: u32, m: u32, mut w: W) -> str fails { grafel.wire.Corrupt } {
+    let fi = r.types[t.to_u64()].file
+    let tr = r.types[t.to_u64()]
+    let x = m_row(r, t.to_u64(), m.to_u64())
+    let imports = f_imports(r, fi)
+    let stars = f_stars(r, fi)
+    let own: Vec<grafel.rules.Rule> = if grafel.linkrules.sees_from(rules, imports.clone(), stars.clone()) {
+        grafel.linkrules.rules_of_file(rules, imports, stars)
+    } else {
+        grafel.linkrules.plain_rules(rules)
+    }
+    let relevant = grafel.linkrules.annotation_names(own.view_of())
+    let decl_notes = notes_at_rules(r, fi, x.s, x.e, relevant)?
+    let class_notes = class_notes_at_rules(r, fi, tr.s, tr.e, relevant)?
+    let no_args: Vec<(str, Vec<u8>)> = []
+    class_notes.push(grafel.emit.Note { name: "__client", args: no_args, s: tr.s, e: tr.e, line: tr.l })
+    let class_names = super_names(r, t)
+    let class_name = get(r.texts, tr.simple)
+    w.fi = fi
+    w.locals.clear()
+    w.memo.clear()
+    let pos = x.s
+    let counts: Map<str, u64> = []
+    let bad: Option<u64> = .None
+    let out = grafel.linkrules.facts_for(own.view_of(), "method", decl_notes, class_notes, class_names,
+        get(r.texts, x.name), class_name,
+        { e, en, take => try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
+        { _ => "" }, grafel.linkrules.no_asks(), mut counts)?
+    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    for f in out { if f.0 == "http" { return f.1.clone() } }
+    ""
+}

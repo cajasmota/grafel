@@ -16,7 +16,7 @@ priv struct LPlan { file: Vec<u32>, typ: Vec<u32>, method: Vec<Vec<u32>> }
 
 priv struct TableRef { name: str, rule: str, line: u32 }
 
-priv struct Meta { tables: Map<u32, TableRef>, annotated: Map<u32, TableRef>, entities: Map<u32, str>, queries: Map<str, Vec<QueryText>>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, ctx: TableCtx, rule_sets: Map<str, Vec<grafel.rules.Rule>> }
+priv struct Meta { tables: Map<u32, TableRef>, annotated: Map<u32, TableRef>, entities: Map<u32, str>, queries: Map<str, Vec<QueryText>>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, ctx: TableCtx, rule_sets: Map<str, Vec<grafel.rules.Rule>>, client_built: Map<u32, bool> = [], client_only: Map<u32, bool> = [] }
 priv enum Fault { Fine, Io { path: str, kind: std.sys.IoKind }, Bad { at: u64 }, Refused { why: str } }
 
 priv const WORKERS: u64 = 3
@@ -42,7 +42,7 @@ priv fn chunk_end(r: R, from: u64) -> u64 {
     end
 }
 
-priv struct LSlot { w: W, out: Vec<grafel.linkout.LOut>, sink: grafel.emit.Sink, ents: std.bytes.Bytes, links: std.bytes.Bytes, st: grafel.resolve.java.Stats, from: u64, end: u64, fault: Fault }
+priv struct LSlot { w: W, out: Vec<grafel.linkout.LOut>, sink: grafel.emit.Sink, ents: std.bytes.Bytes, links: std.bytes.Bytes, st: grafel.resolve.java.Stats, from: u64, end: u64, fault: Fault, cfacts: Map<u32, Vec<str>> = [] }
 
 priv fn lw_id(t: Texts, mut w: LW, id: u32) -> u32 {
     let i = id.to_u64()
@@ -158,20 +158,23 @@ priv fn lean_links_of(r: R, plan: LPlan, mut slot: LSlot, facts: str, rules: [gr
 {
     let plain = grafel.linkrules.plain_rules(rules)
     slot.out.clear()
+    slot.cfacts = []
     if slot.from >= slot.end { return }
     let fd = std.sys.Fs.open(facts, .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let buf = std.bytes.Bytes.new()
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
+    let cfacts: Map<u32, Vec<str>> = []
     for fi in slot.from..slot.end {
         let at = r.files[fi].off
         if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { fail grafel.wire.Corrupt { at } }
         slot.w.fi = fi.to_u32()
         let o = grafel.linkout.LOut { links: [], ents: [], texts: [] }
-        lean_frame(r, mut slot.w, plan, buf.view_of(), mut rows, mut spare, rules, plain.view_of(), meta, mut o, mut slot.st)?
+        lean_frame(r, mut slot.w, plan, buf.view_of(), mut rows, mut spare, rules, plain.view_of(), meta, mut o, mut slot.st, mut cfacts)?
         slot.out.push(move o)
     }
+    slot.cfacts = cfacts
 }
 
 /// `dir/syntax.facts` to `dir/lean.facts`, published when the file is closed (the same bytes keep the old one).
@@ -192,6 +195,10 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     grafel.wire.check_facts(dir)?
     let nn = note_names(rules)
     let r = load(dir, move lib, nn)?
+    let builders = client_builder_rules(r, rules)
+    let use_rules = without_client_builder_rules(r, rules)
+    let built = scan_client_targets(dir.clone(), r, builders.view_of())?
+    let client_only = client_only_targets(r, built)
     let tmp = "$dir/lean.facts.tmp"
     let out = std.sys.Fs.open(tmp.clone(), .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
@@ -226,11 +233,13 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         job_paths.insert(path.clone(), true)
         jobs.push(QuartzXmlFact { path: path.clone(), job_class: "", cron: "", interval: "", properties: [] })
     }
-    let (plan, qfiles) = lean_declare(mut r, mut w, out, mut out_pos, file_form, rules, mut sw, mut unk, mut counts, jobs.view_of())?
+    let (plan, qfiles) = lean_declare(mut r, mut w, out, mut out_pos, file_form, use_rules.view_of(), mut sw, mut unk, mut counts, jobs.view_of())?
     out_pos = append_tmp(out, out_pos, mut w)?
-    let picked = choose_fallbacks(mut ctx, rules, r.files.len())
+    let picked = choose_fallbacks(mut ctx, use_rules.view_of(), r.files.len())
     ctx.picked = picked
-    let meta = build_meta(r, rules, mut ctx, mut counts)?
+    let meta = build_meta(r, use_rules.view_of(), mut ctx, mut counts)?
+    meta.client_built = built
+    meta.client_only = client_only
     let facts = "$dir/syntax.facts"
     let st = no_stats()
     st.rules = counts
@@ -239,6 +248,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         slots.push(LSlot { w: empty_w(), out: [], sink: grafel.emit.Sink.new("java"), ents: std.bytes.Bytes.new(), links: std.bytes.Bytes.new(), st: no_stats(), from: 0, end: 0, fault: .Fine })
     }
     let seen: Map<(u64, u64), u32> = []
+    let client_facts: Map<u32, Vec<str>> = []
     let next: u64 = 0
     let n = r.files.len()
     while next < n {
@@ -247,9 +257,13 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             next = chunk_end(r, next)
             slot.end = next
         }
-        std.tasks.par_for_chunks_mut(mut slots, 1, { _, one => lean_chunk(r, plan, mut one[0], facts, rules, meta) })
+        std.tasks.par_for_chunks_mut(mut slots, 1, { _, one => lean_chunk(r, plan, mut one[0], facts, use_rules.view_of(), meta) })
         for i in 0..slots.len() {
             check_fault(slots[i].fault)?
+            for node in slots[i].cfacts.keys_view() {
+                let vals = slots[i].cfacts.get_cloned(node) ?? []
+                for v in vals { caller_http_add(mut client_facts, node, v) }
+            }
             for k in 0..slots[i].out.len() {
                 let fi = slots[i].from + k
                 lean_merge(mut r.texts, mut w, slots[i].out[k], plan.file[fi], mut seen, mut unk, mut st)?
@@ -264,6 +278,15 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         out_pos = write_whole(out, mut w)?
     }
     let spring_facts = spring_beans(mut r, mut w, plan, beans.view_of(), qfiles, configs.view_of())?
+    if client_facts.len() > 0 {
+        for node in client_facts.keys_view() {
+            let vals = client_facts.get_cloned(node) ?? []
+            let joined = std.text.join(vals, ", ")
+            let list = spring_facts.get_cloned(node) ?? []
+            list.push(("http", joined))
+            spring_facts.insert(node, move list)
+        }
+    }
     if spring_facts.len() > 0 {
         out_pos = load_whole(out, out_pos, tmp.clone(), mut w)?
         spring_ds_insert_facts(mut r.texts, mut w, spring_facts)

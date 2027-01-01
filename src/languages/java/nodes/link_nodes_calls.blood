@@ -32,7 +32,7 @@ priv fn lean_imports(r: R, w: W, plan: LPlan, fid: u32, mut o: grafel.linkout.LO
     }
 }
 
-priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafel.rules.Rule], meta: Meta, mut o: grafel.linkout.LOut, mut st: grafel.resolve.java.Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafel.rules.Rule], meta: Meta, mut o: grafel.linkout.LOut, mut st: grafel.resolve.java.Stats, mut cfacts: Map<u32, Vec<str>>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let .Some(from) = lean_owner(r, w, plan, x.s) else { return }
     if x.b.len() > 0 && x.b[0] == 'r' {
         lean_ref(r, mut w, plan, x, from, mut o, mut st)?
@@ -58,6 +58,11 @@ priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafe
     let c = call(r, mut w, x.b, p, x.s)?
     if c.hit is .Some(h) {
         if anonymous(r, h.t) { return }
+        if meta.client_built.contains(h.t) {
+            let cw = empty_w()
+            let addr = client_http_address(r, rules, h.t, h.m, mut cw)?
+            if addr != "" { caller_http_add(mut cfacts, from, addr) }
+        }
         let how: u8 = if h.ambiguous { 3 } else { 2 }
         st.project += 1
         grafel.linkout.out_link(mut o, from, plan.method[h.t.to_u64()][h.m.to_u64()], 1, how, x.l)
