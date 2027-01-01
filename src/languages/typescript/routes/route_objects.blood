@@ -24,7 +24,7 @@ priv fn route_file_path(r: R, file: u32) -> str {
     ""
 }
 
-priv fn route_u32(text: str) -> Option<u32> {
+pub fn route_u32(text: str) -> Option<u32> {
     if text.len() == 0 || text.len() > 10 { return .None }
     let n: u64 = 0
     for i in 0..text.len() {

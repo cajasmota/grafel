@@ -19,3 +19,10 @@ function typedHandler(request, reply) {
 function plainHandler(request, reply) {
   return { ok: true };
 }
+
+const cacheList = { get(paths: string[], handler: any) { return null; } };
+
+export const listRoutes: FastifyPluginAsync = async (app) => {
+  app.get(['/a', '/b'], async () => ({ ok: true }));
+  cacheList.get(['/a'], async () => ({ ok: false }));
+};

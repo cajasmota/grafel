@@ -386,8 +386,6 @@ fn route_prefixes_for(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.R
     for i in 0..r.register_calls.len() { if r.register_calls[i].0 == fi { self_reg = true; break } }
     if !r.autoload_projects.contains(project.clone()) || self_reg {
         out.push("/".clone())
-    } else if route_plugin_function_at(mut r, rules, rows, fi, pos, src)? {
-        out.push("/".clone())
     }
     out
 }
@@ -583,12 +581,27 @@ fn source_inline_handler(src: [u8], x: grafel.wire.Row, arg_index: u64, hk: str)
     HandlerRef { node: 0, has: false, inline: true, line: x.l }
 }
 
-priv fn emit_call_endpoint(mut o: grafel.linkout.LOut, mut st: Stats, handler: HandlerRef,
+/// One inline handler is one function for all its addresses of a verb, named after the first address as written.
+priv fn inline_label(verb: str, paths: [str], prefs: [str]) -> str {
+    for i in 0..paths.len() {
+        if paths[i] == "" { continue }
+        let local = route_path_norm(paths[i].clone())
+        if prefs.len() == 1 && paths.len() == 1 { return "handler of $verb ${route_join_prefix(prefs[0].clone(), local)}" }
+        return "handler of $verb $local"
+    }
+    ""
+}
+
+priv fn inline_handler_at(mut o: grafel.linkout.LOut, label: str, line: u32) -> u32 {
+    let h_at = o.ents.len().to_u32()
+    o.ents.push(grafel.linkout.LEnt { kind: 4, shared: false, name: label.clone(), rule: "".clone(), line })
+    h_at
+}
+
+priv fn emit_call_endpoint(mut o: grafel.linkout.LOut, mut st: Stats, handler: HandlerRef, h_at: u32,
     verb: str, full: str, rule_id: str, line: u32) {
     let ep_name = "http:$verb:$full"
     if handler.inline {
-        let h_at = o.ents.len().to_u32()
-        o.ents.push(grafel.linkout.LEnt { kind: 4, shared: false, name: "handler of $verb $full", rule: "".clone(), line: handler.line })
         let at = o.ents.len().to_u32()
         o.ents.push(grafel.linkout.LEnt { kind: 7, shared: false, name: ep_name, rule: rule_id.clone(), line })
         grafel.linkout.out_link(mut o, grafel.linkout.PENDING + h_at, grafel.linkout.PENDING + at, 4, 16, line)
@@ -652,13 +665,16 @@ pub fn route_call_links(mut r: R, p: Plan, rules: [grafel.rules.Rule], rows: [gr
                 }
                 if !handler.has && !handler.inline { continue }
                 let verb = route_rule_verb(rule.clone())
+                let label = if handler.inline { inline_label(verb.clone(), paths.view_of(), prefs.view_of()) } else { "" }
+                let h_at: u32 = 0
+                if label != "" { h_at = inline_handler_at(mut o, label, x.l) }
                 for pf in 0..prefs.len() {
                     let prefix = prefs[pf].clone()
                     for pi in 0..paths.len() {
                         let raw_path = paths[pi].clone()
                         if raw_path == "" { continue }
                         let full = route_join_prefix(prefix.clone(), route_path_norm(raw_path))
-                        emit_call_endpoint(mut o, mut st, handler, verb.clone(), full, rule.id.clone(), x.l)
+                        emit_call_endpoint(mut o, mut st, handler, h_at, verb.clone(), full, rule.id.clone(), x.l)
                     }
                 }
             } else {
@@ -680,16 +696,19 @@ pub fn route_call_links(mut r: R, p: Plan, rules: [grafel.rules.Rule], rows: [gr
                     .None => source_inline_handler(src.view_of(), x.clone(), oi, hk.clone()),
                 }
                 if !handler.has && !handler.inline { continue }
-                for pf in 0..prefs.len() {
-                    let prefix = prefs[pf].clone()
-                    for vi in 0..verbs.len() {
-                        let verb = grafel.syntax.ascii_upper(verbs[vi].clone())
-                        if verb == "" { continue }
+                for vi in 0..verbs.len() {
+                    let verb = grafel.syntax.ascii_upper(verbs[vi].clone())
+                    if verb == "" { continue }
+                    let label = if handler.inline { inline_label(verb.clone(), paths.view_of(), prefs.view_of()) } else { "" }
+                    let h_at: u32 = 0
+                    if label != "" { h_at = inline_handler_at(mut o, label, x.l) }
+                    for pf in 0..prefs.len() {
+                        let prefix = prefs[pf].clone()
                         for pi in 0..paths.len() {
                             let raw_path = paths[pi].clone()
                             if raw_path == "" { continue }
                             let full = route_join_prefix(prefix.clone(), route_path_norm(raw_path))
-                            emit_call_endpoint(mut o, mut st, handler, verb.clone(), full, rule.id.clone(), x.l)
+                            emit_call_endpoint(mut o, mut st, handler, h_at, verb.clone(), full, rule.id.clone(), x.l)
                         }
                     }
                 }

@@ -207,18 +207,6 @@ fn collect_registered(mut r: R, route_rules: [grafel.rules.Rule]) -> Vec<RegTarg
     out
 }
 
-fn parse_u32(s: str) -> Option<u32> {
-    if s.len() == 0 || s.len() > 10 { return .None }
-    let n: u64 = 0
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c < '0' || c > '9' { return .None }
-        n = n * 10 + (c - '0').to_u64()
-    }
-    if n > 4294967295 { return .None }
-    .Some(n.to_u32())
-}
-
 /// Keeps the registrations of the run beside the autoload folders, marked so no folder reader takes them.
 fn store_regs(mut r: R, regs: [RegTarget]) {
     for i in 0..regs.len() {
@@ -234,8 +222,8 @@ fn stored_regs(r: R) -> Vec<RegTarget> {
         if !k.starts_with("\x01reg ") { continue }
         let parts = k.split(" ")
         if parts.len() < 3 { continue }
-        let .Some(t) = parse_u32(parts[1].clone()) else { continue }
-        let .Some(m) = parse_u32(parts[2].clone()) else { continue }
+        let .Some(t) = route_u32(parts[1].clone()) else { continue }
+        let .Some(m) = route_u32(parts[2].clone()) else { continue }
         out.push(RegTarget { t, m, prefix: r.autoload_dirs[i].1.clone() })
     }
     out

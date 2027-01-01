@@ -25,6 +25,7 @@ app.ts -IMPORTS-> outside ext:node:path  :1
 app.ts -IMPORTS-> outside ext:node:path  :1
 app.ts -IMPORTS-> routes.ts  :1
 app.ts -MAY_CALL-> inlineRoutes  :8
+app.ts -MAY_CALL-> listRoutes  :10
 app.ts -MAY_CALL-> plainRoutes  :7
 app.ts -MAY_CALL-> typedRoutes  :5
 argumentHandler -IMPLEMENTS-> http:GET:/argument  :14
@@ -47,6 +48,10 @@ endpoint http:GET:/health  bare/app.ts:4  [fastify-route-get]
 endpoint http:GET:/items  norm/routes/items.ts:4  [fastify-route-get]
 endpoint http:GET:/list-a  routes/lists.ts:2  [fastify-route-get]
 endpoint http:GET:/list-b  routes/lists.ts:2  [fastify-route-get]
+endpoint http:GET:/o1/a  reg/routes.ts:26  [fastify-route-get]
+endpoint http:GET:/o1/b  reg/routes.ts:26  [fastify-route-get]
+endpoint http:GET:/o2/a  reg/routes.ts:26  [fastify-route-get]
+endpoint http:GET:/o2/b  reg/routes.ts:26  [fastify-route-get]
 endpoint http:GET:/object  routes/route_object.ts:2  [fastify-route-object]
 endpoint http:GET:/options-inline  routes/options.ts:2  [fastify-route-get]
 endpoint http:GET:/options-named  routes/options.ts:4  [fastify-route-get]
@@ -75,6 +80,7 @@ field app.ts.app: -  :0
 field home.ts.cache: -  :0
 field home.ts.registry: -  :0
 field lower.ts.app: -  :0
+field routes.ts.cacheList: -  :0
 field server.js.app: -  :0
 field server.js.express: -  :0
 field variants.ts.app: -  :0
@@ -114,6 +120,7 @@ function app  app.ts:8
 function app  plain/app.ts:5
 function argumentHandler  reg/typed_context.ts:21
 function cache.get  routes/home.ts:3
+function cacheList.get  reg/routes.ts:23
 function cacheRead  routes/home.ts:5
 function cacheTyped  reg/lookalike.ts:11
 function commonApp  commonjs/app.ts:3
@@ -121,6 +128,7 @@ function commonHandler  commonjs/routes/api/index.js:5
 function dotApp  dot/app.ts:3
 function dotRoutes  dot/routes/api/ping.ts:3
 function handler of DELETE /api/items/{id}  routes/api/items/index.ts:7
+function handler of GET /a  reg/routes.ts:26
 function handler of GET /api  routes/api/index.ts:4
 function handler of GET /api/items/{id}  routes/api/items/index.ts:4
 function handler of GET /api/ping  dot/routes/api/ping.ts:4
@@ -142,6 +150,7 @@ function inlineRoutes  reg/routes.ts:11
 function itemList  norm/routes/items.ts:3
 function itemRoutes  routes/api/items/index.ts:3
 function listHandler  routes/lists.ts:5
+function listRoutes  reg/routes.ts:25
 function lists  routes/lists.ts:1
 function lookalikeHandler  reg/lookalike.ts:15
 function makeRoutes  reg/typed_context.ts:3
@@ -170,6 +179,10 @@ function withCache  reg/lookalike.ts:7
 function wrongApp  wrong/app.ts:4
 function wrongRoutes  wrong/routes/api/index.ts:3
 handler of DELETE /api/items/{id} -IMPLEMENTS-> http:DELETE:/api/items/{id}  :7
+handler of GET /a -IMPLEMENTS-> http:GET:/o1/a  :26
+handler of GET /a -IMPLEMENTS-> http:GET:/o1/b  :26
+handler of GET /a -IMPLEMENTS-> http:GET:/o2/a  :26
+handler of GET /a -IMPLEMENTS-> http:GET:/o2/b  :26
 handler of GET /api -IMPLEMENTS-> http:GET:/api  :4
 handler of GET /api/items/{id} -IMPLEMENTS-> http:GET:/api/items/{id}  :4
 handler of GET /api/ping -IMPLEMENTS-> http:GET:/api/ping  :4
@@ -205,6 +218,8 @@ itemRoutes -CALLS-> outside ext:fastify.FastifyInstance.get  :4
 items.ts -IMPORTS-> outside ext:fastify  :1
 listHandler -IMPLEMENTS-> http:GET:/list-a  :2
 listHandler -IMPLEMENTS-> http:GET:/list-b  :2
+listRoutes -CALLS-> cacheList.get  :27
+listRoutes -CALLS-> outside ?get  :26
 lists -CALLS-> outside ?get  :2
 lists -MAY_CALL-> listHandler  :2
 lookalike.ts -IMPORTS-> cache.ts  :1
@@ -237,6 +252,7 @@ type Cache  reg/cache.ts:1
 type MyApp  routes/variants.ts:4
 type X  routes/variants.ts:6
 type cache  routes/home.ts:3
+type cacheList  reg/routes.ts:23
 type registry  routes/home.ts:4
 typedHandler -IMPLEMENTS-> http:GET:/v1/x  :4
 typedHandler -IMPLEMENTS-> http:GET:/v2/x  :4

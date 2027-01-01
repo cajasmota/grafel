@@ -98,7 +98,7 @@ fn route_expr_fn_start(e: [u8]) -> Option<u32> fails { grafel.wire.Corrupt } {
         let p = grafel.wire.split(e)?
         if p.len() < 5 { return .None }
         let s = p.at(p.len() - 1)
-        return parse_u32(std.text.from_utf8_lossy(e[s.from..s.to]))
+        return route_u32(std.text.from_utf8_lossy(e[s.from..s.to]))
     }
     if tag == 'A' {
         let p = grafel.wire.split(e)?
