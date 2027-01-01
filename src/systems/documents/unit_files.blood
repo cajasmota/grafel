@@ -1,6 +1,9 @@
 /// Writes document paths into graph.db file rows.
 namespace grafel.documents
 
+/// A file of a language's lean facts that has no frame in syntax.facts (a routing YAML file, an XML input).
+priv struct ExtraFile { path: str, lang: str, node: i64, folder: str, stem: str, digest: i64 }
+
 /// Cross nodes name a document file; the file table keeps its path so that a question can name it.
 pub fn docs_fix_files(dir: str, steps: [str]) needs { std.sys.Fs, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt }
@@ -24,28 +27,70 @@ pub fn docs_fix_files(dir: str, steps: [str]) needs { std.sys.Fs, bloody.sqlite.
     }
     let db = bloody.sqlite.Db.reopen_new("$dir/graph.db")?
     defer db.close_keep()?
+    let extras: Vec<ExtraFile> = []
+    {
+        let qx = db.prepare("select path, lang, node, folder, stem, digest from file where node is not null and node < 1000000000 and frame = 0 and tree_nodes = 0 and names = 0 and source = 0")?
+        defer qx.finalize()?
+        while qx.step()? {
+            let stem = if qx.column_is_null(4) { "" } else { qx.column_text(4)? }
+            let folder = if qx.column_is_null(3) { "" } else { qx.column_text(3)? }
+            extras.push(ExtraFile { path: qx.column_text(0)?, lang: qx.column_text(1)?, node: qx.column_i64(2),
+                folder, stem, digest: qx.column_i64(5) })
+        }
+    }
+    extras.sort_by { a, b => a.path.cmp(b.path) }
+    let old_max: i64 = 0
+    {
+        let qm = db.prepare("select coalesce(max(id), 0) from file")?
+        defer qm.finalize()?
+        let _ = qm.step()?
+        old_max = qm.column_i64(0)
+    }
     // The numbers of these nodes are given anew each time: a row that stayed would name another file's node.
-    db.exec("delete from file where node >= 1000000000")?
-    if wanted.len() == 0 { return }
-    let q = db.prepare("with recursive up(root, id, parent, path) as (select id, id, owner, name from node where id >= 1000000000 and kind = 2 union all select p.root, n.id, n.owner, case when n.kind = 0 or n.name = '' then p.path when n.kind = 2 then p.path else n.name || '/' || p.path end from up p join node n on n.id = p.parent where n.kind in (0, 1, 2)) select root, path from up where parent is null")?
-    defer q.finalize()?
-    let ins = db.prepare("insert or replace into file(path, lang, node, names, names_len, tree, tree_len, tree_nodes, source, folder, stem, digest, frame) values (?1, 'docs', ?2, 0, 0, 0, 0, 0, 0, ?3, ?4, 0, 0)")?
-    defer ins.finalize()?
-    while q.step()? {
-        let id = q.column_i64(0)
-        let path = q.column_text(1)?
-        if !wanted.contains(path.clone()) { continue }
-        let slash = docs_find_char(path.clone(), '/')
-        let folder = if slash == 0xFFFFFFFFFFFFFFFF { "" } else { path[0..slash].clone() }
-        let base_at = if slash == 0xFFFFFFFFFFFFFFFF { 0 } else { slash + 1 }
-        let base = path[base_at..path.len()].clone()
-        let dot = docs_find_char(base.clone(), '.')
-        let stem = if dot == 0xFFFFFFFFFFFFFFFF { base } else { base[0..dot].clone() }
-        ins.bind_text(1, path)?
-        ins.bind_i64(2, id)?
-        ins.bind_text(3, folder)?
-        ins.bind_text(4, stem)?
-        let _ = ins.step()?
-        ins.reset()?
+    db.exec("delete from file where node >= 1000000000 or (node is not null and node < 1000000000 and frame = 0 and tree_nodes = 0 and names = 0 and source = 0)")?
+    if wanted.len() > 0 {
+        let q = db.prepare("with recursive up(root, id, parent, path) as (select id, id, owner, name from node where id >= 1000000000 and kind = 2 union all select p.root, n.id, n.owner, case when n.kind = 0 or n.name = '' then p.path when n.kind = 2 then p.path else n.name || '/' || p.path end from up p join node n on n.id = p.parent where n.kind in (0, 1, 2)) select root, path from up where parent is null")?
+        defer q.finalize()?
+        let ins = db.prepare("insert or replace into file(path, lang, node, names, names_len, tree, tree_len, tree_nodes, source, folder, stem, digest, frame) values (?1, 'docs', ?2, 0, 0, 0, 0, 0, 0, ?3, ?4, 0, 0)")?
+        defer ins.finalize()?
+        while q.step()? {
+            let id = q.column_i64(0)
+            let path = q.column_text(1)?
+            if !wanted.contains(path.clone()) { continue }
+            let slash = docs_find_char(path.clone(), '/')
+            let folder = if slash == 0xFFFFFFFFFFFFFFFF { "" } else { path[0..slash].clone() }
+            let base_at = if slash == 0xFFFFFFFFFFFFFFFF { 0 } else { slash + 1 }
+            let base = path[base_at..path.len()].clone()
+            let dot = docs_find_char(base.clone(), '.')
+            let stem = if dot == 0xFFFFFFFFFFFFFFFF { base } else { base[0..dot].clone() }
+            ins.bind_text(1, path)?
+            ins.bind_i64(2, id)?
+            ins.bind_text(3, folder)?
+            ins.bind_text(4, stem)?
+            let _ = ins.step()?
+            ins.reset()?
+        }
+    }
+    let ins_extra = db.prepare("insert into file(id, path, lang, node, names, names_len, tree, tree_len, tree_nodes, source, folder, stem, digest, frame) values (?1, ?2, ?3, ?4, 0, 0, 0, 0, 0, 0, ?5, ?6, ?7, 0)")?
+    defer ins_extra.finalize()?
+    let now_max: i64 = 0
+    {
+        let qm = db.prepare("select coalesce(max(id), 0) from file")?
+        defer qm.finalize()?
+        let _ = qm.step()?
+        now_max = qm.column_i64(0)
+    }
+    let next_id = (if now_max > old_max { now_max } else { old_max }) + 1
+    for e in extras {
+        ins_extra.bind_i64(1, next_id)?
+        ins_extra.bind_text(2, e.path)?
+        ins_extra.bind_text(3, e.lang)?
+        ins_extra.bind_i64(4, e.node)?
+        ins_extra.bind_text(5, e.folder)?
+        if e.stem == "" { ins_extra.bind_null(6)? } else { ins_extra.bind_text(6, e.stem)? }
+        ins_extra.bind_i64(7, e.digest)?
+        let _ = ins_extra.step()?
+        ins_extra.reset()?
+        next_id += 1
     }
 }

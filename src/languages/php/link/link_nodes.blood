@@ -37,7 +37,7 @@ priv struct Decl {
 priv struct Rel { owner: u32, full: str, line: u32, kind: u8 }
 
 /// Repository, folders and files. Returns their nodes in syntax.facts order.
-priv struct FileNodes { paths: Vec<str>, nodes: Vec<u32> }
+priv struct FileNodes { paths: Vec<str>, nodes: Vec<u32>, repo: u32 }
 
 priv fn file_node(mut folders: Map<str, u32>, mut f: grafel.lean.Facts, repo: u32, path: str, extra: u32) -> u32 {
     let owner = repo
@@ -61,7 +61,7 @@ priv fn file_node(mut folders: Map<str, u32>, mut f: grafel.lean.Facts, repo: u3
     grafel.lean.Facts.node(mut f, 2, 7, owner, NONE, name, extra, 0, 0)
 }
 
-priv fn declare_files(dir: str, infos: [ModuleInfo], mut f: grafel.lean.Facts) -> FileNodes needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+priv fn declare_files(dir: str, infos: [ModuleInfo], mut f: grafel.lean.Facts, mut folders: Map<str, u32>) -> FileNodes needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let at: u64 = 0
@@ -70,7 +70,6 @@ priv fn declare_files(dir: str, infos: [ModuleInfo], mut f: grafel.lean.Facts) -
     let spare: Vec<grafel.wire.Row> = []
     let empty = grafel.lean.Facts.str(mut f, "")
     let repo = grafel.lean.Facts.node(mut f, 0, 0, NONE, NONE, empty, NONE, 0, 0)
-    let folders: Map<str, u32> = []
     let paths: Vec<str> = []
     let nodes: Vec<u32> = []
     let by_path: Map<str, u32> = []
@@ -85,7 +84,7 @@ priv fn declare_files(dir: str, infos: [ModuleInfo], mut f: grafel.lean.Facts) -
         nodes.push(node)
     }
     emit_module_file_facts(mut f, infos, paths.view_of(), nodes.view_of())
-    FileNodes { paths, nodes }
+    FileNodes { paths, nodes, repo }
 }
 
 priv fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
@@ -751,7 +750,8 @@ pub fn lean_run(dir: str) -> Stats
     let infos = load_modules(dir.clone(), root)?
     let f = grafel.lean.facts_new()
     let unk = grafel.lean.unknowns_new()
-    let plan = declare_files(dir.clone(), infos.view_of(), mut f)?
+    let folders: Map<str, u32> = []
+    let plan = declare_files(dir.clone(), infos.view_of(), mut f, mut folders)?
     let mods = module_map(infos.view_of(), plan.paths.view_of())
     let hooks = load_hook_table()?
     let counts: Map<str, u64> = []
@@ -773,7 +773,7 @@ pub fn lean_run(dir: str) -> Stats
         model_sets.returns.view_of(), model_tables,
         services, service_call, entities, facade_cfg, d7, hook_dispatch_config()?, mut seen_shared, mut unk)?
     let route_counts: Map<str, u64> = []
-    emit_routing(mut f, dir.clone(), root, decl, mut route_counts)?
+    emit_routing(mut f, dir.clone(), root, decl, mut route_counts, mut folders, plan.repo)?
     grafel.linkrules.merge_rules(mut st.rules, route_counts)
     grafel.linkrules.merge_rules(mut st.rules, counts)
     grafel.lean.Facts.left_out(mut f, unk)

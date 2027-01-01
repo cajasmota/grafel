@@ -1,0 +1,16 @@
+commerce_cart.cart:
+  path: '/cart'
+  methods: [GET]
+  defaults:
+    _controller: 'Drupal\cart\Controller\CartController::getCart'
+commerce_cart.add:
+  path: '/cart/add'
+  methods: [GET, POST]
+  defaults:
+    _form: 'Drupal\cart\Form\CartForm'
+commerce_cart.unknown:
+  path: '/cart/unknown'
+  defaults:
+    _controller: 'Drupal\cart\MissingController::show'
+openapi: 3.0.0
+paths: {}

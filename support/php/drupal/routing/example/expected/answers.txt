@@ -1,0 +1,8 @@
+$ show http:GET:/cart
+CartController.getCart  modules/cart/src/Controller/CartController.php:6
+called by none
+6    public function getCart() {}
+uses: none
+$ find http:GET:/cart
+1 entity named http:GET:/cart
+http:GET:/cart  endpoint  modules/cart/commerce_cart.routing.yml:2

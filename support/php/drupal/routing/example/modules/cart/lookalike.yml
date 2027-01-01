@@ -1,0 +1,3 @@
+lookalike:
+  path: '/lookalike'
+  methods: [GET]

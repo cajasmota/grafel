@@ -1,0 +1,13 @@
+CartController.getCart -IMPLEMENTS-> http:GET:/cart  :2
+CartForm -IMPLEMENTS-> http:GET:/cart/add  :7
+CartForm -IMPLEMENTS-> http:POST:/cart/add  :7
+endpoint http:GET:/cart  modules/cart/commerce_cart.routing.yml:2  [drupal-route]
+endpoint http:GET:/cart/add  modules/cart/commerce_cart.routing.yml:7  [drupal-route]
+endpoint http:GET:/cart/unknown  modules/cart/commerce_cart.routing.yml:12  [drupal-route]
+endpoint http:POST:/cart/add  modules/cart/commerce_cart.routing.yml:7  [drupal-route]
+file CartController.php  -:0  [Drupal\cart\Controller]
+file CartForm.php  -:0  [Drupal\cart\Form]
+file commerce_cart.routing.yml  -:0
+function CartController.getCart  modules/cart/src/Controller/CartController.php:6
+type CartController  modules/cart/src/Controller/CartController.php:5
+type CartForm  modules/cart/src/Form/CartForm.php:5

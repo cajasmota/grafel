@@ -17,3 +17,5 @@ shop.missing:
   methods: [GET]
   defaults:
     _controller: 'Drupal\shop\MissingController::show'
+openapi: 3.0.0
+paths: {}
