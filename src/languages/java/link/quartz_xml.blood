@@ -10,6 +10,9 @@ pub struct QuartzXmlFact {
     pub properties: Vec<(str, str)>
 }
 
+/// Raise this when the kept bytes of an XML file change their form: another version reads every XML file again.
+priv const XML_INPUTS_VERSION: u64 = 1
+
 priv fn quartz_paths(dir: str) -> (str, str) needs { std.sys.Fs } {
     let at = "$dir/src.path"
     let has_src = try { std.sys.Fs.exists(at.clone())? } catch { std.sys.IoError { .. } => false }
@@ -40,37 +43,130 @@ priv fn quartz_names(run: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
+priv fn put_xml_strs(mut b: std.bytes.Bytes, xs: [str]) {
+    grafel.wire.put_uvarint(mut b, xs.len())
+    for s in xs { grafel.wire.put_str(mut b, std.bytes.of_str(s)) }
+}
+
+priv fn get_xml_strs(b: [u8], mut at: u64) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let n = grafel.wire.get_uvarint(b, mut at)?
+    if n > b.len() { fail grafel.wire.Corrupt { at } }
+    let out: Vec<str> = []
+    for _ in 0..n { out.push(grafel.wire.get_text(b, mut at)?) }
+    out
+}
+
+/// The jobs and beans of one XML file, as bytes to keep; none when it has neither.
+priv fn encode_xml_inputs(rel: str, raw: [u8]) -> Vec<u8> {
+    let jobs: Vec<QuartzXmlFact> = []
+    let beans: Vec<SpringXmlBean> = []
+    if grafel.extract.java.quartz_root(raw) {
+        let parsed = grafel.extract.java.parse_quartz_xml(raw)
+        for job in move parsed {
+            jobs.push(QuartzXmlFact {
+                path: rel.clone(),
+                job_class: job.job_class,
+                cron: job.cron,
+                interval: job.interval,
+                properties: job.properties,
+            })
+        }
+    } else if spring_root(raw) {
+        beans = spring_parse(raw, rel)
+    }
+    if jobs.len() == 0 && beans.len() == 0 { return [] }
+    let b = std.bytes.Bytes.new()
+    grafel.wire.put_uvarint(mut b, jobs.len())
+    for job in jobs {
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.job_class))
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.cron))
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.interval))
+        grafel.wire.put_uvarint(mut b, job.properties.len())
+        for p in job.properties {
+            grafel.wire.put_str(mut b, std.bytes.of_str(p.0))
+            grafel.wire.put_str(mut b, std.bytes.of_str(p.1))
+        }
+    }
+    grafel.wire.put_uvarint(mut b, beans.len())
+    for bean in beans {
+        grafel.wire.put_str(mut b, std.bytes.of_str(bean.id))
+        grafel.wire.put_str(mut b, std.bytes.of_str(bean.class_name))
+        grafel.wire.put_uvarint(mut b, bean.line.to_u64())
+        put_xml_strs(mut b, bean.refs.view_of())
+        put_xml_strs(mut b, bean.props.view_of())
+        put_xml_strs(mut b, bean.ds_refs.view_of())
+    }
+    b.into_vec()
+}
+
+/// Adds the jobs and beans of one XML file from the bytes kept for it.
+priv fn add_xml_inputs(rel: str, data: [u8], mut jobs: Vec<QuartzXmlFact>, mut beans: Vec<SpringXmlBean>) {
+    if data.len() == 0 { return }
+    try { add_xml_inputs_of(rel, data, mut jobs, mut beans)? } catch { grafel.wire.Corrupt { .. } => {} }
+}
+
+priv fn add_xml_inputs_of(rel: str, data: [u8], mut jobs: Vec<QuartzXmlFact>, mut beans: Vec<SpringXmlBean>) fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let nj = grafel.wire.get_uvarint(data, mut at)?
+    for _ in 0..nj {
+        let job_class = grafel.wire.get_text(data, mut at)?
+        let cron = grafel.wire.get_text(data, mut at)?
+        let interval = grafel.wire.get_text(data, mut at)?
+        let np = grafel.wire.get_uvarint(data, mut at)?
+        if np > data.len() { fail grafel.wire.Corrupt { at } }
+        let properties: Vec<(str, str)> = []
+        for _ in 0..np {
+            let k = grafel.wire.get_text(data, mut at)?
+            let v = grafel.wire.get_text(data, mut at)?
+            properties.push((k, v))
+        }
+        jobs.push(QuartzXmlFact { path: rel.clone(), job_class, cron, interval, properties })
+    }
+    let nb = grafel.wire.get_uvarint(data, mut at)?
+    if nb > data.len() { fail grafel.wire.Corrupt { at } }
+    for _ in 0..nb {
+        let id = grafel.wire.get_text(data, mut at)?
+        let class_name = grafel.wire.get_text(data, mut at)?
+        let line = grafel.wire.get_uvarint(data, mut at)?.to_u32()
+        let refs = get_xml_strs(data, mut at)?
+        let props = get_xml_strs(data, mut at)?
+        let ds_refs = get_xml_strs(data, mut at)?
+        beans.push(SpringXmlBean { path: rel.clone(), id, class_name, line, refs, props, ds_refs })
+    }
+    if at != data.len() { fail grafel.wire.Corrupt { at } }
+}
+
 /// Literal Quartz jobs and Spring beans of the XML files named by files.run, read once after a cheap root check.
-pub fn load_xml_inputs(dir: str) -> (Vec<QuartzXmlFact>, Vec<SpringXmlBean>) needs { std.sys.Fs } {
+/// Each XML file whose stamp is unchanged keeps the jobs and beans kept for it in `<dir>/xml_inputs.kept`.
+pub fn load_xml_inputs(dir: str, opens: str = "") -> (Vec<QuartzXmlFact>, Vec<SpringXmlBean>) needs { std.sys.Clock, std.sys.Fs } {
     let (root, run) = quartz_paths(dir)
     let names = quartz_names(run)
     let jobs: Vec<QuartzXmlFact> = []
     let beans: Vec<SpringXmlBean> = []
+    let kept = grafel.facts.open_kept(dir, "xml_inputs", XML_INPUTS_VERSION)
     for rel in names {
         let full = if root == "" { rel.clone() } else { "$root/$rel" }
-        let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
-        if grafel.extract.java.quartz_root(raw.view_of()) {
-            let parsed = grafel.extract.java.parse_quartz_xml(raw.view_of())
-            for job in move parsed {
-                jobs.push(QuartzXmlFact {
-                    path: rel.clone(),
-                    job_class: job.job_class,
-                    cron: job.cron,
-                    interval: job.interval,
-                    properties: job.properties,
-                })
-            }
-        } else if spring_root(raw.view_of()) {
-            let parsed = spring_parse(raw.view_of(), rel.clone())
-            for bean in move parsed { beans.push(bean) }
+        let data = match kept.look(rel.clone(), full.clone()) {
+            .Gone => continue,
+            .Hit { data } => data,
+            .Miss { stamp } => {
+                grafel.opens.note(opens.clone(), "java-xml", full.clone())
+                let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
+                let made = encode_xml_inputs(rel.clone(), raw.view_of())
+                let out = made.clone()
+                kept.put(rel.clone(), stamp, made)
+                out
+            },
         }
+        add_xml_inputs(rel.clone(), data.view_of(), mut jobs, mut beans)
     }
+    kept.finish()
     (jobs, beans)
 }
 
 /// Literal jobs of the XML files named by files.run, with their run paths; malformed, placeholder,
 /// non-Quartz and non-listed files give none.
-pub fn load_quartz_xml(dir: str) -> Vec<QuartzXmlFact> needs { std.sys.Fs } {
-    let (jobs, _) = load_xml_inputs(dir)
+pub fn load_quartz_xml(dir: str, opens: str = "") -> Vec<QuartzXmlFact> needs { std.sys.Clock, std.sys.Fs } {
+    let (jobs, _) = load_xml_inputs(dir, opens)
     jobs
 }

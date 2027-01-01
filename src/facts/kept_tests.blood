@@ -1,0 +1,51 @@
+namespace grafel.facts
+
+test "a kept file of another version reads every path again" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.nanos(10000000000))
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.Fs.write("/d/a", std.bytes.of_str("x"))?
+        std.sys.Fs.set_times("/d/a", .Omit, .At { value: std.time.Timestamp { ns: 1000000000 } })?
+        let k = open_kept("/d", "reader", 1)
+        match k.look("a", "/d/a") {
+            .Miss { stamp } => k.put("a", stamp, b"one".to_vec()),
+            _ => assert false,
+        }
+        k.finish()
+        let old = open_kept("/d", "reader", 1)
+        match old.look("a", "/d/a") {
+            .Hit { data } => assert data.view_of() == b"one",
+            _ => assert false,
+        }
+        old.finish()
+        let fresh = open_kept("/d", "reader", 2)
+        match fresh.look("a", "/d/a") {
+            .Miss { .. } => {},
+            _ => assert false,
+        }
+        fresh.finish()
+    }
+}
+
+test "a gone file leaves the kept file" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.nanos(10000000000))
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.Fs.write("/d/a", std.bytes.of_str("x"))?
+        std.sys.Fs.set_times("/d/a", .Omit, .At { value: std.time.Timestamp { ns: 1000000000 } })?
+        let k = open_kept("/d", "reader", 1)
+        match k.look("a", "/d/a") {
+            .Miss { stamp } => k.put("a", stamp, b"one".to_vec()),
+            _ => assert false,
+        }
+        k.finish()
+        std.sys.Fs.remove("/d/a")?
+        let gone = open_kept("/d", "reader", 1)
+        match gone.look("a", "/d/a") {
+            .Gone => {},
+            _ => assert false,
+        }
+        gone.finish()
+        assert !std.sys.Fs.exists("/d/reader.kept")?
+    }
+}

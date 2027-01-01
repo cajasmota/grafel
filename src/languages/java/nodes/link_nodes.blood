@@ -177,7 +177,7 @@ priv fn lean_links_of(r: R, plan: LPlan, mut slot: LSlot, facts: str, rules: [gr
 /// `dir/syntax.facts` to `dir/lean.facts`, published when the file is closed (the same bytes keep the old one).
 /// `file_form` is the form of the file nodes: 0 in the graph of Java alone, the language (1) in that of several.
 pub fn lean_run(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.LibType>, file_form: u8 = 0) -> grafel.resolve.java.Stats
-    needs { std.sys.Clock, std.sys.Fs, std.tasks.Tasks }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let s = lean_write(dir, rules, move lib, file_form)?
@@ -186,7 +186,7 @@ pub fn lean_run(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.
 }
 
 priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.LibType>, file_form: u8) -> grafel.resolve.java.Stats
-    needs { std.sys.Fs, std.tasks.Tasks }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     grafel.wire.check_facts(dir)?
@@ -202,7 +202,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let unk = grafel.lean.unknowns_new()
     let out_pos: u64 = 0
     let counts: Map<str, u64> = []
-    let (jobs, beans) = load_xml_inputs(dir)
+    let (jobs, beans) = load_xml_inputs(dir, std.sys.Env.var("GRAFEL_OPENS") ?? "")
     for job in move load_quartz_jobreg(dir) { jobs.push(move job) }
     let job_paths: Map<str, bool> = []
     for job in jobs.view_of() { job_paths.insert(job.path.clone(), true) }

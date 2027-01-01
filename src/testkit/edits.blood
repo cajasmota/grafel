@@ -35,16 +35,25 @@ pub fn Lab.save(l: Lab, msg: str) needs { std.sys.Env, std.sys.Process } fails {
     let _ = grafel.git.output(l.repo.clone(), ["-c", "user.name=t", "-c", "user.email=t", "commit", "-qm", msg.clone()])?
 }
 
-priv fn index_into(l: Lab, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+priv fn index_into_opens(l: Lab, dir: str, opens: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(l.home.clone())?
-    let script = "GRAFEL_HOME=\"$$1\" GRAFEL_GRAMMARS=\"$$PWD/grammars/built\" GRAFEL_WORLD_FROM=0 HOME=\"$$1\" GIT_CONFIG_GLOBAL=/dev/null ./grafel index \"$$2\" \"$$3\""
-    let args: Vec<str> = ["-c", script, "sh", l.home.clone(), l.repo.clone(), dir.clone()]
+    let script = "GRAFEL_HOME=\"$$1\" GRAFEL_OPENS=\"$$4\" GRAFEL_GRAMMARS=\"$$PWD/grammars/built\" GRAFEL_WORLD_FROM=0 HOME=\"$$1\" GIT_CONFIG_GLOBAL=/dev/null ./grafel index \"$$2\" \"$$3\""
+    let args: Vec<str> = ["-c", script, "sh", l.home.clone(), l.repo.clone(), dir.clone(), opens.clone()]
     let _ = run(std.sys.Command { args: move args, ..std.sys.command("sh") })?
     read("$dir/index.log")?
 }
 
+priv fn index_into(l: Lab, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    index_into_opens(l, dir, "")?
+}
+
 pub fn Lab.index(l: Lab) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     index_into(l, l.idx.clone())?
+}
+
+/// Indexes the edited repository with GRAFEL_OPENS at `opens`, for tests that count opened sources.
+pub fn Lab.index_opens(l: Lab, opens: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    index_into_opens(l, l.idx.clone(), opens)?
 }
 
 priv fn dump_at(dir: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {

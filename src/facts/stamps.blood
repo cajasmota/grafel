@@ -85,7 +85,7 @@ priv fn leftover(name: str) -> bool {
         "syntax.extra.tmp", "extra.inputs.tmp", "pages.facts.tmp", "pages.marks.tmp", "lean.facts.tmp", "files.record.tmp", "files.run.tmp", "files.run",
         "inputs.seen.tmp", "extra.inputs.seen.tmp"]
     for f in old_graph_files() { ours.push("$f.tmp") }
-    if ours.contains(name) { return true }
+    if ours.contains(name) || name.ends_with(".kept.tmp") { return true }
     // Earlier versions wrote through std.sys.Fs.write, which leaves `.<name>.blood-tmp-...` when killed.
     for f in ours { if name.starts_with(".$f.blood-tmp-") { return true } }
     for tag in ["ent.run", "link.run", "ext.run", "links.run", "word.run"] {

@@ -1,0 +1,131 @@
+/// Per-file results a reader keeps beside its facts, by path and stamp: `<dir>/<name>.kept`.
+namespace grafel.facts
+
+priv struct KEntry { stamp: Stamp, data: Vec<u8> }
+
+/// What the kept file holds for one path of a run.
+pub enum KeptLook {
+    /// The bytes the reader made of it, when its stamp is the one recorded and not too fresh.
+    Hit { data: Vec<u8> },
+    /// Read the file again: its stamp is new, too fresh to trust, or it was not kept; the stamp was taken before.
+    Miss { stamp: Stamp },
+    /// There is no file at the path; it leaves the kept file.
+    Gone,
+}
+
+/// The kept results of one reader for one run. Another reader version reads every file again.
+pub struct KeptFile {
+    path: str,
+    version: u64,
+    old: Map<str, KEntry>,
+    old_taken: u64,
+    taken: u64,
+    fresh: Map<str, KEntry>,
+    dirty: bool,
+}
+
+priv fn kept_wall_now() -> u64 needs { std.sys.Clock } {
+    let t = std.time.wall_ns()
+    if t < 0 { 0 } else { t.to_u64() }
+}
+
+/// Reads `<dir>/<name>.kept` when it has this reader version; a missing, broken or foreign file is empty.
+pub fn open_kept(dir: str, name: str, version: u64) -> KeptFile needs { std.sys.Clock, std.sys.Fs } {
+    let path = std.path.join(dir, "$name.kept")
+    let taken = kept_wall_now()
+    let old_taken: u64 = 0
+    let old: Map<str, KEntry> = []
+    match read_kept(path.clone(), version) {
+        .Some(v) => {
+            old_taken = v.0
+            old = v.1
+        },
+        .None => {},
+    }
+    KeptFile { path, version, old, old_taken, taken, fresh: [], dirty: false }
+}
+
+priv fn read_kept(path: str, version: u64) -> Option<(u64, Map<str, KEntry>)> needs { std.sys.Fs } {
+    try {
+        if !std.sys.Fs.exists(path.clone())? { return .None }
+        let raw = grafel.files.unseal(path)?
+        let b = raw.view_of()
+        if b.len() < 4 || !b.starts_with(b"GPKF") { return .None }
+        let at: u64 = 4
+        if grafel.wire.get_uvarint(b, mut at)? != version { return .None }
+        let taken = grafel.wire.get_uvarint(b, mut at)?
+        let n = grafel.wire.get_uvarint(b, mut at)?
+        let old: Map<str, KEntry> = []
+        for _ in 0..n {
+            let rel = grafel.wire.get_text(b, mut at)?
+            let stamp = get_stamp(b, mut at)?
+            let s = grafel.wire.get_str(b, mut at)?
+            if old.contains(rel.clone()) { return .None }
+            old.insert(rel, KEntry { stamp, data: b[s.from..s.to].to_vec() })
+        }
+        if at != b.len() { return .None }
+        .Some((taken, old))
+    } catch {
+        std.sys.IoError { .. } => .None,
+        grafel.wire.Corrupt { .. } => .None,
+    }
+}
+
+/// What the kept file says about `rel` now: a hit gives its bytes without opening `full`; else its stamp, taken before it is read.
+pub fn KeptFile.look(mut k: KeptFile, rel: str, full: str) -> KeptLook needs { std.sys.Fs } {
+    let now = try { stamp_at(full)? } catch { std.sys.IoError { .. } => .None }
+    let .Some(now) = now else {
+        if k.old.remove(rel.clone()) is .Some(_) { k.dirty = true }
+        return .Gone
+    }
+    match k.old.remove(rel.clone()) {
+        .Some(e) => {
+            if same_stamp(e.stamp, now) && !racy_stamp(now, k.old_taken) {
+                let data = e.data.clone()
+                k.fresh.insert(rel.clone(), KEntry { stamp: now, data: data.clone() })
+                return .Hit { data }
+            }
+            k.dirty = true
+        },
+        .None => {},
+    }
+    .Miss { stamp: now }
+}
+
+/// Keeps the reader's bytes for `rel`, made with `stamp` taken before the file was read.
+pub fn KeptFile.put(mut k: KeptFile, rel: str, stamp: Stamp, data: Vec<u8>) {
+    k.fresh.insert(rel.clone(), KEntry { stamp, data: data.clone() })
+    k.dirty = true
+}
+
+/// Writes the kept results when they changed; a path not looked at is left out, and an empty result removes the file.
+pub fn KeptFile.finish(mut k: KeptFile) needs { std.sys.Clock, std.sys.Fs } {
+    if k.old.len() > 0 { k.dirty = true }
+    if !k.dirty { return }
+    if k.fresh.len() == 0 {
+        let _ = try {
+            if std.sys.Fs.exists(k.path.clone())? { std.sys.Fs.remove(k.path)? }
+            true
+        } catch { std.sys.IoError { .. } => false }
+        return
+    }
+    let b = std.bytes.Bytes.new()
+    b.push_str("GPKF")
+    grafel.wire.put_uvarint(mut b, k.version)
+    grafel.wire.put_uvarint(mut b, k.taken)
+    grafel.wire.put_uvarint(mut b, k.fresh.len())
+    let keys: Vec<str> = []
+    for x in k.fresh.keys_view() { keys.push(x.clone()) }
+    keys.sort_by { a, b => a.cmp(b) }
+    for rel in keys {
+        match k.fresh.get_view(rel.clone()) {
+            .Some(e) => {
+                grafel.wire.put_str(mut b, std.bytes.of_str(rel))
+                put_stamp(mut b, e.stamp)
+                grafel.wire.put_str(mut b, e.data.view_of())
+            },
+            .None => {},
+        }
+    }
+    let _ = try { grafel.files.seal(k.path.clone(), mut b)?; true } catch { std.sys.IoError { .. } => false }
+}

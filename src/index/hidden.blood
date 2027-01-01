@@ -184,7 +184,25 @@ priv fn values_eval_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, bloody.s
 /// It is called by grafel.world.small, so it does not go through the small world itself.
 pub fn world_link(lang: str, wdir: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
-    if grafel.languages.world_own(lang) { csharp_linker(wdir, lang)? } else { let _ = resolve_run(lang, wdir)? }
+    if grafel.languages.world_own(lang) {
+        csharp_linker(wdir, lang)?
+    } else {
+        copy_kept(lang.clone(), wdir.clone())
+        let _ = resolve_run(lang, wdir)?
+    }
+}
+
+/// Copies the `.kept` files of the language folder into its small world, so readers look their stamps up there.
+priv fn copy_kept(lang: str, wdir: str) needs { std.sys.Fs } {
+    let world = try { std.path.parent(wdir.clone())? } catch { std.NotFound { .. } => return }
+    let index = try { std.path.parent(world)? } catch { std.NotFound { .. } => return }
+    let from = std.path.join(index, lang)
+    let entries = try { std.sys.Fs.list(from.clone())? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if !e.name.ends_with(".kept") { continue }
+        let raw = try { std.sys.Fs.read("$from/${e.name}")? } catch { std.sys.IoError { .. } => continue }
+        let _ = try { std.sys.Fs.write("$wdir/${e.name}", raw)?; true } catch { std.sys.IoError { .. } => false }
+    }
 }
 
 /// The C# linker on a folder: its names, and the lines it says.
