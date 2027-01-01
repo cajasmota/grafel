@@ -20,3 +20,11 @@
   annotations: {SqsListener: {}}
   emit:
     - {fact: __message-listener, value: receive}
+
+- id: java-sqs-template
+  on: call
+  type: io.awspring.cloud.sqs.operations.SqsTemplate
+  method: send
+  emit:
+    - {fact: __message-publish, value: "true"}
+    - {fact: __message-body-arg, value: last}

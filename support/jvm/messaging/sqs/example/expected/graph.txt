@@ -26,6 +26,10 @@ SqsPublisher.publish -CALLS-> outside ext:software.amazon.awssdk.services.sqs.Sq
 SqsPublisher.publish -CALLS-> outside ext:software.amazon.awssdk.services.sqs.model.SendMessageRequest.builder  :16
 SqsPublisher.publish -SENDS_TO-> orders  :16
 SqsPublisher.publish -TAKES-> OrderEvent  :16
+TemplatePublisher.java -IMPORTS-> outside ext:io.awspring.cloud.sqs.operations.SqsTemplate  :1
+TemplatePublisher.publish -CALLS-> outside ext:io.awspring.cloud.sqs.operations.SqsTemplate.send  :9
+TemplatePublisher.publish -SENDS_TO-> orders.template  :9
+TemplatePublisher.publish -TAKES-> OrderEvent  :9
 fact SqsListenerClass.on file = com/example/sqs/SqsListenerClass.java
 fact SqsListenerClass.onBody file = com/example/sqs/SqsListenerClass.java
 fact SqsListenerClass.onPlain file = com/example/sqs/SqsListenerClass.java
@@ -36,6 +40,7 @@ fact SqsPublisher.lambda calls left out = 2
 fact SqsPublisher.lambda file = com/example/sqs/SqsPublisher.java
 fact SqsPublisher.publish calls left out = 3
 fact SqsPublisher.publish file = com/example/sqs/SqsPublisher.java
+fact TemplatePublisher.publish file = com/example/sqs/TemplatePublisher.java
 fact orders origin = named
 fact orders qname = cdk:name:queue:orders
 fact orders.json origin = named
@@ -44,6 +49,8 @@ fact orders.lambda origin = named
 fact orders.lambda qname = cdk:name:queue:orders.lambda
 fact orders.plain origin = named
 fact orders.plain qname = cdk:name:queue:orders.plain
+fact orders.template origin = named
+fact orders.template qname = cdk:name:queue:orders.template
 fact orders.tree origin = named
 fact orders.tree qname = cdk:name:queue:orders.tree
 fact orders.typed origin = named
@@ -52,9 +59,11 @@ field OrderEvent.id: String  :3
 field SqsListenerClass.mapper: ObjectMapper  :7
 field SqsPublisher.mapper: ObjectMapper  :7
 field SqsPublisher.sqsClient: SqsClient  :7
+field TemplatePublisher.template: SqsTemplate  :5
 file OrderEvent.java  -:0  [com.example.sqs]
 file SqsListenerClass.java  -:0  [com.example.sqs]
 file SqsPublisher.java  -:0  [com.example.sqs]
+file TemplatePublisher.java  -:0  [com.example.sqs]
 function OrderEvent.OrderEvent  com/example/sqs/OrderEvent.java:6  [String]
 function OrderEvent.id  com/example/sqs/OrderEvent.java:10
 function SqsListenerClass.on  com/example/sqs/SqsListenerClass.java:10  [OrderEvent]
@@ -65,12 +74,15 @@ function SqsListenerClass.onTyped  com/example/sqs/SqsListenerClass.java:32  [St
 function SqsPublisher.SqsPublisher  com/example/sqs/SqsPublisher.java:11  [SqsClient]
 function SqsPublisher.lambda  com/example/sqs/SqsPublisher.java:22  [OrderEvent]
 function SqsPublisher.publish  com/example/sqs/SqsPublisher.java:15  [OrderEvent]
+function TemplatePublisher.publish  com/example/sqs/TemplatePublisher.java:8  [OrderEvent]
 topic orders  -:0
 topic orders.json  -:0
 topic orders.lambda  -:0
 topic orders.plain  -:0
+topic orders.template  -:0
 topic orders.tree  -:0
 topic orders.typed  -:0
 type OrderEvent  com/example/sqs/OrderEvent.java:3
 type SqsListenerClass  com/example/sqs/SqsListenerClass.java:7
 type SqsPublisher  com/example/sqs/SqsPublisher.java:7
+type TemplatePublisher  com/example/sqs/TemplatePublisher.java:5

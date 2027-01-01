@@ -14,5 +14,5 @@
   vars: {topic: {arg: 0, take: string}}
   emit:
     - {fact: __message-publish, value: "true"}
-    - {fact: __message-body-arg, value: "1"}
+    - {fact: __message-body-arg, value: last}
     - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: PUBLISHES_TO}
