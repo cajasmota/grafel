@@ -504,7 +504,8 @@ def save(message, allowed=("docs/", "tools/")):
     if odd: raise Refused(f"files that were not named: {', '.join(odd[:8])}{' ..' if len(odd) > 8 else ''}")
     big = [n for n in names if os.path.isfile(os.path.join(T, n)) and os.path.getsize(os.path.join(T, n)) > 500000 and git(T, "ls-files", n) == "" and "/sqlite3." not in n]
     if big: raise Refused(f"large new files: {', '.join(big[:5])}")
-    p = sh(None, cf["check"], T, 10)
+    texts = all(n.endswith(".md") and not n.startswith(("examples/", "support/")) for n in names)  # no test reads them
+    p = sh(None, "python3 tools/limits.py" if texts else cf["check"], T, 10)
     if p.returncode: raise Refused(f"the check fails: {(p.stdout + p.stderr).strip()[-300:]}")
     git(T, "add", "-A"); sh(None, EXAMPLES_TOO, T); git(T, *[x for k, v in cf["author"].items() for x in ("-c", f"user.{k}={v}")], "commit", "-q", "-m", message); return git(T, "log", "-1", "--format=%h %s")
 
