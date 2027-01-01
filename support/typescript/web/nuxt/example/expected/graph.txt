@@ -4,6 +4,7 @@
 /dev -ROUTES_TO-> dev  :1
 /docs/* -ROUTES_TO-> [...slug]  :1
 /docs/pages/one -ROUTES_TO-> one  :1
+/list -ROUTES_TO-> list  :1
 /nested/deep -ROUTES_TO-> deep  :1
 /orders/{id} -ROUTES_TO-> OrderPage  :4
 /pages -ROUTES_TO-> pages  :1
@@ -11,27 +12,62 @@
 /root -ROUTES_TO-> root  :1
 /{server}/@{account}/{status} -ROUTES_TO-> [status]  :1
 Aside -REQUESTS-> http:GET:/api/component  :3
+[...path] -IMPLEMENTS-> http:ANY:/api/files/{path}  :1
+[id] -IMPLEMENTS-> http:ANY:/api/articles/{id}  :1
+[id] -IMPLEMENTS-> http:ANY:/api/users/{id}  :1
 [id] -REQUESTS-> http:GET:/api/articles  :4
 [id] -REQUESTS-> http:GET:/api/direct  :5
 [id] -REQUESTS-> http:GET:/api/two  :6
+articles -IMPLEMENTS-> http:GET:/api/articles  :1
+endpoint http:ANY:/api/articles/{id}  site/server/api/articles/[id].ts:1  [nuxt-server-api]
+endpoint http:ANY:/api/files/{path}  site/server/api/files/[...path].ts:1  [nuxt-server-api]
+endpoint http:ANY:/api/from-src  nitro/src/api/from-src.ts:1  [nitro-api]
+endpoint http:ANY:/api/named  site/server/api/named.ts:5  [nuxt-server-api]
+endpoint http:ANY:/api/shop  site/server/api/shop/index.ts:1  [nuxt-server-api]
+endpoint http:ANY:/api/users/{id}  nitro/api/users/[id].ts:1  [nitro-api]
+endpoint http:ANY:/hello  nitro/routes/hello.ts:1  [nitro-routes]
 endpoint http:GET:/api/articles  -:0
+endpoint http:GET:/api/articles  site/server/api/articles.get.ts:1  [nuxt-server-api]
 endpoint http:GET:/api/component  -:0
 endpoint http:GET:/api/composables  -:0
 endpoint http:GET:/api/direct  -:0
+endpoint http:GET:/api/health  nitro/api/health.get.ts:1  [nitro-api]
+endpoint http:GET:/api/list  -:0
+endpoint http:GET:/api/list  site/server/api/list.get.ts:1  [nuxt-server-api]
 endpoint http:GET:/api/two  -:0
 endpoint http:GET:/api/utils  -:0
+endpoint http:POST:/api/auth/login  site/server/api/auth/login.post.ts:1  [nuxt-server-api]
+endpoint http:POST:/api/shop  site/server/api/shop/.post.ts:1  [nuxt-server-api]
+fact .post.ts calls left out = 1
 fact Aside calls left out = 2
 fact OrderPage calls left out = 2
 fact Page calls left out = 2
+fact [...path].ts calls left out = 1
 fact [id] calls left out = 7
+fact [id].ts calls left out = 1
+fact [id].ts calls left out = 1
 fact [status] calls left out = 1
 fact apiHelper calls left out = 1
+fact articles.get.ts calls left out = 1
+fact auth.ts calls left out = 1
+fact from-src.ts calls left out = 1
+fact health.get.ts calls left out = 1
+fact hello.ts calls left out = 1
 fact helper calls left out = 1
 fact index calls left out = 1
 fact index calls left out = 1
+fact index.ts calls left out = 1
+fact list calls left out = 1
+fact list.get.ts calls left out = 1
+fact login.post.ts calls left out = 1
+fact named.ts calls left out = 1
+fact nitro.config.ts calls left out = 1
 fact nuxt.config.ts calls left out = 1
 fact otherHelper calls left out = 1
+fact sneaky.ts calls left out = 1
+fact unused.ts calls left out = 1
 fact useArticles calls left out = 1
+fact util.ts calls left out = 1
 fetchWith -CALLS-> outside ext:any.useFetch  :2
 field OrderPage.vue.data: -  :0
 field [id].name: -  :2
@@ -45,54 +81,103 @@ field [id].vue.url: -  :0
 field [status].name: -  :2
 field deep.vue.title: -  :0
 field index.name: -  :2
+field list.vue.data: -  :0
 field routes.ts.routes: -  :0
+file .post.ts  -:0
 file Aside.vue  -:0
 file OrderPage.vue  -:0
+file [...path].ts  -:0
 file [...slug].vue  -:0
+file [id].ts  -:0
+file [id].ts  -:0
 file [id].vue  -:0
 file [id].vue  -:0
 file [status].vue  -:0
+file articles.get.ts  -:0
+file auth.ts  -:0
 file client.ts  -:0
 file deep.vue  -:0
 file dev.vue  -:0
+file direct.ts  -:0
+file from-src.ts  -:0
+file health.get.ts  -:0
+file hello.ts  -:0
 file helper.ts  -:0
 file helper.ts  -:0
 file helper.ts  -:0
+file index.ts  -:0
 file index.vue  -:0
 file index.vue  -:0
+file list.get.ts  -:0
+file list.vue  -:0
+file login.post.ts  -:0
+file named.ts  -:0
+file nitro.config.ts  -:0
 file nuxt.config.ts  -:0
 file one.vue  -:0
 file page.tsx  -:0
 file pages.vue  -:0
 file root.vue  -:0
 file routes.ts  -:0
+file sneaky.ts  -:0
+file unused.ts  -:0
+file upload.ts  -:0
+file upload.ts  -:0
 file useArticles.ts  -:0
+file util.ts  -:0
+from-src -IMPLEMENTS-> http:ANY:/api/from-src  :1
 function Aside  site/app/components/Aside.vue:1
 function OrderPage  plain-router/src/views/OrderPage.vue:1
 function Page  plain-next/src/app/page.tsx:1
+function [...path]  site/server/api/files/[...path].ts:1
 function [...slug]  site/app/pages/docs/[...slug].vue:1
+function [id]  nitro/api/users/[id].ts:1
 function [id]  site/app/pages/articles/[id].vue:1
 function [id]  site/app/pages/pages/[id].vue:1
+function [id]  site/server/api/articles/[id].ts:1
 function [status]  site/app/pages/[[server]]/@[account]/[status].vue:1
 function apiHelper  site/packages/api/helper.ts:1
+function articles  site/server/api/articles.get.ts:1
 function deep  site/app/pages/nested/deep.vue:1
 function dev  devsite/app/pages/dev.vue:1
 function fetchWith  site/utils/client.ts:1
+function from-src  nitro/src/api/from-src.ts:1
+function handle  site/server/api/named.ts:1
+function health  nitro/api/health.get.ts:1
+function hello  nitro/routes/hello.ts:1
 function helper  site/utils/helper.ts:1
 function index  plain/app/pages/index.vue:1
 function index  site/app/pages/index.vue:1
+function index  site/server/api/shop/.post.ts:1
+function index  site/server/api/shop/index.ts:1
+function list  site/app/pages/list.vue:1
+function list  site/server/api/list.get.ts:1
+function login  site/server/api/auth/login.post.ts:1
 function one  site/app/pages/docs/pages/one.vue:1
 function otherHelper  other/helper.ts:1
 function pages  site/app/pages/pages.vue:1
+function plain  site/server/api/direct.ts:1
 function root  app/pages/root.vue:1
+function upload  nitro/api/upload.ts:1
+function upload  site/server/api/upload.ts:1
 function useArticles  site/app/composables/useArticles.ts:1
+handle -IMPLEMENTS-> http:ANY:/api/named  :5
+health -IMPLEMENTS-> http:GET:/api/health  :1
+hello -IMPLEMENTS-> http:ANY:/hello  :1
 helper -REQUESTS-> http:GET:/api/utils  :2
+index -IMPLEMENTS-> http:ANY:/api/shop  :1
+index -IMPLEMENTS-> http:POST:/api/shop  :1
+list -IMPLEMENTS-> http:GET:/api/list  :1
+list -REQUESTS-> http:GET:/api/list  :2
+login -IMPLEMENTS-> http:POST:/api/auth/login  :1
+named.ts -MAY_CALL-> handle  :5
 route /  plain-next/src/app/page.tsx:1  [next-app-page]
 route /  site/app/pages/index.vue:1  [nuxt-page]
 route /articles/{id}  site/app/pages/articles/[id].vue:1  [nuxt-page]
 route /dev  devsite/app/pages/dev.vue:1  [nuxt-page]
 route /docs/*  site/app/pages/docs/[...slug].vue:1  [nuxt-page]
 route /docs/pages/one  site/app/pages/docs/pages/one.vue:1  [nuxt-page]
+route /list  site/app/pages/list.vue:1  [nuxt-page]
 route /nested/deep  site/app/pages/nested/deep.vue:1  [nuxt-page]
 route /orders/{id}  plain-router/src/router/routes.ts:4  [vue-router]
 route /pages  site/app/pages/pages.vue:1  [nuxt-page]

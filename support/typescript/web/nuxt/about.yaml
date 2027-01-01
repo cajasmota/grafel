@@ -1,5 +1,5 @@
 name: Nuxt
 language: typescript
 type: web
-packages: [nuxt]
+packages: [nuxt, nitropack, nitro]
 uses: []

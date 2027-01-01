@@ -224,8 +224,8 @@ pub fn pages_write(root: str, dir: str, names: [str]) -> bool needs { std.sys.Cl
     let pages = pages_of(names)
     let navs: Vec<grafel.linkrules.RouteTable> = []
     if pages.len() > 0 {
-        let tables = grafel.linkrules.read_route_tables("rules/typescript")?
-        for t in tables {
+        let loaded = grafel.resolve.typescript.read_type_tables("rules/typescript")?
+        for t in loaded.tables {
             if t.path_key != "" && t.navigation.attribute != "" { navs.push(t.clone()) }
         }
     }

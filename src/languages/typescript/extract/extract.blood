@@ -444,6 +444,27 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
             a: b"handler".to_vec(), b: key_text(t, src, prop), c: pack_strs(hpack) })
         out.push(fn_row(ids, t, src, lv, lv, b"grafel:handler".to_vec()))
     }
+    for j in 0..total {
+        let n = j.to_u32()
+        if t.kind(n) != ids.export_stmt { continue }
+        let v = grafel.extract.common.field_child(t, n, ids.f_value)
+        if v == bloody.treesitter.NONE || t.kind(v) != ids.call { continue }
+        let args = grafel.extract.common.field_child(t, v, ids.f_arguments)
+        if args == bloody.treesitter.NONE || t.kind(args) != ids.arguments { continue }
+        let items = named_of(t, args)
+        if items.len() == 0 { continue }
+        let lv = unwrap_expr(ids, t, items[0])
+        if lv == bloody.treesitter.NONE || !is_fn(ids, t, lv) { continue }
+        let fnode = grafel.extract.common.field_child(t, v, ids.f_function)
+        if fnode == bloody.treesitter.NONE { continue }
+        let callee: Vec<u8> = []
+        if t.kind(fnode) == ids.identifier { callee = txt(t, src, fnode) }
+        else if t.kind(fnode) == ids.member { callee = key_text(t, src, grafel.extract.common.field_child(t, fnode, ids.f_property)) }
+        if callee.len() == 0 { continue }
+        out.push(grafel.wire.Row { k: 'K', s: t.start(lv), e: t.end(lv), l: line_of(t, lv), el: 0,
+            a: b"defaulthandler".to_vec(), b: callee, c: [] })
+        out.push(fn_row(ids, t, src, lv, lv, b"grafel:serverhandler".to_vec()))
+    }
     extra_exports(ids, t, src, mut out)
     enum_text_rows(ids, t, src, mut out)
 }

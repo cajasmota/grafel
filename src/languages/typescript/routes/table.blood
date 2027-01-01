@@ -1,0 +1,191 @@
+/// Route tables of TypeScript, including the server routers that take their verb from the file name.
+namespace grafel.resolve.typescript
+
+pub struct ServerKind {
+    id: str, root: str, prefix: str, packages: Vec<str>, configs: Vec<str>,
+    extensions: Vec<str>, default_export: str, verbs: Vec<str>, handlers: Vec<str>, skip: Vec<str>, index: str,
+}
+
+pub struct TypeTables {
+    tables: Vec<grafel.linkrules.RouteTable>,
+    servers: Vec<ServerKind>,
+    server_segments: Vec<grafel.linkrules.RouteSeg>,
+}
+
+fn server_kind_of(file: str, who: str, c: std.json.Cursor, index: str) -> ServerKind fails { grafel.rules.BadRule, std.json.Bad, std.Malformed } {
+    grafel.linkrules.json_want_kind(file, "$who: a server", c, std.json.Kind.Object, "an object")?
+    let id = ""
+    let root = ""
+    let prefix = ""
+    let default_export = "default"
+    let packages: Vec<str> = []
+    let configs: Vec<str> = []
+    let extensions: Vec<str> = []
+    let verbs: Vec<str> = []
+    let handlers: Vec<str> = []
+    let skip: Vec<str> = []
+    let seen: Vec<str> = []
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = grafel.linkrules.json_key(f.key_raw)?
+                if seen.contains(k.clone()) { fail grafel.rules.BadRule { file: file.clone(), why: "$who: server key '$k' appears twice" } }
+                seen.push(k.clone())
+                if k == "id" { id = grafel.linkrules.json_want_str(file, "$who: server 'id'", f.value)? }
+                else if k == "root" { root = grafel.linkrules.json_want_str(file, "$who: server 'root'", f.value)? }
+                else if k == "prefix" { prefix = grafel.linkrules.json_want_str(file, "$who: server 'prefix'", f.value)? }
+                else if k == "default_export" { default_export = grafel.linkrules.json_want_str(file, "$who: server 'default_export'", f.value)? }
+                else if k == "packages" { packages = grafel.linkrules.json_want_strs(file, "$who: server 'packages'", f.value)? }
+                else if k == "configs" { configs = grafel.linkrules.json_want_strs(file, "$who: server 'configs'", f.value)? }
+                else if k == "extensions" { extensions = grafel.linkrules.json_want_strs(file, "$who: server 'extensions'", f.value)? }
+                else if k == "verbs" { verbs = grafel.linkrules.json_want_strs(file, "$who: server 'verbs'", f.value)? }
+                else if k == "handlers" { handlers = grafel.linkrules.json_want_strs(file, "$who: server 'handlers'", f.value)? }
+                else if k == "skip" { skip = grafel.linkrules.json_want_strs(file, "$who: server 'skip'", f.value)? }
+                else { fail grafel.rules.BadRule { file: file.clone(), why: "$who: unknown server key '$k'" } }
+            }
+        }
+    }
+    if id == "" || root == "" || extensions.len() == 0 {
+        fail grafel.rules.BadRule { file: file.clone(), why: "$who: a server needs 'id', 'root' and 'extensions'" }
+    }
+    ServerKind { id, root, prefix, packages, configs, extensions, default_export, verbs, handlers, skip, index: index.clone() }
+}
+
+fn server_list_of(file: str, who: str, c: std.json.Cursor, index: str) -> Vec<ServerKind> fails { grafel.rules.BadRule, std.json.Bad, std.Malformed } {
+    grafel.linkrules.json_want_kind(file, "$who: 'servers'", c, std.json.Kind.Array, "an array of objects")?
+    let out: Vec<ServerKind> = []
+    let it = c
+    loop {
+        match it.next_elem()? {
+            .None => break,
+            .Some(e) => out.push(server_kind_of(file, who, e, index.clone())?),
+        }
+    }
+    out
+}
+
+fn table_from_json(file: str, text: [u8], rule: str) -> TypeTables fails { grafel.rules.BadRule, std.json.Bad, std.Malformed } {
+    let top = std.json.Cursor.new(text)
+    let whole = match top.next_doc()? {
+        .Some(d) => d,
+        .None => fail grafel.rules.BadRule { file: file.clone(), why: "the top level is missing" },
+    }
+    grafel.linkrules.json_want_kind(file, "the top level", whole, std.json.Kind.Object, "an object")?
+    let package = ""
+    let packages: Vec<str> = []
+    let config = ""
+    let index = "index"
+    let segments: Vec<grafel.linkrules.RouteSeg> = []
+    let routers: Vec<grafel.linkrules.RouteKind> = []
+    let server_segments: Vec<grafel.linkrules.RouteSeg> = []
+    let servers: Vec<ServerKind> = []
+    let path_key = ""
+    let element_key = ""
+    let component_key = ""
+    let children_key = ""
+    let index_key = ""
+    let name_key = ""
+    let param_style = ""
+    let tag = ""
+    let lazy: Vec<str> = []
+    let navigation = grafel.linkrules.NavRule { functions: [], methods: [], tags: [], attribute: "", key: "" }
+    let seen: Vec<str> = []
+    let it = whole
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = grafel.linkrules.json_key(f.key_raw)?
+                if seen.contains(k.clone()) { fail grafel.rules.BadRule { file: file.clone(), why: "key '$k' appears twice" } }
+                seen.push(k.clone())
+                if k == "package" { package = grafel.linkrules.json_want_str(file, "'package'", f.value)? }
+                else if k == "packages" { packages = grafel.linkrules.json_want_strs(file, "'packages'", f.value)? }
+                else if k == "config" { config = grafel.linkrules.json_want_str(file, "'config'", f.value)? }
+                else if k == "index" { index = grafel.linkrules.json_want_str(file, "'index'", f.value)? }
+                else if k == "segments" { segments = grafel.linkrules.route_segments_of(file, "the table", f.value)? }
+                else if k == "server_segments" { server_segments = grafel.linkrules.route_segments_of(file, "the table", f.value)? }
+                else if k == "servers" { servers = server_list_of(file, "the table", f.value, index.clone())? }
+                else if k == "routers" { routers = grafel.linkrules.route_kinds_of(file, "the table", f.value)? }
+                else if k == "keys" {
+                    grafel.linkrules.json_want_kind(file, "'keys'", f.value, std.json.Kind.Object, "an object")?
+                    let ks = f.value
+                    loop {
+                        match ks.next_field()? {
+                            .None => break,
+                            .Some(kf) => {
+                                let role = grafel.linkrules.json_key(kf.key_raw)?
+                                let v = grafel.linkrules.json_want_str(file, "'keys.$role'", kf.value)?
+                                if role == "path" { path_key = v }
+                                else if role == "element" { element_key = v }
+                                else if role == "component" { component_key = v }
+                                else if role == "children" { children_key = v }
+                                else if role == "index" { index_key = v }
+                                else if role == "name" { name_key = v }
+                                else if role == "params" { param_style = v }
+                                else { fail grafel.rules.BadRule { file: file.clone(), why: "unknown key role '$role'" } }
+                            }
+                        }
+                    }
+                }
+                else if k == "tag" { tag = grafel.linkrules.json_want_str(file, "'tag'", f.value)? }
+                else if k == "lazy" { lazy = grafel.linkrules.json_want_strs(file, "'lazy'", f.value)? }
+                else if k == "navigation" { navigation = grafel.linkrules.route_navigation_of(file, "the table", f.value)? }
+                else { fail grafel.rules.BadRule { file: file.clone(), why: "unknown key '$k'" } }
+            }
+        }
+    }
+    if packages.len() == 0 && package != "" { packages.push(package.clone()) }
+    let table = grafel.linkrules.RouteTable { package, packages, config, index, segments, routers,
+        path_key, element_key, component_key, children_key, index_key, name_key, param_style, tag, rule: rule.clone(), lazy, navigation }
+    TypeTables { tables: [table], servers, server_segments }
+}
+
+/// Reads every `.routes` table of one language folder, sorted by file name.
+pub fn read_type_tables(dir: str) -> TypeTables needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(dir)? {
+        if e.name.ends_with(".routes") { names.push(e.name.clone()) }
+    }
+    names.sort_by { a, b => a.cmp(b) }
+    let tables: Vec<grafel.linkrules.RouteTable> = []
+    let servers: Vec<ServerKind> = []
+    let server_segments: Vec<grafel.linkrules.RouteSeg> = []
+    for n in names {
+        let raw = std.sys.Fs.read("$dir/$n")?
+        let rule = n[0..n.len() - 7].clone()
+        let got = try { table_from_json(n.clone(), raw.view_of(), rule)? } catch {
+            grafel.rules.BadRule { file, why } => fail grafel.rules.BadRule { file, why },
+            std.json.Bad { at, .. } => fail grafel.rules.BadRule { file: n.clone(), why: "$n: not valid JSON at byte $at" },
+            std.Malformed { .. } => fail grafel.rules.BadRule { file: n.clone(), why: "$n: not valid UTF-8" },
+        }
+        let TypeTables { tables: gt, servers: gs, server_segments: gg } = got
+        for t in move gt { tables.push(t) }
+        for s in move gs { servers.push(s) }
+        for s in move gg { server_segments.push(s) }
+    }
+    TypeTables { tables, servers, server_segments }
+}
+
+pub fn server_handlers(routes: TypeTables) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..routes.servers.len() {
+        let hs = routes.servers[i].handlers
+        for j in 0..hs.len() {
+            if !out.contains(hs[j].clone()) { out.push(hs[j].clone()) }
+        }
+    }
+    out
+}
+
+pub fn server_verbs(routes: TypeTables) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..routes.servers.len() {
+        let vs = routes.servers[i].verbs
+        for j in 0..vs.len() {
+            if !out.contains(vs[j].clone()) { out.push(vs[j].clone()) }
+        }
+    }
+    out
+}

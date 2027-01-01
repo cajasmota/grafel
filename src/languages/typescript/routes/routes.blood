@@ -83,8 +83,26 @@ priv fn export_handler(mut r: R, p: Plan, fi: u32, name: str, depth: u32) -> Opt
 
 /// Routes that stand in a file's path: a page route, or an endpoint for each exported handler.
 priv fn route_links(mut r: R, p: Plan, fi: u32, tables: [grafel.linkrules.RouteTable], path: str,
-    mut cache: grafel.linkrules.RouteCache, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) needs { std.sys.Fs } fails { grafel.wire.Corrupt }
+    servers: [ServerKind], ssegs: [grafel.linkrules.RouteSeg],
+    mut cache: grafel.linkrules.RouteCache, mut scache: ServerCache, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>)
+    needs { std.sys.Fs } fails { grafel.wire.Corrupt }
 {
+    match server_route_of_path(servers, ssegs, r.root.clone(), path.clone(), mut scache) {
+        .Some(sr) => {
+            match server_default_handler(mut r, p, fi, path.clone(), sr.clone())? {
+                .Some(handler) => {
+                    let line = server_export_line(r, fi)
+                    let at = o.ents.len().to_u32()
+                    o.ents.push(grafel.linkout.LEnt { kind: 7, shared: false, name: "http:${sr.verb}:${sr.address}", rule: sr.id.clone(), line })
+                    grafel.linkout.out_link(mut o, handler, grafel.linkout.PENDING + at, 4, 16, line)
+                    grafel.linkrules.hit_rule(mut counts, sr.id.clone())
+                },
+                .None => {}
+            }
+            return
+        },
+        .None => {}
+    }
     for ti in 0..tables.len() {
         let t = tables[ti]
         let .Some(rf) = grafel.linkrules.route_of_path(t, r.root.clone(), path.clone(), mut cache) else { continue }

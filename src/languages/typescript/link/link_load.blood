@@ -24,6 +24,8 @@ struct FileMeta {
     cjs: Vec<(str, str)>
     /// Exported values that are no name: the name and the value expression.
     export_values: Vec<(str, Vec<u8>)>
+    /// The line of each exported value that is no name.
+    export_value_lines: Vec<(str, u32)>
     /// Wrapper values: the name, where its call starts, and the call expression.
     values: Vec<(str, u32, Vec<u8>)>
     /// Names the file exports, with the line of the export or declaration.
@@ -99,7 +101,7 @@ fn fact_values(rules: [grafel.rules.Rule], fact: str) -> Vec<str> {
     out
 }
 
-fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+fn load(dir: str, move lib: Map<str, grafel.rules.LibType>, handlers: [str], verbs: [str], servers: [ServerKind], ssegs: [grafel.linkrules.RouteSeg]) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let raw_root = std.sys.Fs.read("$dir/src.path")?
     let root = std.text.from_utf8_lossy(raw_root.view_of()).trim().clone()
     let offers = grafel.values.load_offers("rules/needs/offers.json")?
@@ -116,7 +118,8 @@ fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys
     let at: u64 = 0
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
-    while at < r.facts.len() { load_frame(mut r, offers, mut at, mut rows, mut spare)? }
+    let scache = grafel.resolve.typescript.new_server_cache()
+    while at < r.facts.len() { load_frame(mut r, offers, handlers, verbs, servers, ssegs, mut scache, mut at, mut rows, mut spare)? }
     r.tsconfigs = grafel.resolve.typescript.load_tsconfigs(r.root.clone(), r.p.by_path)
     grafel.resolve.typescript.candidate_drop_deferred(mut r, offers)?
     load_nest(mut r, r.world)?
@@ -133,11 +136,47 @@ fn rows_import_offer(rows: [grafel.wire.Row], of: grafel.values.OfferRule) -> bo
     }
     false
 }
-fn load_frame(mut r: R, of: grafel.values.OfferRule, mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) fails { grafel.wire.Corrupt } {
+fn load_frame(mut r: R, of: grafel.values.OfferRule, handlers: [str], verbs: [str], servers: [ServerKind], ssegs: [grafel.linkrules.RouteSeg],
+    mut scache: ServerCache, mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) needs { std.sys.Fs } fails { grafel.wire.Corrupt } {
     let off = at
     let path = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
     rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
-    let fm = FileMeta { aliases: [], members: [], statics: [], lazies: [], handlers: [], cjs: [], export_values: [], values: [], exported: [], defer: [] }
+    let on_server = false
+    for i in 0..rows.len() {
+        if rows[i].k == 'M' && std.text.from_utf8_lossy(rows[i].a) == "grafel:serverhandler" { on_server = true; break }
+    }
+    if on_server {
+        if grafel.resolve.typescript.server_route_of_path(servers, ssegs, r.root.clone(), path.clone(), mut scache) is .None {
+            for i in 0..rows.len() {
+                if rows[i].k == 'M' && std.text.from_utf8_lossy(rows[i].a) == "grafel:serverhandler" { rows[i].k = 'Z' }
+            }
+        } else {
+            for i in 0..rows.len() {
+                if rows[i].k != 'M' || std.text.from_utf8_lossy(rows[i].a) != "grafel:serverhandler" { continue }
+                let keep = false
+                for j in 0..rows.len() {
+                    if rows[j].k != 'K' || std.text.from_utf8_lossy(rows[j].a) != "defaulthandler" { continue }
+                    if rows[j].s != rows[i].s || rows[j].e != rows[i].e { continue }
+                    let raw = std.text.from_utf8_lossy(rows[j].b)
+                    let orig = raw.clone()
+                    for k in 0..rows.len() {
+                        if rows[k].k != 'I' { continue }
+                        if std.text.from_utf8_lossy(rows[k].a) == raw && std.text.from_utf8_lossy(rows[k].b) != "*" && std.text.from_utf8_lossy(rows[k].b) != "default" {
+                            orig = std.text.from_utf8_lossy(rows[k].c)
+                            break
+                        }
+                    }
+                    if grafel.text.in_list(handlers, orig.clone()) { keep = true; break }
+                }
+                if keep {
+                    rows[i].a = std.bytes.of_str(grafel.resolve.typescript.server_handler_name(path.clone(), verbs))
+                } else {
+                    rows[i].k = 'Z'
+                }
+            }
+        }
+    }
+    let fm = FileMeta { aliases: [], members: [], statics: [], lazies: [], handlers: [], cjs: [], export_values: [], export_value_lines: [], values: [], exported: [], defer: [] }
     for i in 0..rows.len() {
         if rows[i].k == 'K' {
             parse_meta(mut fm, rows[i].s, rows[i].e, rows[i].a, rows[i].b, rows[i].c, rows[i].l)?
@@ -216,7 +255,8 @@ fn parse_meta(mut fm: FileMeta, s: u32, e: u32, action: [u8], b: [u8], c: [u8], 
     } else if a == "cjs" {
         fm.cjs.push((std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c)))
     } else if a == "export_value" {
-        fm.export_values.push((std.text.from_utf8_lossy(b), c.to_vec()))
+        fm.export_values.push((std.text.from_utf8_lossy(b.clone()), c.to_vec()))
+        fm.export_value_lines.push((std.text.from_utf8_lossy(b), line))
     } else if a == "value" {
         fm.values.push((std.text.from_utf8_lossy(b), s, c.to_vec()))
     } else if a == "export" {

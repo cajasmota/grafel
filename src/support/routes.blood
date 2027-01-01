@@ -47,6 +47,17 @@ fn router_keys() -> Vec<KeyDef> {
     out
 }
 
+fn server_keys() -> Vec<KeyDef> {
+    let out: Vec<KeyDef> = []
+    for k in ["id", "root", "prefix", "default_export"] {
+        out.push(KeyDef { name: k.clone(), want: .Text })
+    }
+    for k in ["packages", "configs", "extensions", "verbs", "handlers", "skip"] {
+        out.push(KeyDef { name: k.clone(), want: .Texts })
+    }
+    out
+}
+
 fn object_list_json(file: str, t: grafel.documents.Tree, n: u32, what: str, defs: Vec<KeyDef>) -> str fails { BadSupport } {
     if grafel.documents.kind_at(t, n) != grafel.documents.LIST {
         let line = grafel.documents.line_at(t, n)
@@ -78,7 +89,7 @@ pub fn parse_routes(file: str, language: str, bytes: [u8]) -> Table fails { BadS
 pub fn parse_routes_in(file: str, language: str, packages: [str], bytes: [u8]) -> Table fails { BadSupport } {
     let t = read_doc(file, bytes)?
     let top = top_map(file, t)?
-    known_keys(file, t, top, ["output", "package", "config", "index", "segments", "routers", "keys", "tag", "lazy", "navigation"])?
+    known_keys(file, t, top, ["output", "package", "config", "index", "segments", "routers", "keys", "tag", "lazy", "navigation", "server_segments", "servers"])?
     let output = text_field(file, t, top, "output")?
     if output == "" {
         let line = grafel.documents.line_at(t, top)
@@ -88,8 +99,10 @@ pub fn parse_routes_in(file: str, language: str, packages: [str], bytes: [u8]) -
     for c in grafel.documents.children(t, top) {
         let k = grafel.documents.child_key(t, c)
         if k == "output" { continue }
-        if k == "segments" {
+        if k == "segments" || k == "server_segments" {
             parts.push(pair(k.clone(), object_list_json(file, t, c, k.clone(), segment_keys())?))
+        } else if k == "servers" {
+            parts.push(pair(k.clone(), object_list_json(file, t, c, k.clone(), server_keys())?))
         } else if k == "routers" {
             parts.push(pair(k.clone(), object_list_json(file, t, c, k.clone(), router_keys())?))
         } else if k == "keys" {

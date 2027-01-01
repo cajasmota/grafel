@@ -30,3 +30,53 @@ routers:
     extensions: [.vue]
     default_export: default
     page: true
+server_segments:
+  - prefix: "[[..."
+    suffix: "]]"
+    replace: "{name}"
+  - prefix: "[..."
+    suffix: "]"
+    replace: "{name}"
+  - prefix: "[["
+    suffix: "]]"
+    replace: "{name}"
+  - prefix: "["
+    suffix: "]"
+    replace: "{name}"
+servers:
+  - id: nuxt-server-api
+    root: server/api
+    prefix: api
+    packages: [nuxt]
+    configs: [nuxt.config.]
+    extensions: [.ts, .js, .mjs, .cjs, .mts, .cts]
+    default_export: default
+    verbs: [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
+    handlers: [defineEventHandler, eventHandler, defineCachedEventHandler, cachedEventHandler, defineLazyEventHandler]
+  - id: nuxt-server-routes
+    root: server/routes
+    prefix: ""
+    packages: [nuxt]
+    configs: [nuxt.config.]
+    extensions: [.ts, .js, .mjs, .cjs, .mts, .cts]
+    default_export: default
+    verbs: [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
+    handlers: [defineEventHandler, eventHandler, defineCachedEventHandler, cachedEventHandler, defineLazyEventHandler]
+  - id: nitro-api
+    root: api
+    prefix: api
+    packages: [nitropack, nitro]
+    configs: [nitro.config.]
+    extensions: [.ts, .js, .mjs, .cjs, .mts, .cts]
+    default_export: default
+    verbs: [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
+    handlers: [defineEventHandler, eventHandler, defineCachedEventHandler, cachedEventHandler, defineLazyEventHandler]
+  - id: nitro-routes
+    root: routes
+    prefix: ""
+    packages: [nitropack, nitro]
+    configs: [nitro.config.]
+    extensions: [.ts, .js, .mjs, .cjs, .mts, .cts]
+    default_export: default
+    verbs: [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
+    handlers: [defineEventHandler, eventHandler, defineCachedEventHandler, cachedEventHandler, defineLazyEventHandler]

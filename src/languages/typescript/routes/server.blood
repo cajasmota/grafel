@@ -1,0 +1,226 @@
+/// Server route files: the address, the verb in the file name and the default handler.
+namespace grafel.resolve.typescript
+
+pub struct ServerCache { seen: Map<str, bool> }
+
+pub fn new_server_cache() -> ServerCache { ServerCache { seen: [] } }
+
+pub struct ServerRoute {
+    id: str, address: str, verb: str, default_export: str, handlers: Vec<str>, verbs: Vec<str>, index: str,
+}
+
+fn srv_read_file(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+}
+
+fn srv_dir_names(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let found: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(path)?) } catch { std.sys.IoError { .. } => .None }
+    match found {
+        .Some(v) => { for e in v { out.push(e.name.clone()) } },
+        .None => {},
+    }
+    out
+}
+
+fn srv_activated(sr: ServerKind, root: str, rel: str, mut cache: ServerCache) -> bool needs { std.sys.Fs } {
+    let key = "srv\n${sr.id}\n$rel"
+    if cache.seen.get_cloned(key.clone()) is .Some(v) { return v }
+    let base = if rel == "" { root.clone() } else { "$root/$rel" }
+    let yes = srv_check_activated(sr, base)
+    cache.seen.insert(key, yes)
+    yes
+}
+
+fn srv_check_activated(sr: ServerKind, base: str) -> bool needs { std.sys.Fs } {
+    if sr.packages.len() > 0 {
+        if srv_read_file("$base/package.json") is .Some(raw) {
+            let deps = page_pkg_names(raw.view_of())
+            for p in sr.packages {
+                if deps.contains(p.clone()) { return true }
+            }
+        }
+    }
+    if sr.configs.len() > 0 {
+        let names = srv_dir_names(base)
+        for c in sr.configs {
+            for n in names.view_of() {
+                if n.starts_with(c.clone()) { return true }
+            }
+        }
+    }
+    false
+}
+
+fn srv_parts_apply(segs: [grafel.linkrules.RouteSeg], raw: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..raw.len() {
+        let part = raw[i].clone()
+        let matched = false
+        for si in 0..segs.len() {
+            let s = segs[si]
+            if s.replace == "first" && i > 0 { continue }
+            if grafel.linkrules.route_apply_seg(s, part.clone()) is .Some(x) {
+                if x != "" { out.push(x) }
+                matched = true
+                break
+            }
+        }
+        if !matched { out.push(part) }
+    }
+    out
+}
+
+fn srv_verb_of(stem: str, verbs: [str]) -> (str, str) {
+    let dot = stem.len()
+    let i = stem.len()
+    while i > 0 {
+        i -= 1
+        if stem.byte(i) == '.' { dot = i; break }
+    }
+    // `.post.ts` is the folder itself, as `index.post.ts`.
+    if dot + 1 < stem.len() {
+        let tail = grafel.syntax.ascii_lower(stem[dot + 1..stem.len()].clone())
+        for v in verbs {
+            if grafel.syntax.ascii_lower(v.clone()) == tail {
+                return (grafel.syntax.ascii_upper(v), if dot == 0 { "index" } else { stem[0..dot].clone() })
+            }
+        }
+    }
+    ("ANY".clone(), stem.clone())
+}
+
+fn srv_handler_stem(path: str, verbs: [str]) -> str {
+    let comps = grafel.linkrules.route_components(path)
+    if comps.len() == 0 { return "" }
+    let fname = comps[comps.len() - 1].clone()
+    let dot = fname.len()
+    let i = fname.len()
+    while i > 0 {
+        i -= 1
+        if fname.byte(i) == '.' { dot = i; break }
+    }
+    let stem = if dot < fname.len() { fname[0..dot].clone() } else { fname.clone() }
+    let (_, base) = srv_verb_of(stem, verbs)
+    base
+}
+
+pub fn server_handler_name(path: str, verbs: [str]) -> str {
+    srv_handler_stem(path, verbs)
+}
+
+/// The server route a file makes, or none when no server router matches and its project has it.
+pub fn server_route_of_path(servers: [ServerKind], segs: [grafel.linkrules.RouteSeg], root: str, path: str,
+    mut cache: ServerCache) -> Option<ServerRoute> needs { std.sys.Fs }
+{
+    let comps = grafel.linkrules.route_components(path)
+    if comps.len() < 2 { return .None }
+    let fname = comps[comps.len() - 1].clone()
+    let (stem, ext) = grafel.linkrules.route_split_ext(fname.clone())
+    for si in 0..servers.len() {
+        let sr = servers[si]
+        if !grafel.text.in_list(sr.extensions, ext.clone()) { continue }
+        if grafel.linkrules.route_skipped(sr.skip, fname.clone()) { continue }
+        let rp = grafel.linkrules.route_components(sr.root)
+        if rp.len() == 0 { continue }
+        for i in 0..comps.len() - 1 {
+            if i + rp.len() >= comps.len() { break }
+            let ok = true
+            for k in 0..rp.len() {
+                if comps[i + k] != rp[k] { ok = false; break }
+            }
+            if !ok { continue }
+            let proj_end = i
+            if i > 0 && comps[i - 1] == "src" { proj_end = i - 1 }
+            let rel = grafel.linkrules.route_prefix(comps, proj_end)
+            if !srv_activated(sr, root.clone(), rel, mut cache) { continue }
+            let dirs: Vec<str> = []
+            for j in i + rp.len()..comps.len() - 1 { dirs.push(comps[j].clone()) }
+            let (verb, base) = srv_verb_of(stem.clone(), sr.verbs)
+            let segs_in: Vec<str> = []
+            for d in move dirs { segs_in.push(d) }
+            if base != sr.index { segs_in.push(base) }
+            let routed = srv_parts_apply(segs, segs_in)
+            let parts: Vec<str> = []
+            let pref = grafel.linkrules.route_components(sr.prefix)
+            for j in 0..pref.len() { parts.push(pref[j].clone()) }
+            for j in 0..routed.len() { parts.push(routed[j].clone()) }
+            let address = if parts.len() == 0 { "/".clone() } else { "/${std.text.join(parts, "/")}" }
+            return .Some(ServerRoute { id: sr.id.clone(), address, verb, default_export: sr.default_export.clone(),
+                handlers: sr.handlers.clone(), verbs: sr.verbs.clone(), index: sr.index.clone() })
+        }
+    }
+    .None
+}
+
+fn srv_callee_name(r: R, fi: u32, raw: str) -> str {
+    if fi < r.p.files.len().to_u32() {
+        if ref_of(r.p.files[fi.to_u64()].imports, raw.clone()) is .Some(im) {
+            return im.1
+        }
+    }
+    raw.clone()
+}
+
+fn srv_named_handler(mut r: R, p: Plan, fi: u32, name: str) -> Option<u32> fails { grafel.wire.Corrupt } {
+    let b = binding(r, fi, name.clone())
+    if b.lib != "" || b.f == grafel.types.NONE || b.name == "*" { return .None }
+    if has_alias(r, b.f, b.name.clone()) {
+        let c = resolve_alias(mut r, b.f, b.name.clone(), 0, 0)?
+        if c.hit is .Some(h) { return .Some(p.fun[h.t.to_u64()][h.m.to_u64()]) }
+        return .None
+    }
+    match mod_hit(r, b.f, b.name.clone()) {
+        .Some(h) => .Some(p.fun[h.t.to_u64()][h.m.to_u64()]),
+        .None => .None,
+    }
+}
+
+/// The default export's handler function of a server route file, when it is a known wrapper around a name or arrow.
+pub fn server_default_handler(mut r: R, p: Plan, fi: u32, path: str, sr: ServerRoute) -> Option<u32> fails { grafel.wire.Corrupt } {
+    match export_value_of(r, fi, "default".clone()) {
+        .Some(e) => {
+            let x = strip_expr(e.view_of())?
+            if x.len() == 0 || x[0] != 'c' { return .None }
+            let bits = grafel.wire.split(x)?
+            if bits.len() < 3 { return .None }
+            let recv = part(bits, 0)?
+            if recv.from != recv.to { return .None }
+            let nms = part(bits, 1)?
+            let raw = std.text.from_utf8_lossy(x[nms.from..nms.to])
+            let callee = srv_callee_name(r, fi, raw)
+            if !sr.handlers.contains(callee.clone()) { return .None }
+            let a = part(bits, 2)?
+            let arg = x[a.from..a.to]
+            if arg.len() == 0 || arg[0] == '?' { return .None }
+            if arg[0] == 'L' {
+                let name = srv_handler_stem(path, sr.verbs)
+                return match mod_hit(r, fi, name) {
+                    .Some(h) => .Some(p.fun[h.t.to_u64()][h.m.to_u64()]),
+                    .None => .None,
+                }
+            }
+            if arg[0] == 'v' {
+                let ap = grafel.wire.split(arg)?
+                let an = part(ap, 0)?
+                let name = std.text.from_utf8_lossy(arg[an.from..an.to])
+                return srv_named_handler(mut r, p, fi, name)?
+            }
+            .None
+        },
+        .None => .None,
+    }
+}
+
+pub fn server_export_line(r: R, fi: u32) -> u32 {
+    if fi < r.meta.len().to_u32() {
+        let fm = r.meta[fi.to_u64()]
+        for i in 0..fm.export_value_lines.len() {
+            if fm.export_value_lines[i].0 == "default" { return fm.export_value_lines[i].1 }
+        }
+        for i in 0..fm.exported.len() {
+            if fm.exported[i].0 == "default" { return fm.exported[i].1 }
+        }
+    }
+    1
+}
