@@ -1,0 +1,110 @@
+/// Literal jobs of the run's properties and YAML settings files, for the Java linker.
+namespace grafel.resolve.jlean
+
+/// A settings job with the run path of the file it came from.
+pub struct JobSettingsFact {
+    pub path: str,
+    pub target: str,
+    pub cron: str,
+    pub interval: str,
+    pub method: str,
+    pub has_method: bool,
+    pub line: u32,
+}
+
+priv const JOB_SETTINGS_VERSION: u64 = 2
+
+priv fn settings_names(run: str) -> Vec<str> needs { std.sys.Fs } {
+    let names = try {
+        let (n, _, _, _) = grafel.files.get(run)?
+        n
+    } catch {
+        std.sys.IoError { .. } => return [],
+        grafel.wire.Corrupt { .. } => return [],
+    }
+    let out: Vec<str> = []
+    for n in names {
+        let low = grafel.syntax.ascii_lower(n.clone())
+        if !(low.ends_with(".properties") || low.ends_with(".yml") || low.ends_with(".yaml")) { continue }
+        if low.starts_with("node_modules/") || low.starts_with("vendor/")
+            || low.contains("/node_modules/") || low.contains("/vendor/") { continue }
+        out.push(n.clone())
+    }
+    out.sort_by { a, b => a.cmp(b) }
+    out
+}
+
+priv fn encode_job_settings(jobs: [grafel.extract.java.JobSettingsJob]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    grafel.wire.put_uvarint(mut b, jobs.len())
+    for job in jobs {
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.target))
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.cron))
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.interval))
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.method))
+        grafel.wire.put_uvarint(mut b, if job.has_method { 1 } else { 0 })
+        grafel.wire.put_uvarint(mut b, job.line.to_u64())
+    }
+    b.into_vec()
+}
+
+priv fn decode_job_settings_of(rel: str, data: [u8]) -> Vec<JobSettingsFact> fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let n = grafel.wire.get_uvarint(data, mut at)?
+    if n > data.len() { fail grafel.wire.Corrupt { at } }
+    let out: Vec<JobSettingsFact> = []
+    for _ in 0..n {
+        let target = grafel.wire.get_text(data, mut at)?
+        let cron = grafel.wire.get_text(data, mut at)?
+        let interval = grafel.wire.get_text(data, mut at)?
+        let method = grafel.wire.get_text(data, mut at)?
+        let has_method = grafel.wire.get_uvarint(data, mut at)? == 1
+        let line = grafel.wire.get_uvarint(data, mut at)?.to_u32()
+        out.push(JobSettingsFact {
+            path: rel.clone(),
+            target,
+            cron,
+            interval,
+            method,
+            has_method,
+            line,
+        })
+    }
+    if at != data.len() { fail grafel.wire.Corrupt { at } }
+    out
+}
+
+priv fn decode_job_settings(rel: str, data: [u8]) -> Vec<JobSettingsFact> {
+    try { decode_job_settings_of(rel, data)? } catch { grafel.wire.Corrupt { .. } => [] }
+}
+
+/// Literal jobs of the properties and YAML files named by files.run, with their run paths.
+/// Each file whose stamp is unchanged keeps its jobs in `<dir>/job_settings.kept`.
+pub fn load_job_settings(dir: str, opens: str = "") -> Vec<JobSettingsFact> needs { std.sys.Clock, std.sys.Fs } {
+    let (root, run) = quartz_paths(dir)
+    let names = settings_names(run)
+    let out: Vec<JobSettingsFact> = []
+    let kept = grafel.facts.open_kept(dir, "job_settings", JOB_SETTINGS_VERSION)
+    for rel in names {
+        let low = grafel.syntax.ascii_lower(rel.clone())
+        let full = if root == "" { rel.clone() } else { "$root/$rel" }
+        let jobs = match kept.look(rel.clone(), full.clone()) {
+            .Gone => continue,
+            .Hit { data } => decode_job_settings(rel.clone(), data.view_of()),
+            .Miss { stamp } => {
+                let body = read_text(full, opens.clone(), "java-settings")
+                let parsed = if low.ends_with(".properties") {
+                    grafel.extract.java.parse_job_properties(std.bytes.of_str(body))
+                } else {
+                    grafel.extract.java.parse_job_yaml(std.bytes.of_str(body))
+                }
+                let data = encode_job_settings(parsed.view_of())
+                kept.put(rel.clone(), stamp, data.clone())
+                decode_job_settings(rel.clone(), data.view_of())
+            },
+        }
+        for job in move jobs { out.push(job) }
+    }
+    kept.finish()
+    out
+}

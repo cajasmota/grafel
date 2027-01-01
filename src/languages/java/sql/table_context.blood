@@ -287,14 +287,14 @@ fn sql_script_names(text: str, mut names: Map<str, str>) {
     }
 }
 
-priv const TABLE_CTX_VERSION: u64 = 1
+priv const TABLE_CTX_VERSION: u64 = 2
 
-fn parse_sql_file(rel: str, body: str, targets: [str]) -> SqlParsed {
+fn parse_sql_file(rel: str, body: str) -> SqlParsed {
     let names_map: Map<str, str> = []
     let jobs: Vec<SqlScheduledJob> = []
     if body != "" {
         sql_script_names(body.clone(), mut names_map)
-        sql_scheduled_jobs(rel, body, targets, mut jobs)
+        sql_job_rows(rel, body, mut jobs)
     }
     let names: Vec<(str, str)> = []
     for k in names_map.keys_view() {
@@ -304,9 +304,8 @@ fn parse_sql_file(rel: str, body: str, targets: [str]) -> SqlParsed {
     SqlParsed { names, jobs }
 }
 
-fn encode_sql_kept(p: SqlParsed, targets: [str]) -> Vec<u8> {
+fn encode_sql_kept(p: SqlParsed) -> Vec<u8> {
     let b = std.bytes.Bytes.new()
-    grafel.facts.put_str_list(mut b, targets)
     grafel.wire.put_uvarint(mut b, p.names.len())
     for pair in p.names {
         grafel.wire.put_str(mut b, std.bytes.of_str(pair.0))
@@ -318,14 +317,12 @@ fn encode_sql_kept(p: SqlParsed, targets: [str]) -> Vec<u8> {
         grafel.wire.put_str(mut b, std.bytes.of_str(job.when))
         grafel.wire.put_uvarint(mut b, job.line.to_u64())
         grafel.wire.put_str(mut b, std.bytes.of_str(job.method))
-        grafel.wire.put_str(mut b, std.bytes.of_str(job.registry_class))
     }
     b.into_vec()
 }
 
-priv fn decode_sql_kept_of(rel: str, data: [u8]) -> (SqlParsed, Vec<str>) fails { grafel.wire.Corrupt } {
+priv fn decode_sql_kept_of(rel: str, data: [u8]) -> SqlParsed fails { grafel.wire.Corrupt } {
     let at: u64 = 0
-    let targets = grafel.facts.get_str_list(data, mut at)?
     let nn = grafel.wire.get_uvarint(data, mut at)?
     if nn > data.len() { fail grafel.wire.Corrupt { at } }
     let names: Vec<(str, str)> = []
@@ -342,14 +339,13 @@ priv fn decode_sql_kept_of(rel: str, data: [u8]) -> (SqlParsed, Vec<str>) fails 
         let when = grafel.wire.get_text(data, mut at)?
         let line = grafel.wire.get_uvarint(data, mut at)?.to_u32()
         let method = grafel.wire.get_text(data, mut at)?
-        let registry_class = grafel.wire.get_text(data, mut at)?
-        jobs.push(SqlScheduledJob { path: rel.clone(), job_name, when, line, method, registry_class })
+        jobs.push(SqlScheduledJob { path: rel.clone(), job_name, when, line, method })
     }
     if at != data.len() { fail grafel.wire.Corrupt { at } }
-    (SqlParsed { names, jobs }, targets)
+    SqlParsed { names, jobs }
 }
 
-fn decode_sql_kept(rel: str, data: [u8]) -> Option<(SqlParsed, Vec<str>)> {
+fn decode_sql_kept(rel: str, data: [u8]) -> Option<SqlParsed> {
     try { .Some(decode_sql_kept_of(rel, data)?) } catch { grafel.wire.Corrupt { .. } => .None }
 }
 
@@ -450,33 +446,20 @@ pub fn table_ctx(dir: str, r: R, opens: str = "") -> TableCtx needs { std.sys.Cl
     let sql_rels: Vec<str> = []
     for rel in names.clone() { if rel.ends_with(".sql") { sql_rels.push(rel.clone()) } }
     sql_rels.sort_by { a, b => a.cmp(b) }
-    let targets: Vec<str> = []
-    if sql_rels.len() > 0 { targets = scheduled_table_names(dir.clone(), root.clone(), names.view_of(), opens.clone()) }
     for rel in sql_rels {
         let full = if root == "" { rel.clone() } else { "$root/$rel" }
         let parsed_opt: Option<SqlParsed> = .None
         match kept.look(rel.clone(), full.clone()) {
             .Gone => continue,
             .Hit { data } => {
-                match decode_sql_kept(rel.clone(), data.view_of()) {
-                    .Some(pair) => {
-                        let same = pair.1.len() == targets.len()
-                        if same {
-                            for i in 0..targets.len() {
-                                if pair.1[i] != targets[i] { same = false }
-                            }
-                        }
-                        if same { parsed_opt = .Some(pair.0) }
-                    },
-                    .None => {},
-                }
+                parsed_opt = decode_sql_kept(rel.clone(), data.view_of())
                 if parsed_opt is .None {
                     let st: Option<grafel.facts.Stamp> = try { grafel.facts.stamp_at(full.clone())? } catch { std.sys.IoError { .. } => Option.None }
                     match st {
                         .Some(stamp) => {
                             let body = read_text(full.clone(), opens.clone(), "java-sql")
-                            let made = parse_sql_file(rel.clone(), body, targets.view_of())
-                            kept.put(rel.clone(), stamp, encode_sql_kept(made, targets.view_of()))
+                            let made = parse_sql_file(rel.clone(), body)
+                            kept.put(rel.clone(), stamp, encode_sql_kept(made))
                             parsed_opt = .Some(made)
                         },
                         .None => continue,
@@ -485,8 +468,8 @@ pub fn table_ctx(dir: str, r: R, opens: str = "") -> TableCtx needs { std.sys.Cl
             },
             .Miss { stamp } => {
                 let body = read_text(full.clone(), opens.clone(), "java-sql")
-                let made = parse_sql_file(rel.clone(), body, targets.view_of())
-                kept.put(rel.clone(), stamp, encode_sql_kept(made, targets.view_of()))
+                let made = parse_sql_file(rel.clone(), body)
+                kept.put(rel.clone(), stamp, encode_sql_kept(made))
                 parsed_opt = .Some(made)
             },
         }

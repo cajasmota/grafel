@@ -1,0 +1,603 @@
+/// Literal scheduled jobs in settings groups and XML element attributes.
+namespace grafel.extract.java
+
+pub struct JobSettingsJob {
+    pub target: str,
+    pub cron: str,
+    pub interval: str,
+    pub method: str,
+    pub has_method: bool,
+    pub line: u32,
+}
+
+pub struct JobXmlEntry {
+    pub name: str,
+    pub job_class: str,
+    pub line: u32,
+}
+
+pub struct JobXmlParsed {
+    pub jobs: Vec<JobSettingsJob>,
+    pub entries: Vec<JobXmlEntry>,
+}
+
+pub fn job_dynamic(s: str) -> bool {
+    let t = std.text.trim(s.clone())
+    if t.len() > 0 {
+        let f = t.byte(0)
+        if f == ':' || f == '@' || f == '?' { return true }
+        if f == '%' && t.len() > 1 && (t.byte(1) == 's' || t.byte(1) == 'd') { return true }
+    }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '{' || c == '}' { return true }
+        if c == '$' && i + 1 < s.len() {
+            let n = s.byte(i + 1)
+            let free = i == 0 || !job_ident_part(s.byte(i - 1))
+            if n == '{' || n == '(' || (free && job_ident_start(n)) { return true }
+        }
+    }
+    false
+}
+
+pub fn job_ident_start(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'
+}
+
+pub fn job_ident_part(c: u8) -> bool {
+    job_ident_start(c) || (c >= '0' && c <= '9')
+}
+
+pub fn job_all_digits(s: str) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return false }
+    }
+    true
+}
+
+priv fn jc_lower(c: u8) -> u8 {
+    if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+}
+
+priv fn jc_eq_ci(s: str, w: str) -> bool {
+    if s.len() != w.len() { return false }
+    for i in 0..s.len() {
+        if jc_lower(s.byte(i)) != jc_lower(w.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn jc_in_name(s: str, names: [str]) -> bool {
+    for n in names {
+        if jc_eq_ci(s, n) { return true }
+    }
+    false
+}
+
+priv fn jc_month_name(s: str) -> bool {
+    jc_in_name(s, ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"])
+}
+
+priv fn jc_dow_name(s: str) -> bool {
+    jc_in_name(s, ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"])
+}
+
+priv fn jc_min(kind: u8) -> u64 {
+    if kind == 3 || kind == 4 { return 1 }
+    if kind == 6 { return 1970 }
+    0
+}
+
+priv fn jc_max(kind: u8) -> u64 {
+    if kind == 0 || kind == 1 { return 59 }
+    if kind == 2 { return 23 }
+    if kind == 3 { return 31 }
+    if kind == 4 { return 12 }
+    if kind == 5 { return 7 }
+    2099
+}
+
+priv fn jc_num(s: str, lo: u64, hi: u64) -> bool {
+    if s.len() == 0 || s.len() > 9 { return false }
+    let v: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return false }
+        v = v * 10 + (c - '0').to_u64()
+    }
+    v >= lo && v <= hi
+}
+
+priv fn jc_value(kind: u8, s: str) -> bool {
+    if s == "" { return false }
+    if jc_num(s.clone(), jc_min(kind), jc_max(kind)) { return true }
+    if kind == 4 { return jc_month_name(s.clone()) }
+    if kind == 5 { return jc_dow_name(s.clone()) }
+    false
+}
+
+priv fn jc_find(s: str, ch: u8) -> Option<u64> {
+    for i in 0..s.len() {
+        if s.byte(i) == ch { return .Some(i) }
+    }
+    .None
+}
+
+priv fn jc_range(kind: u8, p: str) -> bool {
+    let dash = match jc_find(p.clone(), '-') {
+        .Some(i) => i,
+        .None => return jc_value(kind, p),
+    }
+    let a = p[0..dash].clone()
+    let b = p[dash + 1..p.len()].clone()
+    if a == "" || b == "" || jc_find(b.clone(), '-') is .Some(_) { return false }
+    if kind == 3 && jc_eq_ci(a.clone(), "L") { return jc_num(b, 1, 31) }
+    jc_value(kind, a) && jc_value(kind, b)
+}
+
+priv fn jc_base(kind: u8, p: str) -> bool {
+    if p == "*" || p == "?" { return true }
+    jc_range(kind, p)
+}
+
+priv fn jc_part(kind: u8, p: str) -> bool {
+    if p == "" { return false }
+    if jc_find(p.clone(), '#') is .Some(h) {
+        if kind != 5 { return false }
+        let left = p[0..h].clone()
+        let right = p[h + 1..p.len()].clone()
+        if right == "" || jc_find(right.clone(), '#') is .Some(_) { return false }
+        return jc_value(5, left) && jc_num(right, 1, 5)
+    }
+    if jc_find(p.clone(), '/') is .Some(sl) {
+        let base = p[0..sl].clone()
+        let step = p[sl + 1..p.len()].clone()
+        if step == "" || jc_find(step.clone(), '/') is .Some(_) { return false }
+        return jc_base(kind, base) && jc_num(step, 1, jc_max(kind))
+    }
+    if p == "*" { return true }
+    if p == "?" { return kind == 3 || kind == 5 }
+    if jc_eq_ci(p.clone(), "L") { return kind == 3 || kind == 5 }
+    if jc_eq_ci(p.clone(), "LW") || jc_eq_ci(p.clone(), "W") { return kind == 3 }
+    if p.len() > 1 {
+        let last = jc_lower(p.byte(p.len() - 1))
+        if last == 'l' {
+            let pre = p[0..p.len() - 1].clone()
+            return kind == 5 && jc_value(5, pre)
+        }
+        if last == 'w' {
+            let pre = p[0..p.len() - 1].clone()
+            return kind == 3 && jc_value(3, pre)
+        }
+    }
+    jc_range(kind, p)
+}
+
+priv fn jc_field(kind: u8, field: str) -> bool {
+    for part in field.split(",") {
+        if !jc_part(kind, part) { return false }
+    }
+    true
+}
+
+priv fn jc_kind(n: u64, i: u64) -> u8 {
+    if n == 7 { return i.to_u8() }
+    let offset: u64 = if n == 5 { 1 } else { 0 }
+    (offset + i).to_u8()
+}
+
+pub fn job_cron_text(s: str) -> bool {
+    if s == "" || job_dynamic(s) { return false }
+    let fields = std.text.split_whitespace(s.clone())
+    if fields.len() < 5 || fields.len() > 7 { return false }
+    for i in 0..fields.len() {
+        if !jc_field(jc_kind(fields.len(), i), fields[i].clone()) { return false }
+    }
+    true
+}
+
+pub fn job_interval_text(s: str) -> bool {
+    job_all_digits(s) && !job_dynamic(s)
+}
+
+pub fn job_target_literal(s: str) -> bool {
+    let v = std.text.trim(s.clone())
+    if v == "" || job_dynamic(v.clone()) { return false }
+    let letter = false
+    for i in 0..v.len() {
+        let c = v.byte(i)
+        if c <= ' ' || c == ';' || c == ',' || c == '(' || c == ')' || c == '"' || c == '\'' { return false }
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') { letter = true }
+    }
+    letter
+}
+
+priv fn js_norm(s: str) -> str {
+    let t = std.text.trim(s.clone())
+    let b = std.bytes.Bytes.new()
+    for i in 0..t.len() {
+        let c = t.byte(i)
+        if c == '-' || c == '_' || c == ' ' { continue }
+        if c >= 'A' && c <= 'Z' { b.push_byte(c + 32) } else { b.push_byte(c) }
+    }
+    b.into_str_lossy()
+}
+
+priv fn js_field(seg: str) -> u8 {
+    let n = js_norm(seg)
+    if n == "method" || n.ends_with("method") { return 5 }
+    if n == "class" || n.ends_with("class") || n == "type" || n == "jobtype" || n == "impl" || n == "jobimpl" {
+        return 1
+    }
+    if n == "name" || n == "jobname" || n == "job" || n == "handler" || n == "handlername"
+        || n == "bean" || n == "task" || n == "taskname" || n == "beanid" || n == "jobid" || n == "id" {
+        return 2
+    }
+    0
+}
+
+/// Whether a column or key name says an interval, without case or separators.
+pub fn job_interval_key(s: str) -> bool {
+    let b = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' { b.push_byte(c + 32) }
+        else if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') { b.push_byte(c) }
+    }
+    let n = b.into_str_lossy()
+    n.contains("interval") || n.contains("frequency") || n.contains("period")
+        || n.ends_with("every") || n.ends_with("everyms") || n.ends_with("delay") || n.ends_with("delayms") || n == "repeat"
+}
+
+priv fn js_owner(prefix: str) -> str {
+    if prefix == "" { return "" }
+    let out: Vec<str> = []
+    for part in prefix.split(".") {
+        let seg = js_norm(part)
+        if seg == "" { continue }
+        out.push(seg)
+    }
+    std.text.join(out, ".")
+}
+
+priv fn js_split_key(key: str) -> (str, str) {
+    let found: Option<u64> = .None
+    for i in 0..key.len() {
+        if key.byte(i) == '.' { found = .Some(i) }
+    }
+    match found {
+        .Some(i) => (key[0..i].clone(), key[i + 1..key.len()].clone()),
+        .None => ("".clone(), key.clone()),
+    }
+}
+
+priv fn js_class_like(s: str) -> bool {
+    if !job_target_literal(s.clone()) { return false }
+    let last = grafel.text.after_last(s.clone(), '.')
+    if last == "" { return false }
+    let c = last.byte(0)
+    c >= 'A' && c <= 'Z'
+}
+
+priv struct JsGroup {
+    target: str,
+    cron: str,
+    interval: str,
+    method: str,
+    has_method: bool,
+    line: u32,
+}
+
+priv fn js_new_group() -> JsGroup {
+    JsGroup {
+        target: "",
+        cron: "",
+        interval: "",
+        method: "",
+        has_method: false,
+        line: 0,
+    }
+}
+
+priv fn js_set_target(mut g: JsGroup, value: str) {
+    let v = std.text.trim(value.clone())
+    if v == "" || !job_target_literal(v.clone()) {
+        g.target = ""
+        return
+    }
+    g.target = v
+}
+
+priv fn js_time_field(seg: str) -> u8 {
+    let n = js_norm(seg)
+    if n.contains("cron") || n == "schedule" || n.ends_with("schedule") { return 1 }
+    if job_interval_key(seg.clone()) { return 2 }
+    0
+}
+
+priv fn js_set_when(mut g: JsGroup, seg: str, value: str) {
+    let v = std.text.trim(value.clone())
+    let tf = js_time_field(seg.clone())
+    if v == "" || job_dynamic(v.clone()) {
+        if tf == 1 { g.cron = "" }
+        else if tf == 2 { g.interval = "" }
+        return
+    }
+    if job_cron_text(v.clone()) {
+        g.cron = v
+    } else if (tf == 2 || job_interval_key(seg.clone())) && job_interval_text(v.clone()) {
+        g.interval = v
+    } else if tf == 1 {
+        g.cron = ""
+    } else if tf == 2 {
+        g.interval = ""
+    }
+}
+
+priv fn js_group_set_target(mut g: JsGroup, value: str) {
+    js_set_target(mut g, value)
+}
+
+priv fn js_group_set_method(mut g: JsGroup, value: str) {
+    g.method = std.text.trim(value)
+    g.has_method = true
+}
+
+priv fn js_group_set_when(mut g: JsGroup, seg: str, value: str) {
+    js_set_when(mut g, seg, value)
+}
+
+priv fn js_put_target(mut m: Map<str, JsGroup>, owner: str, value: str) {
+    if !m.modify(owner.clone(), { g => js_group_set_target(mut g, value.clone()) }) {
+        let g = js_new_group()
+        js_set_target(mut g, value)
+        m.insert(owner.clone(), move g)
+    }
+}
+
+priv fn js_put_method(mut m: Map<str, JsGroup>, owner: str, value: str) {
+    if !m.modify(owner.clone(), { g => js_group_set_method(mut g, value.clone()) }) {
+        let g = js_new_group()
+        js_group_set_method(mut g, value)
+        m.insert(owner.clone(), move g)
+    }
+}
+
+priv fn js_put_when(mut m: Map<str, JsGroup>, owner: str, seg: str, value: str) {
+    if !m.modify(owner.clone(), { g => js_group_set_when(mut g, seg.clone(), value.clone()) }) {
+        let g = js_new_group()
+        js_set_when(mut g, seg, value)
+        m.insert(owner.clone(), move g)
+    }
+}
+
+priv fn js_line(key: str, value: str, line: u32, mut m: Map<str, JsGroup>) {
+    let k = std.text.trim(key.clone())
+    let v = std.text.trim(value.clone())
+    if k == "" { return }
+    let (prefix, segment) = js_split_key(k.clone())
+    let field = js_field(segment.clone())
+    if field == 1 || field == 2 {
+        let owner = js_owner(prefix.clone())
+        js_put_target(mut m, owner, v.clone())
+        return
+    }
+    if field == 5 {
+        let owner = js_owner(prefix.clone())
+        js_put_method(mut m, owner, v.clone())
+        return
+    }
+    let is_when = job_cron_text(v.clone()) || (job_interval_key(segment.clone()) && job_interval_text(v.clone()))
+    if is_when && js_class_like(k.clone()) {
+        let owner = js_owner(k.clone())
+        js_put_target(mut m, owner.clone(), k.clone())
+        js_put_when(mut m, owner, segment, v)
+        return
+    }
+    if is_when || js_time_field(segment.clone()) != 0 {
+        let owner = js_owner(prefix.clone())
+        js_put_when(mut m, owner, segment, v)
+        return
+    }
+    if js_class_like(v.clone()) {
+        let owner = js_owner(prefix.clone())
+        js_put_target(mut m, owner, v)
+    }
+    let _ = line
+}
+
+priv fn js_sep(line: str) -> u64 {
+    for i in 0..line.len() {
+        let c = line.byte(i)
+        if c == '=' || c == ':' { return i }
+    }
+    line.len()
+}
+
+pub fn parse_job_properties(bytes: [u8]) -> Vec<JobSettingsJob> {
+    let text = std.text.from_utf8_lossy(bytes)
+    let groups: Map<str, JsGroup> = []
+    for raw in text.split("\n") {
+        let line = std.text.trim(raw.clone())
+        if line == "" || line.starts_with("#") || line.starts_with("!") || line.starts_with("//") { continue }
+        let sep = js_sep(line.clone())
+        if sep >= line.len() { continue }
+        let key = std.text.trim(line[0..sep].clone())
+        let raw_val = std.text.trim(line[sep + 1..line.len()].clone())
+        if key == "" { continue }
+        let value = if raw_val.len() >= 2 && (raw_val.byte(0) == '"' || raw_val.byte(0) == '\'')
+            && raw_val.byte(raw_val.len() - 1) == raw_val.byte(0) {
+            raw_val[1..raw_val.len() - 1].trim().clone()
+        } else {
+            raw_val
+        }
+        js_line(key, value, 0, mut groups)
+    }
+    js_jobs_from_groups(groups)
+}
+
+priv fn js_flatten(t: grafel.documents.Tree, node: u32, prefix: str, mut out: Vec<(str, str)>) {
+    let k = grafel.documents.kind_at(t, node)
+    if k == grafel.documents.MAP {
+        for c in grafel.documents.children(t, node) {
+            let key = grafel.documents.child_key(t, c)
+            if key == "" || key.starts_with("!") { continue }
+            let full = if prefix == "" { key.clone() } else { "$prefix.$key" }
+            js_flatten(t, c, full.clone(), mut out)
+        }
+    } else if k == grafel.documents.LIST {
+        let idx: u64 = 0
+        for c in grafel.documents.children(t, node) {
+            let full = if prefix == "" { "${idx}" } else { "$prefix.${idx}" }
+            js_flatten(t, c, full.clone(), mut out)
+            idx += 1
+        }
+    } else {
+        let val = std.text.trim(grafel.documents.text(t, node))
+        if prefix != "" { out.push((prefix.clone(), val)) }
+    }
+}
+
+pub fn parse_job_yaml(bytes: [u8]) -> Vec<JobSettingsJob> {
+    if bytes.len() == 0 { return [] }
+    let tree: Option<grafel.documents.Tree> = try {
+        .Some(grafel.documents.read("settings.yaml", bytes)?)
+    } catch {
+        grafel.documents.Bad { .. } => .None,
+    }
+    let t = match tree {
+        .Some(v) => v,
+        .None => return [],
+    }
+    let r = grafel.documents.root(t)
+    if r == grafel.documents.NONE { return [] }
+    let leaves: Vec<(str, str)> = []
+    js_flatten(t, r, "", mut leaves)
+    let groups: Map<str, JsGroup> = []
+    for pair in leaves {
+        js_line(pair.0, pair.1, 0, mut groups)
+    }
+    js_jobs_from_groups(groups)
+}
+
+priv fn js_jobs_from_groups(groups: Map<str, JsGroup>) -> Vec<JobSettingsJob> {
+    let out: Vec<JobSettingsJob> = []
+    for k in groups.keys_view() {
+        let g = match groups.get_cloned(k.clone()) {
+            .Some(v) => v,
+            .None => continue,
+        }
+        if !job_target_literal(g.target.clone()) { continue }
+        if g.cron == "" && g.interval == "" { continue }
+        out.push(JobSettingsJob {
+            target: g.target,
+            cron: g.cron,
+            interval: g.interval,
+            method: g.method,
+            has_method: g.has_method,
+            line: 0,
+        })
+    }
+    out
+}
+
+priv fn js_xml_walk(t: grafel.documents.Tree, node: u32, mut out: JobXmlParsed) {
+    let k = grafel.documents.kind_at(t, node)
+    if k == grafel.documents.MAP {
+        js_xml_element(t, node, mut out)
+        for c in grafel.documents.children(t, node) {
+            let key = grafel.documents.child_key(t, c)
+            if key.starts_with("@") { continue }
+            js_xml_walk(t, c, mut out)
+        }
+    } else if k == grafel.documents.LIST {
+        for c in grafel.documents.children(t, node) {
+            js_xml_walk(t, c, mut out)
+        }
+    }
+}
+
+priv fn js_xml_element(t: grafel.documents.Tree, node: u32, mut out: JobXmlParsed) {
+    let line = grafel.documents.line_at(t, node)
+    let name_attr = ""
+    let class_attr = ""
+    let class_seen = false
+    let target = ""
+    let target_pri: u8 = 99
+    let method = ""
+    let has_method = false
+    let cron = ""
+    let interval = ""
+    for c in grafel.documents.children(t, node) {
+        let key = grafel.documents.child_key(t, c)
+        if !key.starts_with("@") { continue }
+        let attr = key[1..key.len()].clone()
+        let val = std.text.trim(grafel.documents.text(t, c))
+        if val == "" { continue }
+        let norm = js_norm(attr.clone())
+        let field = js_field(attr.clone())
+        if field == 5 {
+            method = val.clone()
+            has_method = true
+            continue
+        }
+        if norm == "name" || norm == "jobname" {
+            if name_attr == "" && job_target_literal(val.clone()) { name_attr = val.clone() }
+        }
+        if norm == "class" || norm == "jobclass" || norm == "classname" || norm == "jobclassname"
+            || norm == "handlerclass" {
+            class_seen = true
+            if class_attr == "" && job_target_literal(val.clone()) { class_attr = val.clone() }
+        }
+        if (field == 1 || field == 2) && job_target_literal(val.clone()) {
+            if target == "" || field < target_pri {
+                target = val.clone()
+                target_pri = field
+            }
+        }
+        if job_cron_text(val.clone()) {
+            if cron == "" { cron = val.clone() }
+        } else if job_interval_key(attr.clone()) && job_interval_text(val.clone()) {
+            if interval == "" { interval = val.clone() }
+        }
+    }
+    if class_seen {
+        target = class_attr.clone()
+    }
+    if name_attr != "" && class_attr != "" && job_target_literal(name_attr.clone()) && job_target_literal(class_attr.clone()) {
+        out.entries.push(JobXmlEntry {
+            name: name_attr.clone(),
+            job_class: class_attr.clone(),
+            line,
+        })
+    }
+    let _ = target_pri
+    if (cron != "" || interval != "") && job_target_literal(target.clone()) {
+        out.jobs.push(JobSettingsJob {
+            target,
+            cron,
+            interval,
+            method,
+            has_method,
+            line,
+        })
+    }
+}
+
+pub fn parse_job_xml(bytes: [u8]) -> JobXmlParsed {
+    let none = JobXmlParsed { jobs: [], entries: [] }
+    let tree: Option<grafel.documents.Tree> = try {
+        .Some(grafel.documents.read_xml(bytes)?)
+    } catch {
+        grafel.documents.Bad { .. } => .None,
+    }
+    let t = match tree {
+        .Some(v) => v,
+        .None => return none,
+    }
+    let out = JobXmlParsed { jobs: [], entries: [] }
+    js_xml_walk(t, 0, mut out)
+    out
+}

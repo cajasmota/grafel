@@ -1,23 +1,22 @@
-/// Literal SQL seed rows of scheduled jobs tables, for the Java linker.
+/// Literal SQL INSERT rows of scheduled jobs, for the Java linker.
 namespace grafel.resolve.jlean
 
 pub struct SqlScheduledJob {
-    pub path: str
-    pub job_name: str
-    pub when: str
-    pub line: u32
-    pub method: str
-    pub registry_class: str
+    pub path: str,
+    pub job_name: str,
+    pub when: str,
+    pub line: u32,
+    pub method: str,
 }
+
+pub const JOB_BAD_METHOD: str = "~bad-method~"
+
+pub fn sj_dynamic(s: str) -> bool { grafel.extract.java.job_dynamic(s) }
 
 priv const SJ_IDENT: u8 = 1
 priv const SJ_STR: u8 = 2
 priv const SJ_NUM: u8 = 3
 priv const SJ_PUNCT: u8 = 4
-
-priv const SJ_REG_PREFIX: str = "~jobreg-job~"
-priv const SJ_AMBIG: str = "~ambiguous~"
-priv const SJ_BAD_METHOD: str = "~dynamic-method~"
 
 priv struct SjTok { kind: u8, text: str, line: u32 }
 priv struct SjVal { ok: bool, text: str }
@@ -30,85 +29,6 @@ priv fn sj_norm(s: str) -> str {
         else if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') { b.push_byte(c) }
     }
     b.into_str_lossy()
-}
-
-priv fn sj_ident_start(c: u8) -> bool {
-    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'
-}
-
-priv fn sj_ident_part(c: u8) -> bool {
-    sj_ident_start(c) || (c >= '0' && c <= '9')
-}
-
-priv fn sj_dynamic(s: str) -> bool {
-    let t = s.trim()
-    if t.len() > 0 {
-        let f = t.byte(0)
-        if f == ':' || f == '@' || f == '?' { return true }
-        if f == '%' && t.len() > 1 && (t.byte(1) == 's' || t.byte(1) == 'd') { return true }
-    }
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c == '{' || c == '}' { return true }
-        if c == '$' && i + 1 < s.len() {
-            let n = s.byte(i + 1)
-            let free = i == 0 || !sj_ident_part(s.byte(i - 1))
-            if n == '{' || n == '(' || (free && sj_ident_start(n)) { return true }
-        }
-    }
-    false
-}
-
-priv fn sj_all_digits(s: str) -> bool {
-    if s.len() == 0 { return false }
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c < '0' || c > '9' { return false }
-    }
-    true
-}
-
-priv fn sj_cron_text(s: str) -> bool {
-    if s == "" || sj_dynamic(s) { return false }
-    let fields: u64 = 0
-    let inside = false
-    let anchor = false
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
-            inside = false
-            continue
-        }
-        if !inside {
-            fields += 1
-            inside = true
-        }
-        if (c >= '0' && c <= '9') || c == '*' || c == '?' { anchor = true }
-        let ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-            || c == '*' || c == '?' || c == '/' || c == ',' || c == '-' || c == '#'
-        if !ok { return false }
-    }
-    fields >= 5 && fields <= 7 && anchor
-}
-
-priv fn sj_interval_text(s: str) -> bool {
-    sj_all_digits(s) && !sj_dynamic(s)
-}
-
-priv fn sj_when_text(s: str) -> bool {
-    sj_cron_text(s) || sj_interval_text(s)
-}
-
-priv fn sj_job_ok(v: SjVal) -> bool {
-    if !v.ok { return false }
-    let s = v.text.trim()
-    if s == "" || sj_dynamic(s) { return false }
-    let letter = false
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') { letter = true }
-    }
-    letter
 }
 
 priv fn sj_tokens(s: str) -> Vec<SjTok> {
@@ -192,7 +112,7 @@ priv fn sj_tokens(s: str) -> Vec<SjTok> {
         }
         if i == start { i += 1; continue }
         let tok = s[start..i].clone()
-        let kind: u8 = if sj_all_digits(tok.clone()) { SJ_NUM } else { SJ_IDENT }
+        let kind: u8 = if grafel.extract.java.job_all_digits(tok.clone()) { SJ_NUM } else { SJ_IDENT }
         out.push(SjTok { kind, text: tok, line: start_line })
     }
     out
@@ -299,7 +219,7 @@ priv fn sj_collect_tables(toks: [SjTok], mut tables: Map<str, Vec<str>>) {
 
 priv fn sj_expr_one(t: SjTok) -> SjVal {
     if t.kind == SJ_STR || t.kind == SJ_NUM {
-        if sj_dynamic(t.text.clone()) { return SjVal { ok: false, text: "" } }
+        if grafel.extract.java.job_dynamic(t.text.clone()) { return SjVal { ok: false, text: "" } }
         return SjVal { ok: true, text: t.text.clone() }
     }
     SjVal { ok: false, text: "" }
@@ -348,31 +268,26 @@ priv fn sj_expr(toks: [SjTok], r: (u64, u64)) -> SjVal {
 
 priv fn sj_col_kind(col: str) -> u8 {
     let n = sj_norm(col)
-    if n == "method" || n == "handlermethod" || n == "jobmethod" || n == "executemethod"
-        || n == "runmethod" || n == "targetmethod" { return 5 }
+    if n == "method" || n.ends_with("method") { return 5 }
     if n == "jobname" || n == "name" || n == "job" || n == "jobclass" || n == "classname" || n == "class"
         || n == "handler" || n == "handlername" || n == "handlerclass" || n == "taskname" || n == "task"
-        || n == "bean" || n == "beanid" || n == "beanname" || n == "jobid" { return 1 }
-    if n == "cronexpression" || n == "cron" || n == "cronpattern" || n == "cronexpr"
-        || n == "schedulecron" || n == "triggercron" || n == "cronschedule" || n == "cronspec" { return 2 }
-    if n == "interval" || n == "intervalms" || n == "intervalseconds" || n == "repeatinterval"
-        || n == "repeatintervalms" || n == "frequency" || n == "frequencyms" || n == "period"
-        || n == "periodms" || n == "every" || n == "delay" || n == "delayms" { return 3 }
-    if n == "schedule" || n == "scheduleexpression" || n == "scheduletime" || n == "scheduledexpression"
-        || n == "when" || n == "expression" { return 4 }
-    if n.ends_with("jobname") || n.ends_with("handlerclass") || n.ends_with("jobclass") { return 1 }
-    if n.contains("cron") { return 2 }
-    if n.contains("interval") || n.contains("frequency") || n.contains("period") { return 3 }
+        || n == "bean" || n == "beanid" || n == "beanname" || n == "jobid" || n == "target"
+        || n == "targetclass" || n == "jobclassname" || n == "beanclass" || n == "type" || n == "jobtype"
+        || n == "impl" || n == "jobimpl" { return 1 }
+    if n.ends_with("jobname") || n.ends_with("handlerclass") || n.ends_with("jobclass")
+        || n.ends_with("classname") || n.ends_with("targetclass") || n.ends_with("beanclass") { return 1 }
+    if grafel.extract.java.job_interval_key(col) { return 3 }
     0
 }
 
 priv fn sj_job_priority(col: str) -> u32 {
     let n = sj_norm(col)
-    if n == "jobname" { return 0 }
     if n == "jobclass" || n == "handlerclass" || n == "handler" || n == "handlername"
-        || n == "classname" || n == "taskname" || n == "bean" || n == "beanid" || n == "beanname" { return 1 }
+        || n == "classname" || n == "taskname" || n == "bean" || n == "beanid" || n == "beanname"
+        || n == "targetclass" || n == "target" || n == "class" || n == "type" || n == "jobclassname" { return 1 }
     if n == "name" { return 2 }
     if n == "job" { return 3 }
+    if n == "jobname" { return 2 }
     4
 }
 
@@ -384,8 +299,14 @@ priv fn sj_add(job: str, when: str, method: str, path: str, line: u32, mut out: 
         when: when.clone(),
         line,
         method: method.clone(),
-        registry_class: "",
     })
+}
+
+priv fn sj_is_null(toks: [SjTok], r: (u64, u64)) -> bool {
+    if r.1 != r.0 + 1 { return false }
+    let t = toks[r.0]
+    if t.kind == SJ_STR && t.text == "" { return true }
+    t.kind == SJ_IDENT && grafel.documents.sql_eq_ci(t.text, "null")
 }
 
 priv fn sj_row_named(toks: [SjTok], ranges: [ (u64, u64) ], cols: [str], path: str, line: u32, mut out: Vec<SqlScheduledJob>) {
@@ -402,32 +323,61 @@ priv fn sj_row_named(toks: [SjTok], ranges: [ (u64, u64) ], cols: [str], path: s
             best = p
         }
     }
-    let .Some(ji) = job_at else { return }
-    let jv = vals[ji].clone()
-    if !sj_job_ok(jv.clone()) { return }
-    let job = jv.text.trim().clone()
-    let method = ""
-    let method_seen = false
-    for i in 0..cols.len() {
-        if sj_col_kind(cols[i].clone()) != 5 || method_seen { continue }
-        method_seen = true
-        let v = vals[i].clone()
-        if v.ok && sj_job_ok(v.clone()) { method = v.text.trim().clone() } else { method = SJ_BAD_METHOD.clone() }
-    }
+    let whens: Vec<(u64, str)> = []
+    let method_cols: Vec<u64> = []
     for i in 0..cols.len() {
         let k = sj_col_kind(cols[i].clone())
-        if k != 2 && k != 3 && k != 4 { continue }
+        if k == 5 {
+            method_cols.push(i)
+            continue
+        }
         let v = vals[i].clone()
         if !v.ok { continue }
-        let txt = v.text.trim().clone()
-        if k == 2 {
-            if sj_cron_text(txt.clone()) { sj_add(job.clone(), txt, method.clone(), path.clone(), line, mut out) }
-        } else if k == 3 {
-            if sj_interval_text(txt.clone()) { sj_add(job.clone(), txt, method.clone(), path.clone(), line, mut out) }
-        } else {
-            if sj_cron_text(txt.clone()) { sj_add(job.clone(), txt.clone(), method.clone(), path.clone(), line, mut out) }
-            else if sj_interval_text(txt.clone()) { sj_add(job.clone(), txt, method.clone(), path.clone(), line, mut out) }
+        let txt = std.text.trim(v.text.clone())
+        if txt == "" { continue }
+        if grafel.extract.java.job_cron_text(txt.clone()) {
+            let dup = false
+            for w in whens.view_of() { if w.1 == txt { dup = true } }
+            if !dup { whens.push((i, txt)) }
+        } else if (k == 3 || grafel.extract.java.job_interval_key(cols[i].clone())) && grafel.extract.java.job_interval_text(txt.clone()) {
+            let dup = false
+            for w in whens.view_of() { if w.1 == txt { dup = true } }
+            if !dup { whens.push((i, txt)) }
         }
+    }
+    if whens.len() == 0 { return }
+    if job_at is .None {
+        for i in 0..cols.len() {
+            if sj_col_kind(cols[i].clone()) == 5 { continue }
+            let is_when = false
+            for w in whens.view_of() { if w.0 == i { is_when = true } }
+            if is_when { continue }
+            let v = vals[i].clone()
+            if v.ok && grafel.extract.java.job_target_literal(v.text.clone()) {
+                job_at = .Some(i)
+                break
+            }
+        }
+    }
+    let .Some(ji) = job_at else { return }
+    let jv = vals[ji].clone()
+    if !jv.ok || !grafel.extract.java.job_target_literal(jv.text.clone()) { return }
+    let job = std.text.trim(jv.text.clone())
+    let method = ""
+    let method_seen = false
+    for i in method_cols {
+        if method_seen { continue }
+        method_seen = true
+        let v = vals[i].clone()
+        if v.ok && grafel.extract.java.job_target_literal(v.text.clone()) {
+            method = std.text.trim(v.text.clone())
+        } else if sj_is_null(toks, ranges[i]) || (v.ok && std.text.trim(v.text.clone()) == "") {
+        } else {
+            method = JOB_BAD_METHOD.clone()
+        }
+    }
+    for w in whens {
+        sj_add(job.clone(), w.1, method.clone(), path.clone(), line, mut out)
     }
 }
 
@@ -435,15 +385,17 @@ priv fn sj_row_guess(toks: [SjTok], ranges: [(u64, u64)], path: str, line: u32, 
     let vals: Vec<SjVal> = []
     for i in 0..ranges.len() { vals.push(sj_expr(toks, ranges[i])) }
     let at: u64 = 0
-    while vals.len() > at + 2 && vals[at].ok && sj_all_digits(vals[at].text.clone()) { at += 1 }
+    while vals.len() > at + 2 && vals[at].ok && grafel.extract.java.job_all_digits(vals[at].text.clone()) { at += 1 }
     if vals.len() != at + 2 { return }
     let a = vals[at].clone()
     let b = vals[at + 1].clone()
     if !a.ok || !b.ok { return }
-    if sj_job_ok(a.clone()) && !sj_when_text(a.text.trim()) && sj_when_text(b.text.trim()) {
-        sj_add(a.text.trim().clone(), b.text.trim().clone(), "".clone(), path.clone(), line, mut out)
-    } else if sj_job_ok(b.clone()) && !sj_when_text(b.text.trim()) && sj_when_text(a.text.trim()) {
-        sj_add(b.text.trim().clone(), a.text.trim().clone(), "".clone(), path.clone(), line, mut out)
+    let a_t = std.text.trim(a.text.clone())
+    let b_t = std.text.trim(b.text.clone())
+    if grafel.extract.java.job_target_literal(a_t.clone()) && grafel.extract.java.job_cron_text(b_t.clone()) {
+        sj_add(a_t, b_t, "".clone(), path.clone(), line, mut out)
+    } else if grafel.extract.java.job_target_literal(b_t.clone()) && grafel.extract.java.job_cron_text(a_t.clone()) {
+        sj_add(b_t, a_t, "".clone(), path.clone(), line, mut out)
     }
 }
 
@@ -475,17 +427,7 @@ priv fn sj_col_names(toks: [SjTok], ranges: [(u64, u64)]) -> Vec<str> {
     out
 }
 
-priv fn sj_is_target(table: str, targets: [str]) -> bool {
-    let key = sj_norm(grafel.text.after_last(table.clone(), '.'))
-    if key == "" { return false }
-    for t in targets {
-        if t.starts_with(SJ_REG_PREFIX.clone()) { continue }
-        if sj_norm(grafel.text.after_last(t.clone(), '.')) == key { return true }
-    }
-    false
-}
-
-priv fn sj_insert_at(toks: [SjTok], start: u64, targets: [str], tables: Map<str, Vec<str>>,
+priv fn sj_insert_at(toks: [SjTok], start: u64, tables: Map<str, Vec<str>>,
     mut out: Vec<SqlScheduledJob>) -> u64 {
     let mut_i = start + 1
     let n = toks.len()
@@ -505,7 +447,6 @@ priv fn sj_insert_at(toks: [SjTok], start: u64, targets: [str], tables: Map<str,
     let (table, next) = sj_qname(toks, mut_i)
     if table == "" { return sj_stmt_end(toks, start) }
     mut_i = next
-    if !sj_is_target(table.clone(), targets) { return sj_stmt_end(toks, start) }
     if mut_i + 1 < n && sj_is_word(toks[mut_i], "as") { mut_i += 2 }
     let cols: Vec<str> = []
     while mut_i < n && sj_is_word(toks[mut_i], "partition") && mut_i + 1 < n && toks[mut_i + 1].text == "(" {
@@ -533,13 +474,12 @@ priv fn sj_insert_at(toks: [SjTok], start: u64, targets: [str], tables: Map<str,
     mut_i
 }
 
-priv fn sj_scan_inserts(toks: [SjTok], path: str, targets: [str], tables: Map<str, Vec<str>>, mut out: Vec<SqlScheduledJob>) {
+priv fn sj_scan_inserts(toks: [SjTok], path: str, tables: Map<str, Vec<str>>, mut out: Vec<SqlScheduledJob>) {
     let i: u64 = 0
     while i < toks.len() {
         if toks[i].kind == SJ_IDENT && sj_is_word(toks[i], "insert") {
             let before = out.len()
-            let mut_i = sj_insert_at(toks, i, targets, tables, mut out)
-            // A row's path is filled by the caller when it is collected from this script.
+            let mut_i = sj_insert_at(toks, i, tables, mut out)
             for k in before..out.len() { out[k].path = path.clone() }
             if mut_i <= i { i += 1 } else { i = mut_i }
         } else {
@@ -548,196 +488,10 @@ priv fn sj_scan_inserts(toks: [SjTok], path: str, targets: [str], tables: Map<st
     }
 }
 
-pub fn sql_scheduled_jobs(path: str, text: str, targets: [str], mut out: Vec<SqlScheduledJob>) {
+pub fn sql_job_rows(path: str, text: str, mut out: Vec<SqlScheduledJob>) {
     let toks = sj_tokens(text)
     if toks.len() == 0 { return }
     let tables: Map<str, Vec<str>> = []
     sj_collect_tables(toks.view_of(), mut tables)
-    let start = out.len()
-    sj_scan_inserts(toks.view_of(), path, targets, tables, mut out)
-    if out.len() > start {
-        let reg = sj_registry(targets)
-        if reg.len() > 0 {
-            for i in start..out.len() {
-                let cls = sj_registry_class(reg, out[i].job_name.clone())
-                if cls != "" { out[i].registry_class = cls }
-            }
-        }
-    }
-}
-
-fn sj_sep(line: str, flat: bool) -> Option<u64> {
-    let i: u64 = 0
-    while i < line.len() {
-        let c = line.byte(i)
-        if c == '=' || c == ':' {
-            if !flat && c == '=' { i += 1; continue }
-            return .Some(i)
-        }
-        i += 1
-    }
-    .None
-}
-
-fn sj_cfg_val(raw: str) -> str {
-    let v = raw.trim()
-    let cut = v.len()
-    for i in 0..v.len() {
-        if v.byte(i) == '#' { cut = i; break }
-    }
-    let s = v[0..cut].trim()
-    if s.len() >= 2 && (s.byte(0) == '"' || s.byte(0) == '\'') && s.byte(s.len() - 1) == s.byte(0) {
-        return s[1..s.len() - 1].trim().clone()
-    }
-    s.clone()
-}
-
-fn sj_scan_config(text: str, flat: bool, mut out: Vec<str>) {
-    let path: Vec<(u64, str)> = []
-    for raw in text.split("\n") {
-        let line = raw.trim()
-        if line == "" || line.starts_with("#") || line.starts_with("!") || line.starts_with("//")
-            || line.starts_with("- ") || line.starts_with("---") { continue }
-        let sep = match sj_sep(line.clone(), flat) {
-            .Some(i) => i,
-            .None => continue,
-        }
-        let key = line[0..sep].trim()
-        let val = sj_cfg_val(line[sep + 1..line.len()].clone())
-        if key == "" { continue }
-        let full = key.clone()
-        if !flat {
-            let indent: u64 = 0
-            while indent < raw.len() && raw.byte(indent) == ' ' { indent += 1 }
-            while path.len() > 0 && path[path.len() - 1].0 >= indent { path.truncate(path.len() - 1) }
-            if path.len() > 0 { full = "${path[path.len() - 1].1}.$key" }
-            path.push((indent, full.clone()))
-        }
-        if val == "" { continue }
-        let n = sj_norm(full.clone())
-        if !n.contains("table") || !(n.contains("schedul") || n.contains("job")) { continue }
-        if sj_dynamic(val.clone()) || val.contains(" ") { continue }
-        if !out.contains(val.clone()) { out.push(val.clone()) }
-    }
-}
-
-priv fn sj_reg_entry(name: str, job_class: str) -> str {
-    "~jobreg-job~$name=$job_class"
-}
-
-priv fn sj_reg_decode(t: str) -> Option<(str, str)> {
-    if !t.starts_with(SJ_REG_PREFIX.clone()) { return .None }
-    let rest = t[SJ_REG_PREFIX.len()..t.len()].clone()
-    let eq = rest.len()
-    for i in 0..rest.len() {
-        if rest.byte(i) == '=' { eq = i; break }
-    }
-    if eq >= rest.len() { return .None }
-    .Some((rest[0..eq].clone(), rest[eq + 1..rest.len()].clone()))
-}
-
-priv fn sj_registry(targets: [str]) -> Map<str, str> {
-    let m: Map<str, str> = []
-    for t in targets {
-        match sj_reg_decode(t) {
-            .Some(pair) => {
-                let name = pair.0
-                let cls = pair.1
-                match m.get_cloned(name.clone()) {
-                    .Some(old) => if old != cls { m.insert(name, SJ_AMBIG.clone()) },
-                    .None => m.insert(name, cls),
-                }
-            },
-            .None => {}
-        }
-    }
-    m
-}
-
-priv fn sj_registry_class(reg: Map<str, str>, name: str) -> str {
-    match reg.get_cloned(name) {
-        .Some(cls) => cls,
-        .None => "",
-    }
-}
-
-priv const SCHED_TABLES_VERSION: u64 = 1
-
-priv fn encode_sched_strs(xs: [str]) -> Vec<u8> {
-    let b = std.bytes.Bytes.new()
-    grafel.facts.put_str_list(mut b, xs)
-    b.into_vec()
-}
-
-priv fn decode_sched_strs(data: [u8]) -> Vec<str> {
-    try {
-        let at: u64 = 0
-        let xs = grafel.facts.get_str_list(data, mut at)?
-        if at != data.len() { return [] }
-        xs
-    } catch { grafel.wire.Corrupt { .. } => [] }
-}
-
-/// The scheduled jobs table names of the project: Project_Job_Schedule and any literal configured table.
-/// Config and jobreg XML files whose stamp is unchanged keep what they gave in `<dir>/scheduled_tables.kept`.
-pub fn scheduled_table_names(dir: str, root: str, names: [str], opens: str = "") -> Vec<str> needs { std.sys.Clock, std.sys.Fs } {
-    let out: Vec<str> = ["Project_Job_Schedule".clone()]
-    let cands: Vec<str> = []
-    let xmls: Vec<str> = []
-    for rel in names {
-        let low = grafel.syntax.ascii_lower(rel.clone())
-        if low.starts_with("node_modules/") || low.starts_with("vendor/")
-            || low.contains("/node_modules/") || low.contains("/vendor/") { continue }
-        let base = grafel.text.after_last(low.clone(), '/')
-        if low.ends_with(".xml") && (base == "jobreg" || base.starts_with("jobreg.")) {
-            xmls.push(rel.clone())
-            continue
-        }
-        let ext = low.ends_with(".properties") || low.ends_with(".yml") || low.ends_with(".yaml")
-        if !ext { continue }
-        let cfg = base.starts_with("application") || base.starts_with("bootstrap")
-            || base.contains("schedul")
-        if !cfg { continue }
-        cands.push(rel.clone())
-    }
-    let kept = grafel.facts.open_kept(dir, "scheduled_tables", SCHED_TABLES_VERSION)
-    cands.sort_by { a, b => a.cmp(b) }
-    for rel in cands {
-        let full = if root == "" { rel.clone() } else { "$root/$rel" }
-        let vals = match kept.look(rel.clone(), full.clone()) {
-            .Gone => continue,
-            .Hit { data } => decode_sched_strs(data.view_of()),
-            .Miss { stamp } => {
-                let body = read_text(full.clone(), opens.clone(), "java-config")
-                let local: Vec<str> = []
-                if body != "" {
-                    let flat = grafel.syntax.ascii_lower(rel.clone()).ends_with(".properties")
-                    sj_scan_config(body, flat, mut local)
-                }
-                kept.put(rel.clone(), stamp, encode_sched_strs(local.view_of()))
-                local
-            },
-        }
-        for v in vals { if !out.contains(v.clone()) { out.push(v.clone()) } }
-    }
-    xmls.sort_by { a, b => a.cmp(b) }
-    for rel in xmls {
-        let full = if root == "" { rel.clone() } else { "$root/$rel" }
-        let entries = match kept.look(rel.clone(), full.clone()) {
-            .Gone => continue,
-            .Hit { data } => decode_sched_strs(data.view_of()),
-            .Miss { stamp } => {
-                grafel.opens.note(opens.clone(), "java-jobreg", full.clone())
-                let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
-                let jobs = grafel.extract.java.parse_quartz_jobreg_xml(raw.view_of())
-                let local: Vec<str> = []
-                for job in move jobs { local.push(sj_reg_entry(job.name, job.job_class)) }
-                kept.put(rel.clone(), stamp, encode_sched_strs(local.view_of()))
-                local
-            },
-        }
-        for e in entries { out.push(e.clone()) }
-    }
-    kept.finish()
-    out
+    sj_scan_inserts(toks.view_of(), path, tables, mut out)
 }

@@ -1,7 +1,7 @@
 namespace grafel.resolve.jlean
 
-priv fn tctx_jobreg_xml() -> str {
-    "<namespaces><namespace name=\"default\"><jobs><job name=\"Nightly\" class=\"com.example.CleanupJob\"/></jobs></namespace></namespaces>\n"
+priv fn tctx_registry_xml() -> str {
+    "<config><task name=\"Nightly\" class=\"com.example.CleanupJob\"/></config>\n"
 }
 
 test "a comment in a Java file opens no SQL script and no build file" {
@@ -11,9 +11,9 @@ test "a comment in a Java file opens no SQL script and no build file" {
         let lab = grafel.testkit.lab("jctx", tmp)?
         lab.write("pom.xml", "<project><modelVersion>4.0.0</modelVersion><groupId>com.example</groupId><artifactId>app</artifactId><version>1</version><dependencies><dependency><groupId>org.springframework</groupId><artifactId>spring-boot-starter</artifactId></dependency></dependencies></project>\n")?
         lab.write("tools/build.gradle", "dependencies {\n    implementation 'com.example:tools:1'\n}\n")?
-        lab.write("application.properties", "appconf.db.url=jdbc:postgresql://db/app\nmy.schedule.table=Job_Table\n")?
-        lab.write("conf/jobreg.xml", tctx_jobreg_xml())?
-        lab.write("db/schema.sql", "CREATE TABLE customer (id INT);\nINSERT INTO Project_Job_Schedule (JobName, CronExpression) VALUES ('com.example.CleanupJob', '0 0 3 * * *');\n")?
+        lab.write("application.properties", "appconf.db.url=jdbc:postgresql://db/app\n")?
+        lab.write("conf/registry.xml", tctx_registry_xml())?
+        lab.write("db/schema.sql", "CREATE TABLE job_table (JobName VARCHAR(64), CronExpression VARCHAR(64), Method VARCHAR(64));\nINSERT INTO job_table (JobName, CronExpression, Method) VALUES ('com.example.CleanupJob', '0 0 3 * * *', 'execute');\n")?
         lab.write("com/example/CleanupJob.java", "package com.example;\n\npublic class CleanupJob {\n    public void execute() {\n    }\n}\n")?
         lab.save("first")?
         std.time.sleep(std.time.Duration { ns: 2200000000 })
@@ -29,7 +29,7 @@ test "a comment in a Java file opens no SQL script and no build file" {
         let _ = lab.index_opens(opens.clone())?
         // The first edit after a whole index may compare the file once; it does not take it apart again.
         let after = grafel.testkit.read_file(opens.clone())?
-        assert !after.contains("java-sql") && !after.contains("java-build") && !after.contains("java-jobreg")
+        assert !after.contains("java-sql") && !after.contains("java-build") && !after.contains("java-settings")
             && !after.contains("java-config") && !after.contains("java-xml")
         lab.same_as_fresh()?
         lab.write("com/example/CleanupJob.java", "package com.example;\n\npublic class CleanupJob {\n    // another comment\n    public void execute() {\n    }\n}\n")?
@@ -42,7 +42,7 @@ test "a comment in a Java file opens no SQL script and no build file" {
         lab.save("pom")?
         let _ = lab.index()?
         lab.same_as_fresh()?
-        lab.write("db/schema.sql", "CREATE TABLE invoice (id INT);\nINSERT INTO Project_Job_Schedule (JobName, CronExpression) VALUES ('com.example.CleanupJob', '0 5 3 * * *');\n")?
+        lab.write("db/schema.sql", "CREATE TABLE job_table (JobName VARCHAR(64), CronExpression VARCHAR(64), Method VARCHAR(64));\nINSERT INTO job_table (JobName, CronExpression, Method) VALUES ('com.example.CleanupJob', '0 5 3 * * *', 'execute');\n")?
         lab.save("sql")?
         let _ = lab.index()?
         lab.same_as_fresh()?

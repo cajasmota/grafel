@@ -166,14 +166,18 @@ priv fn spring_link_emit(mut t: Texts, mut w: LW, from: u32, to: u32) fails { gr
     grafel.wire.put_uvarint(mut w.buf, 0)
 }
 
-priv fn spring_type_node(r: R, plan: LPlan, idx: SjTypeIndex, class_name: str) -> u32 {
+priv fn spring_type_id(r: R, idx: SjTypeIndex, class_name: str) -> u32 {
     let ids = fq_ids(r, class_name.clone())
-    let t = if ids.len() == 1 { ids[0] } else { NONE }
-    if ids.len() == 0 {
-        if idx.exact.get_cloned(class_name.clone()) is .Some(v) {
-            if v != 0 { t = (v - 1).to_u32() }
-        }
+    if ids.len() == 1 { return ids[0] }
+    if ids.len() > 1 { return NONE }
+    if idx.exact.get_cloned(class_name.clone()) is .Some(v) {
+        if v != 0 { return (v - 1).to_u32() }
     }
+    NONE
+}
+
+priv fn spring_type_node(r: R, plan: LPlan, idx: SjTypeIndex, class_name: str) -> u32 {
+    let t = spring_type_id(r, idx, class_name)
     if t == NONE || t.to_u64() >= plan.typ.len() { return NONE }
     plan.typ[t.to_u64()]
 }

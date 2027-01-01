@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<entries>
+  <worker name="PollAlias" class="com.example.jobs.PollJob"/>
+  <worker name="AmbiguousAlias" class="com.example.jobs.ReportJob"/>
+  <worker name="AmbiguousAlias" class="com.example.jobs.PollJob"/>
+  <worker name="ReportJob" class="com.example.jobs.PollJob"/>
+  <worker name="PlainAlias" class="com.example.jobs.NoHandlerJob"/>
+</entries>

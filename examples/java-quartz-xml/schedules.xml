@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schedules>
+  <timer class="com.example.jobs.PollJob" cron="0 0 6 * * *"/>
+  <poller job-class="com.example.jobs.CleanupJob" interval="90000" method="execute"/>
+  <runner job="ReportJob" cron="0 0 16 * * *" method="run"/>
+  <alias job="PollAlias" cron="0 0 17 * * *"/>
+  <placeholder class="${job.class}" cron="0 0 18 * * *"/>
+  <nojob class="com.example.jobs.NoHandlerJob" cron="0 0 19 * * *"/>
+  <badwords class="com.example.jobs.ReportJob" cron="every day at 5 please now" method="run"/>
+  <badrange class="com.example.jobs.ReportJob" cron="0 0 74 * * *" method="run"/>
+  <!-- <timer class="com.example.jobs.ReportJob" cron="0 0 21 * * *"/> -->
+</schedules>

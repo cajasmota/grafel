@@ -1,0 +1,4 @@
+<configuration>
+  <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender"/>
+  <appender name="OWN" class="com.example.jobs.PlainSettings"/>
+</configuration>

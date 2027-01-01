@@ -210,8 +210,10 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let out_pos: u64 = 0
     let counts: Map<str, u64> = []
     let opens = std.sys.Env.var("GRAFEL_OPENS") ?? ""
-    let (jobs, beans) = load_xml_inputs(dir, opens.clone())
-    for job in move load_quartz_jobreg(dir, opens.clone()) { jobs.push(move job) }
+    let (jobs, beans, xml_jobs, xml_entries) = load_xml_inputs(dir, opens.clone())
+    let settings_jobs = load_job_settings(dir, opens.clone())
+    let ctx = table_ctx(dir, r, opens.clone())
+    let prepared = prepare_jobs(r, xml_entries.view_of(), xml_jobs.view_of(), settings_jobs.view_of(), ctx.sql_jobs.view_of())
     let job_paths: Map<str, bool> = []
     for job in jobs.view_of() { job_paths.insert(job.path.clone(), true) }
     for bean in beans.view_of() {
@@ -227,10 +229,15 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         job_paths.insert(path.clone(), true)
         jobs.push(QuartzXmlFact { path: path.clone(), job_class: "", cron: "", interval: "", properties: [] })
     }
-    let ctx = table_ctx(dir, r, opens.clone())
     warm_module_markers(mut ctx, use_rules.view_of(), r.files.len())
-    for i in 0..ctx.sql_jobs.len() {
-        let path = ctx.sql_jobs[i].path.clone()
+    for job in prepared.jobs.view_of() {
+        let path = job.path.clone()
+        if job_paths.contains(path.clone()) { continue }
+        job_paths.insert(path.clone(), true)
+        jobs.push(QuartzXmlFact { path: path.clone(), job_class: "", cron: "", interval: "", properties: [] })
+    }
+    for e in prepared.entries.view_of() {
+        let path = e.path.clone()
         if job_paths.contains(path.clone()) { continue }
         job_paths.insert(path.clone(), true)
         jobs.push(QuartzXmlFact { path: path.clone(), job_class: "", cron: "", interval: "", properties: [] })
@@ -295,7 +302,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         out_pos = write_whole(out, mut w)?
     }
     quartz_schedules(mut r, mut w, plan, jobs.view_of(), qfiles)?
-    sql_schedules(mut r, mut w, plan, ctx.sql_jobs.view_of(), qfiles)?
+    job_schedules(mut r, mut w, plan, prepared.jobs.view_of(), prepared.entries.view_of(), qfiles)?
     out_pos = append_tmp(out, out_pos, mut w)?
     for i in 0..slots.len() {
         st.calls += slots[i].st.calls

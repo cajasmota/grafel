@@ -1,5 +1,30 @@
-/// Schedule nodes and job class facts for literal Quartz XML jobs of the run.
+/// Schedule nodes, links and job entry nodes for literal runs and settings of the Java linker.
 namespace grafel.resolve.jlean
+
+pub struct PreparedJob {
+    pub path: str,
+    pub target: str,
+    pub when: str,
+    pub line: u32,
+    pub hit_t: u32,
+    pub hit_m: u32,
+    pub has_target: bool,
+}
+
+pub struct PreparedEntry {
+    pub path: str,
+    pub name: str,
+    pub job_class: str,
+    pub target_type: u32,
+    pub line: u32,
+}
+
+pub struct PreparedJobs {
+    pub jobs: Vec<PreparedJob>,
+    pub entries: Vec<PreparedEntry>,
+}
+
+priv const JOB_AMBIG: str = "~ambiguous~"
 
 priv fn quartz_schedule_emit(mut t: Texts, mut w: LW, name: str, job_class: str, file: u32) -> u32 {
     let name_id = lw_str(mut t, mut w, name)
@@ -23,31 +48,24 @@ priv fn quartz_link_emit(mut t: Texts, mut w: LW, from: u32, to: u32, line: u32)
     grafel.wire.put_uvarint(mut w.buf, line.to_u64())
 }
 
-priv fn quartz_map_emit(mut t: Texts, mut w: LW, from: u32, to: u32, line: u32) fails { grafel.emit.BadEmit } {
-    let rid = lw_rule(mut t, mut w, "jobreg-xml-job")?
+priv fn job_link_emit(mut t: Texts, mut w: LW, from: u32, to: u32, line: u32) fails { grafel.emit.BadEmit } {
+    let rid = lw_rule(mut t, mut w, "job-schedule")?
+    w.buf.push_byte('L')
+    grafel.wire.put_uvarint(mut w.buf, from.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, 18)
+    grafel.wire.put_uvarint(mut w.buf, 16 + rid.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, to.to_u64() * 2)
+    grafel.wire.put_uvarint(mut w.buf, line.to_u64())
+}
+
+priv fn job_entry_emit(mut t: Texts, mut w: LW, from: u32, to: u32, line: u32) fails { grafel.emit.BadEmit } {
+    let rid = lw_rule(mut t, mut w, "job-xml-entry")?
     w.buf.push_byte('L')
     grafel.wire.put_uvarint(mut w.buf, from.to_u64())
     grafel.wire.put_uvarint(mut w.buf, 9)
     grafel.wire.put_uvarint(mut w.buf, 16 + rid.to_u64())
     grafel.wire.put_uvarint(mut w.buf, to.to_u64() * 2)
     grafel.wire.put_uvarint(mut w.buf, line.to_u64())
-}
-
-priv fn quartz_jobreg_name(job: QuartzXmlFact) -> str {
-    for p in job.properties {
-        if p.0 == "jobreg-job-name" { return p.1.clone() }
-    }
-    ""
-}
-
-priv fn quartz_jobreg_line(job: QuartzXmlFact) -> u32 {
-    for p in job.properties {
-        if p.0 != "jobreg-job-line" { continue }
-        let n = try { std.text.parse_u64(p.1.clone())? } catch { _ => 0 }
-        if n > 4294967295 { return 0 }
-        return n.to_u32()
-    }
-    0
 }
 
 /// The project type with exactly this qualified name, or NONE when absent or ambiguous.
@@ -111,30 +129,7 @@ priv fn quartz_target(r: R, plan: LPlan, job: QuartzXmlFact) -> u32 {
 
 priv fn quartz_schedules(mut r: R, mut w: LW, plan: LPlan, jobs: [QuartzXmlFact], qfiles: Map<str, u32>) fails { grafel.emit.BadEmit } {
     let seen: Map<(str, str), u32> = []
-    let jobreg_seen: Map<(str, str), bool> = []
-    let has_jobreg = false
     for job in jobs {
-        if quartz_jobreg_name(job) != "" { has_jobreg = true }
-    }
-    let idx = if has_jobreg { sj_type_index(r) } else { SjTypeIndex { exact: [], loose: [] } }
-    for job in jobs {
-        let name = quartz_jobreg_name(job.clone())
-        if name != "" {
-            let key = (job.path.clone(), name.clone())
-            if jobreg_seen.contains(key.clone()) { continue }
-            jobreg_seen.insert(key, true)
-            let file = qfiles.get_cloned(job.path.clone()) ?? NONE
-            let line = quartz_jobreg_line(job.clone())
-            let name_id = lw_str(mut r.texts, mut w, name.clone())
-            let node = lw_node(mut w, 10, 0, NONE, file, name_id, NONE, line, 0)
-            spring_node_fact(mut r.texts, mut w, "name", name.clone())
-            spring_node_fact(mut r.texts, mut w, "class", job.job_class.clone())
-            let target = spring_type_node(r, plan, idx, job.job_class.clone())
-            if target != NONE {
-                quartz_map_emit(mut r.texts, mut w, node, target, line)?
-            }
-            continue
-        }
         let file = qfiles.get_cloned(job.path.clone()) ?? NONE
         let target = quartz_target(r, plan, job)
         for name in [job.cron.clone(), job.interval.clone()] {
@@ -155,7 +150,7 @@ priv fn quartz_schedules(mut r: R, mut w: LW, plan: LPlan, jobs: [QuartzXmlFact]
     }
 }
 
-priv fn sql_method_of(r: R, t: u32, name: str, depth: u32) -> Option<(u32, u32)> {
+pub fn sql_method_of(r: R, t: u32, name: str, depth: u32) -> Option<(u32, u32)> {
     if t == NONE || t == grafel.types.NONE || depth > 32 || name == "" { return .None }
     let total: u64 = 0
     let one: u32 = NONE
@@ -186,13 +181,6 @@ priv fn sql_method_of(r: R, t: u32, name: str, depth: u32) -> Option<(u32, u32)>
     let up = superclass_of(r, t)
     if up == grafel.types.NONE { return .None }
     sql_method_of(r, up, name, depth + 1)
-}
-
-priv fn sql_default_method(r: R, t: u32) -> Option<(u32, u32)> {
-    match sql_method_of(r, t, "run", 0) {
-        .Some(v) => .Some(v),
-        .None => sql_method_of(r, t, "execute", 0),
-    }
 }
 
 priv struct SjTypeIndex { exact: Map<str, u64>, loose: Map<str, u64> }
@@ -268,94 +256,180 @@ priv fn sql_name_parts(r: R, idx: SjTypeIndex, name: str) -> Option<(u32, str)> 
     .None
 }
 
-fn sql_hit_target(plan: LPlan, hit: (u32, u32)) -> u32 {
-    if hit.0 == NONE { return NONE }
-    let ti = hit.0.to_u64()
-    if ti >= plan.method.len() || hit.1.to_u64() >= plan.method[ti].len() { return NONE }
-    plan.method[ti][hit.1.to_u64()]
+priv fn job_implements_quartz(r: R, t: u32, depth: u32) -> bool {
+    if t == NONE || t == grafel.types.NONE || depth > 32 { return false }
+    let row = r.types[t.to_u64()]
+    for k in 0..row.next_all.to_u64() {
+        let x = r.sup[row.sup.to_u64() + k].clone()
+        if x.l == "org.quartz.Job" { return true }
+        if x.p != grafel.types.NONE && job_implements_quartz(r, x.p, depth + 1) { return true }
+    }
+    false
 }
 
-fn sql_named_method_target(r: R, plan: LPlan, t: u32, name: str) -> u32 {
-    match sql_method_of(r, t, name, 0) {
-        .Some(hit) => sql_hit_target(plan, hit),
+priv fn job_resolve_type(r: R, idx: SjTypeIndex, reg: Map<str, str>, raw: str) -> u32 {
+    let direct = sql_find_type(r, idx, raw.clone())
+    if direct != NONE { return direct }
+    match reg.get_cloned(raw) {
+        .Some(cls) => {
+            if cls == JOB_AMBIG { return NONE }
+            sql_find_type(r, idx, cls)
+        },
         .None => NONE,
     }
 }
 
-fn sql_target(r: R, plan: LPlan, job_name: str, idx: SjTypeIndex) -> u32 {
-    let .Some(parts) = sql_name_parts(r, idx, job_name.trim().clone()) else { return NONE }
-    let found: Option<(u32, u32)> = if parts.1 == "" {
-        sql_default_method(r, parts.0)
-    } else {
-        sql_method_of(r, parts.0, parts.1.clone(), 0)
-    }
-    let .Some(hit) = found else { return NONE }
-    sql_hit_target(plan, hit)
-}
-
-fn sql_registry_target(r: R, plan: LPlan, idx: SjTypeIndex, job: SqlScheduledJob) -> u32 {
-    let t = sql_find_type(r, idx, job.registry_class.clone())
-    if t == NONE { return NONE }
-    if job.method != "" {
-        if job.method == SJ_BAD_METHOD { return NONE }
-        return sql_named_method_target(r, plan, t, job.method.clone())
-    }
-    for name in ["execute".clone(), "run".clone(), "handle".clone()] {
-        match sql_method_of(r, t, name, 0) {
-            .Some(hit) => return sql_hit_target(plan, hit),
-            .None => {}
+priv fn prepare_one(r: R, idx: SjTypeIndex, reg: Map<str, str>, path: str, target_raw: str, when: str, line: u32,
+    method_raw: str, has_method: bool, mut out: Vec<PreparedJob>) {
+    if when == "" || !grafel.extract.java.job_target_literal(target_raw.clone()) { return }
+    let target = std.text.trim(target_raw.clone())
+    let t = job_resolve_type(r, idx, reg, target.clone())
+    let inline = ""
+    if t == NONE {
+        match sql_name_parts(r, idx, target.clone()) {
+            .Some(pair) => {
+                if pair.1 == "" { return }
+                t = pair.0
+                inline = pair.1
+            },
+            .None => return,
         }
     }
-    NONE
-}
-
-fn sql_target_job(r: R, plan: LPlan, idx: SjTypeIndex, job: SqlScheduledJob) -> u32 {
-    if job.registry_class != "" { return sql_registry_target(r, plan, idx, job) }
-    if job.method != "" {
-        if job.method == SJ_BAD_METHOD { return NONE }
-        let .Some(parts) = sql_name_parts(r, idx, job.job_name.trim().clone()) else { return NONE }
-        return sql_named_method_target(r, plan, parts.0, job.method.clone())
-    }
-    sql_target(r, plan, job.job_name.clone(), idx)
-}
-
-priv fn sql_link_emit(mut t: Texts, mut w: LW, from: u32, to: u32, line: u32) fails { grafel.emit.BadEmit } {
-    let rid = lw_rule(mut t, mut w, "sql-scheduled-job")?
-    w.buf.push_byte('L')
-    grafel.wire.put_uvarint(mut w.buf, from.to_u64())
-    grafel.wire.put_uvarint(mut w.buf, 18)
-    grafel.wire.put_uvarint(mut w.buf, 16 + rid.to_u64())
-    grafel.wire.put_uvarint(mut w.buf, to.to_u64() * 2)
-    grafel.wire.put_uvarint(mut w.buf, line.to_u64())
-}
-
-pub fn sql_schedules(mut r: R, mut w: LW, plan: LPlan, jobs: [SqlScheduledJob], qfiles: Map<str, u32>) fails { grafel.emit.BadEmit } {
-    if jobs.len() == 0 { return }
-    let idx = sj_type_index(r)
-    let seen: Map<(str, str), u32> = []
-    let targets: Map<str, u32> = []
-    for job in jobs {
-        let file = qfiles.get_cloned(job.path.clone()) ?? NONE
-        let cache_key = "${job.job_name}\t${job.registry_class}\t${job.method}"
-        let target = match targets.get_cloned(cache_key.clone()) {
-            .Some(t) => t,
-            .None => {
-                let t = sql_target_job(r, plan, idx, job.clone())
-                targets.insert(cache_key, t)
-                t
+    if t == NONE { return }
+    let explicit = has_method || inline != ""
+    let mname = if has_method { std.text.trim(method_raw.clone()) } else { inline.clone() }
+    let job = false
+    let hit_t = NONE
+    let hit_m = 0u32
+    let has_target = false
+    if explicit {
+        if mname != "" && mname != JOB_BAD_METHOD && !grafel.extract.java.job_dynamic(mname.clone()) {
+            match sql_method_of(r, t, mname.clone(), 0) {
+                .Some(h) => { job = true; hit_t = h.0; hit_m = h.1; has_target = true },
+                .None => {},
+            }
+        }
+        if !job && job_implements_quartz(r, t, 0) { job = true }
+    } else if job_implements_quartz(r, t, 0) {
+        job = true
+        match sql_method_of(r, t, "execute", 0) {
+            .Some(h) => { hit_t = h.0; hit_m = h.1; has_target = true },
+            .None => match sql_method_of(r, t, "run", 0) {
+                .Some(h) => { hit_t = h.0; hit_m = h.1; has_target = true },
+                .None => {},
             },
         }
-        let key = (job.when.clone(), job.job_name.clone())
+    }
+    if !job { return }
+    out.push(PreparedJob { path: path.clone(), target: target.clone(), when: when.clone(), line, hit_t, hit_m, has_target })
+}
+
+/// The jobs and XML entries that name a job class of the project, checked before the lean plan is written.
+pub fn prepare_jobs(r: R, entries: [JobXmlEntryFact], xml_jobs: [JobXmlFact], settings: [JobSettingsFact],
+    sql_jobs: [SqlScheduledJob]) -> PreparedJobs {
+    if entries.len() == 0 && xml_jobs.len() == 0 && settings.len() == 0 && sql_jobs.len() == 0 {
+        return PreparedJobs { jobs: [], entries: [] }
+    }
+    let idx = sj_type_index(r)
+    let reg: Map<str, str> = []
+    let entry_cls: Map<(str, str), str> = []
+    let entry_bad: Map<(str, str), bool> = []
+    for e in entries {
+        let name = std.text.trim(e.name.clone())
+        let cls = std.text.trim(e.job_class.clone())
+        if name == "" || cls == "" { continue }
+        let key = (e.path.clone(), name.clone())
+        match entry_cls.get_cloned(key.clone()) {
+            .Some(old) => if old != cls { entry_bad.insert(key, true) },
+            .None => entry_cls.insert(key, cls.clone()),
+        }
+        match reg.get_cloned(name.clone()) {
+            .Some(old) => if old != cls { reg.insert(name, JOB_AMBIG.clone()) },
+            .None => reg.insert(name, cls),
+        }
+    }
+    let jobs: Vec<PreparedJob> = []
+    for j in xml_jobs {
+        prepare_one(r, idx, reg, j.path.clone(), j.target.clone(), if j.cron != "" { j.cron.clone() } else { j.interval.clone() },
+            j.line, j.method.clone(), j.has_method, mut jobs)
+    }
+    for j in settings {
+        if j.cron != "" {
+            prepare_one(r, idx, reg, j.path.clone(), j.target.clone(), j.cron.clone(), j.line, j.method.clone(), j.has_method, mut jobs)
+        }
+        if j.interval != "" {
+            prepare_one(r, idx, reg, j.path.clone(), j.target.clone(), j.interval.clone(), j.line, j.method.clone(), j.has_method, mut jobs)
+        }
+    }
+    for j in sql_jobs {
+        prepare_one(r, idx, reg, j.path.clone(), j.job_name.clone(), j.when.clone(), j.line, j.method.clone(), j.method != "", mut jobs)
+    }
+    let used: Map<str, bool> = []
+    for j in jobs { used.insert(std.text.trim(j.target.clone()), true) }
+    let prepared_entries: Vec<PreparedEntry> = []
+    let seen_entry: Map<(str, str), bool> = []
+    for e in entries {
+        let name = std.text.trim(e.name.clone())
+        let cls = std.text.trim(e.job_class.clone())
+        if name == "" || cls == "" { continue }
+        let key = (e.path.clone(), name.clone())
+        if entry_bad.get_cloned(key.clone()) ?? false { continue }
+        if seen_entry.contains(key.clone()) { continue }
+        seen_entry.insert(key.clone(), true)
+        let target_type = spring_type_id(r, idx, cls.clone())
+        // A log appender or a bean has a name and a class too: only a job class, or a name that a schedule uses, makes a job.
+        if target_type == NONE || !(job_implements_quartz(r, target_type, 0) || used.contains(name.clone())) { continue }
+        prepared_entries.push(PreparedEntry {
+            path: e.path.clone(),
+            name: e.name.clone(),
+            job_class: e.job_class.clone(),
+            target_type,
+            line: e.line,
+        })
+    }
+    PreparedJobs { jobs, entries: prepared_entries }
+}
+
+pub fn job_schedules(mut r: R, mut w: LW, plan: LPlan, jobs: [PreparedJob], entries: [PreparedEntry], qfiles: Map<str, u32>) fails { grafel.emit.BadEmit } {
+    if entries.len() > 0 {
+        for e in entries {
+            let file = qfiles.get_cloned(e.path.clone()) ?? NONE
+            let name_id = lw_str(mut r.texts, mut w, e.name.clone())
+            let node = lw_node(mut w, 10, 0, NONE, file, name_id, NONE, e.line, 0)
+            spring_node_fact(mut r.texts, mut w, "name", e.name.clone())
+            spring_node_fact(mut r.texts, mut w, "class", e.job_class.clone())
+            let target = if e.target_type != NONE && e.target_type.to_u64() < plan.typ.len() {
+                plan.typ[e.target_type.to_u64()]
+            } else {
+                NONE
+            }
+            if target != NONE {
+                job_entry_emit(mut r.texts, mut w, node, target, e.line)?
+            }
+        }
+    }
+    if jobs.len() == 0 { return }
+    let seen: Map<(str, str), u32> = []
+    for job in jobs {
+        let file = qfiles.get_cloned(job.path.clone()) ?? NONE
+        let key = (job.when.clone(), job.target.clone())
         let from = match seen.get_cloned(key.clone()) {
             .Some(n) => n,
             .None => {
-                let n = quartz_schedule_emit(mut r.texts, mut w, job.when.clone(), job.job_name.clone(), file)
+                let n = quartz_schedule_emit(mut r.texts, mut w, job.when.clone(), job.target.clone(), file)
                 seen.insert(key, n)
                 n
             },
         }
-        if target != NONE && from != NONE {
-            sql_link_emit(mut r.texts, mut w, from, target, job.line)?
+        if job.has_target && from != NONE {
+            let ti = job.hit_t.to_u64()
+            let mi = job.hit_m.to_u64()
+            if ti < plan.method.len() && mi < plan.method[ti].len() {
+                let target = plan.method[ti][mi]
+                if target != NONE {
+                    job_link_emit(mut r.texts, mut w, from, target, job.line)?
+                }
+            }
         }
     }
 }

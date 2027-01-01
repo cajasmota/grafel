@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jobs>
+  <task name="NightlyShop" class="com.example.jobs.ReportJob"/>
+  <task name="MissingMethod" class="com.example.jobs.NoHandlerJob"/>
+  <task name="UnknownClassJob" class="com.example.jobs.MissingClassJob"/>
+  <task name="PlaceholderJob" class="${job.class}"/>
+  <task name="ReportJob" class="com.example.jobs.CleanupJob"/>
+  <!-- <task name="CommentJob" class="com.example.jobs.ReportJob"/> -->
+</jobs>

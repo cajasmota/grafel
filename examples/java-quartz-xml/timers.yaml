@@ -1,0 +1,51 @@
+# Literal schedules in a YAML settings file.
+openapi: 3.0.0
+paths: {}
+timers:
+  nightly:
+    cron: "0 20 * * * *"
+    job-class: com.example.jobs.ReportJob
+    method: run
+  poll:
+    interval: 60000
+    class: com.example.jobs.PollJob
+  alias:
+    cron: "0 0 1 * * *"
+    job: ReportJob
+    method: run
+  dynamic:
+    cron: "${job.cron}"
+    class: com.example.jobs.ReportJob
+  badclass:
+    cron: "0 0 30 * * *"
+    class: "${job.class}"
+  comment:
+    # cron: "0 0 31 * * *"
+    class: com.example.jobs.ReportJob
+  dyn:
+    name: NightlyShop
+    class: "${job.class}"
+    method: run
+    cron: "0 0 9 * * *"
+  dup:
+    class: com.example.jobs.ReportJob
+    cron: "0 0 10 * * *"
+    cron-expression: "${job.cron}"
+    method: run
+  replace:
+    class: com.example.jobs.ReportJob
+    cron: "0 0 11 * * *"
+    cron-expression: "0 0 12 * * *"
+    method: run
+  words:
+    class: com.example.jobs.ReportJob
+    cron: "every day at 5 please now"
+    method: run
+  range:
+    class: com.example.jobs.ReportJob
+    cron: "0 0 74 * * *"
+    method: run
+  boundary:
+    class: com.example.jobs.ReportJob
+    cron: "30 59 23 31 12 7 2025"
+    method: run
