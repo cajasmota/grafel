@@ -48,6 +48,7 @@ fact Dao.Find base = ${D}
 fact Dao.Find file = src/dao.go
 fact Dao.Find for = Search
 fact Dao.Get base = ${D}
+fact Dao.Guest base = http://localhost
 fact Dao.Save file = src/dao.go
 fact Dao.Save for = Fill
 fact Dao.Update base = ${D}

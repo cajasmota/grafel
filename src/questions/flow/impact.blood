@@ -24,6 +24,11 @@ priv struct ImpactState {
     tests: Map<i64, str>,
     test_walk: Map<i64, bool>,
     root: i64,
+    repo: str,
+    mf: grafel.lean.ServiceFolders,
+    svc: Map<str, str>,
+    dup_eps: Map<str, bool>,
+    labels: bool,
 }
 
 priv struct ImpactKid {
@@ -37,11 +42,24 @@ priv struct ImpactKid {
 
 pub struct ImpactFacts { pub endpoints: u64, pub queues: u64, pub schedules: u64, pub files: u64, pub tests: Vec<(Vec<u8>, str)> }
 
-priv fn impact_state(root: i64) -> ImpactState {
+priv fn impact_state(root: i64, dir: str, db: bloody.sqlite.Db) -> ImpactState needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let repo = if dir == "" { "".clone() } else { grafel.lean.index_root(dir.clone()) }
+    let mf = if dir == "" { grafel.lean.no_service_folders() } else { grafel.lean.service_folders(repo.clone(), dir.clone()) }
     ImpactState { rows: Map.new(), paths: Map.new(), shown: Map.new(), sorts: Map.new(), qnames: Map.new(),
         ifaces: Map.new(), endpoints: Map.new(), queues: Map.new(), schedules: Map.new(), files: Map.new(),
-        tests: Map.new(), test_walk: Map.new(), root }
+        tests: Map.new(), test_walk: Map.new(), root, repo, mf, svc: Map.new(), dup_eps: Map.new(), labels: dir != "" }
 }
+
+priv fn impact_service_of_file(mut st: ImpactState, file: str) -> str needs { std.sys.Fs } {
+    if file == "" { return "" }
+    if st.svc.get_cloned(file.clone()) is .Some(s) { return s }
+    let s = grafel.questions.service_of(st.repo.clone(), mut st.mf, file.clone())
+    let val = s.clone()
+    let key = file.clone()
+    st.svc.insert(key, val)
+    s
+}
+
 
 priv fn impact_nz(s: bloody.sqlite.Stmt, c: u32) -> i64 needs { bloody.sqlite.DbFlat } {
     if s.column_is_null(c) { 0 } else { s.column_i64(c) }
@@ -415,17 +433,22 @@ priv fn impact_schedule_kid(db: bloody.sqlite.Db, mut st: ImpactState, mut kids:
 }
 
 priv fn impact_endpoint_kid(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, eid: i64)
-    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let r = impact_row(db, mut st, eid)?
     if r.kind != 7 { return }
     st.endpoints.insert(eid, true)
-    let text = grafel.flows.flow_answer_text(r.name.clone())
+    let mut_text = grafel.flows.flow_answer_text(r.name.clone())
+    if st.labels {
+        let p = impact_node_path(db, mut st, eid)?
+        let svc = impact_service_of_file(mut st, p)
+        if svc != "" && grafel.questions.endpoint_shared(db, r.name.clone(), mut st.dup_eps)? { mut_text = "${mut_text}  $svc" }
+    }
     let key = impact_place_key(db, mut st, eid)?
-    kids.push(ImpactKid { key, id: 0, prefix: "", custom: text, expand: 0, seen_id: 0 })
+    kids.push(ImpactKid { key, id: 0, prefix: "", custom: mut_text, expand: 0, seen_id: 0 })
 }
 
 priv fn impact_kids_function(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
-    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let caller_map: Map<i64, u8> = []
     for e in impact_in(db, id, "1,10,5,6")? {
         if e.dst > 0 { impact_note_dep(mut caller_map, e.dst, e.kind) }
@@ -489,8 +512,8 @@ priv fn impact_kids_function(db: bloody.sqlite.Db, mut st: ImpactState, mut kids
             let er = impact_row(db, mut st, e.dst)?
             if er.kind == 7 {
                 impact_endpoint_kid(db, mut st, mut kids, e.dst)?
-                for a in impact_in(db, e.dst, "22")? {
-                    if a.dst > 0 { impact_note_dep(mut asked, a.dst, 22) }
+                for a in impact_in(db, e.dst, "10,22")? {
+                    if a.dst > 0 { let ak = a.kind; impact_note_dep(mut asked, a.dst, ak) }
                 }
             }
         }
@@ -499,7 +522,7 @@ priv fn impact_kids_function(db: bloody.sqlite.Db, mut st: ImpactState, mut kids
 }
 
 priv fn impact_kids_type(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
-    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let deps: Map<i64, u8> = []
     for e in impact_in(db, id, "1,10,5,6,25")? {
         if e.dst > 0 { impact_note_dep(mut deps, e.dst, e.kind) }
@@ -585,7 +608,7 @@ priv fn impact_add_kid(db: bloody.sqlite.Db, mut st: ImpactState, mut t: FlowTre
 }
 
 priv fn impact_expand_node(db: bloody.sqlite.Db, mut st: ImpactState, mut t: FlowTree, at: u64)
-    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let id = t.lines[at].id
     if id <= 0 { return }
     let parent = at.to_i64()
@@ -605,8 +628,8 @@ priv fn impact_expand_node(db: bloody.sqlite.Db, mut st: ImpactState, mut t: Flo
         impact_kids_route(db, mut st, mut kids, id)?
     } else if r.kind == 7 {
         let asked: Map<i64, u8> = []
-        for a in impact_in(db, id, "22")? {
-            if a.dst > 0 { impact_note_dep(mut asked, a.dst, 22) }
+        for a in impact_in(db, id, "10,22")? {
+            if a.dst > 0 { let ak = a.kind; impact_note_dep(mut asked, a.dst, ak) }
         }
         impact_kid_deps(db, mut st, mut kids, asked)?
     }
@@ -654,9 +677,9 @@ priv fn impact_tests_line(db: bloody.sqlite.Db, mut st: ImpactState) -> str
     "tests: ${std.text.join(names, ", ")}"
 }
 
-priv fn impact_walk(db: bloody.sqlite.Db, root: i64) -> (FlowTree, ImpactState)
-    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let st = impact_state(root)
+priv fn impact_walk(db: bloody.sqlite.Db, root: i64, dir: str) -> (FlowTree, ImpactState)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let st = impact_state(root, dir, db)?
     let t = flow_tree_new()
     let _ = flow_tree_add(mut t, impact_base(db, mut st, root)?, -1, 0, root)
     t.seen.insert(root, true)
@@ -670,8 +693,8 @@ priv fn impact_walk(db: bloody.sqlite.Db, root: i64) -> (FlowTree, ImpactState)
 
 /// The impact counts and tests of one root, from the same walk as `impact_db`.
 pub fn impact_facts(db: bloody.sqlite.Db, root: i64) -> ImpactFacts
-    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let (_, st) = impact_walk(db, root)?
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let (_, st) = impact_walk(db, root, "")?
     let tests = impact_test_items(db, mut st)?
     ImpactFacts { endpoints: st.endpoints.len(), queues: st.queues.len(), schedules: st.schedules.len(),
         files: st.files.len(), tests }
@@ -690,7 +713,7 @@ pub fn impact_db(dir: str, name: str) -> grafel.answers.Text
     let shown_n = if ids.len() < 3 { ids.len() } else { 3 }
     for i in 0..shown_n {
         let root = ids[i]
-        let (t, st) = impact_walk(db, root)?
+        let (t, st) = impact_walk(db, root, dir.clone())?
         let root_row = impact_row(db, mut st, root)?
         let only_root = t.lines.len() == 1
         for line in flow_tree_lines(t) { out.push(line.clone()) }

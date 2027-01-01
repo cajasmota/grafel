@@ -1,0 +1,1 @@
+One address in two services: the old and new generations of a service both answer GET /api/orders, each with its own folder, handler and guard. A client in the new service that calls a path without a server in front leads to its own endpoint; a client with a base address may call both, its own too; a client in another project has no hint and may call both.

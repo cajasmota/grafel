@@ -15,12 +15,29 @@ struct FlowState {
     impls: Map<i64, Vec<i64>>,
     ext: Map<str, u64>,
     unknown: u64,
+    root: str,
+    mf: grafel.lean.ServiceFolders,
+    svc: Map<str, str>,
+    dup_eps: Map<str, bool>,
 }
 
-fn flow_state() -> FlowState {
+fn flow_state(dir: str, db: bloody.sqlite.Db) -> FlowState needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let root = grafel.lean.index_root(dir.clone())
+    let mf = grafel.lean.service_folders(root.clone(), dir)
     FlowState { rows: Map.new(), paths: Map.new(), shown: Map.new(), sorts: Map.new(), qnames: Map.new(),
-        impls: Map.new(), ext: Map.new(), unknown: 0 }
+        impls: Map.new(), ext: Map.new(), unknown: 0, root, mf, svc: Map.new(), dup_eps: Map.new() }
 }
+
+fn flow_service_of_file(mut st: FlowState, file: str) -> str needs { std.sys.Fs } {
+    if file == "" { return "" }
+    if st.svc.get_cloned(file.clone()) is .Some(s) { return s }
+    let s = grafel.questions.service_of(st.root.clone(), mut st.mf, file.clone())
+    let val = s.clone()
+    let key = file.clone()
+    st.svc.insert(key, val)
+    s
+}
+
 
 pub fn find_name(db: bloody.sqlite.Db, want: str) -> Vec<grafel.db_read.Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     grafel.db_read.find(db, want)?

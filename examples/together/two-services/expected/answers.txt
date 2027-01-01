@@ -1,0 +1,79 @@
+$ show http:GET:/api/orders
+== services/new  http:GET:/api/orders  services/new/src/orders.controller.ts:8
+facts:
+  guard = NewGuard
+NewOrdersController.list  services/new/src/orders.controller.ts:8
+called by none
+8    list() {
+9      return [];
+10    }
+uses: none
+== services/old  http:GET:/api/orders  services/old/src/orders.controller.ts:8
+facts:
+  guard = OldGuard
+OldOrdersController.list  services/old/src/orders.controller.ts:8
+called by none
+8    list() {
+9      return [];
+10    }
+uses: none
+$ callers http:GET:/api/orders
+2 entities named http:GET:/api/orders
+== services/new  http:GET:/api/orders
+4 callers of http:GET:/api/orders
+loadNewOrders  function  services/new/src/client.ts:5
+loadOrders  function  clients/other/src/caller.ts:5   may call
+loadNewOrdersFromBase  function  services/new/src/client.ts:9   may call
+loadNewOrdersFromHost  function  services/new/src/client.ts:13   may call
+== services/old  http:GET:/api/orders
+3 callers of http:GET:/api/orders
+loadOrders  function  clients/other/src/caller.ts:5   may call
+loadNewOrdersFromBase  function  services/new/src/client.ts:9   may call
+loadNewOrdersFromHost  function  services/new/src/client.ts:13   may call
+$ flow http:GET:/api/orders
+http:GET:/api/orders  services/new/src/orders.controller.ts:8
+  NewOrdersController.list  services/new/src/orders.controller.ts:8
+    answers GET /api/orders  services/new
+http:GET:/api/orders  services/old/src/orders.controller.ts:8
+  OldOrdersController.list  services/old/src/orders.controller.ts:8
+    answers GET /api/orders  services/old
+not in this repository: @nestjs/common.Get (2 calls)
+$ flow loadNewOrders
+loadNewOrders  services/new/src/client.ts:5
+  asks for GET /api/orders  services/new
+    NewOrdersController.list  services/new/src/orders.controller.ts:8
+      answers GET /api/orders  services/new
+not in this repository: @nestjs/common.Get (1), axios.default (1)
+$ flow loadOrders
+loadOrders  clients/other/src/caller.ts:5
+  may call http:GET:/api/orders  services/new/src/orders.controller.ts:8
+    NewOrdersController.list  services/new/src/orders.controller.ts:8
+      answers GET /api/orders  services/new
+  may call http:GET:/api/orders  services/old/src/orders.controller.ts:8
+    OldOrdersController.list  services/old/src/orders.controller.ts:8
+      answers GET /api/orders  services/old
+not in this repository: @nestjs/common.Get (2 calls), axios.default (1)
+$ impact http:GET:/api/orders
+http:GET:/api/orders  services/new/src/orders.controller.ts:8
+  may be called by loadOrders  clients/other/src/caller.ts:5
+  asked for by loadNewOrders  services/new/src/client.ts:5
+  may be called by loadNewOrdersFromBase  services/new/src/client.ts:9
+  may be called by loadNewOrdersFromHost  services/new/src/client.ts:13
+reached from: 0 endpoints, 0 queues, 0 schedules; 2 files; 0 tests
+http:GET:/api/orders  services/old/src/orders.controller.ts:8
+  may be called by loadOrders  clients/other/src/caller.ts:5
+  may be called by loadNewOrdersFromBase  services/new/src/client.ts:9
+  may be called by loadNewOrdersFromHost  services/new/src/client.ts:13
+reached from: 0 endpoints, 0 queues, 0 schedules; 2 files; 0 tests
+$ impact NewOrdersController.list
+NewOrdersController.list  services/new/src/orders.controller.ts:8
+  may be called by loadOrders  clients/other/src/caller.ts:5
+  asked for by loadNewOrders  services/new/src/client.ts:5
+  may be called by loadNewOrdersFromBase  services/new/src/client.ts:9
+  may be called by loadNewOrdersFromHost  services/new/src/client.ts:13
+  answers GET /api/orders  services/new
+reached from: 1 endpoint, 0 queues, 0 schedules; 2 files; 0 tests
+$ find http:GET:/api/orders
+2 entities named http:GET:/api/orders
+http:GET:/api/orders  endpoint  services/new/src/orders.controller.ts:8
+http:GET:/api/orders  endpoint  services/old/src/orders.controller.ts:8

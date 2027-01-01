@@ -1,0 +1,44 @@
+/// The service folder of a file: the nearest folder above it that holds a manifest, else for questions its own folder.
+namespace grafel.lean
+
+pub struct ServiceFolders { pub manifests: grafel.values.ManifestFolders, pub cache: Map<str, str> }
+
+pub fn service_folders(root: str, dir: str) -> ServiceFolders needs { std.sys.Fs } {
+    ServiceFolders { manifests: grafel.values.needs_manifest_folders(root, dir), cache: Map.new() }
+}
+
+pub fn no_service_folders() -> ServiceFolders {
+    ServiceFolders { manifests: grafel.values.ManifestFolders { known: true, folders: Set.new() }, cache: Map.new() }
+}
+
+pub fn file_service(root: str, file: str, mut mf: ServiceFolders) -> str needs { std.sys.Fs } {
+    grafel.values.needs_service_folder(root, file, mf.manifests, mut mf.cache)
+}
+
+/// The manifest folder of a file when there is one, else its own folder, for showing where an entity lies.
+pub fn file_service_label(root: str, file: str, mut mf: ServiceFolders) -> str needs { std.sys.Fs } {
+    let s = file_service(root, file, mut mf)
+    if s != "" { return s }
+    grafel.files.parent(file)
+}
+
+/// The repository root of an index folder.
+pub fn index_root(dir: str) -> str needs { std.sys.Fs } {
+    try {
+        match grafel.places.recorded_root(dir)?
+        {
+            .Some(r) => if r != "" { return r },
+            .None => {},
+        }
+        let path = std.path.join(dir.clone(), "files.record")
+        let raw = grafel.files.unseal(path)?
+        let b = raw.view_of()
+        if b.len() < 5 || !b.starts_with(b"GPFL1") { return "" }
+        let at: u64 = 5
+        let sp = grafel.wire.get_str(b, mut at)?
+        std.text.from_utf8_slice(b[sp.from..sp.to]) ?? ""
+    } catch {
+        grafel.wire.Corrupt { .. } => "",
+        std.sys.IoError { .. } => "",
+    }
+}

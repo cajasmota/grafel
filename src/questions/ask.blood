@@ -566,6 +566,7 @@ priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answe
         if base.bad { return base }
         if q.name == "callers" {
             base.text = unresolved_callers_text(dir.clone(), name.clone(), base.text.clone())?
+            base.text = grafel.questions.label_service_headers(dir.clone(), name.clone(), base.text.clone())?
         }
         let extra = cross_link_lines(dir, q.name.clone(), name, lim)?
         let text = base.text.clone()

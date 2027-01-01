@@ -566,7 +566,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
             for o in chosen {
                 if needs_is_test(o.file.clone()) { continue }
                 if o.file != "" && o.file == nd.file { continue }
-                needs_link_frame(mut links, uid, o.id, code, "REQUESTS", nd.base.clone(), matched.clone(), n)
+                needs_link_frame(mut links, uid, o.id, code, "REQUESTS", if nd.host != "" { nd.host.clone() } else { nd.base.clone() }, matched.clone(), n)
             }
         } else {
             let one: u32 = 1
@@ -617,7 +617,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
                     open_seen.insert(name.clone(), true)
                     needs_entity_frame(mut ents, name.clone(), 0)
                 }
-                needs_link_frame(mut links, uid, oid, code, "REQUESTS", nd.base.clone(), "", one)
+                needs_link_frame(mut links, uid, oid, code, "REQUESTS", if nd.host != "" { nd.host.clone() } else { nd.base.clone() }, "", one)
             }
         }
     }

@@ -81,9 +81,31 @@ priv fn cdk_write(root: str, dir: str, cdk: str, langs: [str], out: str, files: 
     seen
 }
 
-/// What the join reads: the files of every step, and the lean form of every language, whose numbers cross/lean.facts holds.
-priv fn join_names(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+/// The manifests that service_folders reads for the join.
+priv fn join_manifests(dir: str) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []
+    let list = "$dir/${grafel.files.run_name()}"
+    let got: Option<(Vec<str>, grafel.facts.GitView, bool, u64)> = try { .Some(grafel.files.get(list)?) } catch {
+        std.sys.IoError { .. } => .None,
+        grafel.wire.Corrupt { .. } => .None,
+    }
+    match got {
+        .Some(g) => {
+            let root = grafel.lean.index_root(dir)
+            for n in g.0 {
+                if grafel.values.needs_is_manifest(grafel.text.after_last(n.clone(), '/')) { out.push("$root/$n") }
+            }
+        },
+        .None => {},
+    }
+    out
+}
+
+/// What the join reads: the files of every step, the lean form of every language, whose numbers cross/lean.facts holds,
+/// the run's list and the manifests it names.
+priv fn join_names(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = ["$dir/${grafel.files.run_name()}".clone()]
+    for m in join_manifests(dir.clone()) { out.push(m.clone()) }
     for s in join_order() { for f in ["entities.facts", "links.facts", "inputs", "open.txt"] { out.push("${grafel.steps.out_of(dir, s)}/$f") } }
     for p in all_lean(dir)? { out.push(p.clone()) }
     out

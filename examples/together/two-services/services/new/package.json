@@ -1,0 +1,4 @@
+{
+  "name": "new-service",
+  "dependencies": { "@nestjs/common": "^10.0.0", "axios": "^1.7.0" }
+}

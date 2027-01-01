@@ -7,8 +7,8 @@ OrdersPage.create -REQUESTS-> http:POST:/orders/create  :12
 OrdersPage.load -CALLS-> outside ext:@angular/common/http.HttpClient.post  :9
 OrdersPage.load -REQUESTS-> http:POST:/orders/search  :8
 OrdersPage.lookup -CALLS-> outside ext:@angular/common/http.HttpClient.post  :17
-OrdersPage.lookup -REQUESTS-> http:POST:/orders/lookup  :16
-OrdersPage.lookup -REQUESTS-> http:POST:/orders/lookup  :16
+OrdersPage.lookup -MAY_CALL-> http:POST:/orders/lookup  :16
+OrdersPage.lookup -MAY_CALL-> http:POST:/orders/lookup  :16
 OrdersPage.secret -CALLS-> outside ext:@angular/common/http.HttpClient.post  :21
 OrdersPage.secret -REQUESTS-> http:POST:/orders/secret  :20
 OrdersService.search -CALLS-> outside ext:@angular/common/http.HttpClient.post  :11

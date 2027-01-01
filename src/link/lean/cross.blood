@@ -14,6 +14,7 @@ priv struct Cross {
     files: Map<(u64, u64), str>
     app_stages: Map<(u64, u64), str>
     seen: Map<str, Map<str, Vec<str>>>
+    paths: Map<(u64, u64), str>
 }
 
 priv fn key_of(id: [u8]) -> (u64, u64) { (id_key(id[0..8]), id_key(id[8..16])) }
@@ -215,21 +216,23 @@ priv fn resource(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, g
     }
 }
 
-priv fn put_link(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn put_link(mut c: Cross, b: [u8], rec: u64, adj: u8) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let r = rec + 4
     let k = r + 32
     let kind = grafel.wire.get_str(b, mut k)?
     let text = grafel.wire.get_str(b, mut k)?
     let from = c.at.get_cloned(key_of(b[r..r + 16]))
     let to: Option<Ref> = if text.to > text.from { .Some(Ref { part: 0, local: 0 }) } else { c.at.get_cloned(key_of(b[r + 16..r + 32])) }
-    let word = span_text(b, kind)
+    let mut_word = span_text(b, kind)
+    if adj == 2 { mut_word = "MAY_CALL".clone() }
+    let word = mut_word
     if from is .None || to is .None {
         if !c.missing.modify(word, { v => v += 1 }) { c.missing.insert(word, 1) }
         return
     }
     let .Some(a) = from else { return }
     let .Some(z) = to else { return }
-    let number = link_kind_number(b[kind.from..kind.to])
+    let number = link_kind_number(std.bytes.of_str(word.clone()))
     if number == 0 { fail grafel.emit.BadEmit { why: "a link kind the lean form has no number for: $word" } }
     let line: u32 = 0
     let bound: u8 = 0
@@ -274,6 +277,7 @@ priv fn put_link(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, g
         let pv = raw[i].1
         let key = span_text(b, pk)
         let val = span_text(b, pv)
+        if adj == 3 && key == "one of" { continue }
         if placed(b[pk.from..pk.to]) { continue }
         let keep = true
         if key == "when" && val == "always" { keep = false }
@@ -287,23 +291,168 @@ priv fn put_link(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, g
     }
 }
 
+priv struct Req { at: u64, from_key: (u64, u64), to_key: (u64, u64), line: str, base: str, matched: str }
+priv struct ReqTarget { at: u64, key: (u64, u64), base: str }
+
+priv fn one_of_count(s: str) -> u32 {
+    let n: u32 = 0
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch < '0' || ch > '9' { return 0 }
+        n = n * 10 + (ch - '0').to_u32()
+    }
+    n
+}
+
+priv fn requests(links: [u8]) -> (Vec<Req>, Map<(u64, u64), bool>) fails { grafel.wire.Corrupt } {
+    let reqs: Vec<Req> = []
+    let needed: Map<(u64, u64), bool> = []
+    let at: u64 = 0
+    while at < links.len() {
+        let end = frame_end(links, at)?
+        let r = at + 4
+        let k = r + 32
+        let kind = grafel.wire.get_str(links[0..end], mut k)?
+        let _text = grafel.wire.get_str(links[0..end], mut k)?
+        if span_text(links, kind) == "REQUESTS" {
+            let count = grafel.wire.get_uvarint(links[0..end], mut k)?
+            let one_of: u32 = 0
+            let line = ""
+            let base = ""
+            let matched = ""
+            for _ in 0..count {
+                let pk = grafel.wire.get_str(links[0..end], mut k)?
+                let pv = grafel.wire.get_str(links[0..end], mut k)?
+                let key = span_text(links, pk)
+                let val = span_text(links, pv)
+                if key == "one of" { one_of = one_of_count(val) }
+                else if key == "line" { line = val } else if key == "base" { base = val } else if key == "matched" { matched = val }
+            }
+            if one_of > 1 {
+                let fk = key_of(links[r..r + 16])
+                let tk = key_of(links[r + 16..r + 32])
+                needed.insert(fk, true)
+                needed.insert(tk, true)
+                reqs.push(Req { at, from_key: fk, to_key: tk, line: line.clone(), base: base.clone(), matched: matched.clone() })
+            }
+        }
+        at = end
+    }
+    (reqs, needed)
+}
+
+/// The address and the file of an entity that a request needs. A described endpoint has its document as its file.
+priv fn entity_address(b: [u8], rec: u64, needed: Map<(u64, u64), bool>, mut addr: Map<(u64, u64), str>, mut paths: Map<(u64, u64), str>) fails { grafel.wire.Corrupt } {
+    let k = rec + 4
+    let f: Vec<grafel.wire.Span> = []
+    for _ in 0..4 { f.push(grafel.wire.get_str(b, mut k)?) }
+    let hb = std.bytes.Bytes.new()
+    for i in 0..4 { grafel.key.push_part(mut hb, b[f[i].from..f[i].to]) }
+    let key = key_of(grafel.key.h128_of(hb.view_of()))
+    if !needed.contains(key.clone()) { return }
+    if !addr.contains(key.clone()) { addr.insert(key.clone(), span_text(b, f[1])) }
+    if !paths.contains(key.clone()) && f[2].to > f[2].from { paths.insert(key, span_text(b, f[2])) }
+}
+
+priv fn group_requests(reqs: Vec<Req>, addr: Map<(u64, u64), str>) -> (Map<str, Vec<ReqTarget>>, Map<str, (u64, u64)>) {
+    let groups: Map<str, Vec<ReqTarget>> = []
+    let group_src: Map<str, (u64, u64)> = []
+    for req in reqs {
+        let fk = req.from_key
+        let tk = req.to_key
+        let address = addr.get_cloned(tk.clone()) ?? ""
+        let gk = "${fk.0}:${fk.1}\n${req.line}\n${req.base}\n${req.matched}\n$address"
+        if groups.get_cloned(gk.clone()) is .Some(list) {
+            list.push(ReqTarget { at: req.at, key: tk, base: req.base.clone() })
+            groups.insert(gk.clone(), list)
+        } else {
+            groups.insert(gk.clone(), [ReqTarget { at: req.at, key: tk, base: req.base.clone() }])
+        }
+        if !group_src.contains(gk.clone()) { group_src.insert(gk, fk) }
+    }
+    (groups, group_src)
+}
+
+priv fn path_service(c: Cross, key: (u64, u64), root: str, mut mf: ServiceFolders) -> str needs { std.sys.Fs } {
+    let file = c.paths.get_cloned(key) ?? ""
+    if file == "" { return "" }
+    file_service(root, file, mut mf)
+}
+
+priv fn request_adjustments(c: Cross, groups: Map<str, Vec<ReqTarget>>, group_src: Map<str, (u64, u64)>, root: str, mut mf: ServiceFolders) -> Map<u64, u8>
+    needs { std.sys.Fs } {
+    let adjust: Map<u64, u8> = []
+    for gk in groups.keys_view() {
+        let list = groups.get_cloned(gk.clone()) ?? []
+        if list.len() <= 1 { continue }
+        let src_key = group_src.get_cloned(gk.clone()) ?? (0, 0)
+        let src = path_service(c, src_key, root, mut mf)
+        // A base address (the fact `base`) says nothing about the service: all that have it are MAY_CALL.
+        let own = false
+        if src != "" && list[0].base == "" {
+            for pr in list {
+                if path_service(c, pr.key, root, mut mf) == src { own = true; break }
+            }
+        }
+        for pr in list {
+            if !own {
+                adjust.insert(pr.at, 2)
+            } else {
+                let svc = path_service(c, pr.key, root, mut mf)
+                if svc == src { adjust.insert(pr.at, 3) } else { adjust.insert(pr.at, 1) }
+            }
+        }
+    }
+    adjust
+}
+
 /// The parts `dir/<lang>/lean.facts` are read only when a link names code.
 pub fn write_cross(dir: str, langs: [str], ents: [u8], links: [u8]) -> Vec<str>
     needs { std.sys.Clock, std.sys.Fs }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
-    let c = Cross { f: facts_new(), folders: [], at: [], lang: [], missing: [], files: [], app_stages: [], seen: [] }
+    let c = Cross { f: facts_new(), folders: [], at: [], lang: [], missing: [], files: [], app_stages: [], seen: [], paths: [] }
     let empty = Facts.str(mut c.f, "")
     let _ = cross_node(mut c, 0, 0, NONE_NODE, NONE_NODE, empty, NONE_NODE, 0, 0)
+    let root = index_root(dir)
+    let mf = service_folders(root.clone(), dir)
+    let got_reqs = requests(links)?
+    let reqs = got_reqs.0
+    let needed = got_reqs.1
+    let addr: Map<(u64, u64), str> = []
+    // Without a request of several targets nothing needs an address or a file: the walk is not made.
+    if needed.len() > 0 {
+        let ea: u64 = 0
+        while ea < ents.len() {
+            let end = frame_end(ents, ea)?
+            entity_address(ents, ea, needed, mut addr, mut c.paths)?
+            ea = end
+        }
+    }
     if ents.len() > 0 || links.len() > 0 {
         let hb = std.bytes.Bytes.new()
         for lang in langs {
-            let p = part_load("$dir/$lang", lang)?
+            let p = part_load_nodes("$dir/$lang", lang)?
             for v in 0..Part.node_count(p) {
                 if !Part.identity(p, v.to_u32(), mut hb) { continue }
                 let id = grafel.key.h128_of(hb.view_of())
                 let key = key_of(id)
                 if !c.lang.contains(key) { c.lang.insert(key, Ref { part: p.place, local: v.to_u32() }) }
+                if needed.contains(key.clone()) {
+                    let n = Part.node_at(p, v)
+                    if n.kind == 7 && !addr.contains(key.clone()) {
+                        let nm = std.text.from_utf8_slice(Part.str(p, n.name)) ?? ""
+                        if nm != "" { addr.insert(key.clone(), nm) }
+                    }
+                    if !c.paths.contains(key.clone()) {
+                        let f = if n.file != NONE_NODE { n.file } else { n.owner }
+                        if f != NONE_NODE {
+                            let b = std.bytes.Bytes.new()
+                            Part.path(p, f, mut b)
+                            c.paths.insert(key, b.into_str_lossy())
+                        }
+                    }
+                }
             }
         }
     }
@@ -334,10 +483,13 @@ pub fn write_cross(dir: str, langs: [str], ents: [u8], links: [u8]) -> Vec<str>
             if c.lang.get_cloned(key) is .Some(r) { c.at.insert(key, r) }
         }
     }
+    let grouped = group_requests(reqs, addr)
+    let adjust = request_adjustments(c, grouped.0, grouped.1, root, mut mf)
     at = 0
     while at < links.len() {
         let end = frame_end(links, at)?
-        put_link(mut c, links[0..end], at)?
+        let adj = adjust.get_cloned(at) ?? 0
+        if adj != 1 { put_link(mut c, links[0..end], at, adj)? }
         at = end
     }
     let out = std.path.join(dir, "cross")

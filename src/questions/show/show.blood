@@ -61,25 +61,9 @@ priv fn show_put_lines(mut c: ShowCtx, lines: Vec<str>, room: u64) -> bool {
     source
 }
 
-/// The repository root of an index folder: the `root` record when there is one, else the root named by files.record.
+/// The repository root of an index folder.
 priv fn show_root(dir: str) -> str needs { std.sys.Fs } {
-    try {
-        match grafel.places.recorded_root(dir)?
-        {
-            .Some(r) => if r != "" { return r },
-            .None => {},
-        }
-        let path = std.path.join(dir.clone(), "files.record")
-        let raw = grafel.files.unseal(path)?
-        let b = raw.view_of()
-        if b.len() < 5 || !b.starts_with(b"GPFL1") { return "" }
-        let at: u64 = 5
-        let sp = grafel.wire.get_str(b, mut at)?
-        std.text.from_utf8_slice(b[sp.from..sp.to]) ?? ""
-    } catch {
-        grafel.wire.Corrupt { .. } => "",
-        std.sys.IoError { .. } => "",
-    }
+    grafel.lean.index_root(dir)
 }
 
 /// Whether a source path can be a file inside the repository, never absolute and never climbing with `..`.
@@ -718,7 +702,7 @@ pub fn show_answer(dir: str, raw: str, budget: u64, grep: str, has_grep: bool, f
     defer grafel.db_read.close(move db)?
     let root = show_root(dir)
     let text = clean_name(raw.clone())
-    let c = ShowCtx { dir: dir.clone(), root, budget, left: budget, lines: [], sources: Map.new(), hashes: show_hashes(db), shown: Map.new(), grep: grep.clone(), has_grep, from_line, to_line }
+    let c = ShowCtx { dir: dir.clone(), root: root.clone(), budget, left: budget, lines: [], sources: Map.new(), hashes: show_hashes(db), shown: Map.new(), grep: grep.clone(), has_grep, from_line, to_line }
     if text == "" { return grafel.db_read.missing(dir, raw) }
     let placed: Option<i64> = match parse_file_line(text.clone()) {
         .Some(p) => node_at_line(db, p.0, p.1)?,
@@ -733,9 +717,33 @@ pub fn show_answer(dir: str, raw: str, budget: u64, grep: str, has_grep: bool, f
         }
     } else {
         let q = grafel.db_read.resolve(db, text.clone())?
+        let eps_ents = q.endpoints.clone()
         let eps: Vec<i64> = []
-        for e in q.endpoints.clone() { eps.push(e.id) }
-        for e in q.ents { query_ents.push(e.clone()) }
+        for e in eps_ents.clone() { eps.push(e.id) }
+        for e in q.ents {
+            query_ents.push(e.clone())
+        }
+        if q.address && eps.len() > 1 {
+            let mf = grafel.lean.service_folders(root.clone(), dir.clone())
+            for ep in eps_ents.clone() {
+                let label = grafel.questions.service_of(root.clone(), mut mf, ep.file.clone())
+                let head = if label != "" { "== $label  ${ep.name}  ${ep.file}:${ep.line}" } else { "== ${ep.name}  ${ep.file}:${ep.line}" }
+                if !show_put(mut c, head.clone()) { return grafel.answers.Text { text: std.text.join(c.lines, "\n"), bad: false } }
+                let one: Vec<i64> = [ep.id]
+                show_endpoint_contract(mut c, db, one.clone())?
+                show_endpoint_facts(mut c, db, one.clone())?
+                let hs = show_handlers(db, one)?
+                if hs.len() == 0 {
+                    let _ = show_put(mut c, "nothing in this repository answers ${ep.name}".clone())
+                } else {
+                    for h in hs {
+                        if c.left == 0 { show_more(mut c, 1); break }
+                        show_one(mut c, db, h)?
+                    }
+                }
+            }
+            return grafel.answers.Text { text: std.text.join(c.lines, "\n"), bad: false }
+        }
         if q.address && eps.len() > 0 {
             let hs = show_handlers(db, eps.clone())?
             if hs.len() == 0 {

@@ -1,0 +1,64 @@
+/// Edit tests for service folders: a manifest added later changes the service links of an edited index.
+namespace grafel.steps
+
+priv fn controller(folder: str, name: str, path: str) -> str {
+    "import { Controller, Get } from '@nestjs/common';\n@Controller('$folder')\nexport class ${name}Controller {\n  @Get('$path')\n  list() { return []; }\n}\n"
+}
+
+priv fn count_prefix(text: str, want: str) -> u64 {
+    let n: u64 = 0
+    for l in text.split("\n") { if l.starts_with(want.clone()) { n += 1 } }
+    n
+}
+
+test "adding a manifest changes a caller from may call both to its own service" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("svcjoin")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("svcjoin", tmp)?
+        lab.write("services/old/package.json", "{ \"name\": \"old\", \"dependencies\": { \"@nestjs/common\": \"^10.0.0\" } }\n")?
+        lab.write("services/old/src/orders.controller.ts", controller("api", "OldOrders", "orders"))?
+        lab.write("services/new/src/orders.controller.ts", controller("api", "NewOrders", "orders"))?
+        lab.write("services/new/src/client.ts", "import axios from 'axios';\nconst base = process.env.API_URL;\nexport function loadNewOrders() {\n  return axios.get('/api/orders');\n}\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert count_prefix(before.clone(), "loadNewOrders -MAY_CALL-> http:GET:/api/orders") == 2
+        assert !before.contains("loadNewOrders -REQUESTS->")
+        lab.write("services/new/package.json", "{ \"name\": \"new\", \"dependencies\": { \"@nestjs/common\": \"^10.0.0\" } }\n")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert count_prefix(after.clone(), "loadNewOrders -REQUESTS-> http:GET:/api/orders") == 1
+        assert !after.contains("loadNewOrders -MAY_CALL->")
+        let mf = grafel.lean.service_folders(lab.repo.clone(), lab.idx.clone())
+        assert grafel.lean.file_service(lab.repo.clone(), "services/new/src/client.ts", mut mf) == "services/new"
+        assert grafel.lean.file_service(lab.repo.clone(), "services/old/src/orders.controller.ts", mut mf) == "services/old"
+    }
+}
+
+test "two requests on one line to two addresses keep their own targets" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("svcline")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("svcline", tmp)?
+        let dep = "{ \"name\": \"svc\", \"dependencies\": { \"@nestjs/common\": \"^10.0.0\", \"axios\": \"^1.7.0\" } }\n"
+        lab.write("services/old/package.json", dep.clone())?
+        lab.write("services/old/src/orders.controller.ts", controller("api", "OldOrders", "orders"))?
+        lab.write("services/old/src/client.ts", "import axios from 'axios';\nconst base = process.env.API_URL;\nexport function loadBoth() {\n  return [axios.get('/api/orders'), axios.get(`$${base}/api/items`)];\n}\n")?
+        lab.write("services/new/package.json", dep.clone())?
+        lab.write("services/new/src/orders.controller.ts", controller("api", "NewOrders", "orders"))?
+        lab.write("services/x/package.json", dep.clone())?
+        lab.write("services/x/src/items.controller.ts", controller("api", "XItems", "items"))?
+        lab.write("services/y/package.json", dep.clone())?
+        lab.write("services/y/src/items.controller.ts", controller("api", "YItems", "items"))?
+        lab.fillers(12)?
+        lab.save("first")?
+        let _ = lab.index()?
+        let g = lab.dump()?
+        assert count_prefix(g.clone(), "loadBoth -REQUESTS-> http:GET:/api/orders") == 1
+        assert count_prefix(g.clone(), "loadBoth -MAY_CALL-> http:GET:/api/orders") == 0
+        assert count_prefix(g.clone(), "loadBoth -MAY_CALL-> http:GET:/api/items") == 2
+    }
+}

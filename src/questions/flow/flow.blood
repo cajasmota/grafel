@@ -124,7 +124,7 @@ priv fn flow_add_custom(mut t: FlowTree, parent: i64, depth: u32, id: i64, text:
 }
 
 priv fn flow_expand_function(db: bloody.sqlite.Db, mut st: FlowState, mut t: FlowTree, parent: i64, depth: u32, id: i64)
-    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let before = t.lines.len()
     if flow_is_interface_method(db, mut st, id)? {
         let impls = flow_impls(db, mut st, id)?
@@ -145,8 +145,11 @@ priv fn flow_expand_function(db: bloody.sqlite.Db, mut st: FlowState, mut t: Flo
         if e.dst > 0 {
             let a = flow_row(db, mut st, e.dst)?
             if a.kind == 7 {
-                let text = flow_answer_text(a.name.clone())
-                let _ = flow_tree_add(mut t, text, parent, depth, 0)
+                let mut_text = flow_answer_text(a.name.clone())
+                let p = flow_node_path(db, mut st, e.dst)?
+                let svc = flow_service_of_file(mut st, p)
+                if svc != "" && grafel.questions.endpoint_shared(db, a.name.clone(), mut st.dup_eps)? { mut_text = "${mut_text}  $svc" }
+                let _ = flow_tree_add(mut t, mut_text, parent, depth, 0)
             }
         }
     }
@@ -229,8 +232,11 @@ priv fn flow_expand_function(db: bloody.sqlite.Db, mut st: FlowState, mut t: Flo
         } else if e.kind == 22 {
             if e.dst > 0 {
                 let a = flow_row(db, mut st, e.dst)?
-                let text = flow_request_text(a.name.clone())
-                let _ = flow_add_custom(mut t, parent, depth, e.dst, text)
+                let mut_text = flow_request_text(a.name.clone())
+                let p = flow_node_path(db, mut st, e.dst)?
+                let svc = flow_service_of_file(mut st, p)
+                if svc != "" && grafel.questions.endpoint_shared(db, a.name.clone(), mut st.dup_eps)? { mut_text = "${mut_text}  $svc" }
+                let _ = flow_add_custom(mut t, parent, depth, e.dst, mut_text)
             }
         }
     }
@@ -241,7 +247,7 @@ priv fn flow_expand_function(db: bloody.sqlite.Db, mut st: FlowState, mut t: Flo
 }
 
 priv fn flow_expand_node(db: bloody.sqlite.Db, mut st: FlowState, mut t: FlowTree, at: u64)
-    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let id = t.lines[at].id
     if id <= 0 { return }
     let parent = at.to_i64()
@@ -310,7 +316,7 @@ pub fn flow_db(dir: str, name: str) -> grafel.answers.Text
         if !e.field { ids.push(e.id) }
     }
     if ids.len() == 0 { return grafel.db_read.missing(dir, name) }
-    let st = flow_state()
+    let st = flow_state(dir.clone(), db)?
     let out: Vec<str> = []
     let shown_n = if ids.len() < 3 { ids.len() } else { 3 }
     for i in 0..shown_n {

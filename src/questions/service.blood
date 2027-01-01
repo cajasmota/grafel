@@ -1,0 +1,49 @@
+/// The service folder that an answer names when an address exists in several services.
+namespace grafel.questions
+
+/// Whether more than one endpoint node has this address, remembered in the caller's cache.
+pub fn endpoint_shared(db: bloody.sqlite.Db, name: str, mut cache: Map<str, bool>) -> bool
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if cache.get_cloned(name.clone()) is .Some(v) { return v }
+    let s = db.prepare("select count(*) from node where name = ?1 and kind = 7")?
+    defer s.finalize()?
+    s.bind_text(1, name.clone())?
+    let v = if s.step()? { s.column_i64(0) > 1 } else { false }
+    if v { cache.insert(name.clone(), true); true } else { cache.insert(name.clone(), false); false }
+}
+
+pub fn service_of(root: str, mut mf: grafel.lean.ServiceFolders, file: str) -> str needs { std.sys.Fs } {
+    if file == "" { return "" }
+    grafel.lean.file_service_label(root, file, mut mf)
+}
+
+/// Puts the service folder in front of each block of a repeated name when the entities lie in different services.
+pub fn label_service_headers(dir: str, name: str, text: str) -> str
+    needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let db = grafel.db_read.open(dir.clone())?
+    defer grafel.db_read.close(move db)?
+    let found = grafel.db_read.find(db, name)?
+    if found.len() <= 1 { return text.clone() }
+    let root = grafel.lean.index_root(dir.clone())
+    let mf = grafel.lean.service_folders(root.clone(), dir)
+    let services: Vec<str> = []
+    for e in found.clone() {
+        let s = service_of(root.clone(), mut mf, e.file.clone())
+        if s != "" && !services.contains(s.clone()) { services.push(s) }
+    }
+    if services.len() <= 1 { return text.clone() }
+    let lines = text.split("\n")
+    let out: Vec<str> = []
+    for line in lines {
+        let replaced = false
+        for e in found.clone() {
+            let head = "== ${e.name}  ${e.file}"
+            if line == head {
+                let s = service_of(root.clone(), mut mf, e.file.clone())
+                if s != "" { out.push("== $s  ${e.name}"); replaced = true; break }
+            }
+        }
+        if !replaced { out.push(line.clone()) }
+    }
+    std.text.join(out, "\n")
+}

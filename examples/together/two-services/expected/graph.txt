@@ -1,0 +1,55 @@
+NewGuard -IMPLEMENTS-> outside ext:CanActivate  :4
+NewOrdersController.list -CALLS-> outside ext:@nestjs/common.Get.Get  :7
+NewOrdersController.list -IMPLEMENTS-> http:GET:/api/orders  :8
+OldGuard -IMPLEMENTS-> outside ext:CanActivate  :4
+OldOrdersController.list -CALLS-> outside ext:@nestjs/common.Get.Get  :7
+OldOrdersController.list -IMPLEMENTS-> http:GET:/api/orders  :8
+caller.ts -IMPORTS-> outside ext:axios  :1
+client.ts -IMPORTS-> outside ext:axios  :1
+endpoint http:GET:/api/orders  services/new/src/orders.controller.ts:8  [nest-endpoint]
+endpoint http:GET:/api/orders  services/old/src/orders.controller.ts:8  [nest-endpoint]
+fact http:GET:/api/orders guard = NewGuard
+fact http:GET:/api/orders guard = OldGuard
+fact loadNewOrdersFromBase base = ${API_URL}
+fact loadNewOrdersFromBase one of = 2
+fact loadNewOrdersFromHost base = http://localhost
+fact loadNewOrdersFromHost one of = 2
+fact loadOrders base = ${API_URL}
+fact loadOrders one of = 2
+field caller.ts.base: -  :0
+field client.ts.base: -  :0
+file caller.ts  -:0
+file client.ts  -:0
+file new.guard.ts  -:0
+file old.guard.ts  -:0
+file orders.controller.ts  -:0
+file orders.controller.ts  -:0
+function NewGuard.canActivate  services/new/src/new.guard.ts:5
+function NewOrdersController.list  services/new/src/orders.controller.ts:8
+function OldGuard.canActivate  services/old/src/old.guard.ts:5
+function OldOrdersController.list  services/old/src/orders.controller.ts:8
+function loadNewOrders  services/new/src/client.ts:5
+function loadNewOrdersFromBase  services/new/src/client.ts:9
+function loadNewOrdersFromHost  services/new/src/client.ts:13
+function loadOrders  clients/other/src/caller.ts:5
+loadNewOrders -CALLS-> outside ext:axios.default.get  :6
+loadNewOrders -REQUESTS-> http:GET:/api/orders  :5
+loadNewOrdersFromBase -CALLS-> outside ext:axios.default.get  :10
+loadNewOrdersFromBase -MAY_CALL-> http:GET:/api/orders  :9
+loadNewOrdersFromBase -MAY_CALL-> http:GET:/api/orders  :9
+loadNewOrdersFromHost -CALLS-> outside ext:axios.default.get  :14
+loadNewOrdersFromHost -MAY_CALL-> http:GET:/api/orders  :13
+loadNewOrdersFromHost -MAY_CALL-> http:GET:/api/orders  :13
+loadOrders -CALLS-> outside ext:axios.default.get  :6
+loadOrders -MAY_CALL-> http:GET:/api/orders  :5
+loadOrders -MAY_CALL-> http:GET:/api/orders  :5
+new.guard.ts -IMPORTS-> outside ext:@nestjs/common  :1
+old.guard.ts -IMPORTS-> outside ext:@nestjs/common  :1
+orders.controller.ts -IMPORTS-> new.guard.ts  :1
+orders.controller.ts -IMPORTS-> old.guard.ts  :1
+orders.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+orders.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+type NewGuard  services/new/src/new.guard.ts:4
+type NewOrdersController  services/new/src/orders.controller.ts:6
+type OldGuard  services/old/src/old.guard.ts:4
+type OldOrdersController  services/old/src/orders.controller.ts:6

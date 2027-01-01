@@ -59,6 +59,7 @@ endpoint http:POST:/owners  src/com/example/web/ShopController.java:15  [spring-
 endpoint http:POST:/search  src/com/example/web/ShopController.java:43  [spring-mvc-endpoint]
 endpoint http:POST:/vets/save  src/com/example/web/InheritedControllers.java:11  [spring-mvc-endpoint]
 fact StockClient calls left out = 2
+fact StockClient.find base = http://stock
 fact StockClient.find calls left out = 1
 fact StockClient.level calls left out = 4
 field BigBody.f01: String  :3

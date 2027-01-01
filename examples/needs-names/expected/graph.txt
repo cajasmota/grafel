@@ -1,5 +1,7 @@
 endpoint http:GET:/orders/{}  -:0
 endpoint http:GET:/users/{}  -:0
+fact fetch_order base = https://api.example.com
+fact loadUser base = https://api.example.com
 fetch_order -CALLS-> outside ext:requests.get  :5
 fetch_order -REQUESTS-> http:GET:/orders/{}  :4
 file plain.py  -:0
