@@ -11,7 +11,7 @@ You build one task. The task text is complete: do what it says and nothing else.
 - Stop at the time limit and say what is missing.
 
 ## Working
-- `. tools/env.sh` first, in every shell. Then the short loop: edit, `$BLOOD check`, the proof. At most 8 builds for a task.
+- `. tools/env.sh` first, in every shell. Then the short loop: edit, `$BLOOD check`, the proof. At most 8 builds for a task. While you work, run only the example you change; the proof once at the end. The complete set runs at the merge.
 - Three attempts at the same compiler message: stop and report the message.
 - Never edit `examples/*/expected/` to make a difference go away. When the task says that a result changes, write it with `tools/examples.py --write NAME` and read the difference.
 
