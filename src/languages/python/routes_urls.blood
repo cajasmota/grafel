@@ -24,13 +24,6 @@ priv fn rt_fact_token(rules: [grafel.rules.Rule], fact: str, key: str, dflt: str
     dflt.clone()
 }
 
-priv fn rt_fact_has(rules: [grafel.rules.Rule], fact: str) -> bool {
-    for ri in 0..rules.len() {
-        if rt_rule_emit_fact(rules[ri].clone(), fact.clone()) is .Some(_) { return true }
-    }
-    false
-}
-
 priv fn rt_url_field(rules: [grafel.rules.Rule]) -> str {
     rt_fact_token(rules, "route-pattern".clone(), "field".clone(), "")
 }
@@ -151,13 +144,6 @@ priv fn rt_router_tag(rules: [grafel.rules.Rule]) -> str {
     rt_fact_token(rules, "route-router".clone(), "tag".clone(), "")
 }
 
-priv fn rt_action_tag(rules: [grafel.rules.Rule]) -> str {
-    match rt_action_cfg(rules) {
-        .Some(c) => c.tag,
-        .None => rt_pattern_tag(rules),
-    }
-}
-
 priv fn rt_expr_name_last(e: [u8]) -> str fails { grafel.wire.Corrupt } {
     if e.len() == 0 { return "" }
     let tag = e[0]
@@ -192,13 +178,17 @@ priv fn rt_expr_name_last(e: [u8]) -> str fails { grafel.wire.Corrupt } {
 }
 
 priv fn rt_settings_file(mut r: R, rules: [grafel.rules.Rule]) -> u32 {
+    if r.settings_file is .Some(sf) { return sf }
     let root_field = rt_root_field(rules)
-    if root_field == "" { return grafel.types.NONE }
-    for fi in 0..r.p.files.len() {
-        let ufi = fi.to_u32()
-        if rt_module_field(r, ufi, root_field.clone()).is_some() { return ufi }
+    let found = grafel.types.NONE
+    if root_field != "" {
+        for fi in 0..r.p.files.len() {
+            let ufi = fi.to_u32()
+            if rt_module_field(r, ufi, root_field.clone()).is_some() { found = ufi; break }
+        }
     }
-    grafel.types.NONE
+    r.settings_file = .Some(found)
+    found
 }
 
 priv fn rt_setting_default(mut r: R, rules: [grafel.rules.Rule], name: str) -> Option<str> fails { grafel.wire.Corrupt } {
@@ -239,7 +229,48 @@ priv fn rt_prefix_segment(mut r: R, rules: [grafel.rules.Rule], e: [u8], pos: u3
     "{}"
 }
 
+priv fn rt_fstring_text(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    let parts = grafel.wire.split(e)?
+    if parts.len() < 1 { return "" }
+    let sp = parts.at(0)
+    let text = std.text.from_utf8_lossy(e[sp.from..sp.to])
+    let out = std.bytes.Bytes.new()
+    let hole: u64 = 1
+    let i: u64 = 0
+    while i < text.len() {
+        if i + 1 < text.len() && (text.byte(i) == '{' || text.byte(i) == '}') && text.byte(i + 1) == text.byte(i) {
+            out.push_byte(text.byte(i))
+            i += 2
+            continue
+        }
+        if i + 3 <= text.len() && text.byte(i) == '{' && text.byte(i + 1) == '0' && text.byte(i + 2) == '}' {
+            let nm = if hole < parts.len() {
+                let hp = parts.at(hole)
+                rt_expr_name_last(e[hp.from..hp.to])?
+            } else { "" }
+            hole += 1
+            if nm == "" {
+                out.push_str("{}")
+            } else {
+                out.push_byte('{')
+                out.push_str(nm.clone())
+                out.push_byte('}')
+            }
+            i += 3
+            continue
+        }
+        out.push_byte(text.byte(i))
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
 priv fn rt_path_segment(mut r: R, rules: [grafel.rules.Rule], e: [u8], pos: u32, style: str) -> str fails { grafel.wire.Corrupt } {
+    if e.len() > 0 && e[0] == 'T' {
+        let raw = rt_fstring_text(e)?
+        if style == "regex" { return rt_regex_path(raw) }
+        return rt_brace_path(raw)
+    }
     if rt_const_string(mut r, e, pos)? is .Some(raw) {
         if style == "regex" { return rt_regex_path(raw) }
         return rt_brace_path(raw)
@@ -256,6 +287,11 @@ priv fn rt_is_var_expr(e: [u8], name: str) -> bool fails { grafel.wire.Corrupt }
 }
 
 priv fn rt_expr_items(mut r: R, fi: u32, e: [u8], depth: u32) -> Vec<Vec<u8>> fails { grafel.wire.Corrupt } {
+    let empty: Vec<Vec<u8>> = []
+    rt_expr_items_ctx(mut r, fi, e, "", empty.view_of(), depth)?
+}
+
+priv fn rt_expr_items_ctx(mut r: R, fi: u32, e: [u8], self_name: str, self_items: [Vec<u8>], depth: u32) -> Vec<Vec<u8>> fails { grafel.wire.Corrupt } {
     let out: Vec<Vec<u8>> = []
     if depth > 20 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return out }
     let p = grafel.wire.split(e)?
@@ -270,20 +306,34 @@ priv fn rt_expr_items(mut r: R, fi: u32, e: [u8], depth: u32) -> Vec<Vec<u8>> fa
     if tag == '+' && p.len() >= 2 {
         let s0 = p.at(0)
         let s1 = p.at(1)
-        let a = rt_expr_items(mut r, fi, e[s0.from..s0.to], depth + 1)?
+        let a = rt_expr_items_ctx(mut r, fi, e[s0.from..s0.to], self_name.clone(), self_items, depth + 1)?
         for x in a { out.push(x.clone()) }
-        let b = rt_expr_items(mut r, fi, e[s1.from..s1.to], depth + 1)?
+        let b = rt_expr_items_ctx(mut r, fi, e[s1.from..s1.to], self_name.clone(), self_items, depth + 1)?
         for x in b { out.push(x.clone()) }
         return out
     }
     if tag == 'v' && p.len() >= 1 {
         let s = p.at(0)
         let name = std.text.from_utf8_lossy(e[s.from..s.to])
+        if self_name != "" && name == self_name {
+            for x in self_items { out.push(x.clone()) }
+            return out
+        }
         if rt_module_field(r, fi, name.clone()) is .Some(_) {
             return rt_field_items(mut r, fi, name, depth + 1)?
         }
         out.push(e.to_vec())
         return out
+    }
+    if tag == 'c' || tag == 'C' {
+        if rt_parse_call(e)? is .Some(call) {
+            if call.recv.len() == 0 && call.pos.len() >= 1 {
+                let arg = call.pos[0].clone()
+                if arg.len() > 0 && (arg[0] == 'v' || arg[0] == '[' || arg[0] == 'u') {
+                    return rt_expr_items_ctx(mut r, fi, arg, self_name, self_items, depth + 1)?
+                }
+            }
+        }
     }
     out.push(e.to_vec())
     out
@@ -292,13 +342,16 @@ priv fn rt_expr_items(mut r: R, fi: u32, e: [u8], depth: u32) -> Vec<Vec<u8>> fa
 priv fn rt_field_items(mut r: R, fi: u32, name: str, depth: u32) -> Vec<Vec<u8>> fails { grafel.wire.Corrupt } {
     let out: Vec<Vec<u8>> = []
     if depth > 20 { return out }
-    let .Some((init, _)) = rt_module_field(r, fi, name.clone()) else { return out }
-    let base = rt_expr_items(mut r, fi, init, depth + 1)?
-    for x in base { out.push(x.clone()) }
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
     let _ = rows_at(r.src, r.p.files[fi.to_u64()].off, mut rows, mut spare)?
     let edits: Vec<(u32, u8, Vec<u8>)> = []
+    let md = module_of(r, fi).to_u64()
+    let nf = r.p.types[md].fields.len()
+    for j in 0..nf {
+        if r.p.types[md].fields[j].name != name { continue }
+        edits.push((r.p.types[md].fields[j].s, 0, r.p.types[md].fields[j].init.clone()))
+    }
     for i in 0..rows.len() {
         let row = rows[i]
         if row.k == 'J' && std.text.from_utf8_lossy(row.a) == name && std.text.from_utf8_lossy(row.b) == "+=" {
@@ -307,7 +360,7 @@ priv fn rt_field_items(mut r: R, fi: u32, name: str, depth: u32) -> Vec<Vec<u8>>
             if rt_parse_call(row.b.clone())? is .Some(call) {
                 if rt_is_var_expr(call.recv.clone(), name.clone())? {
                     if (call.name == "append" || call.name == "extend") && call.pos.len() > 0 {
-                        let action: u8 = if call.name == "append" { 2 } else { 3 }
+                        let action: u8 = if call.name == "append" { 2 } else { 1 }
                         edits.push((row.s, action, call.pos[0].clone()))
                     }
                 }
@@ -318,11 +371,13 @@ priv fn rt_field_items(mut r: R, fi: u32, name: str, depth: u32) -> Vec<Vec<u8>>
     for i in 0..edits.len() {
         let action = edits[i].1
         let expr = edits[i].2.clone()
-        if action == 2 {
-            out.push(expr)
-        } else {
-            let extra = rt_expr_items(mut r, fi, expr, depth + 1)?
+        if action == 0 {
+            out = rt_expr_items_ctx(mut r, fi, expr, name.clone(), out.view_of(), depth + 1)?
+        } else if action == 1 {
+            let extra = rt_expr_items_ctx(mut r, fi, expr, name.clone(), out.view_of(), depth + 1)?
             for x in extra { out.push(x.clone()) }
+        } else {
+            out.push(expr)
         }
     }
     out
@@ -400,7 +455,12 @@ priv fn rt_scan_target(mut r: R, rules: [grafel.rules.Rule], fi: u32, target: [u
     if tag == 'v' && p.len() >= 1 {
         let s0 = p.at(0)
         let name = std.text.from_utf8_lossy(target[s0.from..s0.to])
-        if rt_module_field(r, fi, name.clone()) is .Some(_) {
+        if rt_module_field(r, fi, name.clone()) is .Some(fld) {
+            if rt_const_string(mut r, fld.0.clone(), fld.1)? is .Some(spec) {
+                let tf = module_file(r, fi, spec)
+                if tf != grafel.types.NONE { marks.insert(tf, true) }
+                return
+            }
             let items = rt_field_items(mut r, fi, name, depth + 1)?
             rt_scan_items(mut r, rules, fi, items.view_of(), depth + 1, mut marks)?
             return
@@ -491,23 +551,6 @@ priv fn rt_walk_items(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, it
     }
 }
 
-priv fn rt_import_module_file(r: R, fi: u32, name: str) -> u32 {
-    match import_of(r, fi, name.clone()) {
-        .Some(ref) => {
-            if ref.name != "" && ref.name != "*" {
-                let spec = if ref.module.ends_with(".") { "${ref.module}${ref.name}" } else { "${ref.module}.${ref.name}" }
-                let f = module_file(r, fi, spec)
-                if f != grafel.types.NONE { return f }
-            }
-            let base = if ref.module == "" { ref.name.clone() } else { ref.module.clone() }
-            let f = module_file(r, fi, base)
-            if f != grafel.types.NONE { return f }
-            grafel.types.NONE
-        },
-        .None => grafel.types.NONE,
-    }
-}
-
 priv fn rt_import_field(r: R, fi: u32, name: str) -> Option<(u32, str)> {
     match import_of(r, fi, name.clone()) {
         .Some(ref) => {
@@ -551,7 +594,14 @@ priv fn rt_include_target(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32
     if tag == 'v' && parts.len() >= 1 {
         let s0 = parts.at(0)
         let name = std.text.from_utf8_lossy(target[s0.from..s0.to])
-        if rt_module_field(r, fi, name.clone()) is .Some(_) {
+        if rt_module_field(r, fi, name.clone()) is .Some(fld) {
+            if rt_const_string(mut r, fld.0.clone(), fld.1)? is .Some(spec) {
+                let tf = module_file(r, fi, spec)
+                if tf == grafel.types.NONE { st.unresolved += 1; return }
+                if stack.contains(tf) { return }
+                rt_walk_urls(mut r, p, rules, tf, prefix, depth + 1, mut stack, mut routes, mut st)?
+                return
+            }
             let items = rt_field_items(mut r, fi, name, depth + 1)?
             rt_walk_items(mut r, p, rules, fi, items.view_of(), prefix, depth + 1, mut stack, mut routes, mut st)?
             return

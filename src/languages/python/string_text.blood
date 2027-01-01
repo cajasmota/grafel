@@ -1,30 +1,64 @@
 namespace grafel.extract.python
 
 /// The text of a string or adjacent strings, with each interpolation a placeholder.
-priv fn str_text(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> (Vec<u8>, bool) {
+priv fn str_text(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> (Vec<u8>, Vec<Vec<u8>>) {
+    let holes: Vec<Vec<u8>> = []
     if t.kind(n) == ids.concat_string {
         let o = std.bytes.Bytes.new()
-        let any = false
         for c in named_of(t, n) {
             let (p, h) = str_text(ids, t, src, c)
             o.push_bytes(p)
-            if h { any = true }
+            for x in h { holes.push(x.clone()) }
         }
-        return (o.into_vec(), any)
+        return (o.into_vec(), holes)
     }
     let o = std.bytes.Bytes.new()
-    let any = false
     for c in named_of(t, n) {
         let ck = t.kind(c)
         if ck == ids.interpolation {
             o.push_str("{0}")
-            any = true
+            let inner = first_or(named_of(t, c))
+            if inner != bloody.treesitter.NONE { holes.push(expr(ids, t, src, inner, 0)) }
+            else { holes.push(b"?".to_vec()) }
         } else if ck == ids.string_content || ck == ids.escape {
             o.push_bytes(txt(t, src, c))
         }
     }
     let raw = o.into_vec()
-    if is_raw(txt(t, src, n)) { return (raw, any) }
-    (grafel.syntax.unescape_bytes(raw), any)
+    let text = if is_raw(txt(t, src, n)) { raw } else { grafel.syntax.unescape_bytes(raw) }
+    (text, holes)
 }
 
+/// A string, or a text with its hole expressions after it.
+priv fn text_expr(text: Vec<u8>, holes: [Vec<u8>]) -> Vec<u8> {
+    if holes.len() == 0 { return grafel.wire.op('S', [text.clone()]) }
+    let parts: Vec<Vec<u8>> = [text.clone()]
+    for h in holes { parts.push(h.clone()) }
+    grafel.wire.op('T', parts)
+}
+
+/// A text with `%s` and its values, written as an f-string is: each place is `{0}`. Without one value for each place the values stay unknown.
+priv fn percent_expr(text: [u8], values: Vec<Vec<u8>>) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    let places: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        let c = text[i]
+        if c != '%' || i + 1 >= text.len() {
+            b.push_byte(c)
+            i += 1
+        } else if text[i + 1] == '%' {
+            b.push_byte('%')
+            i += 2
+        } else if text[i + 1] == 's' || text[i + 1] == 'd' {
+            b.push_str("{0}")
+            places += 1
+            i += 2
+        } else {
+            return grafel.wire.op('T', [b"{0}".to_vec()])
+        }
+    }
+    let parts: Vec<Vec<u8>> = [b.into_vec()]
+    if places == values.len() { for v in values { parts.push(v.clone()) } }
+    grafel.wire.op('T', parts)
+}

@@ -39,6 +39,7 @@ linear struct R {
     view_models: Map<u32, Vec<u32>>
     view_serializers: Map<u32, Vec<u32>>
     view_querysets: Map<u32, Vec<grafel.types.Typ>>
+    settings_file: Option<u32>
 }
 
 const BODIES: u64 = 64
@@ -72,7 +73,7 @@ fn load_all(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
         p: grafel.types.Program { files: [], types: [], by_path: [], by_fq: [], kids: [], lib },
         state: [], chains: [], type_ids: [], op_ids: [], slots: [], free: [], by_file: [], clock: 0, fi: 0, cur: grafel.types.NONE, rets: [], depth: 0,
         manager_bases: [], related: [], rel_fields: [], mixin_rows: [],
-        serializers: [], serializer_models: [], view_models: [], view_serializers: [], view_querysets: [],
+        serializers: [], serializer_models: [], view_models: [], view_serializers: [], view_querysets: [], settings_file: .None,
     }
     let bad: Option<u64> = .None
     try { load_frames(mut r)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at) } }

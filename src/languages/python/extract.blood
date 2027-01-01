@@ -47,6 +47,7 @@ priv struct Kinds {
     wildcard_import: u32
     dotted_name: u32
     pattern_list: u32
+    list_splat: u32
     tuple_pattern: u32
     list_pattern: u32
     except_clause: u32
@@ -245,6 +246,7 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         wildcard_import: p.kind_id("wildcard_import")?,
         dotted_name: p.kind_id("dotted_name")?,
         pattern_list: p.kind_id("pattern_list")?,
+        list_splat: p.kind_id("list_splat")?,
         tuple_pattern: p.kind_id("tuple_pattern")?,
         list_pattern: p.kind_id("list_pattern")?,
         except_clause: p.kind_id("except_clause")?,
@@ -640,21 +642,38 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
             let lk = t.kind(left)
             if lk == ids.string_lit || lk == ids.concat_string {
                 let (text, _) = str_text(ids, t, src, left)
-                return grafel.wire.op('T', [text])
+                let right = grafel.extract.common.field_child(t, n, ids.f_right)
+                let values: Vec<Vec<u8>> = []
+                if t.kind(right) == ids.tuple_lit {
+                    for c in named_of(t, right) { values.push(expr(ids, t, src, c, d + 1)) }
+                } else { values.push(expr(ids, t, src, right, d + 1)) }
+                return percent_expr(text.view_of(), values)
             }
         }
     }
-    if k == ids.string_lit {
+    if k == ids.string_lit || k == ids.concat_string {
         let (text, holes) = str_text(ids, t, src, n)
-        if holes { return grafel.wire.op('T', [text]) }
-        return grafel.wire.op('S', [text])
-    }
-    if k == ids.concat_string {
-        let (text, holes) = str_text(ids, t, src, n)
-        if holes { return grafel.wire.op('T', [text]) }
-        return grafel.wire.op('S', [text])
+        return text_expr(text, holes)
     }
     if k == ids.list_lit || k == ids.set_lit || k == ids.tuple_lit || k == ids.expr_list {
+        let any_splat = false
+        for c in named_of(t, n) {
+            if t.kind(c) == ids.list_splat { any_splat = true }
+        }
+        if (k == ids.list_lit || k == ids.set_lit || k == ids.tuple_lit) && any_splat {
+            let acc: Vec<u8> = if k == ids.tuple_lit { grafel.wire.op('u', []) } else { grafel.wire.op('[', []) }
+            for c in named_of(t, n) {
+                let seg = if t.kind(c) == ids.list_splat {
+                    expr(ids, t, src, first_or(named_of(t, c)), d + 1)
+                } else if k == ids.tuple_lit {
+                    grafel.wire.op('u', [expr(ids, t, src, c, d + 1)])
+                } else {
+                    grafel.wire.op('[', [expr(ids, t, src, c, d + 1)])
+                }
+                acc = grafel.wire.op('+', [acc, seg])
+            }
+            return acc
+        }
         let parts: Vec<Vec<u8>> = []
         for c in named_of(t, n) { parts.push(expr(ids, t, src, c, d + 1)) }
         if k == ids.list_lit || k == ids.set_lit { return grafel.wire.op('[', parts) }

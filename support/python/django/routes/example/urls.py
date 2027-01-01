@@ -62,3 +62,23 @@ urlpatterns += [
     path("module/", include("through_module.urls")),
     path("lookalike/", include("lookalike.urls")),
 ]
+
+urlpatterns += [
+    path(f"{settings.BASE_PATH}/f/", home),
+    path(f"{settings.BASE_PATH}/{settings.MOUNT_PATH}/f2/", home),
+    path("self/", include("self_add_urls")),
+    path("radd/", include("router_add_urls")),
+    path("star/", include("star_urls")),
+    path("suffix/", include("suffix_urls")),
+    path("target/", include("target_urls")),
+]
+
+if settings.DEBUG:
+    urlpatterns += [path("debug/", home)]
+
+urlpatterns += [
+    path("percent/%s/" % settings.BASE_PATH, home),
+    path("pair/%s/%d/" % (settings.BASE_PATH, 3), home),
+    path("named/%(x)s/" % values, home),
+    path(f"braces/{{x}}/{settings.BASE_PATH}/", home),
+]
