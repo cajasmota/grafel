@@ -1,0 +1,242 @@
+/// Fastify plugin registrations: their project functions and prefixes.
+namespace grafel.resolve.typescript
+
+struct RegTarget { t: u32, m: u32, prefix: str }
+
+fn in_autoload_folder(r: R, path: str, project: str) -> bool {
+    for i in 0..r.autoload_dirs.len() {
+        let d = r.autoload_dirs[i].0
+        let p = r.autoload_dirs[i].1
+        if d.starts_with("\x01reg ") { continue }
+        if p == project && d != "" && path.starts_with("$d/") { return true }
+    }
+    false
+}
+
+fn route_method_at(r: R, fi: u32, pos: u32) -> Mref {
+    let t = grafel.extract.common.type_at(r.p, fi, pos)
+    while t != grafel.types.NONE {
+        let m = method_in(r, t, pos)
+        if m != grafel.types.NONE { return Mref { t, i: m } }
+        t = r.p.types[t.to_u64()].parent
+    }
+    no_method()
+}
+
+fn call_pos_in_rows(rows: [grafel.wire.Row], expr: [u8]) -> Option<(u32, u32)> {
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.k != 'C' || !grafel.extract.common.bytes_eq(x.b.view_of(), expr) { continue }
+        return .Some((x.s, x.l))
+    }
+    .None
+}
+
+fn file_rows(r: R, fi: u32) -> Vec<grafel.wire.Row> fails { grafel.wire.Corrupt } {
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    if fi.to_u64() >= r.p.files.len() { return rows }
+    let at = r.p.files[fi.to_u64()].off
+    let _ = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
+    rows
+}
+
+/// The place of the parameter named `name` in the function starting at `fn_start`; 0 is the first.
+fn param_index(rows: [grafel.wire.Row], fn_start: u32, name: str, pos: u32) -> Option<u32> {
+    let any = false
+    let end: u32 = 0
+    let idx: u32 = 0
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if row.k != 'V' || row.s != fn_start || !(row.s <= pos && pos < row.e) { continue }
+        if !any { any = true; end = row.e }
+        if row.e != end { continue }
+        if std.text.from_utf8_lossy(row.a) == name {
+            if row.b.len() != 0 { return .None }
+            return .Some(idx)
+        }
+        idx += 1
+        if idx > 64 { break }
+    }
+    .None
+}
+
+fn untyped_first_param(r: R, rows: [grafel.wire.Row], name: str, pos: u32) -> bool {
+    let m = route_method_at(r, r.fi, pos)
+    if m.t != grafel.types.NONE {
+        let fn_at = r.p.types[m.t.to_u64()].methods[m.i.to_u64()].fn_at
+        match param_index(rows, fn_at, name.clone(), pos) {
+            .Some(0) => return true,
+            _ => {}
+        }
+    }
+    match route_param_fn_span(rows, name, pos) {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+fn recv_var_name(recv: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if recv.len() == 0 || recv[0] != 'v' { return "" }
+    let p = grafel.wire.split(recv)?
+    if p.len() < 1 { return "" }
+    let x = p.at(0)
+    std.text.from_utf8_lossy(recv[x.from..x.to])
+}
+
+fn receiver_known_match(mut r: R, rule: grafel.rules.Rule, recv: [u8], pos: u32) -> (bool, bool) fails { grafel.wire.Corrupt } {
+    if rule.receiver_types.len() == 0 { return (true, true) }
+    let t = infer(mut r, recv, pos)?
+    if t.l == "" && t.p == grafel.types.NONE { return (false, false) }
+    let c = chain(mut r, t)?
+    for i in 0..c.libs.len() {
+        if route_type_ok(rule.clone(), c.libs[i].l.clone()) { return (true, true) }
+    }
+    for i in 0..c.levels.len() {
+        let ty = r.p.types[c.levels[i].t.to_u64()]
+        if route_type_ok(rule.clone(), ty.name.clone()) { return (true, true) }
+    }
+    (true, false)
+}
+
+fn registered_prefix_key(rules: [grafel.rules.Rule]) -> str {
+    for i in 0..rules.len() {
+        let ru = rules[i]
+        if rule_route_kind(ru.clone()) == 3 {
+            let k = rule_text(ru, "prefix")
+            if k != "" { return k }
+        }
+    }
+    "prefix".clone()
+}
+
+fn register_rule_for(rules: [grafel.rules.Rule], method: str) -> Option<grafel.rules.Rule> {
+    for i in 0..rules.len() {
+        let ru = rules[i]
+        if rule_route_kind(ru.clone()) == 3 && call_rule_method(ru.clone(), method) { return .Some(ru.clone()) }
+    }
+    .None
+}
+
+fn register_prefix_of(mut r: R, key: str, expr: [u8], pos: u32, line: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    let .Some(obj) = route_obj_of(expr, line, pos)? else { return .None }
+    let .Some(pe) = route_field(obj.fields, key) else { return .Some("/".clone()) }
+    let .Some(vs) = consts(mut r, pe.view_of(), pos, 0)? else { return .None }
+    if vs.len() == 0 { return .None }
+    .Some(route_path_norm(vs[0].clone()))
+}
+
+fn register_receiver_ok(mut r: R, rule: grafel.rules.Rule, rules: [grafel.rules.Rule], recv: [u8], pos: u32, path: str,
+    project: str, rows: [grafel.wire.Row], src: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    if rule.receiver_types.len() == 0 { return true }
+    let (known, ok) = receiver_known_match(mut r, rule, recv, pos)?
+    if known { return ok }
+    let name = recv_var_name(recv)?
+    if name == "" || !untyped_first_param(r, rows, name.clone(), pos) { return false }
+    if route_plugin_function(mut r, rules, rows, r.fi, name, pos, src)? { return true }
+    in_autoload_folder(r, path, project)
+}
+
+fn register_target_here(mut r: R, route_rules: [grafel.rules.Rule], prefix_key: str, bref: [u8], rows: [grafel.wire.Row],
+    src: [u8], pos: u32, line: u32) -> Option<RegTarget> fails { grafel.wire.Corrupt } {
+    let e = call_expr_of(bref)?
+    if e.len() == 0 || e[0] != 'c' { return .None }
+    let bits = grafel.wire.split(e)?
+    if bits.len() < 3 { return .None }
+    let ms = bits.at(1)
+    let method = std.text.from_utf8_lossy(e[ms.from..ms.to])
+    let .Some(rule) = register_rule_for(route_rules, method) else { return .None }
+    let rs = bits.at(0)
+    let recv = e[rs.from..rs.to]
+    let path = r.p.files[r.fi.to_u64()].path.clone()
+    let project = r.route_project.get_cloned(r.fi) ?? ""
+    if !register_receiver_ok(mut r, rule, route_rules, recv, pos, path, project, rows, src)? { return .None }
+    let ts = bits.at(2)
+    let target = e[ts.from..ts.to]
+    let called = resolve_target_expr(mut r, target, pos, 0)?
+    let .Some(h) = called.hit else { return .None }
+    let pref = "/".clone()
+    if bits.len() >= 4 {
+        let os = bits.at(3)
+        let .Some(pr) = register_prefix_of(mut r, prefix_key, e[os.from..os.to], pos, line)? else { return .None }
+        pref = pr
+    }
+    .Some(RegTarget { t: h.t, m: h.m, prefix: pref })
+}
+
+fn register_target_in(mut r: R, route_rules: [grafel.rules.Rule], prefix_key: str, rfi: u32, bref: [u8],
+    rows: [grafel.wire.Row], src: [u8]) -> Option<RegTarget> fails { grafel.wire.Corrupt } {
+    let .Some(site) = call_pos_in_rows(rows, bref) else { return .None }
+    let mark = enter(mut r, rfi)?
+    let res = register_target_here(mut r, route_rules, prefix_key, bref, rows, src, site.0, site.1)?
+    leave(mut r, mark)
+    res
+}
+
+fn collect_registered(mut r: R, route_rules: [grafel.rules.Rule]) -> Vec<RegTarget> needs { std.sys.Fs } fails { grafel.wire.Corrupt } {
+    let out: Vec<RegTarget> = []
+    let has_rule = false
+    for i in 0..route_rules.len() { if rule_route_kind(route_rules[i].clone()) == 3 { has_rule = true } }
+    if !has_rule { return out }
+    let prefix_key = registered_prefix_key(route_rules)
+    let n = r.register_calls.len()
+    let by_file: Map<u32, Vec<u32>> = []
+    for i in 0..n {
+        let rfi = r.register_calls[i].0
+        by_file.push_entry(rfi, i.to_u32())
+    }
+    for key in by_file.keys_view() {
+        let rfi = key.clone()
+        if rfi.to_u64() >= r.p.files.len() { continue }
+        let active = match r.route_on.get_cloned(rfi) { .Some(v) => v, .None => false }
+        if !active { continue }
+        let rows = file_rows(r, rfi)?
+        let src = route_source(r, rfi)
+        let idxs = by_file.get_cloned(rfi) ?? []
+        for k in 0..idxs.len() {
+            let bref = r.register_calls[idxs[k].to_u64()].1.clone()
+            let .Some(tg) = register_target_in(mut r, route_rules, prefix_key.clone(), rfi, bref, rows.view_of(), src.view_of())? else { continue }
+            let dup = false
+            for j in 0..out.len() {
+                if out[j].t == tg.t && out[j].m == tg.m && out[j].prefix == tg.prefix { dup = true; break }
+            }
+            if !dup { out.push(tg) }
+        }
+    }
+    out.sort_by { a, b => a.t.cmp(b.t).then(a.m.cmp(b.m)).then(a.prefix.cmp(b.prefix)) }
+    out
+}
+
+fn parse_u32(s: str) -> Option<u32> {
+    if s.len() == 0 || s.len() > 10 { return .None }
+    let n: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    if n > 4294967295 { return .None }
+    .Some(n.to_u32())
+}
+
+/// Keeps the registrations of the run beside the autoload folders, marked so no folder reader takes them.
+fn store_regs(mut r: R, regs: [RegTarget]) {
+    for i in 0..regs.len() {
+        let g = regs[i]
+        r.autoload_dirs.push(("\x01reg ${g.t} ${g.m}", g.prefix.clone()))
+    }
+}
+
+fn stored_regs(r: R) -> Vec<RegTarget> {
+    let out: Vec<RegTarget> = []
+    for i in 0..r.autoload_dirs.len() {
+        let k = r.autoload_dirs[i].0
+        if !k.starts_with("\x01reg ") { continue }
+        let parts = k.split(" ")
+        if parts.len() < 3 { continue }
+        let .Some(t) = parse_u32(parts[1].clone()) else { continue }
+        let .Some(m) = parse_u32(parts[2].clone()) else { continue }
+        out.push(RegTarget { t, m, prefix: r.autoload_dirs[i].1.clone() })
+    }
+    out
+}

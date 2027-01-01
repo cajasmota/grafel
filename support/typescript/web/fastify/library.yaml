@@ -10,3 +10,5 @@
     "withTypeProvider": "fastify.FastifyInstance"
 "fastify.FastifyPluginAsync": {extends: ["fastify.FastifyInstance"]}
 "fastify.FastifyPluginAsyncTypebox": {extends: ["fastify.FastifyInstance"]}
+"fastify.FastifyPluginCallback": {extends: ["fastify.FastifyInstance"]}
+"fastify.FastifyPluginCallbackTypebox": {extends: ["fastify.FastifyInstance"]}

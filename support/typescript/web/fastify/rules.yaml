@@ -3,7 +3,7 @@
   on: call
   method: get
   modules: [fastify]
-  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox, fastify.FastifyPluginCallback, fastify.FastifyPluginCallbackTypebox]
   vars:
     verb: {default: GET}
     path: {arg: 0, take: string}
@@ -14,7 +14,7 @@
   on: call
   method: post
   modules: [fastify]
-  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox, fastify.FastifyPluginCallback, fastify.FastifyPluginCallbackTypebox]
   vars:
     verb: {default: POST}
     path: {arg: 0, take: string}
@@ -25,7 +25,7 @@
   on: call
   method: put
   modules: [fastify]
-  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox, fastify.FastifyPluginCallback, fastify.FastifyPluginCallbackTypebox]
   vars:
     verb: {default: PUT}
     path: {arg: 0, take: string}
@@ -36,7 +36,7 @@
   on: call
   method: patch
   modules: [fastify]
-  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox, fastify.FastifyPluginCallback, fastify.FastifyPluginCallbackTypebox]
   vars:
     verb: {default: PATCH}
     path: {arg: 0, take: string}
@@ -47,7 +47,7 @@
   on: call
   method: delete
   modules: [fastify]
-  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox, fastify.FastifyPluginCallback, fastify.FastifyPluginCallbackTypebox]
   vars:
     verb: {default: DELETE}
     path: {arg: 0, take: string}
@@ -58,7 +58,7 @@
   on: call
   method: head
   modules: [fastify]
-  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox, fastify.FastifyPluginCallback, fastify.FastifyPluginCallbackTypebox]
   vars:
     verb: {default: HEAD}
     path: {arg: 0, take: string}
@@ -69,12 +69,46 @@
   on: call
   method: options
   modules: [fastify]
-  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox, fastify.FastifyPluginCallback, fastify.FastifyPluginCallbackTypebox]
   vars:
     verb: {default: OPTIONS}
     path: {arg: 0, take: string}
   emit:
     - {fact: http, value: "{verb} {path}"}
+
+- id: fastify-route-all
+  on: call
+  method: all
+  modules: [fastify]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox, fastify.FastifyPluginCallback, fastify.FastifyPluginCallbackTypebox]
+  vars:
+    verb: {default: ANY}
+    path: {arg: 0, take: string}
+  emit:
+    - {fact: http, value: "{verb} {path}"}
+
+- id: fastify-route-object
+  on: call
+  method: route
+  modules: [fastify]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox, fastify.FastifyPluginCallback, fastify.FastifyPluginCallbackTypebox]
+  vars:
+    object: {arg: 0, take: name}
+    method_field: {default: method}
+    url_field: {default: url}
+    handler_field: {default: handler}
+  emit:
+    - {fact: http-object, value: "{url_field}"}
+
+- id: fastify-register
+  on: call
+  method: register
+  modules: [fastify]
+  receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox, fastify.FastifyPluginCallback, fastify.FastifyPluginCallbackTypebox]
+  vars:
+    prefix: {default: prefix}
+  emit:
+    - {fact: http-register, value: "{prefix}"}
 
 # @fastify/autoload: the literal folder under `dir` gives each route file its address prefix.
 - id: fastify-autoload

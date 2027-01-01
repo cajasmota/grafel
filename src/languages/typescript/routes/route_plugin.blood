@@ -1,0 +1,225 @@
+/// Fastify plugin-typed functions: their server is parameter 0 even when nobody registers them.
+namespace grafel.resolve.typescript
+
+pub fn route_type_match(pat: str, name: str) -> bool {
+    if pat == "*" { return true }
+    if name == pat || grafel.linkrules.simple_type_name(name.clone()) == grafel.linkrules.simple_type_name(pat.clone()) { return true }
+    grafel.linkrules.glob_match(pat, name.clone())
+}
+
+fn route_plugin_pat(r: R, pat: str) -> bool {
+    match r.p.lib.get_view(pat.clone()) {
+        .Some(l) => l.extends.len() > 0,
+        .None => false,
+    }
+}
+
+pub fn route_plugin_typed(r: R, rules: [grafel.rules.Rule], ty: grafel.types.Typ) -> bool {
+    if ty.l == "" { return false }
+    for i in 0..rules.len() {
+        let ru = rules[i]
+        if rule_route_kind(ru.clone()) != 1 && rule_route_kind(ru.clone()) != 2 && rule_route_kind(ru.clone()) != 3 { continue }
+        for j in 0..ru.receiver_types.len() {
+            let pat = ru.receiver_types[j]
+            if route_plugin_pat(r, pat.clone()) && route_type_match(pat, ty.l.clone()) { return true }
+        }
+    }
+    false
+}
+
+fn route_method_at_fn(r: R, fi: u32, fs: u32) -> Option<Mref> {
+    if fi.to_u64() >= r.p.files.len() { return .None }
+    let types = r.p.files[fi.to_u64()].types.clone()
+    for i in 0..types.len() {
+        let t = types[i].to_u64()
+        let ms = r.p.types[t].methods.clone()
+        for j in 0..ms.len() {
+            if ms[j].fn_at == fs { return .Some(Mref { t: t.to_u32(), i: j.to_u32() }) }
+        }
+    }
+    .None
+}
+
+fn route_method_ret_plugin(mut r: R, rules: [grafel.rules.Rule], t: u32, i: u32) -> bool fails { grafel.wire.Corrupt } {
+    let m = r.p.types[t.to_u64()].methods[i.to_u64()].clone()
+    if m.ret == "" { return false }
+    let file = r.p.types[t.to_u64()].file
+    let ty = typ(mut r, m.ret.clone(), file, t, Mref { t, i })? 
+    route_plugin_typed(r, rules, ty)
+}
+
+fn route_var_type_before(src: [u8], from: u32, to: u32) -> str {
+    let a = from.to_u64()
+    let b = to.to_u64()
+    if a >= b || b > src.len() { return "" }
+    let colon: u64 = b
+    let mut_i = a
+    while mut_i < b {
+        let c = src[mut_i]
+        if c == '=' { break }
+        if c == ':' { colon = mut_i; break }
+        mut_i += 1
+    }
+    if colon >= b { return "" }
+    let start = colon + 1
+    let end = b
+    let stop = end
+    let depth: i64 = 0
+    mut_i = start
+    while mut_i < end {
+        let c = src[mut_i]
+        if c == '<' || c == '(' || c == '{' || c == '[' { depth += 1 }
+        else if c == '>' || c == ')' || c == '}' || c == ']' { depth -= 1 }
+        else if c == '=' && depth <= 0 { stop = mut_i; break }
+        mut_i += 1
+    }
+    route_source_text(src, start, stop)
+}
+
+fn route_prefix_return(src: [u8], fs: u32) -> bool {
+    let mut_i = fs.to_u64()
+    if mut_i > src.len() { return false }
+    while mut_i > 0 && (src[mut_i - 1] == ' ' || src[mut_i - 1] == '\t' || src[mut_i - 1] == '\n' || src[mut_i - 1] == '\r' || src[mut_i - 1] == '(') {
+        mut_i -= 1
+    }
+    if mut_i >= 2 && src[mut_i - 2] == '=' && src[mut_i - 1] == '>' { return true }
+    let end = mut_i
+    while mut_i > 0 && ((src[mut_i - 1] >= 'a' && src[mut_i - 1] <= 'z') || (src[mut_i - 1] >= 'A' && src[mut_i - 1] <= 'Z') || src[mut_i - 1] == '_') {
+        mut_i -= 1
+    }
+    if end - mut_i != 6 { return false }
+    route_source_text(src, mut_i, end) == "return"
+}
+
+fn route_expr_fn_start(e: [u8]) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return .None }
+    let tag = e[0]
+    if tag == 'L' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 5 { return .None }
+        let s = p.at(p.len() - 1)
+        return parse_u32(std.text.from_utf8_lossy(e[s.from..s.to]))
+    }
+    if tag == 'A' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return .None }
+        let s = p.at(0)
+        return route_expr_fn_start(e[s.from..s.to])?
+    }
+    .None
+}
+
+fn route_call_param_plugin(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], fs: u32) -> bool fails { grafel.wire.Corrupt } {
+    let best: Option<u32> = .None
+    let best_len: u32 = 4294967295
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.k != 'C' || !(x.s <= fs && fs < x.e) { continue }
+        let len = x.e - x.s
+        if len < best_len {
+            best_len = len
+            best = .Some(i.to_u32())
+        }
+    }
+    let .Some(bi) = best else { return false }
+    let x = rows[bi.to_u64()]
+    let e = call_expr_of(x.b.view_of())?
+    if e.len() == 0 || e[0] != 'c' { return false }
+    let bits = grafel.wire.split(e)?
+    if bits.len() < 3 { return false }
+    let rs = bits.at(0)
+    let ns = bits.at(1)
+    let recv = e[rs.from..rs.to]
+    let name = std.text.from_utf8_lossy(e[ns.from..ns.to])
+    for i in 2..bits.len() {
+        let sp = bits.at(i)
+        let .Some(start) = route_expr_fn_start(e[sp.from..sp.to])? else { continue }
+        if start != fs { continue }
+        let c = call_target(mut r, recv, name.clone(), x.s, 0)?
+        let .Some(h) = c.hit else { return false }
+        let ms = r.p.types[h.t.to_u64()].methods[h.m.to_u64()].clone()
+        let ai = i - 2
+        if ai >= ms.params.len() { return false }
+        let written = ms.params[ai].clone()
+        if written == "" { return false }
+        let file = r.p.types[h.t.to_u64()].file
+        let ty = typ(mut r, written, file, h.t, Mref { t: h.t, i: h.m })? 
+        return route_plugin_typed(r, rules, ty)
+    }
+    false
+}
+
+priv fn route_plugin_span(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], fi: u32, fs: u32, fe: u32,
+    pos: u32, src: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    match route_method_at_fn(r, fi, fs) {
+        .Some(mm) => {
+            if route_method_ret_plugin(mut r, rules, mm.t, mm.i)? { return true }
+            let ms = r.p.types[mm.t.to_u64()].methods[mm.i.to_u64()].s
+            if ms < fs {
+                let tt = route_var_type_before(src, ms, fs)
+                if tt != "" {
+                    let at = grafel.extract.common.type_at(r.p, fi, fs)
+                    let ty = typ(mut r, tt, fi, at, no_method())? 
+                    if route_plugin_typed(r, rules, ty) { return true }
+                }
+            }
+        },
+        .None => {}
+    }
+    let outer = route_method_at(r, fi, pos)
+    if outer.t != grafel.types.NONE {
+        let ou = r.p.types[outer.t.to_u64()].methods[outer.i.to_u64()].clone()
+        if ou.fn_at != fs && route_method_ret_plugin(mut r, rules, outer.t, outer.i)? && route_prefix_return(src, fs) {
+            return true
+        }
+    }
+    if route_call_param_plugin(mut r, rules, rows, fs)? { return true }
+    let _ = fe
+    false
+}
+
+fn route_param_fn_span(rows: [grafel.wire.Row], name: str, pos: u32) -> Option<(u32, u32)> {
+    let found = false
+    let bs: u32 = 0
+    let be: u32 = 0
+    let blen: u32 = 4294967295
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if row.k != 'V' || !(row.s <= pos && pos < row.e) { continue }
+        if std.text.from_utf8_lossy(row.a) != name { continue }
+        let ok = match param_index(rows, row.s, name, pos) {
+            .Some(0) => true,
+            _ => false,
+        }
+        if !ok { continue }
+        let len = row.e - row.s
+        if !found || len < blen {
+            blen = len
+            bs = row.s
+            be = row.e
+            found = true
+        }
+    }
+    if found { return .Some((bs, be)) }
+    .None
+}
+
+pub fn route_plugin_function(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], fi: u32, name: str, pos: u32,
+    src: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    let .Some(span) = route_param_fn_span(rows, name, pos) else { return false }
+    let mark = enter(mut r, fi)?
+    let got = route_plugin_span(mut r, rules, rows, fi, span.0, span.1, pos, src)?
+    leave(mut r, mark)
+    got
+}
+
+pub fn route_plugin_function_at(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], fi: u32, pos: u32,
+    src: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    let m = route_method_at(r, fi, pos)
+    if m.t == grafel.types.NONE { return false }
+    let method = r.p.types[m.t.to_u64()].methods[m.i.to_u64()].clone()
+    let mark = enter(mut r, fi)?
+    let got = route_plugin_span(mut r, rules, rows, fi, method.fn_at, method.e, pos, src)?
+    leave(mut r, mark)
+    got
+}
