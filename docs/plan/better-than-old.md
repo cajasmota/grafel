@@ -32,7 +32,7 @@ To be proven for each technology; this is where the work is, not what is reached
 | Operations | logs, metrics, traces | not planned: exact text is the work of grep |
 | Judgements | dead code, pure functions, taint, vulnerabilities, confidence | not planned: guesses, which the old one never had better than partial; a wrong answer is worse than none |
 
-The last two groups are proposals: the owner can take a part back in.
+The last two groups, and the tools of the old one that belong to no technology, are candidates to be left out: [left-out.md](left-out.md). The owner decides later.
 
 ## Order
 First the groups "check first" on the technologies that the owner uses, each with one public project; then the rest. No ability comes back only because the old one had it: a question of an agent must need it.
