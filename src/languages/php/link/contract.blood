@@ -8,8 +8,12 @@ pub struct ContractVocab {
     middleware_method: str, without_method: str, middleware_option: str,
     only_method: str, except_method: str, middleware_attribute: str,
     route_group_method: str, with_routing_method: str, kernel_groups: str,
-    dir_magic: str, takes_rule: str, gives_rule: str,
+    dir_magic: str, routes_dir: str, base_path_func: str, request_var: str, takes_rule: str, gives_rule: str,
 }
+
+pub struct LoadSite { from: str, line: u32, prefix: str, adds: Vec<str>, removes: Vec<str> }
+pub struct FileCtx { prefix: str, adds: Vec<str>, removes: Vec<str> }
+pub struct PendingRoute { fid: u32, path: str, rows: Vec<grafel.wire.Row>, imports: Map<str, str>, spans: Vec<(u32, u32, str)> }
 
 pub struct Param { name: str, full: str, line: u32 }
 pub struct RetRaw { raw: str, line: u32 }
@@ -28,7 +32,7 @@ pub struct Contract {
     gives: Map<u32, Vec<(u32, u32)>>,
     ctor_mws: Map<u32, Vec<CtorMw>>,
     attrs: Map<u32, Vec<Vec<str>>>,
-    file_groups: Map<str, Vec<str>>,
+    loads: Map<str, Vec<LoadSite>>,
     routes: Vec<RouteRec>,
     has_form: bool,
 }
@@ -64,6 +68,9 @@ priv fn cv_set(mut v: ContractVocab, key: str, val: str) {
     else if key == "with_routing_method" { v.with_routing_method = val.clone() }
     else if key == "kernel_groups" { v.kernel_groups = val.clone() }
     else if key == "dir_magic" { v.dir_magic = val.clone() }
+    else if key == "routes_dir" { v.routes_dir = val.clone() }
+    else if key == "base_path_func" { v.base_path_func = val.clone() }
+    else if key == "request_var" { v.request_var = val.clone() }
     else if key == "takes_rule" { v.takes_rule = val.clone() }
     else if key == "gives_rule" { v.gives_rule = val.clone() }
 }
@@ -74,7 +81,8 @@ pub fn contract_vocab() -> ContractVocab
         validate_arg: 0, self_validate_arg: 0, validator_type: "", validator_method: "", validator_arg: 0,
         rule_class: "", resource_static: "", middleware_method: "", without_method: "",
         middleware_option: "", only_method: "", except_method: "", middleware_attribute: "",
-        route_group_method: "", with_routing_method: "", kernel_groups: "", dir_magic: "", takes_rule: "", gives_rule: "" }
+        route_group_method: "", with_routing_method: "", kernel_groups: "", dir_magic: "", routes_dir: "",
+        base_path_func: "", request_var: "", takes_rule: "", gives_rule: "" }
     if !std.sys.Fs.exists("rules/php")? { return v }
     let names: Vec<str> = []
     for e in std.sys.Fs.list("rules/php")? {
@@ -97,7 +105,7 @@ pub fn contract_vocab() -> ContractVocab
 }
 
 pub fn contract_new(cv: ContractVocab) -> Contract {
-    Contract { cv: cv.clone(), methods: [], validate_checks: [], rule_returns: [], gives: [], ctor_mws: [], attrs: [], file_groups: [], routes: [], has_form: false }
+    Contract { cv: cv.clone(), methods: [], validate_checks: [], rule_returns: [], gives: [], ctor_mws: [], attrs: [], loads: [], routes: [], has_form: false }
 }
 
 priv fn push_list(mut m: Map<u32, Vec<str>>, node: u32, val: str) {
@@ -109,6 +117,39 @@ priv fn push_list(mut m: Map<u32, Vec<str>>, node: u32, val: str) {
 pub fn contract_add_route(mut ct: Contract, ep: u32, file: u32, file_path: str, line: u32,
     handler: u32, controller: u32, action: str, adds: [str], removes: [str]) {
     ct.routes.push(RouteRec { ep, file, file_path: file_path.clone(), line, handler, controller, action: action.clone(), adds: adds.to_vec(), removes: removes.to_vec() })
+}
+
+priv fn add_load(mut ct: Contract, target: str, site: LoadSite) {
+    let k = clean_rel(target)
+    if !ct.loads.modify(k.clone(), { v => v.push(site.clone()) }) {
+        ct.loads.insert(k, [site.clone()])
+    }
+}
+
+priv fn file_ctx_at(ct: Contract, path: str, depth: u32) -> FileCtx {
+    let empty = FileCtx { prefix: "", adds: [], removes: [] }
+    if depth > 16 { return empty }
+    let sites = match ct.loads.get_cloned(path) { .Some(v) => v, .None => return empty }
+    if sites.len() == 0 { return empty }
+    let best = 0
+    for i in 1..sites.len() {
+        let a = sites[i].from.clone()
+        let b = sites[best].from.clone()
+        if a < b || (a == b && sites[i].line < sites[best].line) { best = i }
+    }
+    let site = sites[best].clone()
+    let parent = file_ctx_at(ct, site.from.clone(), depth + 1)
+    let adds: Vec<str> = []
+    for n in parent.adds { mw_push(mut adds, n) }
+    for n in site.adds { mw_push(mut adds, n) }
+    let removes: Vec<str> = []
+    for n in parent.removes { mw_push(mut removes, n) }
+    for n in site.removes { mw_push(mut removes, n) }
+    FileCtx { prefix: join_piece(parent.prefix, site.prefix), adds, removes }
+}
+
+pub fn file_ctx(ct: Contract, path: str) -> FileCtx {
+    file_ctx_at(ct, clean_rel(path), 0)
 }
 
 priv fn rd_b(b: [u8], mut at: u64) -> Vec<u8> fails { grafel.wire.Corrupt } {
@@ -256,7 +297,7 @@ fn class_is_form_request(decl: Decl, cls: u32, cv: ContractVocab) -> bool {
 }
 
 pub fn contract_collect_file(mut ct: Contract, decl: Decl, rows: [grafel.wire.Row], types: [Ty], fns: [FnSpan],
-    imports: Map<str, str>, ns: str, fid: u32, file_path: str, rules: [grafel.rules.Rule])
+    imports: Map<str, str>, spans: [(u32, u32, str)], ns: str, fid: u32, file_path: str, rules: [grafel.rules.Rule])
     fails { grafel.wire.Corrupt } {
     let cv = ct.cv.clone()
     let rule_class = grafel.syntax.ascii_lower(cv.rule_class.clone())
@@ -382,22 +423,30 @@ pub fn contract_collect_file(mut ct: Contract, decl: Decl, rows: [grafel.wire.Ro
                     for _ in 0..count {
                         let key = rd_s(b, mut at)?
                         let raw = rd_s(b, mut at)?
-                        match resolve_raw_path(raw, file_path.clone(), cv.dir_magic.clone()) {
+                        match resolve_raw_path(raw, file_path.clone(), cv.dir_magic.clone(), cv.base_path_func.clone(), cv.routes_dir.clone()) {
                             .Some(p) => {
                                 let allowed = false
                                 for g in cv.kernel_groups.split(",") {
                                     if g.trim() == key { allowed = true }
                                 }
                                 if key != "" && allowed {
-                                    let k = clean_rel(p)
-                                    if !ct.file_groups.modify(k.clone(), { v => { mw_push(mut v, key.clone()) } }) {
-                                        ct.file_groups.insert(k, [key.clone()])
-                                    }
+                                    let site = LoadSite { from: clean_rel(file_path.clone()), line: x.l, prefix: "",
+                                        adds: [key.clone()], removes: [] }
+                                    add_load(mut ct, p, site)
                                 }
                             },
                             .None => {},
                         }
                     }
+                }
+            } else if kind == "require" {
+                match resolve_raw_path(text(x.b.clone()), file_path.clone(), cv.dir_magic.clone(), cv.base_path_func.clone(), cv.routes_dir.clone()) {
+                    .Some(p) => {
+                        let g = groups_at(rows, decl, imports, spans, rules, cv.clone(), x.s, x.e)?
+                        let site = LoadSite { from: clean_rel(file_path.clone()), line: x.l, prefix: g.0, adds: g.1, removes: g.2 }
+                        add_load(mut ct, p, site)
+                    },
+                    .None => {},
                 }
             }
         } else if x.k == 'A' {
@@ -432,7 +481,7 @@ pub fn contract_collect_file(mut ct: Contract, decl: Decl, rows: [grafel.wire.Ro
                             if rp.len() >= 1 {
                                 let s = rp.at(0)
                                 let vname = std.text.from_utf8_slice(recv[s.from..s.to]) ?? ""
-                                if vname == "request" { is_request = true } else {
+                                if cv.request_var != "" && vname == cv.request_var { is_request = true } else {
                                     let from = fn_at_pos(fns, x.s, fid)
                                     match ct.methods.get_cloned(from) {
                                         .Some(m) => for pp in m.params {
@@ -492,7 +541,7 @@ pub fn contract_collect_file(mut ct: Contract, decl: Decl, rows: [grafel.wire.Ro
                     for c in call.chain {
                         if c.name != cv.route_group_method { continue }
                         for a in c.args {
-                            match resolve_walk_path(a, file_path.clone(), cv.dir_magic.clone()) {
+                            match resolve_walk_path(a, file_path.clone(), cv.dir_magic.clone(), cv.base_path_func.clone()) {
                                 .Some(p) => if path.is_none() { path = .Some(p) },
                                 .None => {},
                             }
@@ -501,10 +550,9 @@ pub fn contract_collect_file(mut ct: Contract, decl: Decl, rows: [grafel.wire.Ro
                     match path {
                         .Some(p) => {
                             if adds.len() > 0 {
-                                let k = clean_rel(p)
-                                if !ct.file_groups.modify(k.clone(), { v => { for n in adds.view_of() { mw_push(mut v, n.clone()) } } }) {
-                                    ct.file_groups.insert(k, adds.clone())
-                                }
+                                let site = LoadSite { from: clean_rel(file_path.clone()), line: x.l, prefix: "",
+                                    adds: adds.clone(), removes: [] }
+                                add_load(mut ct, p, site)
                             }
                         },
                         .None => {},
@@ -526,11 +574,10 @@ priv fn handler_owner(ct: Contract, rec: RouteRec) -> u32 {
 priv fn guard_text(ct: Contract, decl: Decl, rec: RouteRec, auth: [str]) -> str {
     let adds: Vec<str> = []
     let removes: Vec<str> = []
-    match ct.file_groups.get_cloned(clean_rel(rec.file_path.clone())) {
-        .Some(vals) => for v in vals { mw_push(mut adds, v) },
-        .None => {},
-    }
+    let fc = file_ctx(ct, rec.file_path.clone())
+    for v in fc.adds { mw_push(mut adds, v) }
     for a in rec.adds { mw_push(mut adds, a) }
+    for r in fc.removes { mw_push(mut removes, r) }
     for r in rec.removes { mw_push(mut removes, r) }
     let ctrl = handler_owner(ct, rec.clone())
     if ctrl != grafel.lean.NONE_NODE {
@@ -571,7 +618,7 @@ pub fn contract_emit(mut f: grafel.lean.Facts, decl: Decl, ct: Contract) fails {
     if cv.form_request == "" { return }
     let seen_facts: Map<(u32, str, str), bool> = []
     let check_vals: Map<u32, Vec<str>> = []
-    // Rules of FormRequest classes become one check fact per class, values joined in source order.
+    // Rules of form requests become one check fact per class, values joined in source order.
     if ct.has_form {
         for cls in decl.order {
             if !class_is_form_request(decl, cls, cv.clone()) { continue }
@@ -601,7 +648,7 @@ pub fn contract_emit(mut f: grafel.lean.Facts, decl: Decl, ct: Contract) fails {
         let form_classes: Vec<(u32, u32)> = []
         match method {
             .Some(m) => {
-                // TAKES from FormRequest parameters.
+                // TAKES from form request parameters.
                 for p in m.params {
                     match decl.by_full.get_cloned(p.full.clone()) {
                         .Some(t) => {
@@ -681,5 +728,24 @@ pub fn contract_emit(mut f: grafel.lean.Facts, decl: Decl, ct: Contract) fails {
                 grafel.lean.Facts.node_fact(mut f, rec.ep, "guard".clone(), guard)
             }
         }
+    }
+}
+
+/// Only the route rows of a file: route calls, foreach loops and group calls.
+pub fn route_rows(rows: [grafel.wire.Row]) -> Vec<grafel.wire.Row> {
+    let out: Vec<grafel.wire.Row> = []
+    for i in 0..rows.len() {
+        let k = rows[i].k
+        if k == 'R' || k == 'O' || k == 'G' { out.push(rows[i].clone()) }
+    }
+    out
+}
+
+/// Emits routes of files kept until all route-file loads are known.
+pub fn emit_pending_routes(mut f: grafel.lean.Facts, pending: [PendingRoute], decl: Decl, rules: [grafel.rules.Rule],
+    mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut st: Stats, mut ct: Contract)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    for pr in pending {
+        emit_routes(mut f, pr.fid, pr.rows.view_of(), decl, pr.imports, pr.spans.view_of(), rules, mut seen, mut used, mut st, pr.path.clone(), mut ct)?
     }
 }

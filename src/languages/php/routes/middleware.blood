@@ -134,3 +134,11 @@ pub fn group_info(groups: [RouteGroup], pos: u32, end: u32) -> (str, Vec<str>, V
     }
     (prefix, adds, removes)
 }
+
+/// The prefix and middleware of the route groups around one statement of a file.
+pub fn groups_at(rows: [grafel.wire.Row], decl: Decl, imports: Map<str, str>, spans: [(u32, u32, str)],
+    rules: [grafel.rules.Rule], cv: ContractVocab, pos: u32, end: u32) -> (str, Vec<str>, Vec<str>)
+    fails { grafel.wire.Corrupt } {
+    let groups = file_groups(rows, decl, imports, spans, rules, cv)?
+    group_info(groups.view_of(), pos, end)
+}

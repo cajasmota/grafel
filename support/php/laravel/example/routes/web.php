@@ -99,3 +99,8 @@ Route::match(['GET', 'POST'], 'm', [ContractController::class, 'index']);
 Route::any('n', [ContractController::class, 'index']);
 Route::view('v', 'page');
 Route::redirect('old', '/new');
+require __DIR__.'/administrator.php';
+Route::middleware('auth')->prefix('auth')->group(function () {
+    require __DIR__.'/auth.php';
+});
+require __DIR__.'/things.php';

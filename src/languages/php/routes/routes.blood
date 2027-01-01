@@ -572,6 +572,7 @@ pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], 
     file_path: str, mut ct: Contract)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let groups = file_groups(rows, decl, imports, spans, rules, ct.cv.clone())?
+    let file_prefix = file_ctx(ct, file_path.clone()).prefix
     let loops: Vec<(u32, u32, str, str, Vec<(str, WalkExpr)>)> = []
     for x in rows {
         if x.k != 'O' { continue }
@@ -591,7 +592,7 @@ pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], 
         let gprefix = ginfo.0
         let call = read_call(x.c.view_of())?
         let local_prefix = chain_prefix_full(method.clone(), call.args.view_of(), call.chain.view_of())
-        let route_prefix = join_piece(gprefix.clone(), local_prefix)
+        let route_prefix = join_piece(join_piece(file_prefix.clone(), gprefix.clone()), local_prefix)
         let ops = chain_mw(call.chain.view_of(), ct.cv.clone())
         let adds: Vec<str> = []
         for n in ginfo.1 { mw_push(mut adds, n) }

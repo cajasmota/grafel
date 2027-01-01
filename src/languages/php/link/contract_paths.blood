@@ -92,16 +92,16 @@ priv fn split_concat(raw: str) -> Vec<str> {
     out
 }
 
-priv fn resolve_func_call(raw: str, file_path: str, dir_magic: str) -> Option<str> {
+priv fn resolve_func_call(raw: str, file_path: str, dir_magic: str, base_func: str) -> Option<str> {
     let t = raw.trim()
     let i: u64 = 0
     while i < t.len() && t.byte(i) != '(' { i += 1 }
     if i >= t.len() || t.byte(t.len() - 1) != ')' { return .None }
     let name = t[0..i].trim().clone()
     let inner = t[i + 1..t.len() - 1].trim().clone()
-    if name == "base_path" {
+    if base_func != "" && name == base_func {
         if inner == "" { return .Some("/".clone()) }
-        return resolve_raw_join(inner, file_path, dir_magic.clone())
+        return resolve_raw_join(inner, file_path, dir_magic.clone(), base_func.clone())
     }
     if name == "dirname" {
         let arg = "" 
@@ -116,14 +116,14 @@ priv fn resolve_func_call(raw: str, file_path: str, dir_magic: str) -> Option<st
             }
         }
         if !comma { arg = inner.clone() }
-        let p = resolve_raw_abs(arg, file_path, dir_magic.clone())?
+        let p = resolve_raw_abs(arg, file_path, dir_magic.clone(), base_func.clone())?
         for _ in 0..times { p = parent_of_abs(p) }
         return .Some(p)
     }
     .None
 }
 
-priv fn resolve_raw_join(raw: str, file_path: str, dir_magic: str) -> Option<str> {
+priv fn resolve_raw_join(raw: str, file_path: str, dir_magic: str, base_func: str) -> Option<str> {
     let t = raw.trim()
     if t == "" { return .None }
     let parts = split_concat(t.clone())
@@ -140,7 +140,7 @@ priv fn resolve_raw_join(raw: str, file_path: str, dir_magic: str) -> Option<str
             let v = file_dir_abs(file_path)
             if first { out = v } else { out = "$out$v" }
         } else {
-            match resolve_func_call(p, file_path, dir_magic.clone()) {
+            match resolve_func_call(p, file_path, dir_magic.clone(), base_func.clone()) {
                 .Some(v) => if first { out = v } else { out = "$out$v" },
                 .None => return .None,
             }
@@ -150,19 +150,20 @@ priv fn resolve_raw_join(raw: str, file_path: str, dir_magic: str) -> Option<str
     .Some(out)
 }
 
-priv fn resolve_raw_abs(raw: str, file_path: str, dir_magic: str) -> Option<str> {
-    .Some(clean_abs(resolve_raw_join(raw, file_path, dir_magic)?))
+priv fn resolve_raw_abs(raw: str, file_path: str, dir_magic: str, base_func: str) -> Option<str> {
+    .Some(clean_abs(resolve_raw_join(raw, file_path, dir_magic, base_func)?))
 }
 
-pub fn resolve_raw_path(raw: str, file_path: str, dir_magic: str) -> Option<str> {
-    let p = strip_root(resolve_raw_abs(raw, file_path, dir_magic.clone())?)
+pub fn resolve_raw_path(raw: str, file_path: str, dir_magic: str, base_func: str, routes_dir: str) -> Option<str> {
+    let p = strip_root(resolve_raw_abs(raw, file_path, dir_magic.clone(), base_func)?)
     if p == "" { return .None }
     let low = grafel.syntax.ascii_lower(p.clone())
-    if !low.contains("routes/") && !low.ends_with(".php") { return .None }
+    let in_routes = routes_dir != "" && low.contains(grafel.syntax.ascii_lower(routes_dir.clone()))
+    if !in_routes && !low.ends_with(".php") { return .None }
     .Some(p)
 }
 
-priv fn resolve_walk_abs(e: WalkExpr, file_path: str, dir_magic: str) -> Option<str> {
+priv fn resolve_walk_abs(e: WalkExpr, file_path: str, dir_magic: str, base_func: str) -> Option<str> {
     if e.tag == 'S' { return .Some("/${e.text}") }
     if e.tag == 'D' {
         if dir_magic != "" && grafel.syntax.ascii_lower(e.text.clone()) == grafel.syntax.ascii_lower(dir_magic.clone()) {
@@ -170,16 +171,16 @@ priv fn resolve_walk_abs(e: WalkExpr, file_path: str, dir_magic: str) -> Option<
         }
         return .None
     }
-    if e.tag == 'G' { return resolve_func_call(e.text.clone(), file_path, dir_magic.clone()) }
+    if e.tag == 'G' { return resolve_func_call(e.text.clone(), file_path, dir_magic.clone(), base_func.clone()) }
     if e.tag == '.' && e.elems.len() == 2 {
-        let l = resolve_walk_abs(e.elems[0].clone(), file_path.clone(), dir_magic.clone())?
-        let r = resolve_walk_frag(e.elems[1].clone(), file_path, dir_magic.clone())?
+        let l = resolve_walk_abs(e.elems[0].clone(), file_path.clone(), dir_magic.clone(), base_func.clone())?
+        let r = resolve_walk_frag(e.elems[1].clone(), file_path, dir_magic.clone(), base_func)?
         return .Some("$l$r")
     }
     .None
 }
 
-priv fn resolve_walk_frag(e: WalkExpr, file_path: str, dir_magic: str) -> Option<str> {
+priv fn resolve_walk_frag(e: WalkExpr, file_path: str, dir_magic: str, base_func: str) -> Option<str> {
     if e.tag == 'S' { return .Some(e.text.clone()) }
     if e.tag == 'D' {
         if dir_magic != "" && grafel.syntax.ascii_lower(e.text.clone()) == grafel.syntax.ascii_lower(dir_magic.clone()) {
@@ -187,17 +188,17 @@ priv fn resolve_walk_frag(e: WalkExpr, file_path: str, dir_magic: str) -> Option
         }
         return .None
     }
-    if e.tag == 'G' { return resolve_func_call(e.text.clone(), file_path, dir_magic.clone()) }
+    if e.tag == 'G' { return resolve_func_call(e.text.clone(), file_path, dir_magic.clone(), base_func.clone()) }
     if e.tag == '.' && e.elems.len() == 2 {
-        let l = resolve_walk_frag(e.elems[0].clone(), file_path.clone(), dir_magic.clone())?
-        let r = resolve_walk_frag(e.elems[1].clone(), file_path, dir_magic.clone())?
+        let l = resolve_walk_frag(e.elems[0].clone(), file_path.clone(), dir_magic.clone(), base_func.clone())?
+        let r = resolve_walk_frag(e.elems[1].clone(), file_path, dir_magic.clone(), base_func)?
         return .Some("$l$r")
     }
     .None
 }
 
-pub fn resolve_walk_path(e: WalkExpr, file_path: str, dir_magic: str) -> Option<str> {
-    let p = strip_root(clean_abs(resolve_walk_abs(e, file_path, dir_magic)?))
+pub fn resolve_walk_path(e: WalkExpr, file_path: str, dir_magic: str, base_func: str) -> Option<str> {
+    let p = strip_root(clean_abs(resolve_walk_abs(e, file_path, dir_magic, base_func)?))
     if p == "" { return .None }
     .Some(p)
 }

@@ -36,10 +36,8 @@ priv struct Decl {
 }
 
 priv struct Rel { owner: u32, full: str, line: u32, kind: u8 }
-
 /// Repository, folders and files. Returns their nodes in syntax.facts order.
 priv struct FileNodes { paths: Vec<str>, nodes: Vec<u32>, repo: u32 }
-
 priv fn file_node(mut folders: Map<str, u32>, mut f: grafel.lean.Facts, repo: u32, path: str, extra: u32) -> u32 {
     let owner = repo
     let from: u64 = 0
@@ -644,6 +642,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
     let buf = std.bytes.Bytes.new()
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
+    let pending: Vec<PendingRoute> = []
     let fi: u64 = 0
     let fn_idx: u64 = 0
     while grafel.extract.common.read_frame(fd, mut at, mut buf)? {
@@ -703,7 +702,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
             }
         }
         let file_ns = if spans.len() > 0 { spans[0].2.clone() } else { "" }
-        contract_collect_file(mut ct, decl, rows.view_of(), types.view_of(), fns.view_of(), imports, file_ns, fid, paths[fi].clone(), rules)?
+        contract_collect_file(mut ct, decl, rows.view_of(), types.view_of(), fns.view_of(), imports, spans.view_of(), file_ns, fid, paths[fi].clone(), rules)?
         grafel.resolve.php.emit_optional_refs(mut f, root.clone(), paths[fi].clone(), rows.view_of(), fns.view_of(), fid)?
         grafel.resolve.php.emit_features(mut f, root.clone(), paths[fi].clone(), fns.view_of(), fid)?
         apply_class_notes(mut f, class_rules, types.view_of(), fns.view_of(), rows.view_of(), fid, mut seen_shared, mut st.rules)?
@@ -733,7 +732,9 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
                 link_member_model_call(mut f, from, x, decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), model_tables, write_rules, return_rules, 15, true, mut seen_writes, mut st)?
             }
         }
-        emit_routes(mut f, fid, rows.view_of(), decl, imports, spans.view_of(), rules, mut seen_routes, mut used_routes, mut st, paths[fi].clone(), mut ct)?
+        let has_route = rows.any({ r => r.k == 'R' })
+        if has_route { pending.push(PendingRoute { fid, path: paths[fi].clone(), rows: route_rows(rows.view_of()), imports: imports.clone(), spans: spans.clone() }) }
+        if !has_route { emit_routes(mut f, fid, rows.view_of(), decl, imports, spans.view_of(), rules, mut seen_routes, mut used_routes, mut st, paths[fi].clone(), mut ct)? }
         link_file_callables(mut f, fid, rows.view_of(), vars.view_of(), fns.view_of(), decl,
             imports, fn_imports, mut unk, mut st)?
         let menu_ns = if spans.len() > 0 { spans[0].2.clone() } else { "" }
@@ -744,6 +745,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
         grafel.resolve.php.batch_file(mut f, root.clone(), paths[fi].clone(), fid, fns.view_of(), decl, imports, menu_ns, mut unk)?
         fi += 1
     }
+    emit_pending_routes(mut f, pending.view_of(), decl, rules, mut seen_routes, mut used_routes, mut st, mut ct)?
     if relation_rules.len() > 0 {
         let rr = relation_rules[0]
         grafel.resolve.php.link_model_trait_uses(mut f, decl, rel_traits, rr.base.clone(), rr.external.view_of())

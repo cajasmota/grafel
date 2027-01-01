@@ -72,6 +72,7 @@ priv struct Ids {
     anonymous_function: u32
     arrow_function: u32
     return_statement: u32
+    require_expression: u32, require_once_expression: u32, include_expression: u32, include_once_expression: u32
     f_name: u32
     f_body: u32
     f_type: u32
@@ -179,6 +180,8 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         anonymous_function: p.kind_id("anonymous_function")?,
         arrow_function: p.kind_id("arrow_function")?,
         return_statement: p.kind_id("return_statement")?,
+        require_expression: p.kind_id("require_expression")?, require_once_expression: p.kind_id("require_once_expression")?,
+        include_expression: p.kind_id("include_expression")?, include_once_expression: p.kind_id("include_once_expression")?,
         f_name: p.field_id("name")?,
         f_body: p.field_id("body")?,
         f_type: p.field_id("type")?,
@@ -514,8 +517,7 @@ priv fn emit_method(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
                 if pn.len() > 0 {
                     out.push(grafel.wire.Row { k: 'V', s: t.start(p), e: t.end(n), l: t.line(p), el: t.end_line(p),
                         a: pn.clone(), b: pt.clone(), c: [] })
-                    out.push(grafel.wire.Row { k: 'J', s: t.start(p), e: t.end(p), l: t.line(p), el: t.end_line(p),
-                        a: b"param".to_vec(), b: pt.clone(), c: pn.clone() })
+                    out.push(grafel.wire.Row { k: 'J', s: t.start(p), e: t.end(p), l: t.line(p), el: t.end_line(p), a: b"param".to_vec(), b: pt.clone(), c: pn.clone() })
                     if k == ids.property_promotion_parameter {
                         let dv = child_of_field(t, p, ids.f_default_value)
                         let init = std.bytes.Bytes.new()
@@ -577,7 +579,6 @@ priv fn emit_enum_case(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, m
         a: nm, b: backing, c: val })
     emit_attrs(ids, t, src, n, mut out)
 }
-
 
 /// The first variable name below `n`.
 priv fn first_var(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> u32 {
@@ -722,7 +723,6 @@ priv fn emit_function_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u3
     let b = grafel.wire.op('c', [none, simple])
     out.push(grafel.wire.Row { k: 'C', s: t.start(fn_node), e: t.end(n), l: t.line(fn_node), el: 0, a: raw, b, c: emit_args(ids, t, src, n) })
 }
-
 priv fn emit_new(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let cls = new_class_node(ids, t, n)
     if cls == NONE { return }

@@ -4,6 +4,8 @@ ArticleController.show -IMPLEMENTS-> http:GET:/articles/{slug}  :32
 BaseModel -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
 BaseModel -MAPS_TO-> base_table  :6
 BaseModel.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
+BaseReq -EXTENDS-> outside ext:Illuminate\Foundation\Http\FormRequest  :6
+BaseReq.php -IMPORTS-> outside ext:Illuminate\Foundation\Http\FormRequest  :4
 BlogPost -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
 BlogPost -IMPLEMENTS-> HasOwner  :7
 BlogPost -MAPS_TO-> blog_posts  :6
@@ -85,6 +87,8 @@ ContractController.store -IMPLEMENTS-> http:POST:/contracts  :63
 ContractController.store -IMPLEMENTS-> http:POST:/named  :97
 ContractController.update -CALLS-> UserResource.collection  :25
 ContractController.update -IMPLEMENTS-> http:PUT:/contracts  :64
+CreateThing -EXTENDS-> BaseReq  :6
+CreateThing.php -IMPORTS-> outside ext:Illuminate\Validation\Rule  :4
 DeepChild -EXTENDS-> MidHolder  :38
 DeepChild.run -CALLS-> Repo.save  :40
 ExtraChild -EXTENDS-> ExtraBase  :54
@@ -218,6 +222,11 @@ OverridingService -EXTENDS-> BaseService  :74
 OverridingService.run -CALLS-> BaseService.save  :78
 OverridingService.run -CALLS-> OverridingService.save  :78
 OwnNested.run -CALLS-> OwnNested.helper  :26
+PlainInvoke.__invoke -CALLS-> UserResource.__construct  :9
+PlainInvoke.__invoke -CREATES-> UserResource  :9
+PlainInvoke.__invoke -IMPLEMENTS-> http:GET:/plain-invoke  :7
+PlainInvoke.php -IMPORTS-> UserRequest  :4
+PlainInvoke.php -IMPORTS-> UserResource  :5
 PoisonedClass.run -CALLS-> outside ?helper  :77
 PostController.create -IMPLEMENTS-> http:GET:/posts/create  :29
 PostController.destroy -IMPLEMENTS-> http:DELETE:/posts/{post}  :29
@@ -284,6 +293,11 @@ StaticSelfCall.runSelf -CALLS-> StaticBase.save  :30
 StaticTraitChild.run -CALLS-> StaticTrait.save  :39
 TagController.index -IMPLEMENTS-> http:GET:/tags  :30
 TagController.show -IMPLEMENTS-> http:GET:/tags/{tag}  :30
+ThingEntry.php -IMPORTS-> CreateThing  :4
+ThingEntry.php -IMPORTS-> UserResource  :5
+ThingEntry.store -CALLS-> UserResource.__construct  :9
+ThingEntry.store -CREATES-> UserResource  :9
+ThingEntry.store -IMPLEMENTS-> http:POST:/things  :6
 TraitChild -EXTENDS-> BaseService  :19
 TraitChild.run -CALLS-> SaveTrait.save  :23
 TraitFactoryUser.runSelf -CALLS-> ChainFactory.makeSelf  :71
@@ -305,8 +319,10 @@ UserController.destroy -IMPLEMENTS-> http:DELETE:/admin/v1/users/{id}  :54
 UserController.destroy -IMPLEMENTS-> http:DELETE:/users/{id}  :17
 UserController.edit -IMPLEMENTS-> http:PATCH:/plain  :58
 UserController.edit -IMPLEMENTS-> http:PATCH:/users/{id}  :18
+UserController.show -IMPLEMENTS-> http:GET:/administrator  :6
 UserController.show -IMPLEMENTS-> http:GET:/api/me  :43
 UserController.show -IMPLEMENTS-> http:GET:/api/users  :39
+UserController.show -IMPLEMENTS-> http:GET:/auth/session  :5
 UserController.show -IMPLEMENTS-> http:GET:/from-variable  :50
 UserController.show -IMPLEMENTS-> http:GET:/logs  :68
 UserController.show -IMPLEMENTS-> http:GET:/users/{id}  :14
@@ -372,8 +388,12 @@ UserWriter.updateNew -WRITES-> app_users  :35
 UserWriter.updateTyped -CALLS-> outside ?update  :22
 UserWriter.updateTyped -WRITES-> app_users  :22
 UsesMissingTrait.run -CALLS-> outside ?helper  :68
+administrator.php -IMPORTS-> UserController  :2
+administrator.php -IMPORTS-> outside ext:Illuminate\Support\Facades\Route  :3
 api.php -IMPORTS-> ContractController  :2
 api.php -IMPORTS-> outside ext:Illuminate\Support\Facades\Route  :3
+auth.php -IMPORTS-> UserController  :2
+auth.php -IMPORTS-> outside ext:Illuminate\Support\Facades\Route  :3
 endpoint http:ANY:/n  routes/web.php:99  [laravel-route-any]
 endpoint http:DELETE:/admin/v1/users/{id}  routes/web.php:54  [laravel-route-delete]
 endpoint http:DELETE:/contracts/{id}  routes/web.php:66  [laravel-route-delete]
@@ -382,6 +402,7 @@ endpoint http:DELETE:/posts/{post}  routes/web.php:29  [laravel-route-resource]
 endpoint http:DELETE:/users/{id}  routes/web.php:17  [laravel-route-delete]
 endpoint http:GET:/a/b  routes/web.php:95  [laravel-route-get]
 endpoint http:GET:/acme  packages/acme/routes/web.php:5  [laravel-route-get]
+endpoint http:GET:/administrator  routes/administrator.php:6  [laravel-route-get]
 endpoint http:GET:/api  routes/web.php:94  [laravel-route-get]
 endpoint http:GET:/api/me  routes/web.php:43  [laravel-route-get]
 endpoint http:GET:/api/overview  routes/web.php:40  [laravel-route-get]
@@ -389,6 +410,7 @@ endpoint http:GET:/api/profile  routes/web.php:44  [laravel-route-get]
 endpoint http:GET:/api/users  routes/web.php:39  [laravel-route-get]
 endpoint http:GET:/articles  routes/web.php:32  [laravel-route-resource]
 endpoint http:GET:/articles/{slug}  routes/web.php:32  [laravel-route-resource]
+endpoint http:GET:/auth/session  routes/auth.php:5  [laravel-route-get]
 endpoint http:GET:/books  routes/web.php:33  [laravel-route-resource]
 endpoint http:GET:/books/{book_id}  routes/web.php:33  [laravel-route-resource]
 endpoint http:GET:/chosen-action  routes/web.php:60  [laravel-route-get]
@@ -415,6 +437,7 @@ endpoint http:GET:/missing/{missing}/edit  routes/web.php:34  [laravel-route-res
 endpoint http:GET:/not-invokable  routes/web.php:27  [laravel-route-get]
 endpoint http:GET:/ping  routes/api.php:5  [laravel-route-get]
 endpoint http:GET:/plain  routes/web.php:67  [laravel-route-get]
+endpoint http:GET:/plain-invoke  routes/things.php:7  [laravel-route-get]
 endpoint http:GET:/posts  routes/web.php:29  [laravel-route-resource]
 endpoint http:GET:/posts/create  routes/web.php:29  [laravel-route-resource]
 endpoint http:GET:/posts/{post}  routes/web.php:29  [laravel-route-resource]
@@ -436,6 +459,7 @@ endpoint http:POST:/m  routes/web.php:98  [laravel-route-match]
 endpoint http:POST:/missing  routes/web.php:34  [laravel-route-resource]
 endpoint http:POST:/named  routes/web.php:97  [laravel-route-post]
 endpoint http:POST:/posts  routes/web.php:29  [laravel-route-resource]
+endpoint http:POST:/things  routes/things.php:6  [laravel-route-post]
 endpoint http:POST:/users  routes/web.php:15  [laravel-route-post]
 endpoint http:POST:/v1/orders  routes/web.php:47  [laravel-route-post]
 endpoint http:PROPFIND:/logs  routes/web.php:68  [laravel-route-match]
@@ -468,6 +492,8 @@ fact ArticleController.show return-type = void
 fact ArticleController.store return-type = void
 fact ArticleController.update return-type = void
 fact BaseProvider.one return-type = MatchRepo
+fact BaseReq.authorize calls left out = 1
+fact BaseReq.authorize return-type = bool
 fact BaseService.save return-type = void
 fact BlogPost uses = HasOwner
 fact BlogPost.author calls left out = 1
@@ -522,6 +548,10 @@ fact ContractController.store check = code: not known
 fact ContractController.update attribute = Middleware('verified')
 fact ContractController.update calls left out = 1
 fact ContractController.update check = title: required|string
+fact CreateThing check = alias: R::string()->max(20)
+fact CreateThing check = title: required|string
+fact CreateThing.rules calls left out = 2
+fact CreateThing.rules return-type = array
 fact CycleA uses = CycleB
 fact CycleB uses = CycleA
 fact CycleNested uses = CycleA
@@ -687,6 +717,7 @@ fact TagController.index return-type = void
 fact TagController.show return-type = void
 fact TagController.store return-type = void
 fact TagController.update return-type = void
+fact ThingEntry.store return-type = UserResource
 fact TraitChild uses = SaveTrait
 fact TraitChild.run return-type = void
 fact TraitFactoryUser uses = ChainFactory
@@ -764,8 +795,10 @@ fact UserWriter.updateNew return-type = void
 fact UserWriter.updateTyped return-type = void
 fact UsesMissingTrait uses = OuterTrait;\Vendor\UnknownTrait
 fact UsesMissingTrait.run return-type = void
+fact administrator.php calls left out = 3
 fact api.php calls left out = 1
 fact app.php calls left out = 3
+fact auth.php calls left out = 2
 fact childHolderProvider return-type = PropChild
 fact externalHolderProvider return-type = \Vendor\OutsideHolder
 fact externalProvider return-type = \Vendor\RepoProvider
@@ -780,6 +813,7 @@ fact http:DELETE:/posts/{post} guard = web
 fact http:DELETE:/users/{id} guard = web
 fact http:GET:/a/b guard = web, throttle:60,1
 fact http:GET:/acme guard = acme
+fact http:GET:/administrator guard = web, administrator
 fact http:GET:/api guard = web, throttle:60,1
 fact http:GET:/api/me guard = web, auth
 fact http:GET:/api/overview guard = web
@@ -787,6 +821,7 @@ fact http:GET:/api/profile guard = web, auth
 fact http:GET:/api/users guard = web
 fact http:GET:/articles guard = web
 fact http:GET:/articles/{slug} guard = web
+fact http:GET:/auth/session guard = web, auth, verified
 fact http:GET:/books guard = web
 fact http:GET:/books/{book_id} guard = web
 fact http:GET:/chosen-action guard = web
@@ -813,6 +848,7 @@ fact http:GET:/missing/{missing}/edit guard = web
 fact http:GET:/not-invokable guard = web
 fact http:GET:/ping guard = api, throttle:60,1
 fact http:GET:/plain guard = web, throttle:60,1
+fact http:GET:/plain-invoke guard = web, UserRequest::authorize
 fact http:GET:/posts guard = web
 fact http:GET:/posts/create guard = web
 fact http:GET:/posts/{post} guard = web
@@ -834,6 +870,7 @@ fact http:POST:/m guard = web, throttle:60,1
 fact http:POST:/missing guard = web
 fact http:POST:/named guard = web, throttle:60,1
 fact http:POST:/posts guard = web
+fact http:POST:/things guard = web, CreateThing::authorize
 fact http:POST:/users guard = web
 fact http:POST:/v1/orders guard = web, auth
 fact http:PROPFIND:/logs guard = web
@@ -849,10 +886,11 @@ fact nullableHolderProvider return-type = ?Holder
 fact nullableProvider return-type = ?RepoService
 fact overrideHolderProvider return-type = PropOverride
 fact repoProvider return-type = RepoService
+fact things.php calls left out = 2
 fact unionHolderProvider return-type = Holder|AltResultRepo
 fact unionProvider return-type = RepoService|AltService
 fact web.php calls left out = 2
-fact web.php calls left out = 77
+fact web.php calls left out = 80
 field BaseHolder.plain: -  :14
 field BaseHolder.repo: Repo  :13
 field BaseModel.table: -  :7
@@ -882,11 +920,13 @@ field PropertyCalls.union: UserRepository|Other  :15
 field User.table: -  :7
 file ArticleController.php  -:0  [App\Http\Controllers]
 file BaseModel.php  -:0  [App\Models]
+file BaseReq.php  -:0  [App\Http\Requests]
 file BlogPost.php  -:0  [App\Models]
 file BookController.php  -:0  [App\Http\Controllers]
 file CommentController.php  -:0  [App\Http\Controllers]
 file ConditionalCalls.php  -:0  [App\Conditional]
 file ContractController.php  -:0  [App\Http\Controllers]
+file CreateThing.php  -:0  [App\Http\Requests]
 file FetchOverviewController.php  -:0  [App\Http\Controllers]
 file FunctionPropCalls.php  -:0  [App\Services]
 file Giraffe.php  -:0  [App\Models]
@@ -906,6 +946,7 @@ file NestedTraitCalls.php  -:0  [App\Services]
 file NoInvokeController.php  -:0  [App\Http\Controllers]
 file ParentFactoryCalls.php  -:0  [App\Services\Factory]
 file Plain.php  -:0  [App\Models]
+file PlainInvoke.php  -:0  [App\Http\Controllers]
 file PlainRules.php  -:0  [App\Http\Requests]
 file PostController.php  -:0  [App\Http\Controllers]
 file PropertyCalls.php  -:0  [App\Services]
@@ -914,6 +955,7 @@ file RouteServiceProvider.php  -:0  [App\Providers]
 file StaticChainCalls.php  -:0  [App\Services]
 file StaticInherited.php  -:0  [App\Services]
 file TagController.php  -:0  [App\Http\Controllers]
+file ThingEntry.php  -:0  [App\Http\Controllers]
 file TwoRequest.php  -:0  [App\Http\Requests]
 file User.php  -:0  [App\Models]
 file UserController.php  -:0  [App\Http\Controllers]
@@ -923,10 +965,13 @@ file UserResource.php  -:0  [App\Http\Resources]
 file UserService.php  -:0  [App\Services]
 file UserWriter.php  -:0  [App\Services]
 file VetResource.php  -:0  [App\Http\Resources]
+file administrator.php  -:0
 file api.php  -:0
 file app.php  -:0
+file auth.php  -:0
 file extra.php  -:0
 file extra2.php  -:0
+file things.php  -:0
 file web.php  -:0
 file web.php  -:0
 function AltChainService.save  app/Services/StaticChainCalls.php:19
@@ -946,6 +991,7 @@ function ArticleController.show  app/Http/Controllers/ArticleController.php:6
 function ArticleController.store  app/Http/Controllers/ArticleController.php:7
 function ArticleController.update  app/Http/Controllers/ArticleController.php:8
 function BaseProvider.one  app/Services/MatchReturnCalls.php:30
+function BaseReq.authorize  app/Http/Requests/BaseReq.php:7
 function BaseService.save  app/Services/InheritedCalls.php:5
 function BlogPost.author  app/Models/BlogPost.php:9
 function BlogPost.base  app/Models/BlogPost.php:13
@@ -996,6 +1042,7 @@ function ContractController.plain  app/Http/Controllers/ContractController.php:4
 function ContractController.show  app/Http/Controllers/ContractController.php:18  [UserRequest;TwoRequest]
 function ContractController.store  app/Http/Controllers/ContractController.php:28
 function ContractController.update  app/Http/Controllers/ContractController.php:22  [UserRequest]
+function CreateThing.rules  app/Http/Requests/CreateThing.php:7
 function CycleNested.run  app/Services/NestedTraitCalls.php:58
 function DeepChild.run  app/Services/InheritedProp.php:39
 function DiamondClass.run  app/Services/NestedTraitCalls.php:92
@@ -1086,6 +1133,7 @@ function OwnNested.helper  app/Services/NestedTraitCalls.php:23
 function OwnNested.run  app/Services/NestedTraitCalls.php:25
 function Plain.owner  app/Models/Plain.php:11
 function Plain.table  app/Models/Plain.php:7
+function PlainInvoke.__invoke  app/Http/Controllers/PlainInvoke.php:8  [UserRequest]
 function PlainRules.rules  app/Http/Requests/PlainRules.php:5
 function PoisonedClass.run  app/Services/NestedTraitCalls.php:76
 function PostController.create  app/Http/Controllers/PostController.php:6
@@ -1145,6 +1193,7 @@ function TagController.index  app/Http/Controllers/TagController.php:5
 function TagController.show  app/Http/Controllers/TagController.php:8
 function TagController.store  app/Http/Controllers/TagController.php:7
 function TagController.update  app/Http/Controllers/TagController.php:10
+function ThingEntry.store  app/Http/Controllers/ThingEntry.php:8  [CreateThing]
 function TraitChild.run  app/Services/InheritedCalls.php:22
 function TraitFactoryUser.runSelf  app/Services/StaticChainCalls.php:70
 function TraitFactoryUser.runStatic  app/Services/StaticChainCalls.php:73
@@ -1235,16 +1284,23 @@ http:GET:/manifest.json -TAKES-> TwoRequest  :36
 http:GET:/ping -GIVES-> UserResource  :36
 http:GET:/ping -TAKES-> TwoRequest  :36
 http:GET:/plain -GIVES-> UserResource  :44
+http:GET:/plain-invoke -GIVES-> UserResource  :9
+http:GET:/plain-invoke -TAKES-> UserRequest  :8
 http:POST:/contracts -GIVES-> UserResource  :33
 http:POST:/m -GIVES-> UserResource  :36
 http:POST:/m -TAKES-> TwoRequest  :36
 http:POST:/named -GIVES-> UserResource  :33
+http:POST:/things -GIVES-> UserResource  :8
+http:POST:/things -TAKES-> CreateThing  :8
 http:PUT:/contracts -GIVES-> UserResource  :25
 http:PUT:/contracts -TAKES-> UserRequest  :23
 table app_users  -:6  [laravel-model-table]
 table base_table  -:6  [laravel-model-table]
 table blog_posts  -:6  [laravel-model-table]
 table giraffes  -:6  [laravel-model-table]
+things.php -IMPORTS-> PlainInvoke  :3
+things.php -IMPORTS-> ThingEntry  :2
+things.php -IMPORTS-> outside ext:Illuminate\Support\Facades\Route  :4
 type AltChainService  app/Services/StaticChainCalls.php:18
 type AltRepo  app/Services/ConditionalCalls.php:8
 type AltResultRepo  app/Services/FunctionPropCalls.php:9
@@ -1255,6 +1311,7 @@ type ArticleController  app/Http/Controllers/ArticleController.php:4
 type BaseHolder  app/Services/InheritedProp.php:12
 type BaseModel  app/Models/BaseModel.php:6
 type BaseProvider  app/Services/MatchReturnCalls.php:29
+type BaseReq  app/Http/Requests/BaseReq.php:6
 type BaseService  app/Services/InheritedCalls.php:4
 type BlogPost  app/Models/BlogPost.php:6
 type BookController  app/Http/Controllers/BookController.php:4
@@ -1270,6 +1327,7 @@ type CommentController  app/Http/Controllers/CommentController.php:4
 type ConditionalCalls  app/Services/ConditionalCalls.php:12
 type ConstShadow  app/Services/InheritedProp.php:44
 type ContractController  app/Http/Controllers/ContractController.php:12
+type CreateThing  app/Http/Requests/CreateThing.php:6
 type CycleA  app/Services/NestedTraitCalls.php:47
 type CycleB  app/Services/NestedTraitCalls.php:51
 type CycleNested  app/Services/NestedTraitCalls.php:55
@@ -1328,6 +1386,7 @@ type OverridingHolder  app/Services/InheritedProp.php:24
 type OverridingService  app/Services/InheritedCalls.php:74
 type OwnNested  app/Services/NestedTraitCalls.php:20
 type Plain  app/Models/Plain.php:4
+type PlainInvoke  app/Http/Controllers/PlainInvoke.php:7
 type PlainRules  app/Http/Requests/PlainRules.php:4
 type PoisonedClass  app/Services/NestedTraitCalls.php:72
 type PostController  app/Http/Controllers/PostController.php:4
@@ -1361,6 +1420,7 @@ type StaticSelfCall  app/Services/StaticInherited.php:29
 type StaticTrait  app/Services/StaticInherited.php:33
 type StaticTraitChild  app/Services/StaticInherited.php:37
 type TagController  app/Http/Controllers/TagController.php:4
+type ThingEntry  app/Http/Controllers/ThingEntry.php:7
 type TraitChild  app/Services/InheritedCalls.php:19
 type TraitFactoryUser  app/Services/StaticChainCalls.php:66
 type TraitOwn  app/Services/InheritedCalls.php:27

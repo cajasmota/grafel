@@ -25,15 +25,22 @@ priv fn contract_put_pairs(mut out: std.bytes.Bytes, pairs: [(str, str)]) {
     }
 }
 
-priv fn contract_contains_routes(b: [u8]) -> bool {
-    let needle = b"routes/"
-    if b.len() < needle.len() { return false }
-    for i in 0..b.len() - needle.len() + 1 {
-        let ok = true
-        for j in 0..needle.len() { if b[i + j] != needle[j] { ok = false; break } }
-        if ok { return true }
-    }
+priv fn contract_has_string(b: [u8]) -> bool {
+    for c in b { if c == '\'' || c == '"' { return true } }
     false
+}
+
+priv fn contract_require_row(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let expr = NONE
+    for c in t.named(n) { expr = c; break }
+    if expr == NONE { return }
+    while t.kind(expr) == ids.parenthesized_expression {
+        let inner = t.named(expr)
+        if inner.len() == 0 { return }
+        expr = inner[0]
+    }
+    out.push(grafel.wire.Row { k: 'J', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n),
+        a: b"require".to_vec(), b: expr_words(t, src, expr), c: [] })
 }
 
 priv fn contract_return_row(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
@@ -121,7 +128,7 @@ priv fn contract_named_call_row(ids: Ids, t: bloody.treesitter.Tree, src: [u8], 
         }
         if expr == NONE { continue }
         let raw = expr_words(t, src, expr)
-        if !contract_contains_routes(raw.view_of()) { continue }
+        if !contract_has_string(raw.view_of()) { continue }
         pairs.push((std.text.from_utf8_lossy(names_text(t, src, an).view_of()), std.text.from_utf8_lossy(raw.view_of())))
     }
     if pairs.len() == 0 { return }
@@ -131,7 +138,7 @@ priv fn contract_named_call_row(ids: Ids, t: bloody.treesitter.Tree, src: [u8], 
         a: b"named-call".to_vec(), b: names_text(t, src, callee), c: payload.into_vec() })
 }
 
-/// Rows of kind J: param, return, self-call and named-call.
+/// Rows of kind J: param, return, self-call, named-call and require.
 pub fn emit_contract_rows(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
     for n in 0..t.count() {
         let k = t.kind(n)
@@ -142,6 +149,9 @@ pub fn emit_contract_rows(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut ou
             contract_named_call_row(ids, t, src, n, mut out)
         } else if k == ids.scoped_call_expression || k == ids.function_call_expression {
             contract_named_call_row(ids, t, src, n, mut out)
+        } else if k == ids.require_expression || k == ids.require_once_expression ||
+            k == ids.include_expression || k == ids.include_once_expression {
+            contract_require_row(ids, t, src, n, mut out)
         }
     }
 }

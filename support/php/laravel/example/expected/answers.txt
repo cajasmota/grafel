@@ -85,6 +85,7 @@ fields:
   own: -  not known
 taken by:
   GET /contracts/{id}  app/Http/Controllers/ContractController.php:18
+  GET /plain-invoke  app/Http/Controllers/PlainInvoke.php:8
   PUT /contracts  app/Http/Controllers/ContractController.php:23
 functions:
 UserRequest.authorize  app/Http/Requests/UserRequest.php:8

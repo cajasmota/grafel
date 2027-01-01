@@ -162,11 +162,7 @@
   emit:
     - {fact: "model-relation", value: "many to many"}
 # morphTo names no class: no link.
-- id: laravel-relation-morph-to
-  on: call
-  method: morphTo
-  emit:
-    - {fact: "model-relation", value: "polymorphic"}
+- {id: laravel-relation-morph-to, on: call, method: morphTo, emit: [{fact: "model-relation", value: "polymorphic"}]}
 # Contract words: request validation, resources and middleware of Laravel endpoints.
 - id: laravel-contract
   on: call
@@ -193,5 +189,8 @@
     - {fact: contract-vocab, value: "with_routing_method=withRouting"}
     - {fact: contract-vocab, value: "kernel_groups=web,api"}
     - {fact: contract-vocab, value: "dir_magic=__DIR__"}
+    - {fact: contract-vocab, value: "routes_dir=routes/"}
+    - {fact: contract-vocab, value: "base_path_func=base_path"}
+    - {fact: contract-vocab, value: "request_var=request"}
     - {fact: contract-vocab, value: "takes_rule=form"}
     - {fact: contract-vocab, value: "gives_rule=gives"}
