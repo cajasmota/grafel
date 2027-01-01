@@ -13,7 +13,7 @@ pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.C
     let json = false
     for w in a { if w == "--json" { json = true } }
     try {
-        if a.len() < 2 && q.name != "metrics" { fail grafel.Usage { why: grafel.help_text() } }
+        if a.len() < 2 && asks_for_word(q) { fail grafel.Usage { why: grafel.help_text() } }
         let given: Map<str, str> = []
         if json { given.insert("json", "true") }
         let positional: Vec<str> = []
@@ -215,4 +215,10 @@ pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.C
         }
         _ => ?,
     }
+}
+
+/// True when the question has an argument that it cannot do without; the others work with the folder alone.
+pub fn asks_for_word(q: grafel.questions.Question) -> bool {
+    for x in q.args { if x.required { return true } }
+    false
 }

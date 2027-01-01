@@ -54,3 +54,10 @@ test "every question and its errors with --json parse as JSON" {
         assert c4 == 1 && jt_is_json(o4) && o4.contains("\"error\"")
     }
 }
+
+test "a question without a required argument works with the folder alone" {
+    let alone: Vec<str> = []
+    for q in grafel.questions.all() { if !grafel.questions.asks_for_word(q) { alone.push(q.name.clone()) } }
+    for n in ["cycles", "modules", "stages", "metrics"] { assert alone.contains(n.clone()) }
+    for n in ["find", "show", "impact", "roles"] { assert !alone.contains(n.clone()) }
+}
