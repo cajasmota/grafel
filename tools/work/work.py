@@ -429,7 +429,7 @@ def status():
             import cost
             total, priced = 0.0, False
             for q in c.execute("select model,started,new,cached,out from run where lane=?", (r["lane"],)):
-                if (q["model"] or "").split("/")[-1] == "deepseek-v4.1-flash":
+                if (q["model"] or "").split("/")[-1].startswith("deepseek-v4.1-flash"):
                     when = datetime.datetime.fromisoformat(q["started"]).astimezone(datetime.timezone.utc)
                     total += cost.cost(q["new"] or 0, q["cached"] or 0, q["out"] or 0, when); priced = True
             if priced: line += f", ${total:.2f}"
