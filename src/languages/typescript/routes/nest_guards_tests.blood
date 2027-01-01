@@ -1,0 +1,47 @@
+/// Edit tests of NestJS guards: a change of the decorator file moves the guards of other files.
+namespace grafel.resolve.typescript
+
+test "an edit of the decorator file moves the guards of other files" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("nestguards")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("nestguards", tmp)?
+        lab.write("package.json", "{\"name\": \"api\", \"dependencies\": {\"@nestjs/common\": \"^10.0.0\", \"@nestjs/core\": \"^10.0.0\"}}\n")?
+        lab.write("src/keys.ts", "export const PAGE_KEY = 'page';\nexport const OTHER_KEY = 'other';\nexport enum Page { Cats = 'cats' }\n")?
+        lab.write("src/decorators.ts", "import { SetMetadata } from '@nestjs/common';\nimport { PAGE_KEY, Page } from './keys';\nexport const RequirePage = (p: Page) => SetMetadata(PAGE_KEY, p);\n")?
+        lab.write("src/guard.ts", "import { CanActivate, ExecutionContext } from '@nestjs/common';\nimport { Reflector } from '@nestjs/core';\nimport { PAGE_KEY } from './keys';\nexport class PageGuard implements CanActivate {\n  constructor(private reflector: Reflector) {}\n  canActivate(context: ExecutionContext) {\n    return this.reflector.getAllAndOverride(PAGE_KEY, [context.getHandler()]) !== undefined;\n  }\n}\n")?
+        lab.write("src/cats.controller.ts", "import { Controller, Get } from '@nestjs/common';\nimport { RequirePage } from './decorators';\nimport { Page } from './keys';\n@Controller('cats')\nexport class CatsController {\n  @Get()\n  @RequirePage(Page.Cats)\n  list() {}\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("fact http:GET:/cats guard = RequirePage(Page.Cats)")
+        lab.write("src/decorators.ts", "import { SetMetadata } from '@nestjs/common';\nimport { OTHER_KEY, Page } from './keys';\nexport const RequirePage = (p: Page) => SetMetadata(OTHER_KEY, p);\n")?
+        lab.save("other key")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert !after.contains("fact http:GET:/cats guard =")
+        lab.write("src/decorators.ts", "import { SetMetadata } from '@nestjs/common';\nimport { PAGE_KEY, Page } from './keys';\nexport const RequirePage = (p: Page) => SetMetadata(PAGE_KEY, p);\n")?
+        lab.save("page key")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        assert lab.dump()?.contains("fact http:GET:/cats guard = RequirePage(Page.Cats)")
+    }
+}
+
+test "a global guard from useGlobalGuards marks an endpoint without a decorator" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("nestglobal")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("nestglobal", tmp)?
+        lab.write("package.json", "{\"name\": \"api\", \"dependencies\": {\"@nestjs/common\": \"^10.0.0\", \"@nestjs/core\": \"^10.0.0\"}}\n")?
+        lab.write("src/guard.ts", "import { CanActivate } from '@nestjs/common';\nexport class HeaderGuard implements CanActivate {\n  canActivate() { return true; }\n}\n")?
+        lab.write("src/open.controller.ts", "import { Controller, Get } from '@nestjs/common';\n@Controller('open')\nexport class OpenController {\n  @Get()\n  list() {}\n}\n")?
+        lab.write("src/main.ts", "import { NestFactory } from '@nestjs/core';\nimport { AppModule } from './app.module';\nimport { HeaderGuard } from './guard';\nasync function bootstrap() {\n  const app = await NestFactory.create(AppModule);\n  app.useGlobalGuards(new HeaderGuard());\n}\nbootstrap();\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let out = lab.dump()?
+        assert out.contains("endpoint http:GET:/open  src/open.controller.ts:5")
+        assert out.contains("fact http:GET:/open guard = global HeaderGuard")
+    }
+}

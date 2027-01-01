@@ -126,3 +126,23 @@
     - {fact: field-check-optional, value: IsOptional}
     - {fact: field-check-compose, value: applyDecorators}
     - {fact: field-check-register, value: registerDecorator}
+
+# The words the linker reads for guards: metadata decorators, the guard interface, the reflector calls and global guards.
+- id: nest-guard
+  on: method
+  annotations:
+    endpoint-guard: {}
+  emit:
+    - {fact: nest-guard-vocab, value: "can_activate=CanActivate"}
+    - {fact: nest-guard-vocab, value: "set_metadata=SetMetadata"}
+    - {fact: nest-guard-vocab, value: "use_guards=UseGuards"}
+    - {fact: nest-guard-vocab, value: "apply_decorators=applyDecorators"}
+    - {fact: nest-guard-vocab, value: "app_guard=APP_GUARD"}
+    - {fact: nest-guard-vocab, value: "use_global_guards=useGlobalGuards"}
+    - {fact: nest-guard-vocab, value: "get_override=getAllAndOverride"}
+    - {fact: nest-guard-vocab, value: "get_merge=getAllAndMerge"}
+    - {fact: nest-guard-vocab, value: "provide_key=provide"}
+    - {fact: nest-guard-vocab, value: "use_class_key=useClass"}
+    - {fact: nest-guard-vocab, value: "factory_module=@nestjs/core"}
+    - {fact: nest-guard-vocab, value: "factory_name=NestFactory"}
+    - {fact: nest-guard-vocab, value: "factory_create=create"}

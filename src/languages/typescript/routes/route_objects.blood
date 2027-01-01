@@ -15,7 +15,8 @@ priv struct RouteWalk {
     out: RouteOut,
     /// Files that may define lazy routes: the word for a path occurs in one of their expressions.
     lazy: Vec<u32>,
-    names: Map<(str, str), RouteName>
+    names: Map<(str, str), RouteName>,
+    guards: Vec<GuardFact>
 }
 
 priv fn route_file_path(r: R, file: u32) -> str {

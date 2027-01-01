@@ -70,7 +70,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
 
 priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], lit: [grafel.rules.Rule], meta: DataMeta, state: StateCtx, ngrx: NgRxCtx, queries: QueryCtx,
     tables: [grafel.linkrules.RouteTable], servers: [ServerKind], ssegs: [grafel.linkrules.RouteSeg], pages: Map<str, Vec<PageRow>>,
-    mut cache: grafel.linkrules.RouteCache, mut scache: ServerCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut navs: Vec<NavReq>, mut walk: RouteWalk, mut st: Stats, mut f: grafel.lean.Facts, mut litdeps: Map<u64, Vec<LitDep>>)
+    mut cache: grafel.linkrules.RouteCache, mut scache: ServerCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut navs: Vec<NavReq>, mut walk: RouteWalk, mut st: Stats, mut f: grafel.lean.Facts, mut litdeps: Map<u64, Vec<LitDep>>, gctx: NestGuardCtx)
     needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     walk.out = RouteOut { base: fi, by_file: false, discover: false }
@@ -166,6 +166,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
     }
     literal_file_links(mut r, p, lit, rows.view_of(), fi, mut walk.outs[oi], mut st, mut litdeps)?
     lean_framework(mut r, rules, p, rows, annotations, path, nest, mut walk.outs[oi], mut st.rules)?
+    nest_guard_file(mut r, gctx, p, rows.view_of(), mut walk)?
     class_facts(mut r, mut f, p, rules, rows, annotations, mut st.rules)?
     route_links(mut r, p, fi, tables, path.clone(), servers, ssegs, mut cache, mut scache, mut walk.outs[oi], mut st.rules)?
     grafel.resolve.typescript.route_call_links(mut r, p, rules, rows.view_of(), fi, mut walk.outs[oi], mut st)?
@@ -207,6 +208,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     r.component_libs = fact_values(rules, "react-component-type")
     r.state_get_methods = fact_values(rules, "state-get-method")
     r.nest_any_methods = fact_values(rules, "nest-any-method")
+    let gctx = nest_guard_ctx(mut r, rules)?
     let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
     let meta = build_meta(mut r, rules, mut st.rules)?
     let lit = literal_rules(r, rules)
@@ -231,7 +233,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
     let walk = RouteWalk {
-        outs: [], covered: [], lazy: [], names: [],
+        outs: [], covered: [], lazy: [], names: [], guards: [],
         out: RouteOut { base: 0, by_file: false, discover: false },
     }
     for fi in 0..r.p.files.len() {
@@ -244,16 +246,26 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let navs: Vec<NavReq> = []
     for fi in 0..r.p.files.len() {
         if fi % 256 == 0 { remap(mut r, dir)? }
-        resolve_file(mut r, p, fi.to_u32(), rules, plain, lit.view_of(), meta, state, ngrx, queries, route_tables, servers, server_segments, pages, mut route_cache, mut server_cache, mut rows, mut spare, mut navs, mut walk, mut st, mut f, mut litdeps)?
+        resolve_file(mut r, p, fi.to_u32(), rules, plain, lit.view_of(), meta, state, ngrx, queries, route_tables, servers, server_segments, pages, mut route_cache, mut server_cache, mut rows, mut spare, mut navs, mut walk, mut st, mut f, mut litdeps, gctx)?
     }
     if litdeps.len() > 0 { remap(mut r, dir)? }
     literal_call_links(mut r, p, lit.view_of(), mut litdeps, mut rows, mut spare, mut walk, mut st)?
     route_lazy_links(mut r, p, route_tables, mut route_cache, mut walk, mut st)?
+    let guard_facts = walk.guards
     let route_names = walk.names
     let outs = walk.outs
     let file_paths: Vec<str> = []
     for fi in 0..r.p.files.len() { file_paths.push(r.p.files[fi].path.clone()) }
     let ent_nodes = grafel.linkout.ent_nodes_for(mut f, outs, p.file, file_paths.view_of(), r.root.clone(), route_tables, mut route_cache)
+    for gi in 0..guard_facts.len() {
+        let gf = guard_facts[gi]
+        let fi = gf.fi.to_u64()
+        let idx = gf.idx.to_u64()
+        if fi < ent_nodes.len() && idx < ent_nodes[fi].len() {
+            let node = ent_nodes[fi][idx]
+            if node != grafel.linkout.NODE_NONE { grafel.lean.Facts.node_fact(mut f, node, "guard".clone(), gf.value.clone()) }
+        }
+    }
     let (_, nav_unresolved) = route_nav_links(mut outs, ent_nodes, navs, route_tables, route_names)
     st.unresolved += nav_unresolved
     let empty = grafel.lean.Facts.str(mut f, "")
