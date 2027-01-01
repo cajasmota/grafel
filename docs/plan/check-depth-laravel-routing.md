@@ -6,7 +6,7 @@ workspace and network access is off. The only Laravel source read here is the
 repository's own support example: `support/php/laravel/example` (28 PHP files,
 `routes/web.php` with 49 lines), its generated `example/expected/graph.txt`
 (1019 lines, 40 endpoints, 30 `IMPLEMENTS` links), `support/php/laravel/rules.yaml`
-(105 lines, 7 route rules and 4 Eloquent rules), `src/languages/php/routes.blood`,
+(105 lines, 7 route rules and 4 Eloquent rules), `src/languages/php/routes/routes.blood`,
 and `docs/formats.md` (PHP route section).
 
 **Counting limits.** Every frequency below is a count in that support example,
@@ -55,7 +55,7 @@ route calls and 19 from resource calls.
 | `Route::get/post/put/delete/patch(literal, handler)` | 14 calls (get 8, post 2, put 1, delete 2, patch 2) -> 14 endpoints, 11 `IMPLEMENTS` | Covered. 5 verb rules; `"Controller@method"` and `[Controller::class, "method"]` handlers; missing controller or method still gives the endpoint with no link; unknown namespace/class does not guess | `support/php/laravel` (`rules.yaml`, `example/`) |
 | Dynamic path / dynamic handler | 1 dynamic path call -> 0 endpoints; 1 literal path with dynamic handler -> endpoint, no `IMPLEMENTS` | Covered guards. A dynamic path gives no endpoint; a dynamic handler keeps the endpoint without a link | `support/php/laravel` |
 | `Route::resource` / `Route::apiResource(literal, controller)` | 7 calls (5 `resource`, 2 `apiResource`): 6 literal calls emit 27 endpoints, 26 new nodes (GET `/missing` overlaps the explicit route), 19 `IMPLEMENTS`; 1 dynamic path gives 0 | Covered. Full resource actions, `apiResource` 5 actions, `only`, `except`, `parameters` and the third options array; 4 resource calls exercise restrictions/parameters; unknown controller keeps endpoints without links | `support/php/laravel` |
-| `Route::prefix(...)->group(...)`, `Route::middleware(...)->prefix(...)->group(...)`, `Route::group([...], fn)`, nested groups | 7 group sites (4 chained `->group`, 3 static `Route::group`); 5 literal prefix parts plus 1 dynamic prefix; 2 group `name` options | Covered for paths. Literal `prefix` calls and array `prefix` options join outer to inner; name and middleware options add no path; dynamic prefix adds no prefix (endpoint `/from-variable` is emitted without prefix) | `support/php/laravel` (behavior in `src/languages/php/routes.blood`) |
+| `Route::prefix(...)->group(...)`, `Route::middleware(...)->prefix(...)->group(...)`, `Route::group([...], fn)`, nested groups | 7 group sites (4 chained `->group`, 3 static `Route::group`); 5 literal prefix parts plus 1 dynamic prefix; 2 group `name` options | Covered for paths. Literal `prefix` calls and array `prefix` options join outer to inner; name and middleware options add no path; dynamic prefix adds no prefix (endpoint `/from-variable` is emitted without prefix) | `support/php/laravel` (behavior in `src/languages/php/routes/routes.blood`) |
 | Group `name` / middleware options | 2 `name` options and 2 group middleware options plus 1 chained group middleware (see Middleware) | Path only: options are ignored. Route names are not emitted as metadata | `support/php/laravel` for path; none for metadata |
 | `Route::match([...], path, handler)` and `Route::any(path, handler)` | 0 | Missing | none |
 | `Route::controller(Controller::class)->group(...)` | 0 | Missing | none |
@@ -90,7 +90,7 @@ route paths.
 | Contextual binding `when(...)->needs(...)->give(...)`; closure factory bindings; resolving an interface to a project class | 0 | Missing | none |
 
 The PHP language already has a Drupal-specific service YAML resolver
-(`src/languages/php/services.blood`, `support/php/drupal/rules.yaml`:
+(`src/languages/php/modules/services.blood`, `support/php/drupal/rules.yaml`:
 `service-yaml`, `service-call`). It is not configured for Laravel and does not
 read Laravel provider bindings.
 
@@ -98,7 +98,7 @@ read Laravel provider bindings.
 
 | Form | Fixture count | Current coverage | Support folder |
 |---|---:|---|---|
-| `Illuminate\Support\Facades\Route` | 1 import; 29 `Route::` calls (15 verb calls, 7 resource calls, 3 `Route::group`, 3 `Route::prefix`, 1 `Route::middleware`) | Covered only for route extraction. The rules name this exact type; route handling is in the 7 route rules and `src/languages/php/routes.blood` | `support/php/laravel` |
+| `Illuminate\Support\Facades\Route` | 1 import; 29 `Route::` calls (15 verb calls, 7 resource calls, 3 `Route::group`, 3 `Route::prefix`, 1 `Route::middleware`) | Covered only for route extraction. The rules name this exact type; route handling is in the 7 route rules and `src/languages/php/routes/routes.blood` | `support/php/laravel` |
 | Other framework facades (`DB`, `Auth`, `Cache`, `Storage`, `Log`, `Event`, `Queue`, `Config`, `Gate`, `View`, `Mail`, `Http`, `Session`, `Validator`, `Notification`, etc.) | 0 | Missing. No facade table; calls are not mapped to a service or project target | none |
 | Custom facade `class X extends Illuminate\Support\Facades\Facade` with literal `getFacadeAccessor()` | 0 | Missing | none |
 | Facade accessor -> container binding -> project class/method resolution | 0 | Missing; depends on container binding support | none |
@@ -143,7 +143,7 @@ Single-route `->middleware(...)` is also ignored.
 
 **Candidate (10-20 min).** Record literal middleware names on each endpoint node
 as sorted endpoint facts (existing endpoint fact mechanism; no new link kind).
-Folders: `support/php/laravel/rules.yaml`, `src/languages/php/routes.blood`,
+Folders: `support/php/laravel/rules.yaml`, `src/languages/php/routes/routes.blood`,
 `support/php/laravel/example/`.
 
 **Proof sketch.** Example route `Route::get("/me", "UserController@show")->middleware("auth")`
@@ -163,7 +163,7 @@ use the named route.
 **Candidate (10-20 min).** Record literal group `name` options and literal
 `->name(...)` chains on each endpoint as a sorted endpoint fact, joining nested
 group prefixes in outer-to-inner order. Folders: `support/php/laravel/rules.yaml`,
-`src/languages/php/routes.blood`, `support/php/laravel/example/`.
+`src/languages/php/routes/routes.blood`, `support/php/laravel/example/`.
 
 **Proof sketch.** Existing `routes/web.php:36,43` group `name` options produce
 endpoint facts such as `route-name = ...`; a literal single-route `->name("orders.show")`
@@ -180,7 +180,7 @@ are not read. A literal alias such as `auth` cannot be tied to a project class.
 from the literal `routeMiddleware`/`withMiddleware` alias map to the class's
 `handle` function, using an index/fact and linking only when the class and
 `handle` exist. Folders: `support/php/laravel/rules.yaml`,
-`src/languages/php/routes.blood` (or a small provider/config reader),
+`src/languages/php/routes/routes.blood` (or a small provider/config reader),
 `support/php/laravel/example/`.
 
 **Proof sketch.** Add `class AuthMiddleware { public function handle($request,
@@ -197,7 +197,7 @@ middleware call; route paths and `IMPLEMENTS` stay unchanged.
 **Candidate (10-20 min).** Add `match` and `any` route rules/shape to the PHP
 route reader: literal verb array makes one endpoint per listed verb with the
 same handler; `any` makes `ANY`. Folders: `support/php/laravel/rules.yaml`,
-`src/languages/php/routes.blood`, `support/php/laravel/example/`.
+`src/languages/php/routes/routes.blood`, `support/php/laravel/example/`.
 
 **Proof sketch.** `Route::match(["get", "post"], "/items", [ItemController::class,
 "store"])` gives `http:GET:/items` and `http:POST:/items`, both
@@ -215,7 +215,7 @@ are not discovered by file convention.
 **Candidate (10-20 min).** Join `/api` for routes in a path ending exactly
 `routes/api.php`; ignore `console.php` and `channels.php` for HTTP endpoints; do
 not guess a path for a dynamic `withRouting` argument. Folders:
-`src/languages/php/routes.blood`, `support/php/laravel/example/routes/api.php`,
+`src/languages/php/routes/routes.blood`, `support/php/laravel/example/routes/api.php`,
 `docs/formats.md`.
 
 **Proof sketch.** `routes/api.php` with `Route::get("/users", ...)` gives
@@ -232,7 +232,7 @@ instead of `"Controller@method"` or `[Controller::class, "method"]` gives no
 
 **Candidate (10-20 min).** In the PHP route handler resolution, a class-only
 handler resolves to the class's `__invoke` method when present; otherwise keep
-the endpoint with no link. Folders: `src/languages/php/routes.blood`,
+the endpoint with no link. Folders: `src/languages/php/routes/routes.blood`,
 `support/php/laravel/example/`.
 
 **Proof sketch.** `class HealthController { public function __invoke() {} }` and
@@ -250,7 +250,7 @@ the method string; those method strings do not resolve to controller functions.
 **Candidate (10-20 min).** Carry a literal controller class from
 `Route::controller(Controller::class)->group(fn)` into nested route calls so a
 literal method name handler resolves to that class method, joining any prefixes.
-Folders: `src/languages/php/routes.blood`, `support/php/laravel/example/`.
+Folders: `src/languages/php/routes/routes.blood`, `support/php/laravel/example/`.
 
 **Proof sketch.** `Route::controller(UserController::class)->group(function () {
 Route::get("/users", "index"); });` gives `http:GET:/users` and
@@ -268,7 +268,7 @@ creates no handler function or `IMPLEMENTS` link for the closure.
 handler function node named after verb and full address, and `IMPLEMENTS` it,
 following the existing minimal-handler convention if one exists; otherwise keep
 the endpoint without a function until that convention is chosen. Folders:
-`src/languages/php/routes.blood`, `support/php/laravel/example/`.
+`src/languages/php/routes/routes.blood`, `support/php/laravel/example/`.
 
 **Proof sketch.** `Route::get("/health", fn() => response()->json([]));` gives
 endpoint `http:GET:/health` and one handler function with an `IMPLEMENTS` link;
@@ -343,7 +343,7 @@ none are read, and `domain` is not joined to an address.
 + verb, no `IMPLEMENTS`; redirect status/method rules only where literal and
 known), `fallback` only for a literal path or as an explicitly unnamed fallback
 without guessing a verb, and reject a dynamic domain without guessing a host.
-Folders: `support/php/laravel/rules.yaml`, `src/languages/php/routes.blood`,
+Folders: `support/php/laravel/rules.yaml`, `src/languages/php/routes/routes.blood`,
 `support/php/laravel/example/`.
 
 **Proof sketch.** `Route::view("/about", "about")` gives `http:GET:/about` with

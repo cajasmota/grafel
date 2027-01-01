@@ -1,5 +1,5 @@
 """limits.py [--accept]   Keeps the program small and in order. What is over a limit today stands in tools/limits.json and may not grow; new things keep the limits.
-lines of a source file 800, of a rules file 200; comment lines in a row 2 (3 at the top of a file); no names of tasks in comments; no language named in shared code; no function twice; at most 40 source files directly in one folder."""
+lines of a source file 800, of a rules file 200; comment lines in a row 2 (3 at the top of a file); no names of tasks in comments; no language named in shared code; no function twice; at most 25 source files directly in one folder."""
 import json, os, re, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(ROOT); KEPT = "tools/limits.json"
 LANG = re.compile(r'"(java|python|typescript|csharp|go|javascript|tsx)"|(?<!Flow)\.(Java|Python|TypeScript|CSharp|Go)\b')
@@ -29,7 +29,7 @@ def measure():
                 if v: found[k] = v
         if found: out[f] = found
     for d, n in folders.items():
-        if n > 40: out.setdefault(d, {})["files in folder"] = n
+        if n > 25: out.setdefault(d, {})["files in folder"] = n
     return out
 
 

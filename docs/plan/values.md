@@ -11,15 +11,15 @@ The complete behaviour is in `tools/reference/values/` (Python, tested on real f
 | File | Holds | Reference |
 |---|---|---|
 | `value/value.blood` | values as numbers in one arena, and what is done with them | `engine.py` up to `is_test` |
-| `tree.blood` | a file's tree from its `Z` row | `trees.py` |
-| `model.blood` | functions, classes, names of one file | `model.py` |
-| `files.blood` | files, imports, exports, which file an import means, callers from graph.db | `index.py` |
-| `eval.blood` | the value of an expression | `Engine.ev` to `Engine.default` |
-| `call.blood` | the value of a call, arguments, parameters bound to them | `Engine.args`, `evcall`, `callee`, `binder` |
-| `library.blood` | library calls, from `rules/needs/*.json` | `tables.py`, `Engine.library` and what it calls |
-| `wrappers.blood` | made rows, callers, the work list | `Engine.emit` to the end |
+| `build/tree.blood` | a file's tree from its `Z` row | `trees.py` |
+| `build/model.blood` | functions, classes, names of one file | `model.py` |
+| `build/files.blood` | files, imports, exports, which file an import means, callers from graph.db | `index.py` |
+| `eval/eval.blood` | the value of an expression | `Engine.ev` to `Engine.default` |
+| `eval/call.blood` | the value of a call, arguments, parameters bound to them | `Engine.args`, `evcall`, `callee`, `binder` |
+| `eval/library.blood` | library calls, from `rules/needs/*.json` | `tables.py`, `Engine.library` and what it calls |
+| `eval/wrappers.blood` | made rows, callers, the work list | `Engine.emit` to the end |
 | `needs/offers.blood` | offers made by calls, from `rules/needs/offers.json` | |
-| `run.blood` | the stage: which files start it, what it writes | `run.py` |
+| `run/run.blood` | the stage: which files start it, what it writes | `run.py` |
 
 `src/systems/calls` (the same for AWS alone, without wrappers) is replaced by it at the end of the milestone and removed.
 

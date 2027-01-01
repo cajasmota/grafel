@@ -7,7 +7,7 @@ the repository's own support example: `support/php/codeigniter/example`
 (29 PHP files, `app/Config/Routes.php` with 40 lines, generated
 `expected/graph.txt` with 946 lines, 66 endpoints, 38 `IMPLEMENTS` links and 4
 table nodes), `support/php/codeigniter/rules.yaml` (99 lines),
-`support/php/codeigniter/library.yaml` (18 lines), `src/languages/php/routes.blood`,
+`support/php/codeigniter/library.yaml` (18 lines), `src/languages/php/routes/routes.blood`,
 the PHP query-builder path, and the CodeIgniter sections of `docs/formats.md`.
 
 **Counting limits.** Every frequency below is a count in that support example,

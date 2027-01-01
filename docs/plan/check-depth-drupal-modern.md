@@ -41,13 +41,13 @@ class, 1 service call linked, 2 entity-specific hook facts and 0 event subscribe
 
 Support for all five areas lives in `support/php/drupal/` (`rules.yaml`, `about.yaml`,
 `example/`); the generated table is `rules/php/drupal.json` (never edited by hand). PHP
-linking code lives in `src/languages/php/services.blood`, `routing.blood`,
+linking code lives in `src/languages/php/modules/services.blood`, `routing.blood`,
 `modules.blood` and `table_facades.blood`.
 
 ### 1. Services YAML
 
 Support folder: `support/php/drupal/` (`rules.yaml` ids `drupal-service`,
-`drupal-service-call`; code `src/languages/php/services.blood`).
+`drupal-service-call`; code `src/languages/php/modules/services.blood`).
 
 | Form | Fixture frequency | Current coverage |
 |---|---:|---|
@@ -77,7 +77,7 @@ Support folder: `support/php/drupal/` (`rules.yaml` ids `drupal-content-entity`,
 ### 3. Routing YAML
 
 Support folder: `support/php/drupal/` (`rules.yaml` id `drupal-route`; code
-`src/languages/php/routing.blood`).
+`src/languages/php/routes/routing.blood`).
 
 | Form | Fixture frequency | Current coverage |
 |---|---:|---|
@@ -94,7 +94,7 @@ Support folder: `support/php/drupal/` (`rules.yaml` id `drupal-route`; code
 ### 4. Entity hooks
 
 Support folder: `support/php/drupal/` (`rules.yaml` id `drupal-hook` with the canonical
-hook suffix list; code `src/languages/php/modules.blood`, `hook_dispatch.blood`).
+hook suffix list; code `src/languages/php/modules/modules.blood`, `hook_dispatch.blood`).
 
 | Form | Fixture frequency | Current coverage |
 |---|---:|---|
@@ -142,7 +142,7 @@ after indexing a real Drupal 8–10 repository. Counts in parentheses are fixtur
    arguments, `parent:`/`alias:` pointers and factory targets so later call/event rules
    can use them; a factory-only or alias entry without a project class still must not
    invent a class. Folders: `support/php/drupal/rules.yaml`, `support/php/drupal/example/`,
-   `src/languages/php/services.blood` and the YAML literal reader. Bounded task
+   `src/languages/php/modules/services.blood` and the YAML literal reader. Bounded task
    candidate: **Drupal: services YAML tags, arguments and aliases**. Proof sketch: add
    services with tags, `@service` arguments, alias and parent entries to
    `shop.services.yml`; assert one fact per tag/argument/pointer, assert unknown ids
@@ -168,7 +168,7 @@ after indexing a real Drupal 8–10 repository. Counts in parentheses are fixtur
    `_entity_form`, `_entity_view`, `_content` and `_title_callback` with the same
    bounded resolution rule; missing classes/services stay unlinked, and unknown
    defaults are not guessed. Folders: `support/php/drupal/rules.yaml`,
-   `support/php/drupal/example/`, `src/languages/php/routing.blood` (uses the services
+   `support/php/drupal/example/`, `src/languages/php/routes/routing.blood` (uses the services
    map already built by `services.blood`). Bounded task candidate: **Drupal: routing
    YAML service controllers and entity form handlers**. Proof sketch: add a route with
    `_controller: 'shop.cart:add'`, one with `_entity_form`, one with an unknown service
@@ -181,7 +181,7 @@ after indexing a real Drupal 8–10 repository. Counts in parentheses are fixtur
    10.3+ OO hooks) and `<module>_<entity_type>_<canonical entity hook>` when the
    entity type is a known `ContentEntityType` id; unknown entity types and non-hook
    methods give no fact. Folders: `support/php/drupal/rules.yaml`,
-   `support/php/drupal/example/`, `src/languages/php/modules.blood` (and the PHP
+   `support/php/drupal/example/`, `src/languages/php/modules/modules.blood` (and the PHP
    attribute reader). Bounded task candidate: **Drupal: `#[Hook]` attribute methods and
    entity-type-specific hook suffixes**. Proof sketch: add a class with `#[Hook]` on an
    entity hook method, a module function `<module>_<known_entity>_insert`, a function

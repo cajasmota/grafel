@@ -21,7 +21,7 @@ Current rules live in `support/php/laravel/` (`about.yaml`, `rules.yaml` and the
 and are written into `rules/php/laravel.json` by `tools/build.sh`. The PHP linker that
 applies the model table and model call rules is in `src/languages/php/` (`tables.blood`,
 `model_rules.blood`, `model_calls.blood`). The generic PHP query-builder engine is in
-`src/languages/php/query_builder.blood`; Laravel has no query-builder facts for it yet.
+`src/languages/php/data/query_builder.blood`; Laravel has no query-builder facts for it yet.
 
 ## Commands used for the checked-in sample
 
@@ -116,7 +116,7 @@ not known, so these are not corpus-frequency ranks.
 
 **Observed:** 2 probe calls (`->get()`, `->insert()`), 0 in the checked-in example. Current
 support: none for Laravel; `support/php/laravel/rules.yaml` has route and model rules only.
-The generic engine in `src/languages/php/query_builder.blood` already consumes
+The generic engine in `src/languages/php/data/query_builder.blood` already consumes
 `query-builder-table`, `query-builder-reads`, `query-builder-writes` and
 `query-builder-connection` facts, as used by CodeIgniter.
 
@@ -127,7 +127,7 @@ The generic engine in `src/languages/php/query_builder.blood` already consumes
   follow the same rules.
 - Folders: `support/php/laravel/rules.yaml` (and `library.yaml` if a connection type is
   needed), `support/php/laravel/example/`, with the generic engine in
-  `src/languages/php/query_builder.blood` reused.
+  `src/languages/php/data/query_builder.blood` reused.
 - Input: `DB::table("legacy_users")->where("active", 1)->get();` and
   `DB::table("legacy_users")->insert(["name" => "a"]);`.
 - Output: `QueryBuilderCalls.readLegacy -READS-> legacy_users` and
@@ -179,7 +179,7 @@ Current support: none; model table rules do not inspect relation methods.
   fact to the model node, sorted as `hasMany:Post;hasOne:Profile;belongsTo:User`; no table
   link is invented yet.
 - Folders: `support/php/laravel/rules.yaml` (or the model rule table that drives
-  `src/languages/php/model_calls.blood`), `support/php/laravel/example/`.
+  `src/languages/php/data/model_calls.blood`), `support/php/laravel/example/`.
 - Input: `class User extends Model { public function posts() { return $this->hasMany(Post::class); } public function profile() { return $this->hasOne(Profile::class); } }`.
 - Output: `fact User relation = hasMany:Post;hasOne:Profile` in the graph.
 - Edge cases: a non-model class with a `hasMany` method gives no fact; a dynamic class
@@ -199,7 +199,7 @@ Current support: none; eager loading currently links only `app_users`, not `post
 - Goal: after gap 3 records a literal `relation`, `$user->posts()->get()` gives `READS`
   to `posts` and `$user->posts()->create([])` gives `WRITES` to `posts`;
   `User::with("posts")->get()` gives `READS` to both `app_users` and `posts`.
-- Folders: `src/languages/php/model_calls.blood` or a small relation module beside it,
+- Folders: `src/languages/php/data/model_calls.blood` or a small relation module beside it,
   `support/php/laravel/example/`.
 - Input: `$user->posts()->get();`, `$user->posts()->create([]);` and
   `User::with("posts")->get();` on a `User` with `posts()` returning
@@ -227,7 +227,7 @@ not resolved and global scopes are absent.
   model declares `scopeActive`; the existing chain `READS`/`WRITES` links stay unchanged;
   a missing scope or a non-model class gives no `CALLS` link.
 - Folders: `support/php/laravel/rules.yaml` (a scope-prefix table word if nothing existing
-  can say it), `src/languages/php/model_calls.blood`, `support/php/laravel/example/`.
+  can say it), `src/languages/php/data/model_calls.blood`, `support/php/laravel/example/`.
 - Input: `class User extends Model { public function scopeActive($query) { return $query->where("active", 1); } }` and `User::active()->get();`.
 - Output: `ScopeCalls.active -CALLS-> User.scopeActive` plus the existing
   `ScopeCalls.active -READS-> app_users`.
@@ -251,7 +251,7 @@ Current support: none; no cast facts or model metadata rules.
   gets `fact User casts = active=boolean;settings=array` (keys sorted, deterministic), and
   a non-model class with the same property gets no fact.
 - Folders: `support/php/laravel/rules.yaml` and the PHP model field reader
-  (`src/languages/php/tables.blood` or `model_calls.blood`), `support/php/laravel/example/`.
+  (`src/languages/php/data/tables.blood` or `model_calls.blood`), `support/php/laravel/example/`.
 - Input: `class User extends Model { protected $casts = ["settings" => "array", "active" => "boolean"]; }`.
 - Output: `fact User casts = active=boolean;settings=array`.
 - Edge cases: a non-model class gives no fact; a dynamic value `$casts[$key]` gives no
@@ -272,7 +272,7 @@ projects is not known. Current support: none; the model table rule reads only `$
 - Goal: on an Eloquent model, literal `$fillable`, `$guarded`, `$hidden`, `$appends`,
   `$with` arrays and literal `$primaryKey`, `$timestamps`, `$connection` values add
   deterministic facts on the model node (for example `fact User fillable = email;name`).
-- Folders: `support/php/laravel/rules.yaml`, `src/languages/php/tables.blood`,
+- Folders: `support/php/laravel/rules.yaml`, `src/languages/php/data/tables.blood`,
   `support/php/laravel/example/`.
 - Input: `class User extends Model { protected $fillable = ["name", "email"]; protected $hidden = ["password"]; }`.
 - Output: `fact User fillable = email;name` and `fact User hidden = password`.

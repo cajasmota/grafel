@@ -55,7 +55,7 @@ Frequency is the number of real occurrences in the seven public project folders.
 
 | Form | Frequency | Current coverage | Support folder |
 |---|---:|---|---|
-| `import.meta.env.VITE_*` | 71 sites, 43 files | **Covered**: value follower resolves settings from `.env`/`.env.*`; proved by `examples/env-files` (`${VITE_CORE_API}` -> request) | none; generic code in `src/systems/values/env.blood`, `names.blood` |
+| `import.meta.env.VITE_*` | 71 sites, 43 files | **Covered**: value follower resolves settings from `.env`/`.env.*`; proved by `examples/env-files` (`${VITE_CORE_API}` -> request) | none; generic code in `src/systems/values/build/env.blood`, `names.blood` |
 | Vite config files / `defineConfig()` | 9 files, 9 calls | **Covered as TypeScript**: functions, imports and calls are indexed; no Vite-specific config facts | none; generic `src/languages/typescript/` |
 | `import.meta.glob(...)` | 33 sites, 20 files (all `vue-vben-admin`) | **Missing**: pattern is not expanded, so matched modules/files are not imported or followed | none (`support/typescript/build/vite/` absent) |
 | `server.proxy` | 6 configs, 6 `/api` entries, all with `ws: true` | **Missing**: proxy prefix and target make no address or request link | none |

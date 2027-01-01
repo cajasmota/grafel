@@ -49,7 +49,7 @@ generic coverage gives a call row for a function such as `add_action` and a func
 node for its named callback, but it does not know WordPress callback, hook, route,
 shortcode or plugin meanings. The only PHP hook machinery is Drupal-specific:
 `support/php/drupal/rules.yaml` has an `on: method` rule emitting `hook` facts for
-canonical Drupal hook suffixes, and `src/languages/php/hook_dispatch.blood` recognizes
+canonical Drupal hook suffixes, and `src/languages/php/modules/hook_dispatch.blood` recognizes
 only Drupal `module_invoke*` / `user_module_invoke` calls. The PHP route readers read
 Laravel `Route::*`, CodeIgniter `$routes->*` and Drupal routing YAML, not WordPress
 `register_rest_route`. Covered WordPress forms: **none**.
@@ -150,7 +150,7 @@ link the dispatching function to the registered project callbacks (bounded to
 literal names and project callbacks; no cross-file guess when duplicate conflicting
 callbacks exist). For `apply_filters`, the value passed through is not assumed to be
 a call target. Folders: `support/php/wordpress/rules.yaml` and
-`src/languages/php/hook_dispatch.blood` (or a small WordPress hook reader),
+`src/languages/php/modules/hook_dispatch.blood` (or a small WordPress hook reader),
 `support/php/wordpress/example/`.
 
 **Proof sketch.** A file with `add_action('save_post', 'on_save')` and
@@ -172,7 +172,7 @@ the literal callback and permission callback to project functions/methods, and e
 an endpoint fact/rule id. Reject dynamic namespace/route/methods/callback or unknown
 targets without guessing; a `methods` array emits one endpoint per listed verb.
 Folders: `support/php/wordpress/rules.yaml`,
-`src/languages/php/routes.blood` (or a small WordPress REST reader),
+`src/languages/php/routes/routes.blood` (or a small WordPress REST reader),
 `support/php/wordpress/example/`.
 
 **Proof sketch.** `register_rest_route('my-plugin/v1', '/items', ['methods' =>
@@ -212,7 +212,7 @@ no plugin name, version, text domain or "this is a plugin" fact exists.
 literal WordPress plugin headers (`Plugin Name`, `Version`, `Text Domain`,
 `Requires PHP`, `Requires at least`) and emit sorted file facts only on the file
 that carries `Plugin Name:`; do not treat ordinary docblocks, strings or comments in
-the middle of a file as a plugin header. Folders: `src/languages/php/extract.blood`
+the middle of a file as a plugin header. Folders: `src/languages/php/extract/extract.blood`
 (header comment reader), `support/php/wordpress/rules.yaml` (fact names if table
 driven), `support/php/wordpress/example/`.
 

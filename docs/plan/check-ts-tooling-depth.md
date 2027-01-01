@@ -66,7 +66,7 @@ inline/local-variable send forms already work.
 | `vite.config.*` files | 9 | 0 | Generic TS reads the file/imports/calls only; no build-config model |
 | `vitest.config.*` files importing `vite` | 3 | 0 | Same; generic TS only |
 | `vite` / `@vitejs/*` / `vite-plugin-*` package entries | 19 | 0 | Generic import/call extraction only |
-| `import.meta.env` reads | 79 hits in 43 files | `examples/env-files/` | Covered as `.env` settings via `src/systems/values/names.blood` + env-files behavior |
+| `import.meta.env` reads | 79 hits in 43 files | `examples/env-files/` | Covered as `.env` settings via `src/systems/values/eval/names.blood` + env-files behavior |
 | `import.meta.glob(literal, ...)` | 33 hits in 20 files | 0 | **Not covered** (no links to matching modules) |
 | Static `resolve.alias` maps in Vite config | 2 config files | 0 | **Not covered** (aliases are plain object text) |
 | `webpack.config.*` / `webpack` package dependency | 0 configs; 0 dependencies | 0 | None |

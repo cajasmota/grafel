@@ -138,7 +138,7 @@ Non-Apollo form observed in the same public quickstarts but not counted as Apoll
    document and emit the same operation/`FETCHES` rows as hooks, without treating
    non-Apollo receivers as Apollo. Folders:
    `support/typescript/web/apollo-client/`, `src/languages/typescript/link/graphql.blood`,
-   `src/systems/values/call.blood` if receiver typing is needed, plus gap 2's link-kind files. Proof sketch:
+   `src/systems/values/eval/call.blood` if receiver typing is needed, plus gap 2's link-kind files. Proof sketch:
    `client.query({ query: GET_USER })` gives `Query/user`; a plain `fetch` or an unknown
    receiver gives nothing; `mutate` gives `Mutation/<field>`.
 6. **Federation SDL `extend type` and directives.** Frequency not known; released grafel

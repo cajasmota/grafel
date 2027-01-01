@@ -204,7 +204,7 @@ work.
    the S3 bucket address. Support: new
    `support/jvm/microprofile/config/` for
    `org.eclipse.microprofile.config.inject.ConfigProperty`, wired into the
-   existing settings path in `src/systems/values/fields.blood` and
+   existing settings path in `src/systems/values/eval/fields.blood` and
    `conf.blood`; AWS service folders stay `support/cloud/aws/sqs/` and
    `support/cloud/aws/s3/`. Input: the quickstart shape with the annotation and
    properties file. Output: `SENDS_TO Quarkus` / `RECEIVES_FROM Quarkus`.

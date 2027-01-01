@@ -135,7 +135,7 @@ No found link is wrong: all 51 point to a real query/write of the right table.
 ## Causes and where they belong
 | Cause (form of writing) | count | belongs in |
 |---|---:|---|
-| OpenAPI-generated TypeScript client: `ItemsService.createItem({body})` in app, `client.post({url:'/api/v1/...'})` in `sdk.gen.ts`; `client` is the object returned by local `createClient()`, not `axios`; `sdk.gen.ts` imports no HTTP library and is not seeded | 17 UI + 23 SDK | `src/systems/values/library.blood`, `call.blood`, `wrappers.blood`; seed/gates in `rules/needs/http.json` |
+| OpenAPI-generated TypeScript client: `ItemsService.createItem({body})` in app, `client.post({url:'/api/v1/...'})` in `sdk.gen.ts`; `client` is the object returned by local `createClient()`, not `axios`; `sdk.gen.ts` imports no HTTP library and is not seeded | 17 UI + 23 SDK | `src/systems/values/eval/library.blood`, `call.blood`, `wrappers.blood`; seed/gates in `rules/needs/http.json` |
 | SQLAlchemy relationship collections not typed/expanded: `Article.comments` (`relationship('Comment', lazy='dynamic')`), `self.follows`, `self.favoriters`, `self.tagList`; `append/remove/filter` on them; 3 `db.Table(...)` association definitions are not table nodes | 21 links + 3 tables | `src/languages/python/orm.blood`, `link_infer.blood`; `support/python/data/sqlalchemy/rules.yaml`, `support/python/data/flask-sqlalchemy/rules.yaml` (and a table form in `src/link/rules/rules.blood`) |
 | `current_user` is an untyped `flask_jwt_extended` proxy: `user.update(...)`, `current_user.profile.save()` | 3 | `support/python/web/flask-jwt-extended/` (new), `src/languages/python/link_infer.blood`; loader `conduit/utils.py:6` returns the user |
 | Model class methods from a project mixin: `User.get_by_id(...)` (`SurrogatePK.get_by_id` calls `cls.query.get`), `User.create(...)` (`CRUDMixin.create` calls `save`); `save/delete/update/create` calls on a model class are not typed | 3 (2 reads + 1 write) | `src/languages/python/orm.blood`, `link_infer.blood`; add `create` to `writes` in `support/python/data/flask-sqlalchemy/rules.yaml` and `support/python/data/sqlalchemy/rules.yaml` |
@@ -144,7 +144,7 @@ No found link is wrong: all 51 point to a real query/write of the right table.
 1. **Seed and read config-object HTTP clients (FastAPI SDK, 17+23 missing).**
    Goal: a call `client.post({url: '/api/v1/x'})` in a generated SDK becomes
    `REQUESTS` to that endpoint and propagates to callers of `ItemsService.createItem`.
-   Folders: `src/systems/values/library.blood`, `call.blood`, `wrappers.blood`,
+   Folders: `src/systems/values/eval/library.blood`, `call.blood`, `wrappers.blood`,
    `rules/needs/http.json`; test in `examples/` (no framework name in code).
    Example input: `class ItemsService { static create(o){ return client.post({url:'/api/v1/items/'}) } }`
    plus caller `AddItem(){ ItemsService.create(...) }`; output:

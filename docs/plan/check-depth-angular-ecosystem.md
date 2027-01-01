@@ -47,9 +47,9 @@ folder and no rule.
 | signals / `input()` / `output()` / `model()` | 0 | 0 | none | missing, not seen in fixtures |
 | `@Input()` / `@Output()` | 0 | 0 | none | missing, not seen in fixtures |
 | lifecycle hooks (`ngOnInit`, ...) | 0 | 0 | none | missing, not seen in fixtures |
-| `HttpClient` constructor injection | 4 | 4 | `src/systems/values/classes.blood`, `library.blood` | covered in values engine; no support folder |
-| `@angular/common/http` import | 4 | 4 | `src/systems/values/classes.blood` | covered in values engine; absent from `support/typescript/angular/about.yaml` packages |
-| `http.get/post/put/delete/patch/request(...)` | 8 | 4 | `src/systems/values/library.blood` | covered: request rows; no support example in `support/` |
+| `HttpClient` constructor injection | 4 | 4 | `src/systems/values/eval/classes.blood`, `library.blood` | covered in values engine; no support folder |
+| `@angular/common/http` import | 4 | 4 | `src/systems/values/eval/classes.blood` | covered in values engine; absent from `support/typescript/angular/about.yaml` packages |
+| `http.get/post/put/delete/patch/request(...)` | 8 | 4 | `src/systems/values/eval/library.blood` | covered: request rows; no support example in `support/` |
 | `HttpInterceptor` | 0 | 0 | none | missing, not seen in fixtures |
 
 Checked-in Angular fixture (`support/typescript/angular/example/expected/graph.txt`) shows
@@ -184,7 +184,7 @@ Frequency is the fixture count from `## Counts`, not a real-repository count.
    a non-`@Component` class with `template:` gives no fact; external `templateUrl` output
    is unchanged.
 6. **Angular `HttpClient` support folder alignment.** Present: 4 imports, 4 constructor
-   injections, 8 `http.*` calls work in `src/systems/values/classes.blood` and
+   injections, 8 `http.*` calls work in `src/systems/values/eval/classes.blood` and
    `library.blood`, but Angular knowledge is outside `support/`, there is no
    `@angular/common/http` package record or support example. Candidate: record
    `@angular/common/http` in `support/typescript/angular/about.yaml` and add a minimal
