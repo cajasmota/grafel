@@ -1,4 +1,4 @@
 Workspace {
     members: [".", "libs/bloody-sqlite", "libs/bloody-sqlite/example", "libs/bloody-treesitter", "libs/bloody-treesitter/example"]
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
 }
