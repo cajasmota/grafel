@@ -62,13 +62,16 @@ pub fn hook_dispatch(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, de
             matched.push(t.clone())
         }
     }
-    if matched.len() == 0 && is_project_function(raw, decl, imports, fn_imports, ns) { return false }
-    st.calls += 1
+    let own = is_project_function(raw, decl, imports, fn_imports, ns)
+    if matched.len() == 0 && own { return false }
     let linked = false
     for t in matched {
         grafel.extract.common.link_node(mut f, from, t.1, 10, 2, x.l)
         linked = true
     }
+    // Drupal itself lies in the project: the call of its function is linked as well.
+    if own { return false }
+    st.calls += 1
     if linked {
         st.project += 1
     } else {

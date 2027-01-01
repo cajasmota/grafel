@@ -312,8 +312,10 @@ fact repoProvider return-type = Repo
 fact shop.module module = Shop
 fact shop.module module-core = 7.x
 fact shop.module module-dependencies = other_module
+fact shop_batch_append calls left out = 1
 fact shop_entity_insert hook = entity_insert
 fact shop_form_alter hook = form_alter
+fact shop_form_view_alter hook = form_view_alter
 fact shop_help hook = help
 fact shop_menu hook = menu
 fact shop_node_insert hook = node_insert
@@ -584,9 +586,19 @@ function own_query  sites/all/modules/custom/shop/own_query.inc:7
 function plain_help  sites/all/modules/custom/plain/plain.module:2
 function repoProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:12
 function shop_after_page  sites/all/modules/custom/shop/shop.module:47
+function shop_alter_dispatch  sites/all/modules/custom/shop/shop.module:116  [;]
+function shop_alter_list  sites/all/modules/custom/shop/shop.module:144
+function shop_batch_append  sites/all/modules/custom/shop/shop.module:152
+function shop_batch_appended  sites/all/modules/custom/shop/shop.module:159
+function shop_batch_dispatch  sites/all/modules/custom/shop/shop.module:124
+function shop_batch_finished  sites/all/modules/custom/shop/shop.module:141
+function shop_batch_op  sites/all/modules/custom/shop/shop.module:140
+function shop_batch_padded  sites/all/modules/custom/shop/shop.module:162
+function shop_collect  sites/all/modules/custom/shop/shop.module:166
 function shop_entity_insert  sites/all/modules/custom/shop/shop.module:3
 function shop_form_alter  sites/all/modules/custom/shop/shop.module:2  [;;]
 function shop_form_alter_extra  sites/all/modules/custom/shop/shop.module:4
+function shop_form_view_alter  sites/all/modules/custom/shop/shop.module:138
 function shop_help  sites/all/modules/custom/shop/includes/helpers.inc:3
 function shop_lookalike_permission_roles  sites/all/modules/custom/shop/features_lookalike.inc:3
 function shop_menu  sites/all/modules/custom/shop/shop.module:9
@@ -600,6 +612,8 @@ function shop_optional_unknown  sites/all/modules/custom/shop/shop.module:56
 function shop_order_edit  sites/all/modules/custom/shop/shop.module:43
 function shop_orders_page  sites/all/modules/custom/shop/shop.module:42
 function shop_schema  sites/all/modules/custom/shop/shop.install:3
+function shop_shop_badges  sites/all/modules/custom/shop/shop.module:170
+function shop_shop_stock_alter  sites/all/modules/custom/shop/shop.module:148
 function shop_short_user_default_permissions  sites/all/modules/custom/shop/shop.features.inc:83
 function shop_short_user_default_roles  sites/all/modules/custom/shop/shop.features.inc:106
 function shop_tables_comments  sites/all/modules/custom/shop/shop.module:86
@@ -608,15 +622,25 @@ function shop_tables_lookalike  sites/all/modules/custom/shop/shop.module:107
 function shop_tables_select  sites/all/modules/custom/shop/shop.module:69
 function shop_tables_sql  sites/all/modules/custom/shop/shop.module:93
 function shop_tables_writes  sites/all/modules/custom/shop/shop.module:100
+function shop_theme_dispatch  sites/all/modules/custom/shop/shop.module:133
 function shop_update_7001  sites/all/modules/custom/shop/shop.install:26
 function shop_user_default_permissions  sites/all/modules/custom/shop/shop.features.inc:10
 function shop_user_default_roles  sites/all/modules/custom/shop/shop.features.inc:47
 function shop_user_edit  sites/all/modules/custom/shop/shop.module:46
 function shop_vendor_query  sites/all/modules/custom/shop/vendor_query.inc:5
+function theme_user_list  sites/all/modules/custom/shop/shop.module:142
+function wrong_form_alter  sites/all/modules/custom/shop/shop.module:139
 function wrong_help  sites/all/modules/custom/shop/includes/helpers.inc:4
 make_alt -CREATES-> AltRepo  :85
 own_query -CALLS-> db_query  :7
 shop_after_page -IMPLEMENTS-> http:GET:/shop/after  :33
+shop_alter_dispatch -MAY_CALL-> shop_form_alter  :117
+shop_alter_dispatch -MAY_CALL-> shop_form_view_alter  :119
+shop_alter_list -MAY_CALL-> shop_shop_stock_alter  :145
+shop_batch_append -MAY_CALL-> shop_batch_appended  :154
+shop_batch_dispatch -MAY_CALL-> shop_batch_finished  :129
+shop_batch_dispatch -MAY_CALL-> shop_batch_op  :127
+shop_collect -MAY_CALL-> shop_shop_badges  :167
 shop_node_page -IMPLEMENTS-> http:GET:/node/{}  :24
 shop_order_edit -IMPLEMENTS-> http:GET:/shop/{}/edit  :17
 shop_orders_page -IMPLEMENTS-> http:GET:/shop/orders  :11
@@ -638,6 +662,7 @@ shop_tables_writes -WRITES-> shop_history  :103
 shop_tables_writes -WRITES-> shop_item  :102
 shop_tables_writes -WRITES-> shop_order  :101
 shop_tables_writes -WRITES-> shop_stock  :104
+shop_theme_dispatch -MAY_CALL-> theme_user_list  :134
 shop_user_edit -IMPLEMENTS-> http:GET:/user/{}/edit  :28
 shop_vendor_query -CALLS-> outside ?db_query  :5
 table articles  -:8  [drupal-content-entity]

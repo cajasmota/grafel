@@ -112,3 +112,60 @@ function shop_tables_lookalike($table) {
   $sql = 'SELECT * FROM {shop_lookalike_5}';
   return $sql;
 }
+
+function shop_alter_dispatch($id, $hooks) {
+  drupal_alter('form', $form);
+  drupal_alter(array('form', "form_$id"), $form);
+  drupal_alter('form_view', $form);
+  drupal_alter($hooks, $form);
+  return $form;
+}
+
+function shop_batch_dispatch() {
+  return array(
+    'operations' => array(
+      array('shop_batch_op', array(1)),
+    ),
+    'finished' => 'shop_batch_finished',
+  );
+}
+
+function shop_theme_dispatch($name) {
+  theme('user_list', array());
+  theme($name);
+}
+
+function shop_form_view_alter(&$form) {}
+function wrong_form_alter(&$form) {}
+function shop_batch_op($x) {}
+function shop_batch_finished($success) {}
+function theme_user_list($variables) {}
+
+function shop_alter_list($data) {
+  drupal_alter(array('shop_price', 'shop_stock'), $data);
+}
+
+function shop_shop_stock_alter(&$data) {
+}
+
+// An appended operation counts; a name with spaces is no name.
+function shop_batch_append() {
+  $batch = array('title' => 'Append', 'finished' => ' shop_batch_padded ');
+  $batch['operations'][] = array('shop_batch_appended', array(1));
+  $batch['operations'][] = array(' shop_batch_padded ', array(1));
+  batch_set($batch);
+}
+
+function shop_batch_appended() {
+}
+
+function shop_batch_padded() {
+}
+
+// A hook that only this project knows.
+function shop_collect() {
+  return module_invoke_all('shop_badges');
+}
+
+function shop_shop_badges() {
+}

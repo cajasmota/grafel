@@ -202,22 +202,23 @@ pub fn module_for(path: str, mods: Map<str, str>) -> str {
 }
 
 /// The hook fact of a top-level function, as (fact key, hook, rule id).
-pub fn hook_of(path: str, func: str, mods: Map<str, str>, hooks: Map<str, (str, str)>) -> Option<(str, str, str)> {
+/// What follows the name of the own module in the name of a function: the hook it stands for, should a module call one of this name.
+pub fn hook_part(path: str, func: str, mods: Map<str, str>) -> str {
     let base = grafel.text.after_last(path.clone(), '/')
     let prefix = ""
     if path.ends_with(".module") {
         if base.ends_with(".module") && base.len() > 7 { prefix = base[0..base.len() - 7].clone() }
     } else if path.ends_with(".inc") {
         prefix = module_for(path.clone(), mods)
-    } else {
-        return .None
     }
-    if prefix == "" { return .None }
     let head = "${prefix}_"
-    if !func.starts_with(head.clone()) { return .None }
-    let at = head.len()
-    if at >= func.len() { return .None }
-    let suffix = func[at..func.len()].clone()
+    if prefix == "" || !func.starts_with(head.clone()) || head.len() >= func.len() { return "" }
+    func[head.len()..func.len()].clone()
+}
+
+pub fn hook_of(path: str, func: str, mods: Map<str, str>, hooks: Map<str, (str, str)>) -> Option<(str, str, str)> {
+    let suffix = hook_part(path, func, mods)
+    if suffix == "" { return .None }
     match hooks.get_cloned(suffix.clone()) {
         .Some(p) => .Some((p.0.clone(), suffix, p.1.clone())),
         .None => .None,

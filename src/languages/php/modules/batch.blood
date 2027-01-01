@@ -1,0 +1,170 @@
+/// Drupal 7 batch arrays: literal operation callbacks and finished callbacks.
+namespace grafel.resolve.php
+
+priv fn batch_ident(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let c = s.byte(0)
+    if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c >= 128) { return false }
+    for i in 1..s.len() {
+        let d = s.byte(i)
+        if !((d >= 'A' && d <= 'Z') || (d >= 'a' && d <= 'z') || (d >= '0' && d <= '9') || d == '_' || d >= 128) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn batch_name_ok(raw: str) -> bool {
+    let s = raw.clone()
+    if s == "" { return false }
+    let cut = s.len()
+    let i: u64 = 0
+    while i + 1 < s.len() {
+        if s.byte(i) == ':' && s.byte(i + 1) == ':' { cut = i; break }
+        i += 1
+    }
+    if cut >= s.len() {
+        let head = if s.byte(0) == '\\' { s[1..s.len()].clone() } else { s.clone() }
+        return batch_ident(head)
+    }
+    let head = s[0..cut].trim().clone()
+    let method = s[cut + 2..s.len()].trim().clone()
+    let cls = if head.len() > 0 && head.byte(0) == '\\' { head[1..head.len()].clone() } else { head.clone() }
+    batch_ident(cls) && batch_ident(method)
+}
+
+priv fn batch_ops_at(mut f: grafel.lean.Facts, toks: [PhpTok], lo: u64, hi: u64, from: u32,
+    decl: Decl, imports: Map<str, str>, ns: str, mut unk: grafel.lean.Unknowns) {
+    match array_expr(toks, lo, hi) {
+        .Some(ac) => {
+            for r in array_ranges(toks, ac.0, ac.1) {
+                match array_expr(toks, r.0, r.1) {
+                    .Some(op) => {
+                        let es = array_ranges(toks, op.0, op.1)
+                        if es.len() > 0 && es[0].1 == es[0].0 + 1 && toks[es[0].0].k == 's' &&
+                            batch_name_ok(toks[es[0].0].s.clone()) {
+                            emit_handler(mut f, from, toks[es[0].0].s.clone(), toks[es[0].0].line,
+                                decl, imports, ns.clone(), mut unk)
+                        }
+                    },
+                    .None => {},
+                }
+            }
+        },
+        .None => {},
+    }
+}
+
+priv fn batch_first_cb(toks: [PhpTok], lo: u64, hi: u64) -> Option<(str, u32)> {
+    match array_expr(toks, lo, hi) {
+        .Some(ac) => {
+            let es = array_ranges(toks, ac.0, ac.1)
+            if es.len() > 0 && es[0].1 == es[0].0 + 1 && toks[es[0].0].k == 's' && batch_name_ok(toks[es[0].0].s.clone()) {
+                return .Some((toks[es[0].0].s.clone(), toks[es[0].0].line))
+            }
+        },
+        .None => {},
+    }
+    .None
+}
+
+priv fn batch_add_var(mut m: Map<(u32, str), Vec<(str, u32)>>, from: u32, name: str, cb: str, line: u32) {
+    if !m.modify((from, name.clone()), { v => v.push((cb.clone(), line)) }) {
+        m.insert((from, name.clone()), [(cb.clone(), line)])
+    }
+}
+
+/// Batch arrays of one .module, .inc, .install or .theme file.
+pub fn batch_file(mut f: grafel.lean.Facts, root: str, path: str, fid: u32, fns: [FnSpan], decl: Decl,
+    imports: Map<str, str>, ns: str, mut unk: grafel.lean.Unknowns)
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    if !path.ends_with(".module") && !path.ends_with(".inc") &&
+        !path.ends_with(".install") && !path.ends_with(".theme") { return }
+    let raw = try { std.sys.Fs.read("$root/$path")? } catch { std.sys.IoError { .. } => return }
+    let toks = php_tokens(raw.view_of(), 1, true)
+    let ops_fns: Map<u32, bool> = []
+    let var_ops: Map<(u32, str), Vec<(str, u32)>> = []
+    for i in 0..toks.len() {
+        if toks[i].k == 'v' {
+            let append = i + 3 < toks.len() && toks[i + 1].s == "[" && toks[i + 2].s == "]" && toks[i + 3].s == "="
+            let assign = i + 1 < toks.len() && toks[i + 1].s == "="
+            if !append && !assign { continue }
+            let lo = if append { i + 4 } else { i + 2 }
+            let end = expr_end(toks.view_of(), lo)
+            let from = fn_at_pos(fns, toks[i].at.to_u32(), fid)
+            if append {
+                match batch_first_cb(toks.view_of(), lo, end) {
+                    .Some(cb) => batch_add_var(mut var_ops, from, toks[i].s.clone(), cb.0, cb.1),
+                    .None => {},
+                }
+            } else {
+                match array_expr(toks.view_of(), lo, end) {
+                    .Some(ac) => {
+                        for r in array_ranges(toks.view_of(), ac.0, ac.1) {
+                            match batch_first_cb(toks.view_of(), r.0, r.1) {
+                                .Some(cb) => batch_add_var(mut var_ops, from, toks[i].s.clone(), cb.0, cb.1),
+                                .None => {},
+                            }
+                        }
+                    },
+                    .None => {},
+                }
+            }
+            continue
+        }
+        if toks[i].k != 's' || toks[i].s != "operations" { continue }
+        let keyed = i + 1 < toks.len() && toks[i + 1].s == "=>"
+        let assigned = i > 0 && toks[i - 1].s == "[" && i + 1 < toks.len() && toks[i + 1].s == "]" &&
+            ((i + 2 < toks.len() && toks[i + 2].s == "=") ||
+             (i + 4 < toks.len() && toks[i + 2].s == "[" && toks[i + 3].s == "]" && toks[i + 4].s == "="))
+        if !keyed && !assigned { continue }
+        let from = fn_at_pos(fns, toks[i].at.to_u32(), fid)
+        ops_fns.insert(from, true)
+    }
+    let i: u64 = 0
+    while i < toks.len() {
+        if toks[i].k != 's' { i += 1; continue }
+        let key = toks[i].s.clone()
+        if key != "operations" && key != "finished" { i += 1; continue }
+        let from = fn_at_pos(fns, toks[i].at.to_u32(), fid)
+        let keyed = i + 1 < toks.len() && toks[i + 1].s == "=>"
+        let appending = i > 0 && toks[i - 1].s == "[" && i + 1 < toks.len() && toks[i + 1].s == "]" &&
+            i + 4 < toks.len() && toks[i + 2].s == "[" && toks[i + 3].s == "]" && toks[i + 4].s == "="
+        let assigned = i > 0 && toks[i - 1].s == "[" && i + 1 < toks.len() && toks[i + 1].s == "]" &&
+            i + 2 < toks.len() && toks[i + 2].s == "="
+        if key == "operations" {
+            if keyed || assigned || appending {
+                let lo = if keyed { i + 2 } else if appending { i + 5 } else { i + 3 }
+                let end = expr_end(toks.view_of(), lo)
+                if appending && batch_first_cb(toks.view_of(), lo, end) is .Some(cb) {
+                    emit_handler(mut f, from, cb.0.clone(), cb.1, decl, imports, ns.clone(), mut unk)
+                } else {
+                    batch_ops_at(mut f, toks.view_of(), lo, end, from, decl, imports, ns.clone(), mut unk)
+                }
+                if end == lo + 1 && toks[lo].k == 'v' {
+                    let cbs = var_ops.get_cloned((from, toks[lo].s.clone())) ?? []
+                    for cb in cbs {
+                        emit_handler(mut f, from, cb.0.clone(), cb.1,
+                            decl, imports, ns.clone(), mut unk)
+                    }
+                }
+            }
+        } else if ops_fns.contains(from) {
+            if keyed {
+                let end = expr_end(toks.view_of(), i + 2)
+                if end == i + 3 && toks[i + 2].k == 's' && batch_name_ok(toks[i + 2].s.clone()) {
+                    emit_handler(mut f, from, toks[i + 2].s.clone(), toks[i + 2].line,
+                        decl, imports, ns.clone(), mut unk)
+                }
+            } else if assigned {
+                let end = expr_end(toks.view_of(), i + 3)
+                if end == i + 4 && toks[i + 3].k == 's' && batch_name_ok(toks[i + 3].s.clone()) {
+                    emit_handler(mut f, from, toks[i + 3].s.clone(), toks[i + 3].line,
+                        decl, imports, ns.clone(), mut unk)
+                }
+            }
+        }
+        i += 1
+    }
+}
+

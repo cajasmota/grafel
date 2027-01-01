@@ -275,11 +275,11 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                     let prev = fn_counts.get_cloned(full.clone()) ?? 0
                     fn_counts.insert(full.clone(), prev + 1)
                     if !fns.contains(full.clone()) { fns.insert(full, node) }
+                    add_hook_fn(mut hook_fns, simple.clone(), hook_part(path.clone(), simple.clone(), mods), node)
                     match hook_of(path.clone(), simple.clone(), mods, hooks) {
                         .Some(h) => {
                             grafel.lean.Facts.node_fact(mut f, node, h.0.clone(), h.1.clone())
                             grafel.linkrules.hit_rule(mut counts, h.2.clone())
-                            add_hook_fn(mut hook_fns, simple.clone(), h.1, node)
                         },
                         .None => {},
                     }
@@ -612,7 +612,6 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
         unresolved_call(mut f, from, x.l, called, mut unk, mut st)
     }
 }
-
 priv fn link_new(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
     imports: Map<str, str>, ns: str, types: [Ty], mut st: Stats) {
     st.calls += 1
@@ -749,7 +748,8 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
         hook_menu_file(mut f, root.clone(), paths[fi].clone(), fid, rows.view_of(), fns.view_of(), decl,
             imports, fn_imports, menu_ns.clone(), types.view_of(), mods, hooks, mut forms, mut unk, mut st.rules)?
         grafel.resolve.php.forms_file(mut f, root.clone(), paths[fi].clone(), fid, fns.view_of(), decl,
-            imports, menu_ns, mut unk)?
+            imports, menu_ns.clone(), mut unk)?
+        grafel.resolve.php.batch_file(mut f, root.clone(), paths[fi].clone(), fid, fns.view_of(), decl, imports, menu_ns, mut unk)?
         fi += 1
     }
     grafel.resolve.php.forms_auto(mut f, decl, forms)

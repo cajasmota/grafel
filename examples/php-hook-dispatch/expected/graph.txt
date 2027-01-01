@@ -47,14 +47,17 @@ shop_access -IMPLEMENTS-> http:GET:/shop/help  :10
 shop_alias_trigger -CALLS-> outside ?module_invoke_all  :7
 shop_direct -CALLS-> shop_help  :56
 shop_help_page -IMPLEMENTS-> http:GET:/shop/help  :10
+shop_init_trigger -CALLS-> module_invoke_all  :37
 shop_init_trigger -MAY_CALL-> other_init  :37
 shop_invoke_other -MAY_CALL-> other_help  :29
 shop_invoke_shop -MAY_CALL-> shop_help  :25
 shop_lookalikes -CALLS-> module_invoke_all  :46
 shop_lookalikes -CALLS-> outside ?module_invoke_all  :50
+shop_trigger -CALLS-> module_invoke_all  :21
 shop_trigger -MAY_CALL-> other_help  :21
 shop_trigger -MAY_CALL-> shop_help  :21
 shop_upper_missing -CALLS-> module_invoke_all  :60
+shop_upper_trigger -CALLS-> module_invoke_all  :41
 shop_upper_trigger -MAY_CALL-> other_help  :41
 shop_upper_trigger -MAY_CALL-> shop_help  :41
 shop_user_invoke -MAY_CALL-> other_user_login  :33

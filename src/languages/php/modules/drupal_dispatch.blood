@@ -1,0 +1,71 @@
+/// Drupal 7 literal dispatches: drupal_alter hook lists and theme functions.
+namespace grafel.resolve.php
+
+priv fn literal_names(e: WalkExpr, mut out: Vec<str>) {
+    if e.tag == 'S' {
+        let s = e.text.trim().clone()
+        if s != "" && !out.contains(s.clone()) { out.push(s) }
+        return
+    }
+    if e.tag != 'A' { return }
+    for x in e.elems {
+        if x.tag != 'S' { continue }
+        let s = x.text.trim().clone()
+        if s != "" && !out.contains(s.clone()) { out.push(s) }
+    }
+}
+
+/// Handles a drupal_alter or theme call; true when it is consumed as a dispatch.
+pub fn drupal_dispatch(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
+    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str,
+    mut unk: grafel.lean.Unknowns, mut st: Stats) -> bool fails { grafel.wire.Corrupt } {
+    if x.k != 'C' { return false }
+    let b = x.a.view_of()
+    let start: u64 = if b.len() > 0 && b[0] == '\\' { 1 } else { 0 }
+    let name = b[start..b.len()]
+    let kind = if ci_word(name, "drupal_alter") { "alter" }
+        else if ci_word(name, "theme") { "theme" }
+        else { "" }
+    if kind == "" { return false }
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 2 { return false }
+    let r0 = p.at(0)
+    if x.b[r0.from..r0.to].len() != 0 { return false }
+    let raw = text(x.a.clone())
+    if imported_function(raw.clone(), fn_imports, ns.clone()) { return false }
+    let call = read_call(x.c.clone())?
+    let names: Vec<str> = []
+    if call.args.len() >= 1 { literal_names(call.args[0].clone(), mut names) }
+    let targets: Vec<u32> = []
+    if kind == "alter" {
+        for n in names {
+            let list = decl.hook_fns.get_cloned("${n}_alter") ?? []
+            for t in list {
+                if !targets.contains(t.1) { targets.push(t.1) }
+            }
+        }
+    } else {
+        for n in names {
+            let fn_name = "theme_${n}"
+            if form_fn_count(decl, fn_name.clone()) != 1 { continue }
+            match unique_form_fn(decl, fn_name) {
+                .Some(t) => if !targets.contains(t) { targets.push(t) },
+                .None => {},
+            }
+        }
+    }
+    let own = is_project_function(raw, decl, imports, fn_imports, ns)
+    if targets.len() == 0 && own { return false }
+    let linked = targets.len() > 0
+    for t in targets {
+        grafel.extract.common.link_node(mut f, from, t, 10, 2, x.l)
+    }
+    if own { return false }
+    st.calls += 1
+    if linked {
+        st.project += 1
+    } else if names.len() > 0 {
+        unresolved_call(mut f, from, x.l, "", mut unk, mut st)
+    }
+    true
+}

@@ -9,8 +9,9 @@ priv fn add_fact(mut facts: Map<(u32, str), Vec<str>>, node: u32, key: str, val:
     }
 }
 
-/// Records one hook implementation for literal dispatch.
+/// Records a function as the implementation of the hook its name stands for, for calls by a literal name.
 priv fn add_hook_fn(mut hook_fns: Map<str, Vec<(str, u32)>>, simple: str, hook: str, node: u32) {
+    if hook == "" { return }
     let cut = simple.len() - hook.len() - 1
     let module = if cut > 0 { simple[0..cut].clone() } else { "" }
     if !hook_fns.modify(hook.clone(), { v => v.push((module.clone(), node)) }) {

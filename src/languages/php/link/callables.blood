@@ -111,6 +111,7 @@ pub fn callable_link(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, de
     services: Map<str, u32>, service_call: ServiceCall, facade: FacadeState, mut seen_shared: Map<(u8, str), u32>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     if hook_dispatch(mut f, from, x.clone(), decl, imports, fn_imports, ns, mut unk, mut st)? { return }
+    if drupal_dispatch(mut f, from, x.clone(), decl, imports, fn_imports, ns, mut unk, mut st)? { return }
     if callable_dispatch(mut f, from, x.clone(), decl, imports, fn_imports, ns, types, mut unk, mut st)? { return }
     link_call(mut f, from, x, decl, imports, fn_imports, ns, types, vars, mut unk, mut st,
         tables, mut model_seen, mut model_counts, services, service_call, facade, mut seen_shared)?
