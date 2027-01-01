@@ -53,3 +53,11 @@ class OrderView(View):
 
     def delete(self, request):
         return None
+
+
+class BaseItemsViewSet(ModelViewSet):
+    http_method_names = ["get", "post"]
+
+
+class ItemViewSet(BaseItemsViewSet):
+    pass

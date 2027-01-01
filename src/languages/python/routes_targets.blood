@@ -73,16 +73,19 @@ priv fn rt_api_view_verbs(mut r: R, rules: [grafel.rules.Rule], t: u32, m: u32, 
 
 priv fn rt_class_view_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u32, full: str, fi: u32, line: u32, mut routes: Vec<RouteEnt>, mut st: Stats) fails { grafel.wire.Corrupt } {
     let tag = rt_pattern_tag(rules)
+    let allowed = rt_allowed_methods(mut r, cls)?
+    let before = routes.len()
     let seen: Map<str, bool> = []
     let verbs: Vec<str> = ["get", "post", "put", "patch", "delete"]
     for v in verbs {
-        let (hit, _) = find(mut r, grafel.types.project(cls, []), v.clone())?
+        let up = grafel.syntax.ascii_upper(v.clone())
+        if !rt_verb_allowed(allowed.view_of(), up.clone()) { continue }
+        let hit = rt_find_method(mut r, cls, v.clone())?
         if hit is .Some(h) {
-            let handler = p.fun[h.t.to_u64()][h.m.to_u64()]
-            let up = grafel.syntax.ascii_upper(v.clone())
-            let name = "http:$up:${rt_addr(full)}"
+            let handler = p.fun[h.0.to_u64()][h.1.to_u64()]
+            let name = "http:$up:${rt_addr(full.clone())}"
             routes.push(RouteEnt { fi, shared: false, name, rule: tag.clone(), line, handler, link_line: line })
-            seen.insert(v.clone(), true)
+            seen.insert(up, true)
         }
     }
     let names = rt_viewset_names(mut r, cls)?
@@ -90,21 +93,22 @@ priv fn rt_class_view_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls:
         let rule = rules[ri]
         if rule.on != "method" || rule.triggers.len() > 0 || rule.method_name.len() == 0 { continue }
         let .Some((verb, _)) = rt_rule_http(rule.clone()) else { continue }
-        if !rt_rule_matches(rule.clone(), names.view_of()) { continue }
+        let up = grafel.syntax.ascii_upper(verb.clone())
+        if !rt_verb_allowed(allowed.view_of(), up.clone()) { continue }
+        if seen.contains(up.clone()) { continue }
+        if !rt_rule_matches_cls(mut r, rule.clone(), cls, names.view_of())? { continue }
+        let handler = p.typ[cls.to_u64()]
         for k in 0..rule.method_name.len() {
             let mn = rule.method_name[k].clone()
-            if seen.contains(mn.clone()) { continue }
-            let (hit, _) = find(mut r, grafel.types.project(cls, []), mn.clone())?
-            if hit is .Some(h) {
-                let handler = p.fun[h.t.to_u64()][h.m.to_u64()]
-                let up = grafel.syntax.ascii_upper(verb.clone())
-                let name = "http:$up:${rt_addr(full.clone())}"
-                routes.push(RouteEnt { fi, shared: false, name, rule: tag.clone(), line, handler, link_line: line })
-                seen.insert(mn, true)
-                grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
-            }
+            let hit = rt_find_method(mut r, cls, mn)?
+            if hit is .Some(h) { handler = p.fun[h.0.to_u64()][h.1.to_u64()]; break }
         }
+        let name = "http:$up:${rt_addr(full.clone())}"
+        routes.push(RouteEnt { fi, shared: false, name, rule: tag.clone(), line, handler, link_line: line })
+        seen.insert(up, true)
+        grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
     }
+    if routes.len() == before && rt_unsupported_base(mut r, rules, cls)? { st.unresolved += 1 }
 }
 
 priv fn rt_same_type(want: str, got: str) -> bool {
@@ -112,6 +116,106 @@ priv fn rt_same_type(want: str, got: str) -> bool {
     let w = grafel.linkrules.simple_type_name(want)
     let g = grafel.linkrules.simple_type_name(got)
     w != "" && w == g
+}
+
+priv fn rt_project_bases(r: R, t: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let n = r.p.types[t.to_u64()].supers.len()
+    for i in 0..n {
+        let p = r.p.types[t.to_u64()].supers[i].p
+        if p != grafel.types.NONE && !out.contains(p) { out.push(p) }
+    }
+    out
+}
+
+priv fn rt_c3_merge(mut seqs: Vec<Vec<u32>>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let more = true
+    while more {
+        let any = false
+        for i in 0..seqs.len() { if seqs[i].len() > 0 { any = true } }
+        if !any { break }
+        let cand = grafel.types.NONE
+        for i in 0..seqs.len() {
+            if seqs[i].len() == 0 || cand != grafel.types.NONE { continue }
+            let head = seqs[i][0]
+            let in_tail = false
+            for j in 0..seqs.len() {
+                for k in 1..seqs[j].len() {
+                    if seqs[j][k] == head { in_tail = true }
+                }
+            }
+            if !in_tail { cand = head }
+        }
+        if cand == grafel.types.NONE { break }
+        out.push(cand)
+        for i in 0..seqs.len() {
+            if seqs[i].len() > 0 && seqs[i][0] == cand {
+                let ns: Vec<u32> = []
+                for k in 1..seqs[i].len() { ns.push(seqs[i][k]) }
+                seqs[i] = move ns
+            }
+        }
+    }
+    out
+}
+
+priv fn rt_mro(r: R, t: u32, depth: u64) -> Vec<u32> {
+    if depth > 32 { return [t] }
+    let bases = rt_project_bases(r, t)
+    if bases.len() == 0 { return [t] }
+    let seqs: Vec<Vec<u32>> = []
+    for i in 0..bases.len() { seqs.push(rt_mro(r, bases[i], depth + 1)) }
+    seqs.push(bases)
+    let tail = rt_c3_merge(mut seqs)
+    let out: Vec<u32> = [t]
+    for i in 0..tail.len() {
+        if !out.contains(tail[i]) { out.push(tail[i]) }
+    }
+    out
+}
+
+priv fn rt_order(mut r: R, cls: u32) -> Vec<u32> fails { grafel.wire.Corrupt } {
+    let _ = chain(mut r, grafel.types.project(cls, []))?
+    rt_mro(r, cls, 0)
+}
+
+priv fn rt_find_method(mut r: R, cls: u32, name: str) -> Option<(u32, u32)> fails { grafel.wire.Corrupt } {
+    let order = rt_order(mut r, cls)?
+    for i in 0..order.len() {
+        let m = last_method(r, order[i], name.clone())
+        if m != grafel.types.NONE { return .Some((order[i], m)) }
+    }
+    .None
+}
+
+priv fn rt_allowed_methods(mut r: R, cls: u32) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let order = rt_order(mut r, cls)?
+    for oi in 0..order.len() {
+        let t = order[oi].to_u64()
+        let file = r.p.types[t].file
+        let n = r.p.types[t].fields.len()
+        for f in 0..n {
+            if r.p.types[t].fields[f].name != "http_method_names" { continue }
+            let init = r.p.types[t].fields[f].init.clone()
+            let s = r.p.types[t].fields[f].s
+            if init.len() == 0 { return ["*"] }
+            let old = enter(mut r, file)?
+            let got = consts(mut r, init, s, false, 0)?
+            leave(mut r, old)
+            let out: Vec<str> = []
+            if got is .Some(vals) {
+                for k in 0..vals.len() { out.push(grafel.syntax.ascii_upper(vals[k].clone())) }
+                return out
+            }
+            return ["*"]
+        }
+    }
+    ["*"]
+}
+
+priv fn rt_verb_allowed(allowed: [str], verb: str) -> bool {
+    grafel.text.in_list(allowed, "*".clone()) || grafel.text.in_list(allowed, verb)
 }
 
 priv fn rt_rule_http(rule: grafel.rules.Rule) -> Option<(str, bool)> {
@@ -128,6 +232,43 @@ priv fn rt_rule_matches(rule: grafel.rules.Rule, names: [str]) -> bool {
     for i in 0..rule.implements.len() {
         for j in 0..names.len() {
             if rt_same_type(rule.implements[i], names[j]) { return true }
+        }
+    }
+    false
+}
+
+priv fn rt_module_ok(rule: grafel.rules.Rule, lib: str) -> bool {
+    for j in 0..rule.modules.len() {
+        let m = rule.modules[j].trim().clone()
+        if m != "" && (lib == m || lib.starts_with("$m.")) { return true }
+    }
+    false
+}
+
+priv fn rt_rule_matches_cls(mut r: R, rule: grafel.rules.Rule, cls: u32, names: [str]) -> bool fails { grafel.wire.Corrupt } {
+    if rule.modules.len() == 0 { return rt_rule_matches(rule, names) }
+    let c = chain(mut r, grafel.types.project(cls, []))?
+    for i in 0..c.libs.len() {
+        let lib = c.libs[i].l.clone()
+        if !rt_module_ok(rule.clone(), lib.clone()) { continue }
+        for k in 0..rule.implements.len() {
+            if rt_same_type(rule.implements[k].clone(), lib.clone()) { return true }
+        }
+    }
+    false
+}
+
+priv fn rt_unsupported_base(mut r: R, rules: [grafel.rules.Rule], cls: u32) -> bool fails { grafel.wire.Corrupt } {
+    let c = chain(mut r, grafel.types.project(cls, []))?
+    for i in 0..c.libs.len() {
+        let lib = c.libs[i].l.clone()
+        for ri in 0..rules.len() {
+            let rule = rules[ri]
+            if rule.on != "method" || rule.modules.len() == 0 { continue }
+            if rt_module_ok(rule.clone(), lib.clone()) { continue }
+            for k in 0..rule.implements.len() {
+                if rt_same_type(rule.implements[k].clone(), lib.clone()) { return true }
+            }
         }
     }
     false
@@ -179,6 +320,7 @@ priv fn rt_class_lookup(mut r: R, cls: u32) -> str fails { grafel.wire.Corrupt }
 
 priv fn rt_action_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u32, base: str, lookup: str, mut routes: Vec<RouteEnt>, mut st: Stats) fails { grafel.wire.Corrupt } {
     let .Some(cfg) = rt_action_cfg(rules) else { return }
+    let allowed = rt_allowed_methods(mut r, cls)?
     let file = r.p.types[cls.to_u64()].file
     let old = enter(mut r, file)?
     let rows: Vec<grafel.wire.Row> = []
@@ -218,6 +360,7 @@ priv fn rt_action_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u32
             let path = rt_join(p1, rt_regex_path(url_path))
             grafel.linkrules.hit_rule(mut st.rules, cfg.rule.clone())
             for v in verbs {
+                if !rt_verb_allowed(allowed.view_of(), v.clone()) { continue }
                 let name = "http:$v:${rt_addr(path)}"
                 routes.push(RouteEnt { fi: file, shared: false, name, rule: cfg.tag.clone(), line: nline, handler, link_line: nline })
             }
@@ -230,25 +373,31 @@ priv fn rt_viewset_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u3
     owner_fi: u32, reg_line: u32, mut routes: Vec<RouteEnt>, mut st: Stats) fails { grafel.wire.Corrupt }
 {
     let names = rt_viewset_names(mut r, cls)?
+    let allowed = rt_allowed_methods(mut r, cls)?
     let lookup = rt_class_lookup(mut r, cls)?
+    let before = routes.len()
     let seen: Map<str, bool> = []
     for ri in 0..rules.len() {
         let rule = rules[ri]
         if rule.on != "method" || rule.triggers.len() > 0 || rule.method_name.len() == 0 { continue }
-        let .Some((verb, item)) = rt_rule_http(rule) else { continue }
+        let .Some((verb, item)) = rt_rule_http(rule.clone()) else { continue }
+        let up = grafel.syntax.ascii_upper(verb.clone())
+        if !rt_verb_allowed(allowed.view_of(), up.clone()) { continue }
+        let matches = rt_rule_matches_cls(mut r, rule.clone(), cls, names.view_of())?
         for k in 0..rule.method_name.len() {
             let aname = rule.method_name[k].clone()
-            if seen.contains(aname) { continue }
-            let (hit, _) = find(mut r, grafel.types.project(cls, []), aname.clone())?
+            let key = if item { "$up item" } else { "$up collection" }
+            if seen.contains(key.clone()) { continue }
+            let hit = rt_find_method(mut r, cls, aname.clone())?
             let handler = grafel.linkout.NODE_NONE
             if hit is .Some(h) {
-                handler = p.fun[h.t.to_u64()][h.m.to_u64()]
-            } else if rt_rule_matches(rule, names) {
+                handler = p.fun[h.0.to_u64()][h.1.to_u64()]
+            } else if matches {
                 handler = p.typ[cls.to_u64()]
             } else {
                 continue
             }
-            seen.insert(aname, true)
+            seen.insert(key, true)
             let full = if item { rt_join(base.clone(), "{${lookup}}") } else { base.clone() }
             let name = "http:$verb:${rt_addr(full)}"
             routes.push(RouteEnt { fi: owner_fi, shared: false, name, rule: rt_router_tag(rules), line: reg_line, handler, link_line: reg_line })
@@ -256,6 +405,7 @@ priv fn rt_viewset_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u3
         }
     }
     rt_action_routes(mut r, p, rules, cls, base, lookup, mut routes, mut st)?
+    if routes.len() == before && rt_unsupported_base(mut r, rules, cls)? { st.unresolved += 1 }
 }
 
 priv fn rt_router_base_ok(rules: [grafel.rules.Rule], lib: str, method: str) -> bool {
@@ -414,6 +564,7 @@ priv fn rt_mapping_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u3
         st.unresolved += 1
         return
     }
+    let allowed = rt_allowed_methods(mut r, cls)?
     let parts = grafel.wire.split(mapping)?
     let i: u64 = 0
     while i + 1 < parts.len() {
@@ -422,11 +573,12 @@ priv fn rt_mapping_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u3
         i += 2
         let .Some(verb) = rt_const_string(mut r, karg, pos)? else { st.unresolved += 1; continue }
         let .Some(mname) = rt_const_string(mut r, varg, pos)? else { st.unresolved += 1; continue }
-        let (hit, _) = find(mut r, grafel.types.project(cls, []), mname)?
+        let hit = rt_find_method(mut r, cls, mname)?
         match hit {
             .Some(h) => {
-                let handler = p.fun[h.t.to_u64()][h.m.to_u64()]
                 let up = grafel.syntax.ascii_upper(verb)
+                if !rt_verb_allowed(allowed.view_of(), up.clone()) { continue }
+                let handler = p.fun[h.0.to_u64()][h.1.to_u64()]
                 let name = "http:$up:${rt_addr(full)}"
                 routes.push(RouteEnt { fi, shared: false, name, rule: rt_pattern_tag(rules), line, handler, link_line: line })
             },

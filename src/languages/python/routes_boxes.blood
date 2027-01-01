@@ -476,17 +476,17 @@ priv fn rt_route_view_verbs(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: 
     for ri in 0..rules.len() {
         let rule = rules[ri]
         if rule.on != "method" || rule.triggers.len() > 0 || rule.method_name.len() == 0 { continue }
-        let .Some((verb, item)) = rt_rule_http(rule) else { continue }
+        let .Some((verb, item)) = rt_rule_http(rule.clone()) else { continue }
         let _ = item
-        if !rt_rule_matches(rule, names) { continue }
+        if !rt_rule_matches_cls(mut r, rule.clone(), cls, names.view_of())? { continue }
         let upv = grafel.syntax.ascii_upper(verb.clone())
         if allowed.len() > 0 && !grafel.text.in_list(allowed, upv.clone()) { continue }
         for k in 0..rule.method_name.len() {
             let mn = rule.method_name[k].clone()
             if seen.contains(mn.clone()) { continue }
-            let (hit, _) = find(mut r, grafel.types.project(cls, []), mn.clone())?
+            let hit = rt_find_method(mut r, cls, mn.clone())?
             if hit is .Some(h) {
-                let hnode = p.fun[h.t.to_u64()][h.m.to_u64()]
+                let hnode = p.fun[h.0.to_u64()][h.1.to_u64()]
                 seen.insert(mn.clone(), true)
                 out.push((upv.clone(), hnode))
                 grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())

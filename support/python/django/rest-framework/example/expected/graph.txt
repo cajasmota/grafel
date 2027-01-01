@@ -1,8 +1,27 @@
 AuditSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :11
 AuditSerializer.create -CALLS-> outside ext:django.db.models.QuerySet.create  :16
 AuditSerializer.create -WRITES-> notes_note  :16
+BaseItemsViewSet -EXTENDS-> outside ext:ModelViewSet  :58
+ChildItems -EXTENDS-> OwnBaseItems  :18
+DynamicItems -EXTENDS-> outside ext:generics.ListCreateAPIView  :36
+DynamicItems -IMPLEMENTS-> http:GET:/dynamic-items  :11
+DynamicItems -IMPLEMENTS-> http:POST:/dynamic-items  :11
+DynamicItems -READS-> notes_note  :36
+GetMixin.get -IMPLEMENTS-> http:GET:/mixed-items  :9
+ItemViewSet -EXTENDS-> BaseItemsViewSet  :62
+ItemViewSet -IMPLEMENTS-> http:GET:/api/items  :12
+ItemViewSet -IMPLEMENTS-> http:GET:/api/items/{pk}  :12
+ItemViewSet -IMPLEMENTS-> http:POST:/api/items  :12
+Items -EXTENDS-> outside ext:generics.ListCreateAPIView  :9
+Items -IMPLEMENTS-> http:GET:/items  :7
+Items -IMPLEMENTS-> http:POST:/items  :7
+Items -READS-> notes_note  :9
 LoginViewSet -EXTENDS-> outside ext:viewsets.ViewSet  :4
 LoginViewSet.create -IMPLEMENTS-> http:POST:/api/v1/auth/login  :8
+MixedItems -EXTENDS-> GetMixin  :27
+MixedItems -EXTENDS-> outside ext:generics.ListCreateAPIView  :27
+MixedItems -IMPLEMENTS-> http:POST:/mixed-items  :9
+MixedItems -READS-> notes_note  :27
 MixedViewSet -EXTENDS-> outside ext:viewsets.ModelViewSet  :75
 MixedViewSet -READS-> notes_note  :75
 MixedViewSet -READS-> notes_tag  :75
@@ -91,7 +110,20 @@ OrderViewSet.send_mail -CALLS-> outside ext:rest_framework.decorators.action.act
 OrderViewSet.send_mail -IMPLEMENTS-> http:POST:/api/orders/{pk}/send-mail  :21
 OrderViewSet.stats -CALLS-> outside ext:rest_framework.decorators.action.action  :28
 OrderViewSet.stats -IMPLEMENTS-> http:GET:/api/orders/stats  :29
+OtherPageView -EXTENDS-> outside ext:OtherListView  :49
+OwnBaseItems -EXTENDS-> outside ext:generics.ListAPIView  :13
+OwnBaseItems.get -IMPLEMENTS-> http:GET:/child-items  :8
+PageCreateView -EXTENDS-> outside ext:CreateView  :45
+PageCreateView -IMPLEMENTS-> http:GET:/pages/new  :13
+PageFormView -EXTENDS-> outside ext:FormView  :53
+PageFormView -IMPLEMENTS-> http:GET:/form  :15
+PageFormView -IMPLEMENTS-> http:POST:/form  :15
+PageListView -EXTENDS-> outside ext:ListView  :41
+PageListView -IMPLEMENTS-> http:GET:/pages  :12
 PlainSerializer -EXTENDS-> outside ext:serializers.Serializer  :28
+ReadOnlyItems -EXTENDS-> outside ext:generics.ListCreateAPIView  :31
+ReadOnlyItems -IMPLEMENTS-> http:GET:/read-items  :10
+ReadOnlyItems -READS-> notes_note  :31
 ReportViewSet -EXTENDS-> outside ext:ReadOnlyModelViewSet  :33
 ReportViewSet -IMPLEMENTS-> http:GET:/api/reports  :7
 ReportViewSet -IMPLEMENTS-> http:GET:/api/reports/{uuid}  :7
@@ -128,6 +160,8 @@ endpoint http:DELETE:/api/send  orders/urls.py:10  [django-url]
 endpoint http:DELETE:/api/v1/notifications  core/routers.py:21  [django-url]
 endpoint http:DELETE:/companies/{company_pk}/notes/{pk}  notes/routers.py:7  [django-router]
 endpoint http:DELETE:/notes/{pk}  notes/routers.py:6  [django-router]
+endpoint http:GET:/api/items  orders/routers.py:12  [django-router]
+endpoint http:GET:/api/items/{pk}  orders/routers.py:12  [django-router]
 endpoint http:GET:/api/orders  orders/routers.py:6  [django-router]
 endpoint http:GET:/api/orders/recent  orders/views.py:25  [django-action]
 endpoint http:GET:/api/orders/stats  orders/views.py:29  [django-action]
@@ -143,19 +177,28 @@ endpoint http:GET:/api/v1/tags  orders/routers.py:11  [django-router]
 endpoint http:GET:/api/v1/tags/{pk}  orders/routers.py:11  [django-router]
 endpoint http:GET:/api/v2/tags  orders/routers.py:11  [django-router]
 endpoint http:GET:/api/v2/tags/{pk}  orders/routers.py:11  [django-router]
+endpoint http:GET:/child-items  notes/items_urls.py:8  [django-url]
 endpoint http:GET:/companies/{company_pk}/notes  notes/routers.py:7  [django-router]
 endpoint http:GET:/companies/{company_pk}/notes/entity/{entity}/{entity_id}/count  notes/views.py:51  [django-action]
 endpoint http:GET:/companies/{company_pk}/notes/nested/{token}/count  notes/views.py:59  [django-action]
 endpoint http:GET:/companies/{company_pk}/notes/{pk}  notes/routers.py:7  [django-router]
+endpoint http:GET:/dynamic-items  notes/items_urls.py:11  [django-url]
+endpoint http:GET:/form  notes/items_urls.py:15  [django-url]
+endpoint http:GET:/items  notes/items_urls.py:7  [django-url]
+endpoint http:GET:/mixed-items  notes/items_urls.py:9  [django-url]
 endpoint http:GET:/notes  notes/routers.py:6  [django-router]
 endpoint http:GET:/notes/entity/{entity}/{entity_id}/count  notes/views.py:51  [django-action]
 endpoint http:GET:/notes/nested/{token}/count  notes/views.py:59  [django-action]
 endpoint http:GET:/notes/{pk}  notes/routers.py:6  [django-router]
+endpoint http:GET:/pages  notes/items_urls.py:12  [django-url]
+endpoint http:GET:/pages/new  notes/items_urls.py:13  [django-url]
+endpoint http:GET:/read-items  notes/items_urls.py:10  [django-url]
 endpoint http:GET:/x/{id}  shop/urls.py:14  [django-url]
 endpoint http:PATCH:/api/orders/{pk}  orders/routers.py:6  [django-router]
 endpoint http:PATCH:/api/send  orders/urls.py:10  [django-url]
 endpoint http:PATCH:/companies/{company_pk}/notes/{pk}  notes/routers.py:7  [django-router]
 endpoint http:PATCH:/notes/{pk}  notes/routers.py:6  [django-router]
+endpoint http:POST:/api/items  orders/routers.py:12  [django-router]
 endpoint http:POST:/api/orders  orders/routers.py:6  [django-router]
 endpoint http:POST:/api/orders/{id}  orders/urls.py:8  [django-url]
 endpoint http:POST:/api/orders/{pk}/send-mail  orders/views.py:21  [django-action]
@@ -164,6 +207,10 @@ endpoint http:POST:/api/v1/auth/login  core/routers.py:8  [django-router]
 endpoint http:POST:/api/v1/auth/update_password  core/routers.py:9  [django-router]
 endpoint http:POST:/api/v1/notifications/mark-all-read  core/routers.py:22  [django-url]
 endpoint http:POST:/companies/{company_pk}/notes  notes/routers.py:7  [django-router]
+endpoint http:POST:/dynamic-items  notes/items_urls.py:11  [django-url]
+endpoint http:POST:/form  notes/items_urls.py:15  [django-url]
+endpoint http:POST:/items  notes/items_urls.py:7  [django-url]
+endpoint http:POST:/mixed-items  notes/items_urls.py:9  [django-url]
 endpoint http:POST:/notes  notes/routers.py:6  [django-router]
 endpoint http:POST:/x/{id}  shop/urls.py:14  [django-url]
 endpoint http:PUT:/api/orders/{pk}  orders/routers.py:6  [django-router]
@@ -173,9 +220,14 @@ endpoint http:PUT:/notes/{pk}  notes/routers.py:6  [django-router]
 fact AuditSerializer.update calls left out = 1
 fact routers.py calls left out = 2
 fact routers.py calls left out = 2
-fact routers.py calls left out = 4
+fact routers.py calls left out = 5
 fact urls.py calls left out = 1
 field AuditSerializer.Meta.model: -  :12
+field BaseItemsViewSet.http_method_names: -  :58
+field DynamicItems.http_method_names: -  :36
+field DynamicItems.queryset: -  :36
+field Items.queryset: -  :9
+field MixedItems.queryset: -  :27
 field MixedViewSet.queryset: -  :75
 field Note.closed: -  :4
 field Note.text: -  :4
@@ -183,10 +235,14 @@ field NoteSerializer.Meta.model: -  :7
 field NoteViewSet.lookup_value_regex: -  :9
 field NoteViewSet.queryset: -  :9
 field NoteViewSet.serializer_class: -  :9
+field PageCreateView.http_method_names: -  :45
 field PlainSerializer.name: -  :28
+field ReadOnlyItems.http_method_names: -  :31
+field ReadOnlyItems.queryset: -  :31
 field ReportViewSet.lookup_field: -  :33
 field Tag.name: -  :9
 field TagSerializer.Meta.model: -  :24
+field items_urls.py.urlpatterns: -  :0
 field routers.py._mark: -  :0
 field routers.py._notification_list: -  :0
 field routers.py.alt_router: -  :0
@@ -207,6 +263,8 @@ file __init__.py  -:0
 file __init__.py  -:0
 file __init__.py  -:0
 file auth.py  -:0
+file items.py  -:0
+file items_urls.py  -:0
 file models.py  -:0
 file notifications.py  -:0
 file routers.py  -:0
@@ -222,6 +280,7 @@ file views.py  -:0
 files -IMPLEMENTS-> http:ANY:/files/{path}  :9
 function AuditSerializer.create  notes/serializers.py:15
 function AuditSerializer.update  notes/serializers.py:18
+function GetMixin.get  notes/items.py:23
 function LoginViewSet.create  core/views/auth.py:5
 function MixedViewSet.get_serializer_class  notes/views.py:78
 function MixedViewSet.save_any  notes/views.py:83
@@ -245,6 +304,7 @@ function OrderViewSet.list  orders/views.py:17
 function OrderViewSet.recent  orders/views.py:25
 function OrderViewSet.send_mail  orders/views.py:21
 function OrderViewSet.stats  orders/views.py:29
+function OwnBaseItems.get  notes/items.py:14
 function PlainSerializer.create  notes/serializers.py:31
 function PlainSerializer.update  notes/serializers.py:34
 function UpdatePasswordViewSet.create  core/views/auth.py:10
@@ -255,6 +315,22 @@ function order_detail  orders/views.py:8
 function ping  notes/views.py:71
 function ping  orders/views.py:12
 function trigger_test_notification  core/views/notifications.py:15
+items.py -CALLS-> outside ext:django.db.models.QuerySet.all  :10
+items.py -IMPORTS-> models.py  :1
+items.py -IMPORTS-> outside ext:django.conf  :1
+items.py -IMPORTS-> outside ext:django.views.generic  :1
+items.py -IMPORTS-> outside ext:other.views  :1
+items.py -IMPORTS-> outside ext:rest_framework  :1
+items.py -READS-> notes_note  :10
+items_urls.py -CALLS-> outside ext:django.urls.path.path  :7
+items_urls.py -CALLS-> outside ext:django.views.generic.CreateView.as_view  :13
+items_urls.py -CALLS-> outside ext:django.views.generic.FormView.as_view  :15
+items_urls.py -CALLS-> outside ext:django.views.generic.ListView.as_view  :12
+items_urls.py -CALLS-> outside ext:other.views.ListView.as_view  :14
+items_urls.py -CALLS-> outside ext:rest_framework.generics.ListAPIView.as_view  :8
+items_urls.py -CALLS-> outside ext:rest_framework.generics.ListCreateAPIView.as_view  :7
+items_urls.py -IMPORTS-> __init__.py  :1
+items_urls.py -IMPORTS-> outside ext:django.urls  :1
 models.py -CALLS-> outside ext:django.db.models.BooleanField  :6
 models.py -CALLS-> outside ext:django.db.models.CharField  :5
 models.py -IMPORTS-> outside ext:django.db  :1
@@ -293,7 +369,14 @@ table notes_tag  -:9  [django-model]
 trigger_test_notification -IMPLEMENTS-> http:ANY:/api/v1/notifications/test  :23
 type AuditSerializer  notes/serializers.py:11
 type AuditSerializer.Meta  notes/serializers.py:12
+type BaseItemsViewSet  orders/views.py:58
+type ChildItems  notes/items.py:18
+type DynamicItems  notes/items.py:36
+type GetMixin  notes/items.py:22
+type ItemViewSet  orders/views.py:62
+type Items  notes/items.py:9
 type LoginViewSet  core/views/auth.py:4
+type MixedItems  notes/items.py:27
 type MixedViewSet  notes/views.py:75
 type Note  notes/models.py:4
 type NoteSerializer  notes/serializers.py:6
@@ -302,7 +385,13 @@ type NoteViewSet  notes/views.py:9
 type NotificationViewSet  core/views/notifications.py:4
 type OrderView  orders/views.py:41
 type OrderViewSet  orders/views.py:16
+type OtherPageView  notes/items.py:49
+type OwnBaseItems  notes/items.py:13
+type PageCreateView  notes/items.py:45
+type PageFormView  notes/items.py:53
+type PageListView  notes/items.py:41
 type PlainSerializer  notes/serializers.py:28
+type ReadOnlyItems  notes/items.py:31
 type ReportViewSet  orders/views.py:33
 type Tag  notes/models.py:9
 type TagSerializer  notes/serializers.py:23

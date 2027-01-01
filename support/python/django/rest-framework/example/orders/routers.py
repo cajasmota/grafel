@@ -9,3 +9,4 @@ router.register(r"tags", views.TagViewSet, basename="tag")
 
 alt_router = SimpleRouter()
 alt_router.register(r"tags", views.TagViewSet, basename="alt-tag")
+router.register(r"items", views.ItemViewSet, basename="item")

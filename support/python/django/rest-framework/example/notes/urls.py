@@ -12,4 +12,5 @@ urlpatterns = [
     re_path(r"^files/\.well-known\-path/$", views.ping),
     re_path(r"^odd/(?P<token>a\)b[()]+c)/$", views.ping),
     re_path(r"^open/([0-9]+/$", views.ping),
+    path("", include("notes.items_urls")),
 ]
