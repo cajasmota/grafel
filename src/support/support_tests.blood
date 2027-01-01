@@ -383,17 +383,22 @@ test "values.yaml reads the words that belong to no library" {
     assert values_error("verbs: [get]\nverbs_extra: [x]\n") == "support/common/values.yaml:2: unknown key 'verbs_extra'; the known keys are verbs, encode, string_keep, string_arg, env_calls"
 }
 
-test "an http.yaml reads its kinds, modules, types, clients, stores and rest" {
-    let text = "gates: [x]\nkinds:\n  b: 2\n  a: 1\nmodules:\n  m: a\ntypes:\n  - {type: T, kind: a, import: p}\nnew:\n  C: a\nclients:\n  - kind: client\n    factories: [make]\n    packages: [p]\n    request: request\n    url: url\n    method: method\n    base: base\nrest:\n  getIt: GET\nstores:\n  - {segment: _doc, verbs: [GET], link: READS}\n  - {segment: _doc, link: WRITES}\n"
+test "an http.yaml reads its kinds, modules, types, clients, stores, rest, builders and settings" {
+    let text = "gates: [x]\nkinds:\n  b: 2\n  a: 1\nmodules:\n  m: a\ntypes:\n  - {type: T, kind: a, import: p, base: baseUrl, address: uri}\nnew:\n  C: a\nclients:\n  - kind: client\n    factories: [make]\n    packages: [p]\n    request: request\n    url: url\n    method: method\n    base: base\nrest:\n  getIt: GET\nstores:\n  - {segment: _doc, verbs: [GET], link: READS}\n  - {segment: _doc, link: WRITES}\nbuilders:\n  - type: B\n    start: [from]\n    path: [path]\n    query: [query]\n    keep: [build]\n    text: [text]\nsettings:\n  - {annotation: Props, prefix: prefix}\n"
     let h = parse_http("web/a", std.bytes.of_str(text))?
     assert h.has_gates && h.gates == ["x"] && h.kinds.len() == 2 && h.modules.len() == 1 && h.types[0].ty == "T"
+    assert h.types[0].base == "baseUrl" && h.types[0].address == "uri"
     assert h.news[0].0 == "C" && h.clients[0].factories == ["make"] && h.rest[0].0 == "getIt"
     assert h.stores[0].has_verbs && h.stores[1].link == "WRITES"
+    assert h.builders[0].ty == "B" && h.builders[0].start == ["from"] && h.builders[0].keep == ["build"]
+    assert h.settings[0].annotation == "Props" && h.settings[0].prefix == "prefix"
 }
 
 test "an unknown key in http.yaml is refused, with its line and the known keys" {
-    assert http_error("modules: {m: a}\nbogus: 1\n") == "support/web/a/http.yaml:2: unknown key 'bogus'; the known keys are modules, kinds, types, new, clients, gates, stores, rest"
+    assert http_error("modules: {m: a}\nbogus: 1\n") == "support/web/a/http.yaml:2: unknown key 'bogus'; the known keys are modules, kinds, types, new, clients, gates, stores, rest, builders, settings"
     assert http_error("stores:\n  - {segment: _doc, bogus: 1}\n") == "support/web/a/http.yaml:2: unknown key 'bogus'; the known keys are segment, verbs, link"
+    assert http_error("builders:\n  - {type: B, bogus: 1}\n") == "support/web/a/http.yaml:2: unknown key 'bogus'; the known keys are type, start, path, query, keep, text"
+    assert http_error("settings:\n  - {annotation: A, bogus: 1}\n") == "support/web/a/http.yaml:2: unknown key 'bogus'; the known keys are annotation, prefix"
 }
 
 test "one module in two http.yaml files is refused, with both places" {

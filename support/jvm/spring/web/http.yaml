@@ -4,7 +4,7 @@ kinds:
   webclient: 6
 types:
   - {type: RestTemplate, kind: resttemplate, import: RestTemplate}
-  - {type: WebClient, kind: webclient, import: WebClient}
+  - {type: WebClient, kind: webclient, import: WebClient, base: baseUrl, address: uri}
 new:
   RestTemplate: resttemplate
   TestRestTemplate: resttemplate
@@ -21,3 +21,10 @@ rest:
   exchange: ""
   execute: ""
   optionsForAllow: OPTIONS
+builders:
+  - type: UriComponentsBuilder
+    start: [fromHttpUrl, fromPath, fromUriString, fromUri]
+    path: [path, pathSegment]
+    query: [queryParam, queryParams, replaceQueryParam, replaceQueryParams, queryParamIfPresent]
+    keep: [encode, build, buildAndExpand, uriVariables]
+    text: [toUriString, toUri, toUrl, uriString]

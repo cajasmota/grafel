@@ -14,7 +14,11 @@ pub struct HttpValues {
 /// A kind and its place in the table; the value follower reads some kinds by place.
 pub struct HttpKind { name: str, place: i64, at: str }
 
-pub struct HttpType { ty: str, kind: str, imp: str, at: str }
+pub struct HttpType { ty: str, kind: str, imp: str, base: str, address: str, at: str }
+
+pub struct HttpBuilder { ty: str, start: Vec<str>, path: Vec<str>, query: Vec<str>, keep: Vec<str>, text: Vec<str> }
+
+pub struct HttpSetting { annotation: str, prefix: str }
 
 pub struct HttpClientRule {
     kind: str,
@@ -40,6 +44,8 @@ pub struct HttpLib {
     clients: Vec<HttpClientRule>,
     rest: Vec<(str, str, str)>,
     stores: Vec<HttpStore>,
+    builders: Vec<HttpBuilder>,
+    settings: Vec<HttpSetting>,
     place: str,
 }
 
@@ -101,13 +107,15 @@ fn http_types(file: str, t: grafel.documents.Tree, n: u32) -> Vec<HttpType> fail
     for c in grafel.documents.children(t, n) {
         let at = grafel.documents.line_at(t, c)
         if grafel.documents.kind_at(t, c) != grafel.documents.MAP {
-            fail BadSupport { why: "$file:$at: each type is a map of keys: type, kind, import" }
+            fail BadSupport { why: "$file:$at: each type is a map of keys: type, kind, import, base, address" }
         }
-        known_keys(file.clone(), t, c, ["type", "kind", "import"])?
+        known_keys(file.clone(), t, c, ["type", "kind", "import", "base", "address"])?
         out.push(HttpType {
             ty: text_field(file.clone(), t, c, "type")?,
             kind: text_field(file.clone(), t, c, "kind")?,
             imp: text_field(file.clone(), t, c, "import")?,
+            base: http_text_or_empty(file.clone(), t, c, "base")?,
+            address: http_text_or_empty(file.clone(), t, c, "address")?,
             at: "$file:$at",
         })
     }
@@ -173,12 +181,61 @@ fn http_stores(file: str, t: grafel.documents.Tree, n: u32) -> Vec<HttpStore> fa
     out
 }
 
+fn http_opt_texts(file: str, t: grafel.documents.Tree, map: u32, key: str) -> Vec<str> fails { BadSupport } {
+    if grafel.documents.get(t, map, key) == grafel.documents.NONE { return [] }
+    texts_field(file, t, map, key)?
+}
+
+fn http_builders(file: str, t: grafel.documents.Tree, n: u32) -> Vec<HttpBuilder> fails { BadSupport } {
+    let out: Vec<HttpBuilder> = []
+    if grafel.documents.kind_at(t, n) != grafel.documents.LIST {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: builders must be a list of maps" }
+    }
+    for c in grafel.documents.children(t, n) {
+        let at = grafel.documents.line_at(t, c)
+        if grafel.documents.kind_at(t, c) != grafel.documents.MAP {
+            fail BadSupport { why: "$file:$at: each builder is a map of keys: type, start, path, query, keep, text" }
+        }
+        known_keys(file.clone(), t, c, ["type", "start", "path", "query", "keep", "text"])?
+        out.push(HttpBuilder {
+            ty: text_field(file.clone(), t, c, "type")?,
+            start: http_opt_texts(file.clone(), t, c, "start")?,
+            path: http_opt_texts(file.clone(), t, c, "path")?,
+            query: http_opt_texts(file.clone(), t, c, "query")?,
+            keep: http_opt_texts(file.clone(), t, c, "keep")?,
+            text: http_opt_texts(file.clone(), t, c, "text")?,
+        })
+    }
+    out
+}
+
+fn http_settings(file: str, t: grafel.documents.Tree, n: u32) -> Vec<HttpSetting> fails { BadSupport } {
+    let out: Vec<HttpSetting> = []
+    if grafel.documents.kind_at(t, n) != grafel.documents.LIST {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: settings must be a list of maps" }
+    }
+    for c in grafel.documents.children(t, n) {
+        let at = grafel.documents.line_at(t, c)
+        if grafel.documents.kind_at(t, c) != grafel.documents.MAP {
+            fail BadSupport { why: "$file:$at: each setting is a map of keys: annotation, prefix" }
+        }
+        known_keys(file.clone(), t, c, ["annotation", "prefix"])?
+        out.push(HttpSetting {
+            annotation: text_field(file.clone(), t, c, "annotation")?,
+            prefix: text_field(file.clone(), t, c, "prefix")?,
+        })
+    }
+    out
+}
+
 /// One http.yaml. An unknown key or a missing field is refused, with its line.
 pub fn parse_http(rel: str, bytes: [u8]) -> HttpLib fails { BadSupport } {
     let file = "support/$rel/http.yaml"
     let t = read_doc(file.clone(), bytes)?
     let top = top_map(file.clone(), t)?
-    known_keys(file.clone(), t, top, ["modules", "kinds", "types", "new", "clients", "gates", "stores", "rest"])?
+    known_keys(file.clone(), t, top, ["modules", "kinds", "types", "new", "clients", "gates", "stores", "rest", "builders", "settings"])?
     let modules: Vec<(str, str, str)> = []
     let mn = grafel.documents.get(t, top, "modules")
     if mn != grafel.documents.NONE { modules = http_map_pairs(file.clone(), t, mn, "modules")? }
@@ -203,7 +260,13 @@ pub fn parse_http(rel: str, bytes: [u8]) -> HttpLib fails { BadSupport } {
     let rest: Vec<(str, str, str)> = []
     let rn = grafel.documents.get(t, top, "rest")
     if rn != grafel.documents.NONE { rest = http_map_pairs(file.clone(), t, rn, "rest")? }
-    HttpLib { rel: rel.clone(), gates, has_gates, kinds, modules, types, news, clients, rest, stores, place: "$file:1" }
+    let builders: Vec<HttpBuilder> = []
+    let bn = grafel.documents.get(t, top, "builders")
+    if bn != grafel.documents.NONE { builders = http_builders(file.clone(), t, bn)? }
+    let settings: Vec<HttpSetting> = []
+    let stn = grafel.documents.get(t, top, "settings")
+    if stn != grafel.documents.NONE { settings = http_settings(file.clone(), t, stn)? }
+    HttpLib { rel: rel.clone(), gates, has_gates, kinds, modules, types, news, clients, rest, stores, builders, settings, place: "$file:1" }
 }
 
 fn lib_sort(libs: Vec<HttpLib>) -> Vec<HttpLib> {
@@ -294,7 +357,11 @@ fn json_map_lines(xs: [(str, str)]) -> str {
 fn json_type_rows(xs: [HttpType]) -> str {
     let rows: Vec<str> = []
     for x in xs {
-        rows.push("  {\"type\": ${jstr(x.ty.clone())}, \"kind\": ${jstr(x.kind.clone())}, \"import\": ${jstr(x.imp.clone())}}")
+        let line = "  {\"type\": ${jstr(x.ty.clone())}, \"kind\": ${jstr(x.kind.clone())}, \"import\": ${jstr(x.imp.clone())}"
+        let parts: Vec<str> = [line]
+        if x.base != "" { parts.push("\"base\": ${jstr(x.base.clone())}") }
+        if x.address != "" { parts.push("\"address\": ${jstr(x.address.clone())}") }
+        rows.push("${std.text.join(parts, ", ")}}")
     }
     "[\n${std.text.join(rows, ",\n")}\n ]"
 }
@@ -339,6 +406,29 @@ fn json_store_rows(xs: [HttpStore]) -> str {
     "[\n${std.text.join(rows, ",\n")}\n ]"
 }
 
+fn json_builder_rows(xs: [HttpBuilder]) -> str {
+    let rows: Vec<str> = []
+    for b in xs {
+        let parts: Vec<str> = []
+        parts.push("  {\"type\": ${jstr(b.ty.clone())}")
+        parts.push("\"start\": ${list_json(b.start.view_of())}")
+        parts.push("\"path\": ${list_json(b.path.view_of())}")
+        parts.push("\"query\": ${list_json(b.query.view_of())}")
+        parts.push("\"keep\": ${list_json(b.keep.view_of())}")
+        parts.push("\"text\": ${list_json(b.text.view_of())}}")
+        rows.push(std.text.join(parts, ", "))
+    }
+    "[\n${std.text.join(rows, ",\n")}\n ]"
+}
+
+fn json_setting_rows(xs: [HttpSetting]) -> str {
+    let rows: Vec<str> = []
+    for s in xs {
+        rows.push("  {\"annotation\": ${jstr(s.annotation.clone())}, \"prefix\": ${jstr(s.prefix.clone())}}")
+    }
+    "[\n${std.text.join(rows, ",\n")}\n ]"
+}
+
 /// The table rules/needs/http.json: the global words, the gates and the rows of every folder, in folder order.
 pub fn http_table(values: HttpValues, libs0: Vec<HttpLib>, sets: Vec<HttpGate>) -> Table fails { BadSupport } {
     let libs = lib_sort(libs0)
@@ -355,9 +445,13 @@ pub fn http_table(values: HttpValues, libs0: Vec<HttpLib>, sets: Vec<HttpGate>) 
     let rest = map_rows(libs.view_of(), 1, "", mut rest_seen, "rest method")?
     let clients: Vec<HttpClientRule> = []
     let stores: Vec<HttpStore> = []
+    let builders: Vec<HttpBuilder> = []
+    let settings: Vec<HttpSetting> = []
     for l in libs.clone() {
         for c in l.clients.clone() { clients.push(c.clone()) }
         for s in l.stores.clone() { stores.push(s.clone()) }
+        for b in l.builders.clone() { builders.push(b.clone()) }
+        for s in l.settings.clone() { settings.push(s.clone()) }
     }
     let parts: Vec<str> = []
     parts.push(" \"gates\": ${list_json(gates.view_of())}")
@@ -373,6 +467,8 @@ pub fn http_table(values: HttpValues, libs0: Vec<HttpLib>, sets: Vec<HttpGate>) 
     parts.push(" \"env_calls\": ${list_json(values.env_calls.view_of())}")
     parts.push(" \"encode\": ${list_json(values.encode.view_of())}")
     parts.push(" \"stores\": ${json_store_rows(stores.view_of())}")
+    parts.push(" \"builders\": ${json_builder_rows(builders.view_of())}")
+    parts.push(" \"settings\": ${json_setting_rows(settings.view_of())}")
     let body = std.text.join(parts, ",\n")
     Table { language: "needs", name: "http", file: "http.json", text: "{\n$body\n}\n" }
 }

@@ -604,6 +604,7 @@ pub fn run_engine(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str
     aws: AwsRules, hr: HttpRules, qr: QueueRules, rev: Map<u32, Vec<u32>>, seed: Vec<u32>)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     e.st.qr = qr.clone()
+    e.st.hr = hr.clone()
     e.side = aws.side.clone()
     e.test_dirs = ix.test_dirs.clone()
     let todo: Vec<u32> = []

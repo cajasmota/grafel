@@ -503,27 +503,29 @@ fn field_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
             }
         }
     }
-    // @ConfigurationProperties(prefix = "x"): the field is key x.name or x.dashed-name in the settings.
+    // A settings class gives each field key prefix.name or prefix.dashed-name.
     need(mut ld, ix, fsi)
     let cls_annot = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].annot.clone()
-    match class_annot_node(at(mut ld, ix, fsi).tree, cls_annot.clone(), "ConfigurationProperties".clone()) {
-        .Some(a) => {
-            need(mut ld, ix, fsi)
-            let tn = at(mut ld, ix, fsi).tree
-            match annot_value(tn, a, "prefix") {
-                .Some(vn) => {
-                    let prefix = tree_name(tn, vn)
-                    let k1 = "${prefix}.${dashed_name(name.clone())}"
-                    let k2 = "${prefix}.$name"
-                    let key = if ix.conf.contains(k1.clone()) || ix.profiles.contains(k1.clone()) { k1 } else if ix.conf.contains(k2.clone()) || ix.profiles.contains(k2.clone()) { k2 } else { "".clone() }
-                    if key != "" {
-                        return placeholder(mut st, ix, mut ld, tails, key, ffi, fsi, ffi, d + 1)
-                    }
-                },
-                .None => {}
-            }
-        },
-        .None => {}
+    for rule in st.hr.settings.clone() {
+        match class_annot_node(at(mut ld, ix, fsi).tree, cls_annot.clone(), rule.annotation.clone()) {
+            .Some(a) => {
+                need(mut ld, ix, fsi)
+                let tn = at(mut ld, ix, fsi).tree
+                match annot_value(tn, a, rule.prefix.clone()) {
+                    .Some(vn) => {
+                        let prefix = tree_name(tn, vn)
+                        let k1 = "${prefix}.${dashed_name(name.clone())}"
+                        let k2 = "${prefix}.$name"
+                        let key = if ix.conf.contains(k1.clone()) || ix.profiles.contains(k1.clone()) { k1 } else if ix.conf.contains(k2.clone()) || ix.profiles.contains(k2.clone()) { k2 } else { "".clone() }
+                        if key != "" {
+                            return placeholder(mut st, ix, mut ld, tails, key, ffi, fsi, ffi, d + 1)
+                        }
+                    },
+                    .None => {}
+                }
+            },
+            .None => {}
+        }
     }
     need(mut ld, ix, fsi)
     let has_fields = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].fields.contains(name)

@@ -1,4 +1,4 @@
-/// Addresses built with StringBuilder and UriComponentsBuilder.
+/// Addresses built by string and URI builders.
 namespace grafel.values
 
 fn is_builder_new(t: Tree, n: u32) -> bool {
@@ -118,10 +118,25 @@ fn builder_with_appends(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str
     builder_pick(mut st.vs, out)
 }
 
-fn builder_method_name(name: str) -> bool {
-    name == "queryParam" || name == "queryParams" || name == "replaceQueryParam"
-        || name == "replaceQueryParams" || name == "queryParamIfPresent"
-        || name == "encode" || name == "build" || name == "buildAndExpand"
-        || name == "uriVariables" || name == "toUriString" || name == "toUri"
-        || name == "toUrl" || name == "uriString" || name == "path" || name == "pathSegment"
+pub fn builder_start_type(hr: HttpRules, recv: str, method: str) -> Option<str> {
+    for b in hr.builders {
+        if b.ty == recv && b.start.contains(method.clone()) { return .Some(b.ty.clone()) }
+    }
+    .None
+}
+
+pub fn builder_knows(hr: HttpRules, method: str) -> bool {
+    for b in hr.builders { if builder_role(hr, b.ty.clone(), method.clone()) is .Some(_) { return true } }
+    false
+}
+
+/// What a method does with the address of this builder: path adds to it, text gives it, keep leaves it.
+pub fn builder_role(hr: HttpRules, ty: str, method: str) -> Option<str> {
+    for b in hr.builders {
+        if b.ty != ty { continue }
+        if b.path.contains(method.clone()) { return .Some("path".clone()) }
+        if b.text.contains(method.clone()) { return .Some("text".clone()) }
+        if b.query.contains(method.clone()) || b.keep.contains(method.clone()) { return .Some("keep".clone()) }
+    }
+    .None
 }

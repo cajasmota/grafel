@@ -1,0 +1,5 @@
+name: Spring Boot
+language: java
+type: framework
+packages: [org.springframework.boot.context.properties]
+uses: []

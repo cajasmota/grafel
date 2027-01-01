@@ -19,11 +19,21 @@ pub struct ClientRule {
     pub method: str,
     pub base: str,
 }
+pub struct HttpTypeRule { pub ty: str, pub kind: str, pub imp: str, pub base: str, pub address: str }
+pub struct HttpBuilderRule {
+    pub ty: str,
+    pub start: Vec<str>,
+    pub path: Vec<str>,
+    pub query: Vec<str>,
+    pub keep: Vec<str>,
+    pub text: Vec<str>,
+}
+pub struct HttpSettingRule { pub annotation: str, pub prefix: str }
 pub struct HttpRules {
     pub gates: Vec<str>,
     pub kinds: Vec<str>,
     pub modules: Map<str, str>,
-    pub types: Vec<(str, str, str)>,
+    pub types: Vec<HttpTypeRule>,
     pub new_types: Map<str, str>,
     pub clients: Vec<ClientRule>,
     pub verbs: Vec<str>,
@@ -33,6 +43,8 @@ pub struct HttpRules {
     pub env_calls: Vec<str>,
     pub encode: Vec<str>,
     pub stores: Vec<StoreRule>,
+    pub builders: Vec<HttpBuilderRule>,
+    pub settings: Vec<HttpSettingRule>,
 }
 pub struct Flat { texts: Map<str, str>, lists: Map<str, Vec<str>> }
 pub fn lib_flat(c: std.json.Cursor) -> Flat needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
@@ -87,8 +99,8 @@ fn lib_lower(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     }
     out.into_str_lossy()
 }
-fn http_empty() -> HttpRules {
-    HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], clients: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [], stores: [] }
+pub fn http_empty() -> HttpRules {
+    HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], clients: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [], stores: [], builders: [], settings: [] }
 }
 fn lib_load_http(text: [u8]) -> HttpRules needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
     let r = http_empty()
@@ -118,7 +130,8 @@ fn lib_load_http(text: [u8]) -> HttpRules needs { bloody.sqlite.DbFlat, std.sys.
                     }
                 } else if key == "types" {
                     for x in lib_rows(f.value)? {
-                        r.types.push((lib_text(x, "type"), lib_text(x, "kind"), lib_text(x, "import")))
+                        r.types.push(HttpTypeRule { ty: lib_text(x, "type"), kind: lib_text(x, "kind"), imp: lib_text(x, "import"),
+                            base: lib_text(x, "base"), address: lib_text(x, "address") })
                     }
                 } else if key == "clients" {
                     for x in lib_rows(f.value)? {
@@ -134,6 +147,16 @@ fn lib_load_http(text: [u8]) -> HttpRules needs { bloody.sqlite.DbFlat, std.sys.
                 } else if key == "stores" {
                     for x in lib_rows(f.value)? {
                         r.stores.push(StoreRule { segment: lib_text(x, "segment"), verbs: x.lists.get_cloned("verbs") ?? [], link: lib_text(x, "link") })
+                    }
+                } else if key == "builders" {
+                    for x in lib_rows(f.value)? {
+                        r.builders.push(HttpBuilderRule { ty: lib_text(x, "type"), start: x.lists.get_cloned("start") ?? [],
+                            path: x.lists.get_cloned("path") ?? [], query: x.lists.get_cloned("query") ?? [],
+                            keep: x.lists.get_cloned("keep") ?? [], text: x.lists.get_cloned("text") ?? [] })
+                    }
+                } else if key == "settings" {
+                    for x in lib_rows(f.value)? {
+                        r.settings.push(HttpSettingRule { annotation: lib_text(x, "annotation"), prefix: lib_text(x, "prefix") })
                     }
                 }
             }
@@ -154,6 +177,18 @@ pub fn load_http_quiet(path: str) -> HttpRules needs { std.sys.Fs, bloody.sqlite
 fn lib_kind(r: HttpRules, i: u64) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if i < r.kinds.len() { r.kinds[i].clone() } else { "" }
 }
+pub fn http_type_label(r: HttpRules, kind: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    for t in r.types {
+        if t.kind == kind { return t.ty.clone() }
+    }
+    kind.clone()
+}
+pub fn http_type_address(r: HttpRules, method: str) -> Option<HttpTypeRule> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    for t in r.types {
+        if t.address != "" && t.address == method { return .Some(t.clone()) }
+    }
+    .None
+}
 fn lib_is_verb(r: HttpRules, s: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } { r.verbs.contains(lib_lower(s)) }
 fn lib_is_form_verb(r: HttpRules, s: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     lib_is_verb(r, s.clone()) || s == "postForm" || s == "putForm" || s == "patchForm"
@@ -166,7 +201,7 @@ fn lib_import_has_http(ix: Index, fid: u32, hr: HttpRules) -> bool needs { blood
         let imp = if lang == "java" || lang == "go" { "*".clone() } else if c != "" { c } else { "*".clone() }
         if hr.modules.contains(modn.clone()) || hr.modules.contains(imp.clone()) { return true }
         for t in hr.types {
-            if modn.contains(t.2.clone()) || imp.contains(t.2.clone()) { return true }
+            if modn.contains(t.imp.clone()) || imp.contains(t.imp.clone()) { return true }
         }
     }
     false
@@ -323,7 +358,7 @@ fn lib_gohttp(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     []
 }
 fn lib_uri_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    hr: HttpRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    hr: HttpRules, n: u32, fsi: u32, fi: u32, web_kind: str, web_label: str) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let c: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     let verb: Option<u32> = .None
@@ -350,15 +385,15 @@ fn lib_uri_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     }
     if root != NO_KID {
         let v = lib_ev(mut st, ix, mut ld, tails, root, fsi, fi)
-        let is_web = lib_tag_kind(st.vs, v) == lib_kind(hr, 6)
-            || (val_kind(st.vs, v) == K_U && imports_match(at(mut ld, ix, fsi), lib_kind(hr, 6)))
+        let is_web = lib_tag_kind(st.vs, v) == web_kind
+            || (val_kind(st.vs, v) == K_U && imports_match(at(mut ld, ix, fsi), web_kind.clone()))
         if is_web {
             let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
             if pos.len() > 0 {
                 let base = if val_kind(st.vs, v) == K_INST {
                     member(mut st.vs, val_child(st.vs, v, 1), "baseURL")
                 } else { undef(mut st.vs) }
-                let res: Vec<LRow> = [LRow { gives: "http", verb: verb ?? lib_undef(mut st), addr: lib_join(mut st, base, pos[0]), lib: "WebClient" , line: 0, event: "", handler: NONE, when: NONE }]
+                let res: Vec<LRow> = [LRow { gives: "http", verb: verb ?? lib_undef(mut st), addr: lib_join(mut st, base, pos[0]), lib: web_label.clone() , line: 0, event: "", handler: NONE, when: NONE }]
                 return res
             }
         }
@@ -544,9 +579,11 @@ pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
     }
     if tree_kind(at(mut ld, ix, fsi).tree, n) != KIND_CALL { return out }
     for qr in queue_library(mut st, ix, mut ld, tails, n, fsi, fi) { out.push(qr.clone()) }
-    if name == "uri" && recv != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, recv) == KIND_CALL {
-        for r in lib_uri_call(mut st, ix, mut ld, tails, hr, n, fsi, fi) { out.push(r.clone()) }
-        return out
+    if recv != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, recv) == KIND_CALL {
+        if http_type_address(hr, name.clone()) is .Some(addr_type) {
+            for r in lib_uri_call(mut st, ix, mut ld, tails, hr, n, fsi, fi, addr_type.kind.clone(), addr_type.ty.clone()) { out.push(r.clone()) }
+            return out
+        }
     }
     for r in lib_generated_client(mut st, ix, mut ld, tails, hr, n, fsi, fi) { out.push(r.clone()) }
     if !http_file { return out }
@@ -633,7 +670,7 @@ pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                     let mnode = if kids.len() > 2 { kids[2] } else { NO_KID }
                     lib_verbval(mut st, ix, mut ld, tails, mnode, fsi, fi)
                 }
-                out.push(LRow { gives: "http", verb: verb, addr: pos[0], lib: "RestTemplate" , line: 0, event: "", handler: NONE, when: NONE })
+                out.push(LRow { gives: "http", verb: verb, addr: pos[0], lib: http_type_label(hr, k_rest.clone()) , line: 0, event: "", handler: NONE, when: NONE })
             }
         }
     } else if ck == K_INST && lib_tag_kind(st.vs, cv) == k_axios {

@@ -1,0 +1,41 @@
+StockClient -CALLS-> outside ext:org.springframework.web.reactive.function.client.WebClient.builder  :8
+StockClient.find -CALLS-> outside ?path  :16
+StockClient.find -CALLS-> outside ?toUriString  :16
+StockClient.find -CALLS-> outside ext:org.springframework.web.client.RestTemplate.getForObject  :17
+StockClient.find -CALLS-> outside ext:org.springframework.web.util.UriComponentsBuilder.fromHttpUrl  :16
+StockClient.find -REQUESTS-> http:GET:/items  :15
+StockClient.java -IMPORTS-> outside ext:org.springframework.web.client.RestTemplate  :1
+StockClient.java -IMPORTS-> outside ext:org.springframework.web.reactive.function.client.WebClient  :1
+StockClient.java -IMPORTS-> outside ext:org.springframework.web.util.UriComponentsBuilder  :1
+StockClient.level -CALLS-> outside ext:org.springframework.web.reactive.function.client.WebClient.get  :12
+StockClient.level -REQUESTS-> http:GET:/levels/all  :11
+StockClient.lookalike -CALLS-> PathJoiner.path  :21
+StockClient.lookalike -CALLS-> PathJoiner.toUriString  :21
+StockClient.lookalike -CALLS-> outside ext:org.springframework.web.client.RestTemplate.getForObject  :21
+StockController.items -IMPLEMENTS-> http:GET:/items  :11
+StockController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+StockController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+StockController.levels -IMPLEMENTS-> http:GET:/levels/all  :8
+StockController.notOurs -IMPLEMENTS-> http:GET:/not-ours  :14
+endpoint http:GET:/items  src/com/example/web/StockController.java:11  [spring-mvc-endpoint]
+endpoint http:GET:/levels/all  src/com/example/web/StockController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/not-ours  src/com/example/web/StockController.java:14  [spring-mvc-endpoint]
+fact StockClient calls left out = 2
+fact StockClient.find calls left out = 1
+fact StockClient.level calls left out = 4
+field StockClient.rest: RestTemplate  :7
+field StockClient.web: WebClient  :7
+file PathJoiner.java  -:0  [com.example.web]
+file StockClient.java  -:0  [com.example.web]
+file StockController.java  -:0  [com.example.web]
+function PathJoiner.path  src/com/example/web/PathJoiner.java:4  [String]
+function PathJoiner.toUriString  src/com/example/web/PathJoiner.java:5
+function StockClient.find  src/com/example/web/StockClient.java:15
+function StockClient.level  src/com/example/web/StockClient.java:11  [String]
+function StockClient.lookalike  src/com/example/web/StockClient.java:20  [PathJoiner]
+function StockController.items  src/com/example/web/StockController.java:11
+function StockController.levels  src/com/example/web/StockController.java:8
+function StockController.notOurs  src/com/example/web/StockController.java:14
+type PathJoiner  src/com/example/web/PathJoiner.java:3
+type StockClient  src/com/example/web/StockClient.java:7
+type StockController  src/com/example/web/StockController.java:6

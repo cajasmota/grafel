@@ -24,17 +24,17 @@ pub struct Eval {
     pub qnear: Map<u32, bool>,
     pub offers: OfferTable,
     pub clients: Vec<ClientRule>,
+    pub hr: HttpRules,
 }
-
 pub fn new_eval_plain() -> Eval {
     Eval { vs: new(), busy: [], busy_ret: [], gofield_busy: [], gofield_writes: [], go_importers: [], go_importers_done: false,
         assigns_at: [], assign_seen: [], pkgcache: [], pkg_busy: [], java_cls: [], evcache: [], callee_cache: [], lookup_cache: [], argcache: [], unsafe_n: 0, cycle_n: 0,
-        qr: q_empty(), qnear: [], field_busy: [], offers: no_offer_table(), clients: [] }
+        qr: q_empty(), qnear: [], field_busy: [], offers: no_offer_table(), clients: [], hr: http_empty() }
 }
 pub fn new_eval() -> Eval needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let st = new_eval_plain()
-    let hr = load_http_quiet("rules/needs/http.json")
-    st.clients = hr.clients.clone()
+    st.hr = load_http_quiet("rules/needs/http.json")
+    st.clients = st.hr.clients.clone()
     st.qr = load_queues_quiet("rules/needs/queues.json")
     st
 }

@@ -62,7 +62,7 @@ fn snake_of(s: str) -> str {
 /// The call names that the rules look for in every file when the files to scan are chosen.
 fn rule_called_names(aws: AwsRules, hr: HttpRules, qr: QueueRules, of: OfferTable, mut ld: Loaded) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     for x in hr.kinds { note_called(mut ld, x.clone()) }
-    for x in hr.types { note_called(mut ld, x.0.clone()) }
+    for x in hr.types { note_called(mut ld, x.ty.clone()) }
     for k in hr.new_types.keys_view() { note_called(mut ld, k.clone()) }
     for x in hr.verbs { note_called(mut ld, x.clone()) }
     for c in hr.clients {

@@ -8,16 +8,16 @@ pub fn class_at_name(mut ld: Loaded, ix: Index, fsi: u32, name: str) -> Option<u
 }
 
 fn typed_val(mut st: Eval, m: FileModel, t: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let kind = ""
-    let need = ""
-    if t == "HttpClient" { kind = "angular"; need = "@angular/common/http" }
-    else if t == "RestTemplate" { kind = "resttemplate"; need = "RestTemplate" }
-    else if t == "WebClient" { kind = "webclient"; need = "WebClient" }
-    else if t == "http.Client" || t == "Client:http" { kind = "gohttpclient"; need = "net/http" }
-    else if t == "Client" && m.lang == "go" { kind = "gohttpclient"; need = "net/http" }
-    if need == "" { return .None }
-    if imports_match(m, need) {
-        let tag = ext(mut st.vs, kind)
+    let rules = st.hr.types.clone()
+    for r in rules {
+        if t == r.ty && imports_match(m, r.imp.clone()) {
+            let tag = ext(mut st.vs, r.kind.clone())
+            let body = obj(mut st.vs, [])
+            return .Some(inst(mut st.vs, tag, body))
+        }
+    }
+    if t == "Client" && m.lang == "go" && imports_match(m, "net/http".clone()) {
+        let tag = ext(mut st.vs, "gohttpclient")
         let body = obj(mut st.vs, [])
         return .Some(inst(mut st.vs, tag, body))
     }
