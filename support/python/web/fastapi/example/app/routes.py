@@ -2,7 +2,6 @@ from typing import Annotated, Any, List, Optional, Sequence
 import uuid
 
 from fastapi import APIRouter, Depends, Depends as D, Form, Form as F, Header, Query
-from fastapi_pagination import Page
 from sqlmodel import Session
 
 from app.models import (
@@ -12,6 +11,7 @@ from app.models import (
     ItemCreate,
     ItemPage,
     ItemPublic,
+    Page,
     User,
     Widget,
 )
@@ -64,6 +64,11 @@ def with_page() -> Any:
 
 @router.get("/page-model", response_model=ItemPage)
 def with_page_model() -> Any:
+    return None
+
+
+@router.get("/page-widget", response_model=Page[Widget])
+def with_page_widget() -> Any:
     return None
 
 

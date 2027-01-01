@@ -40,6 +40,11 @@ CatsController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :41
 CatsController.one -CALLS-> outside ext:@nestjs/common.Param.Param  :42
 CatsController.one -CALLS-> outside ext:@nestjs/common.Res.Res  :42
 CatsController.one -IMPLEMENTS-> http:GET:/cats/{id}  :42
+CatsController.page -CALLS-> outside ext:@nestjs/common.Get.Get  :79
+CatsController.page -IMPLEMENTS-> http:GET:/cats/page  :80
+CatsController.pageBody -CALLS-> outside ext:@nestjs/common.Body.Body  :85
+CatsController.pageBody -CALLS-> outside ext:@nestjs/common.Post.Post  :84
+CatsController.pageBody -IMPLEMENTS-> http:POST:/cats/page-body  :85
 CatsController.response -CALLS-> outside ext:@nestjs/common.Get.Get  :32
 CatsController.response -CALLS-> outside ext:@nestjs/swagger.ApiResponse.ApiResponse  :33
 CatsController.response -IMPLEMENTS-> http:GET:/cats/response  :34
@@ -110,6 +115,7 @@ endpoint http:GET:/cats/created-status  src/cats/cats.controller.ts:77  [nest-en
 endpoint http:GET:/cats/list  src/cats/cats.controller.ts:58  [nest-endpoint]
 endpoint http:GET:/cats/observable  src/cats/cats.controller.ts:48  [nest-endpoint]
 endpoint http:GET:/cats/ok-array  src/cats/cats.controller.ts:28  [nest-endpoint]
+endpoint http:GET:/cats/page  src/cats/cats.controller.ts:80  [nest-endpoint]
 endpoint http:GET:/cats/response  src/cats/cats.controller.ts:34  [nest-endpoint]
 endpoint http:GET:/cats/{id}  src/cats/cats.controller.ts:42  [nest-endpoint]
 endpoint http:GET:/users  src/users/users.controller.ts:14  [nest-endpoint]
@@ -119,6 +125,7 @@ endpoint http:POST:/cats/created  src/cats/cats.controller.ts:64  [nest-endpoint
 endpoint http:POST:/cats/named  src/cats/cats.controller.ts:20  [nest-endpoint]
 endpoint http:POST:/cats/none  src/cats/cats.controller.ts:45  [nest-endpoint]
 endpoint http:POST:/cats/ok  src/cats/cats.controller.ts:24  [nest-endpoint]
+endpoint http:POST:/cats/page-body  src/cats/cats.controller.ts:85  [nest-endpoint]
 endpoint http:POST:/cats/update  src/cats/cats.controller.ts:37  [nest-endpoint]
 endpoint http:POST:/users  src/users/users.controller.ts:11  [nest-endpoint]
 fact UpdateCatDto check = age: IsOptional
@@ -130,6 +137,7 @@ field CatView.id: -  :13
 field CatView.name: -  :13
 field CreateCatDto.age: -  :3
 field CreateCatDto.name: -  :3
+field Envelope.value: -  :38
 field ErrorDto.message: -  :29
 field FacetSpec.pipeline: -  :2
 field IdParam.id: -  :23
@@ -137,6 +145,8 @@ field ListCats.limit: -  :18
 field ListCats.page: -  :18
 field Money.cents: -  :1
 field Named.first: -  :2
+field PagedResponse.items: -  :33
+field PagedResponse.total: -  :33
 field UpdateCatDto.age: -  :5
 field UpdateCatDto.name: -  :4
 field User.id: -  :4
@@ -174,6 +184,8 @@ function CatsController.named  src/cats/cats.controller.ts:20
 function CatsController.none  src/cats/cats.controller.ts:45
 function CatsController.observable  src/cats/cats.controller.ts:48
 function CatsController.one  src/cats/cats.controller.ts:42
+function CatsController.page  src/cats/cats.controller.ts:80
+function CatsController.pageBody  src/cats/cats.controller.ts:85
 function CatsController.response  src/cats/cats.controller.ts:34
 function CatsController.update  src/cats/cats.controller.ts:37
 function Money.add  src/common/money.ts:1
@@ -208,12 +220,18 @@ http:GET:/cats/created-status -GIVES-> Cat  :77
 http:GET:/cats/list -GIVES-> Cat  :58
 http:GET:/cats/observable -GIVES-> Cat  :48
 http:GET:/cats/ok-array -GIVES-> Cat  :28
+http:GET:/cats/page -GIVES-> CatView  :80
+http:GET:/cats/page -GIVES-> PagedResponse  :80
 http:GET:/cats/response -GIVES-> Cat  :34
 http:POST:/cats -GIVES-> Cat  :10
 http:POST:/cats -TAKES-> CreateCatDto  :10
 http:POST:/cats/created -GIVES-> Cat  :64
 http:POST:/cats/ok -GIVES-> Cat  :24
 http:POST:/cats/ok -TAKES-> CreateCatDto  :24
+http:POST:/cats/page-body -GIVES-> CatView  :85
+http:POST:/cats/page-body -GIVES-> PagedResponse  :85
+http:POST:/cats/page-body -TAKES-> Cat  :85
+http:POST:/cats/page-body -TAKES-> Envelope  :85
 http:POST:/cats/update -GIVES-> Cat  :37
 http:POST:/cats/update -TAKES-> UpdateCatDto  :37
 local.dto.ts -IMPORTS-> cats.dto.ts  :1
@@ -224,6 +242,7 @@ type Cat  src/cats/cats.dto.ts:8
 type CatView  src/cats/cats.dto.ts:13
 type CatsController  src/cats/cats.controller.ts:8
 type CreateCatDto  src/cats/cats.dto.ts:3
+type Envelope  src/cats/cats.dto.ts:38
 type ErrorDto  src/cats/cats.dto.ts:29
 type FacetSpec  src/query/builder.ts:2
 type IdParam  src/cats/cats.dto.ts:23
@@ -232,6 +251,7 @@ type LocalCatDto  src/cats/local.dto.ts:7
 type Maybe  src/common/index.ts:3
 type Money  src/common/money.ts:1
 type Named  src/users/user.entity.ts:2
+type PagedResponse  src/cats/cats.dto.ts:33
 type UpdateCatDto  src/cats/cats.dto.ts:27
 type User  src/users/user.entity.ts:4
 type UsersController  src/users/users.controller.ts:6

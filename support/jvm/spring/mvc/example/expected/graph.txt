@@ -13,28 +13,32 @@ ExportController.java -IMPORTS-> outside ext:org.springframework.web.bind.annota
 HealthController.health -IMPLEMENTS-> http:GET:/health  :8
 HealthController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
 HealthController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+Page.java -IMPORTS-> outside ext:java.util.List  :1
 User -MAPS_TO-> user  :7
 User.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
 User.java -IMPORTS-> outside ext:javax.persistence.GeneratedValue  :1
 User.java -IMPORTS-> outside ext:javax.persistence.Id  :1
-UserController.createUser -CALLS-> User.getEmail  :35
-UserController.createUser -CALLS-> User.getName  :35
-UserController.createUser -CALLS-> UserService.create  :35
-UserController.createUser -IMPLEMENTS-> http:POST:/users  :33
-UserController.getByEmail -CALLS-> UserService.findByEmail  :30
-UserController.getByEmail -CALLS-> outside ext:java.util.Optional.orElse  :30
-UserController.getByEmail -IMPLEMENTS-> http:GET:/users/{email}  :28
+UserController.createUser -CALLS-> User.getEmail  :37
+UserController.createUser -CALLS-> User.getName  :37
+UserController.createUser -CALLS-> UserService.create  :37
+UserController.createUser -IMPLEMENTS-> http:POST:/users  :35
+UserController.getByEmail -CALLS-> UserService.findByEmail  :32
+UserController.getByEmail -CALLS-> outside ext:java.util.Optional.orElse  :32
+UserController.getByEmail -IMPLEMENTS-> http:GET:/users/{email}  :30
+UserController.java -IMPORTS-> Page  :1
 UserController.java -IMPORTS-> User  :1
 UserController.java -IMPORTS-> UserService  :1
 UserController.java -IMPORTS-> outside ext:java.util.List  :1
+UserController.java -IMPORTS-> outside ext:org.springframework.http.ResponseEntity  :1
 UserController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
 UserController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PathVariable  :1
 UserController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PostMapping  :1
 UserController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestBody  :1
 UserController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestMapping  :1
 UserController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
-UserController.listUsers -CALLS-> UserService.listAll  :25
-UserController.listUsers -IMPLEMENTS-> http:GET:/users  :23
+UserController.listUsers -CALLS-> UserService.listAll  :27
+UserController.listUsers -IMPLEMENTS-> http:GET:/users  :25
+UserController.page -IMPLEMENTS-> http:GET:/users/page  :40
 UserRepository -EXTENDS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :9
 UserRepository.java -IMPORTS-> User  :1
 UserRepository.java -IMPORTS-> outside ext:java.util.Optional  :1
@@ -56,20 +60,24 @@ UserService.listAll -CALLS-> outside ext:org.springframework.data.jpa.repository
 UserService.listAll -READS-> user  :19
 endpoint http:GET:/export/rows  com/example/demo/ExportController.java:6  [spring-mvc-endpoint]
 endpoint http:GET:/health  com/example/demo/controller/HealthController.java:8  [spring-mvc-endpoint]
-endpoint http:GET:/users  com/example/demo/controller/UserController.java:23  [spring-mvc-endpoint]
-endpoint http:GET:/users/{email}  com/example/demo/controller/UserController.java:28  [spring-mvc-endpoint]
-endpoint http:POST:/users  com/example/demo/controller/UserController.java:33  [spring-mvc-endpoint]
+endpoint http:GET:/users  com/example/demo/controller/UserController.java:25  [spring-mvc-endpoint]
+endpoint http:GET:/users/page  com/example/demo/controller/UserController.java:40  [spring-mvc-endpoint]
+endpoint http:GET:/users/{email}  com/example/demo/controller/UserController.java:30  [spring-mvc-endpoint]
+endpoint http:POST:/users  com/example/demo/controller/UserController.java:35  [spring-mvc-endpoint]
 fact BaseExport.rows calls left out = 1
 field BaseExport.em: EntityManager  :8
+field Page.items: List<T>  :5
+field Page.total: int  :5
 field User.email: String  :7
 field User.id: Long  :7
 field User.name: String  :7
-field UserController.service: UserService  :14
+field UserController.service: UserService  :16
 field UserService.repo: UserRepository  :10
 file BaseExport.java  -:0  [com.example.demo]
 file DemoApplication.java  -:0  [com.example.demo]
 file ExportController.java  -:0  [com.example.demo]
 file HealthController.java  -:0  [com.example.demo.controller]
+file Page.java  -:0  [com.example.demo.model]
 file User.java  -:0  [com.example.demo.model]
 file UserController.java  -:0  [com.example.demo.controller]
 file UserRepository.java  -:0  [com.example.demo.repository]
@@ -82,26 +90,30 @@ function User.getId  com/example/demo/model/User.java:15
 function User.getName  com/example/demo/model/User.java:17
 function User.setEmail  com/example/demo/model/User.java:18  [String]
 function User.setName  com/example/demo/model/User.java:19  [String]
-function UserController.UserController  com/example/demo/controller/UserController.java:19  [UserService]
-function UserController.createUser  com/example/demo/controller/UserController.java:33  [User]
-function UserController.getByEmail  com/example/demo/controller/UserController.java:28  [String]
-function UserController.listUsers  com/example/demo/controller/UserController.java:23
+function UserController.UserController  com/example/demo/controller/UserController.java:21  [UserService]
+function UserController.createUser  com/example/demo/controller/UserController.java:35  [User]
+function UserController.getByEmail  com/example/demo/controller/UserController.java:30  [String]
+function UserController.listUsers  com/example/demo/controller/UserController.java:25
+function UserController.page  com/example/demo/controller/UserController.java:40
 function UserRepository.findByEmail  com/example/demo/repository/UserRepository.java:11  [String]
 function UserService.UserService  com/example/demo/service/UserService.java:14  [UserRepository]
 function UserService.create  com/example/demo/service/UserService.java:26  [String;String]
 function UserService.findByEmail  com/example/demo/service/UserService.java:22  [String]
 function UserService.listAll  com/example/demo/service/UserService.java:18
-http:GET:/users -GIVES-> User  :23
-http:GET:/users/{email} -GIVES-> User  :28
-http:POST:/users -GIVES-> User  :33
-http:POST:/users -TAKES-> User  :34
+http:GET:/users -GIVES-> User  :25
+http:GET:/users/page -GIVES-> Page  :40
+http:GET:/users/page -GIVES-> User  :40
+http:GET:/users/{email} -GIVES-> User  :30
+http:POST:/users -GIVES-> User  :35
+http:POST:/users -TAKES-> User  :36
 table export_rows  -:15  [jpa-native-query-reads]
 table user  -:7  [spring-entity-table]
 type BaseExport  com/example/demo/BaseExport.java:8
 type DemoApplication  com/example/demo/DemoApplication.java:6
 type ExportController  com/example/demo/ExportController.java:6
 type HealthController  com/example/demo/controller/HealthController.java:6
+type Page  com/example/demo/model/Page.java:5
 type User  com/example/demo/model/User.java:7
-type UserController  com/example/demo/controller/UserController.java:14
+type UserController  com/example/demo/controller/UserController.java:16
 type UserRepository  com/example/demo/repository/UserRepository.java:9
 type UserService  com/example/demo/service/UserService.java:10

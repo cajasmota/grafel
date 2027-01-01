@@ -107,11 +107,22 @@ fn project_of_head(r: R, head: str, file: u32, at: u32) -> u32 {
     find_type(r, h, ns, file, at)
 }
 
-fn add_target(mut out: Vec<u32>, p: u32) {
-    if p != NONE && !out.contains(p) { out.push(p) }
+@derive(Copy)
+struct ContractTarget { p: u32, inside: bool }
+
+fn add_target(mut out: Vec<ContractTarget>, p: u32, inside: bool) {
+    if p == NONE { return }
+    for i in 0..out.len() {
+        if out[i].p == p {
+            if !inside { out[i] = ContractTarget { p, inside: false } }
+            return
+        }
+    }
+    out.push(ContractTarget { p, inside })
 }
 
-fn collect_targets(r: R, raw: str, file: u32, at: u32, wrappers: [str], keep_project: bool, mut out: Vec<u32>, depth: u32) {
+fn collect_targets(r: R, raw: str, file: u32, at: u32, wrappers: [str], keep_project: bool,
+    mut out: Vec<ContractTarget>, depth: u32, inside: bool) {
     if depth > 32 { return }
     let (head, args, dim) = split_type(raw)
     if dim > 0 || head == "" { return }
@@ -119,23 +130,23 @@ fn collect_targets(r: R, raw: str, file: u32, at: u32, wrappers: [str], keep_pro
     if grafel.text.in_list(wrappers, simple.clone()) {
         let p = project_of_head(r, head, file, at)
         if keep_project && p != NONE && r.tys[p.to_u64()].kind != "interface" && args.len() == 1 {
-            add_target(mut out, p)
+            add_target(mut out, p, inside)
         }
         if args.len() == 1 {
-            collect_targets(r, args[0].clone(), file, at, wrappers, keep_project, mut out, depth + 1)
+            collect_targets(r, args[0].clone(), file, at, wrappers, keep_project, mut out, depth + 1, inside)
         } else if args.len() > 1 {
             for i in 0..args.len() {
-                collect_targets(r, args[i].clone(), file, at, wrappers, keep_project, mut out, depth + 1)
+                collect_targets(r, args[i].clone(), file, at, wrappers, keep_project, mut out, depth + 1, inside)
             }
         }
         return
     }
     let p = project_of_head(r, head, file, at)
     if p != NONE && r.tys[p.to_u64()].kind != "interface" {
-        add_target(mut out, p)
-        if keep_project && args.len() > 0 {
+        add_target(mut out, p, inside)
+        if args.len() > 0 {
             for i in 0..args.len() {
-                collect_targets(r, args[i].clone(), file, at, wrappers, keep_project, mut out, depth + 1)
+                collect_targets(r, args[i].clone(), file, at, wrappers, keep_project, mut out, depth + 1, true)
             }
         }
     }
@@ -283,7 +294,7 @@ pub fn emit_contract_one(r: R, mut f: grafel.lean.Facts, ep: u32, verb: str, s: 
     let project = r.files[s.file.to_u64()].project.clone()
     for j in 0..s.params.len() {
         let raw = s.params[j].clone()
-        let (head, _args, dim) = split_type(raw.clone())
+        let (head, args, dim) = split_type(raw.clone())
         let simple = last_segment(head.clone())
         if simple == "CancellationToken" { continue }
         let ps = if j < s.ps.len() { s.ps[j] } else { 0 }
@@ -304,13 +315,26 @@ pub fn emit_contract_one(r: R, mut f: grafel.lean.Facts, ep: u32, verb: str, s: 
             }
             let bound = grafel.lean.Facts.rule(mut f, bind)?
             grafel.lean.Facts.link(mut f, ep, 23, bound, r.tys[p.to_u64()].node.to_u64() * 2, line)
+            if args.len() > 0 {
+                let inner: Vec<ContractTarget> = []
+                for i in 0..args.len() {
+                    collect_targets(r, args[i].clone(), s.file, s.owner, cfg.wrappers, true, mut inner, 0, true)
+                }
+                for k in 0..inner.len() {
+                    let p2 = inner[k].p
+                    if p2 == p { continue }
+                    let ib = grafel.lean.Facts.rule(mut f, "inside".clone())?
+                    grafel.lean.Facts.link(mut f, ep, 23, ib, r.tys[p2.to_u64()].node.to_u64() * 2, line)
+                }
+            }
             used_takes = true
         } else {
-            let ts: Vec<u32> = []
-            collect_targets(r, raw, s.file, s.owner, cfg.wrappers, false, mut ts, 0)
+            let ts: Vec<ContractTarget> = []
+            collect_targets(r, raw, s.file, s.owner, cfg.wrappers, false, mut ts, 0, false)
             for k in 0..ts.len() {
-                let p = ts[k]
-                let bound = grafel.lean.Facts.rule(mut f, word.clone())?
+                let p = ts[k].p
+                let wd = if ts[k].inside { "inside".clone() } else { word.clone() }
+                let bound = grafel.lean.Facts.rule(mut f, wd)?
                 grafel.lean.Facts.link(mut f, ep, 23, bound, r.tys[p.to_u64()].node.to_u64() * 2, line)
                 used_takes = true
             }
@@ -318,12 +342,12 @@ pub fn emit_contract_one(r: R, mut f: grafel.lean.Facts, ep: u32, verb: str, s: 
     }
     if used_takes { grafel.linkrules.hit_rules(cfg.takes.rules.view_of(), mut counts) }
 
-    let targets: Map<u32, u32> = []
-    let rets: Vec<u32> = []
-    collect_targets(r, s.ret.clone(), s.file, s.owner, cfg.wrappers, true, mut rets, 0)
+    let targets: Map<u32, (u32, bool)> = []
+    let rets: Vec<ContractTarget> = []
+    collect_targets(r, s.ret.clone(), s.file, s.owner, cfg.wrappers, true, mut rets, 0, false)
     for i in 0..rets.len() {
-        let p = rets[i]
-        if !targets.contains(p) { targets.insert(p, s.line) }
+        let p = rets[i].p
+        if !targets.contains(p) { targets.insert(p, (s.line, rets[i].inside)) }
     }
     for i in 0..s.notes.len() {
         let note = s.notes[i]
@@ -331,11 +355,11 @@ pub fn emit_contract_one(r: R, mut f: grafel.lean.Facts, ep: u32, verb: str, s: 
         if !response_status_ok(note)? { continue }
         match response_type(note)? {
             .Some(raw) => {
-                let ts: Vec<u32> = []
-                collect_targets(r, raw, s.file, s.owner, cfg.wrappers, true, mut ts, 0)
+                let ts: Vec<ContractTarget> = []
+                collect_targets(r, raw, s.file, s.owner, cfg.wrappers, true, mut ts, 0, false)
                 for k in 0..ts.len() {
-                    let p = ts[k]
-                    if !targets.contains(p) { targets.insert(p, note.line) }
+                    let p = ts[k].p
+                    if !targets.contains(p) { targets.insert(p, (note.line, ts[k].inside)) }
                 }
             },
             .None => {},
@@ -344,8 +368,11 @@ pub fn emit_contract_one(r: R, mut f: grafel.lean.Facts, ep: u32, verb: str, s: 
     let used_gives = false
     for p in targets.keys_view() {
         let pt = p.clone()
-        let line = targets.get_cloned(pt) ?? s.line
-        let bound = grafel.lean.Facts.rule(mut f, "gives".clone())?
+        let info = targets.get_cloned(pt.clone()) ?? (s.line, false)
+        let line = info.0
+        let inside = info.1
+        let wd = if inside { "inside".clone() } else { "gives".clone() }
+        let bound = grafel.lean.Facts.rule(mut f, wd)?
         grafel.lean.Facts.link(mut f, ep, 24, bound, r.tys[pt.to_u64()].node.to_u64() * 2, line)
         used_gives = true
     }

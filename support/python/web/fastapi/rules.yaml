@@ -63,6 +63,7 @@
   emit:
     - {fact: endpoint-models, value: "1"}
 
+# A GIVES link names the answer; a project type inside an envelope gets a GIVES inside link too.
 - id: fastapi-endpoint-gives
   on: method
   annotations:

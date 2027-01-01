@@ -1,8 +1,10 @@
-from typing import Annotated
+from typing import Annotated, Generic, TypeVar
 
-from fastapi_pagination import Page
+from fastapi_pagination import Page as PaginationPage
 from pydantic import BaseModel, EmailStr, Field, constr, field_validator
 from sqlmodel import SQLModel
+
+T = TypeVar("T")
 
 
 class User(SQLModel, table=True):
@@ -48,7 +50,11 @@ class Head(SQLModel):
     token: str
 
 
-class ItemPage(Page[Item]):
+class Page(SQLModel, Generic[T]):
+    items: list[T]
+
+
+class ItemPage(PaginationPage[Item]):
     pass
 
 

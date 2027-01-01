@@ -173,8 +173,8 @@ fn reaches_model(mut r: R, t: u32, bases: [str], seen: Vec<u32>) -> bool fails {
     false
 }
 
-fn project_wrapper_target(mut r: R, p: u32, wrappers: [str], seen: Vec<u32>) -> u32 fails { grafel.wire.Corrupt } {
-    if seen.contains(p) { return grafel.types.NONE }
+fn project_wrapper_env(mut r: R, p: u32, wrappers: [str], seen: Vec<u32>) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
+    if seen.contains(p) { return .None }
     let seen2 = seen.clone()
     seen2.push(p)
     super_of(mut r, p)?
@@ -182,16 +182,20 @@ fn project_wrapper_target(mut r: R, p: u32, wrappers: [str], seen: Vec<u32>) -> 
     for i in 0..ups.len() {
         let sp = ups[i]
         if sp.p != grafel.types.NONE {
-            let got = project_wrapper_target(mut r, sp.p, wrappers, seen2.clone())?
-            if got != grafel.types.NONE { return got }
+            match project_wrapper_env(mut r, sp.p, wrappers, seen2.clone())? {
+                .Some(e) => return .Some(e),
+                .None => {},
+            }
         } else if sp.l != "" && grafel.text.in_list(wrappers, grafel.linkrules.simple_type_name(sp.l.clone())) {
             if sp.a.len() >= 1 {
-                let got = grafel.linkrules.contract_target(sp.a[0].clone(), wrappers)
-                if got != grafel.types.NONE { return got }
+                match grafel.linkrules.contract_envelope(sp.a[0].clone(), wrappers, true, { _ => .None }) {
+                    .Some(e) => return .Some(e),
+                    .None => {},
+                }
             }
         }
     }
-    grafel.types.NONE
+    .None
 }
 
 fn response_type(r: R, t: u32, m: u32, rows: [grafel.wire.Row], key: str, decor: str) -> str fails { grafel.wire.Corrupt } {
@@ -249,6 +253,14 @@ fn contract_one(mut r: R, p: Plan, fi: u32, t: u32, m: u32, ep_list: [u32], rows
         for k in 0..ep_list.len() {
             grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], p.typ[pt.p.to_u64()], 23, 16, line, word.clone())
         }
+        let inners = grafel.linkrules.contract_inside(pt.clone(), { _ => .None })
+        for ii in 0..inners.len() {
+            let p2 = inners[ii]
+            if p2 == pt.p { continue }
+            for k in 0..ep_list.len() {
+                grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], p.typ[p2.to_u64()], 23, 16, line, "inside".clone())
+            }
+        }
         used_takes = true
     }
     if used_takes {
@@ -261,14 +273,28 @@ fn contract_one(mut r: R, p: Plan, fi: u32, t: u32, m: u32, ep_list: [u32], rows
     }
     if w2 == "" { return }
     let rt = typ(mut r, w2, fi, t)?
-    let target = grafel.linkrules.contract_target(rt, wrappers)
-    if target != grafel.types.NONE {
-        let from_base = project_wrapper_target(mut r, target, wrappers, [])?
-        if from_base != grafel.types.NONE { target = from_base }
+    let env = grafel.linkrules.contract_envelope(rt, wrappers, true, { _ => .None })
+    let target = match env {
+        .Some(e) => e.p,
+        .None => grafel.types.NONE,
     }
     if target == grafel.types.NONE { return }
+    match project_wrapper_env(mut r, target, wrappers, [])? {
+        .Some(e) => { let p3 = e.p; env = .Some(e); target = p3 },
+        .None => {},
+    }
     for k in 0..ep_list.len() {
         grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], p.typ[target.to_u64()], 24, 16, ml, "gives".clone())
+    }
+    if env is .Some(e) {
+        let inners = grafel.linkrules.contract_inside(e, { _ => .None })
+        for ii in 0..inners.len() {
+            let p2 = inners[ii]
+            if p2 == target { continue }
+            for k in 0..ep_list.len() {
+                grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], p.typ[p2.to_u64()], 24, 16, ml, "inside".clone())
+            }
+        }
     }
     for i in 0..gives.rules.len() { grafel.linkrules.hit_rule(mut st.rules, gives.rules[i].clone()) }
 }

@@ -1,5 +1,5 @@
 $ show http:POST:/items/create
-takes ItemCreate (body)  app/models.py:13
+takes ItemCreate (body)  app/models.py:15
   title  min_length=1, max_length=255
   price  check_price()
   email  max_length=255
@@ -8,7 +8,7 @@ takes ItemCreate (body)  app/models.py:13
   note
   owner_id  gt=0
   plain
-gives ItemPublic  app/models.py:29
+gives ItemPublic  app/models.py:31
   id
   title
 create_item  app/routes.py:31
@@ -17,28 +17,28 @@ called by none
 32      return None
 uses: none
 $ show ItemCreate
-ItemCreate  app/models.py:13
+ItemCreate  app/models.py:15
 fields:
-  title: -  app/models.py:14  min_length=1, max_length=255
-  price: -  app/models.py:15  check_price()
-  email: -  app/models.py:16  max_length=255
-  quantity: -  app/models.py:17  gt=0
-  code: -  app/models.py:18  max_length=5
-  note: -  app/models.py:19
-  owner_id: -  app/models.py:20  gt=0
-  plain: -  app/models.py:21
+  title: -  app/models.py:16  min_length=1, max_length=255
+  price: -  app/models.py:17  check_price()
+  email: -  app/models.py:18  max_length=255
+  quantity: -  app/models.py:19  gt=0
+  code: -  app/models.py:20  max_length=5
+  note: -  app/models.py:21
+  owner_id: -  app/models.py:22  gt=0
+  plain: -  app/models.py:23
 taken by:
-  GET /items/two  app/routes.py:97
-  POST /items/alias-depends  app/routes.py:122
+  GET /items/two  app/routes.py:102
+  POST /items/alias-depends  app/routes.py:127
   POST /items/create  app/routes.py:31
-  POST /items/depends  app/routes.py:102
-  POST /items/two  app/routes.py:97
+  POST /items/depends  app/routes.py:107
+  POST /items/two  app/routes.py:102
 functions:
-ItemCreate.check_price  app/models.py:25
-25      def check_price(cls, value: int) -> int:
-... 1 of 2 lines not shown; read app/models.py:26-26 (sampled body)
+ItemCreate.check_price  app/models.py:27
+27      def check_price(cls, value: int) -> int:
+... 1 of 2 lines not shown; read app/models.py:28-28 (sampled body)
 $ show Child
-Child  app/models.py:64
+Child  app/models.py:70
 fields:
   vf: -  min_length=1, check_vf()
 functions:

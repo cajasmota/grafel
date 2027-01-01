@@ -97,34 +97,57 @@ pub fn contract_note_names(rules: [grafel.rules.Rule]) -> Map<str, bool> {
     out
 }
 
-/// The project type of `t`: wrappers are taken off when `unwrap`; a type variable is asked for separately.
-pub fn contract_project(t: grafel.types.Typ, wrappers: [str], unwrap: bool, resolve_var: (str) -> Option<u32>) -> Option<u32> {
+fn contract_envelope_at(t: grafel.types.Typ, wrappers: [str], unwrap: bool,
+    resolve_var: (str) -> Option<u32>, depth: u32) -> Option<grafel.types.Typ> {
     let cur = t.clone()
-    let depth: u32 = 0
-    while depth < 64 {
-        if cur.dim > 0 { return .None }
-        if cur.p != grafel.types.NONE { return .Some(cur.p) }
-        if cur.v != "" {
-            match resolve_var(cur.v.clone()) {
-                .Some(p) => {
-                    cur = grafel.types.project(p, [])
-                    depth += 1
-                    continue
-                },
-                .None => return .None,
-            }
+    if depth >= 64 { return .None }
+    if cur.dim > 0 { return .None }
+    if cur.p != grafel.types.NONE { return .Some(cur) }
+    if cur.v != "" {
+        match resolve_var(cur.v.clone()) {
+            .Some(p) => return contract_envelope_at(grafel.types.project(p, []), wrappers, unwrap, resolve_var, depth + 1),
+            .None => return .None,
         }
-        if cur.l != "" {
-            if !unwrap || cur.a.len() != 1 { return .None }
-            let simple = grafel.text.after_last(cur.l.clone(), 46)
-            if !grafel.text.in_list(wrappers, simple) { return .None }
-            cur = cur.a[0].clone()
-            depth += 1
-            continue
-        }
-        return .None
+    }
+    if cur.l != "" {
+        if !unwrap || cur.a.len() != 1 { return .None }
+        let simple = grafel.text.after_last(cur.l.clone(), 46)
+        if !grafel.text.in_list(wrappers, simple) { return .None }
+        return contract_envelope_at(cur.a[0].clone(), wrappers, unwrap, resolve_var, depth + 1)
     }
     .None
+}
+
+/// The project type of `t` with its type arguments still with it: wrappers are taken off when `unwrap`.
+pub fn contract_envelope(t: grafel.types.Typ, wrappers: [str], unwrap: bool,
+    resolve_var: (str) -> Option<u32>) -> Option<grafel.types.Typ> {
+    contract_envelope_at(t, wrappers, unwrap, resolve_var, 0)
+}
+
+fn contract_inside_add(t: grafel.types.Typ, resolve_var: (str) -> Option<u32>, mut out: Vec<u32>, depth: u32) {
+    if depth >= 32 { return }
+    let cur = t.clone()
+    if cur.dim > 0 { return }
+    if cur.p != grafel.types.NONE {
+        if !out.contains(cur.p) { out.push(cur.p) }
+        for i in 0..cur.a.len() { contract_inside_add(cur.a[i].clone(), resolve_var, mut out, depth + 1) }
+        return
+    }
+    if cur.v != "" {
+        match resolve_var(cur.v.clone()) {
+            .Some(p) => if !out.contains(p) { out.push(p) },
+            .None => {},
+        }
+        return
+    }
+    for i in 0..cur.a.len() { contract_inside_add(cur.a[i].clone(), resolve_var, mut out, depth + 1) }
+}
+
+/// The project types in the type arguments of the envelope `t`, recursively.
+pub fn contract_inside(t: grafel.types.Typ, resolve_var: (str) -> Option<u32>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..t.a.len() { contract_inside_add(t.a[i].clone(), resolve_var, mut out, 0) }
+    out
 }
 
 fn note_has_call_arg(n: grafel.emit.Note) -> bool {
@@ -224,14 +247,15 @@ pub fn contract_one(takes: Contract, gives: Contract, wrappers: [str], ep_list: 
         if ws == "never" { continue }
         let bind = ws.clone()
         let target: Option<u32> = .None
+        let env: Option<grafel.types.Typ> = .None
         if bind == "" {
-            match contract_project(g.typ.clone(), [], false, resolve_var) {
-                .Some(pid) => if unbound_form(pid) { bind = "form".clone(); target = .Some(pid) },
+            match contract_envelope(g.typ.clone(), [], false, resolve_var) {
+                .Some(e) => if unbound_form(e.p) { bind = "form".clone(); target = .Some(e.p); env = .Some(e) },
                 .None => {},
             }
         } else if bind == "body" || bind == "form" || bind == "query" {
-            match contract_project(g.typ.clone(), [], false, resolve_var) {
-                .Some(pid) => target = .Some(pid),
+            match contract_envelope(g.typ.clone(), [], false, resolve_var) {
+                .Some(e) => { target = .Some(e.p); env = .Some(e) },
                 .None => {},
             }
         }
@@ -240,14 +264,25 @@ pub fn contract_one(takes: Contract, gives: Contract, wrappers: [str], ep_list: 
             for k in 0..ep_list.len() {
                 grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], plan_typ[pid.to_u64()], 23, 16, at, bind.clone())
             }
+            if env is .Some(e) {
+                let inners = contract_inside(e, resolve_var)
+                for ii in 0..inners.len() {
+                    let p2 = inners[ii]
+                    if p2 == pid { continue }
+                    for k in 0..ep_list.len() {
+                        grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], plan_typ[p2.to_u64()], 23, 16, at, "inside".clone())
+                    }
+                }
+            }
             used_takes = true
         }
     }
     if used_takes { hit_contract(takes, mut counts) }
     if !writes_body(class_notes, method_notes, gives) { return }
     let target: Option<u32> = .None
-    match contract_project(return_typ, wrappers, true, resolve_var) {
-        .Some(pid) => target = .Some(pid),
+    let env: Option<grafel.types.Typ> = .None
+    match contract_envelope(return_typ, wrappers, true, resolve_var) {
+        .Some(e) => { target = .Some(e.p); env = .Some(e) },
         .None => {},
     }
     if target is .None {
@@ -265,9 +300,10 @@ pub fn contract_one(takes: Contract, gives: Contract, wrappers: [str], ep_list: 
             }
             if !ok { continue }
             let it = response_type(arg.view_of(), note.s)
-            match contract_project(it, wrappers, true, resolve_var) {
-                .Some(pid) => {
-                    target = .Some(pid)
+            match contract_envelope(it, wrappers, true, resolve_var) {
+                .Some(e) => {
+                    target = .Some(e.p)
+                    env = .Some(e)
                     break
                 },
                 .None => {},
@@ -277,6 +313,16 @@ pub fn contract_one(takes: Contract, gives: Contract, wrappers: [str], ep_list: 
     if target is .Some(pid) {
         for k in 0..ep_list.len() {
             grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], plan_typ[pid.to_u64()], 24, 16, method_line, "gives".clone())
+        }
+        if env is .Some(e) {
+            let inners = contract_inside(e, resolve_var)
+            for ii in 0..inners.len() {
+                let p2 = inners[ii]
+                if p2 == pid { continue }
+                for k in 0..ep_list.len() {
+                    grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], plan_typ[p2.to_u64()], 24, 16, method_line, "inside".clone())
+                }
+            }
         }
         hit_contract(gives, mut counts)
     }

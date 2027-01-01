@@ -13,21 +13,21 @@ $ find User
 1 entity named User
 User  type  com/example/demo/model/User.java:7
 $ flow UserController.createUser
-UserController.createUser  com/example/demo/controller/UserController.java:33 (2 getters)
+UserController.createUser  com/example/demo/controller/UserController.java:35 (2 getters)
   answers POST /users
   UserService.create  com/example/demo/service/UserService.java:26 (2 getters)
     creates User
     writes table user
 not in this repository: org.springframework (1)
 $ flow UserController.listUsers
-UserController.listUsers  com/example/demo/controller/UserController.java:23
+UserController.listUsers  com/example/demo/controller/UserController.java:25
   answers GET /users
   UserService.listAll  com/example/demo/service/UserService.java:18
     reads table user
 not in this repository: org.springframework (1)
 $ impact UserService.create
 UserService.create  com/example/demo/service/UserService.java:26
-  called by UserController.createUser  com/example/demo/controller/UserController.java:33
+  called by UserController.createUser  com/example/demo/controller/UserController.java:35
     answers POST /users
 reached from: 1 endpoint, 0 queues, 0 schedules; 1 file; 0 tests
 $ impact User
@@ -35,18 +35,19 @@ User  com/example/demo/model/User.java:7
   answers GET /users
   answers GET /users/{email}
   answers POST /users
+  answers GET /users/page
   created by UserService.create  com/example/demo/service/UserService.java:26
-    called by UserController.createUser  com/example/demo/controller/UserController.java:33
+    called by UserController.createUser  com/example/demo/controller/UserController.java:35
       answers POST /users
-reached from: 3 endpoints, 0 queues, 0 schedules; 2 files; 0 tests
+reached from: 4 endpoints, 0 queues, 0 schedules; 2 files; 0 tests
 $ search what writes the user table
 com/example/demo/
 UserService.create  function  service/UserService.java:26
   writes table user
-  called by UserController.createUser  controller/UserController.java:33
+  called by UserController.createUser  controller/UserController.java:35
   and 3 more
-UserController.createUser  function  controller/UserController.java:33
-  answers POST /users  controller/UserController.java:33
+UserController.createUser  function  controller/UserController.java:35
+  answers POST /users  controller/UserController.java:35
   calls User.getEmail  model/User.java:16, and 2 more
 User  type  model/User.java:7
   created by UserService.create  service/UserService.java:26
@@ -64,11 +65,11 @@ UserService.create  com/example/demo/service/UserService.java:26
 30          return repo.save(u);
 31      }
 next: User.setEmail  com/example/demo/model/User.java:18, User.setName  com/example/demo/model/User.java:19
-UserController.createUser  com/example/demo/controller/UserController.java:33
-33      @PostMapping
-34      public User createUser(@RequestBody User payload) {
-35          return service.create(payload.getEmail(), payload.getName());
-36      }
+UserController.createUser  com/example/demo/controller/UserController.java:35
+35      @PostMapping
+36      public User createUser(@RequestBody User payload) {
+37          return service.create(payload.getEmail(), payload.getName());
+38      }
 next: User.getEmail  com/example/demo/model/User.java:16, User.getName  com/example/demo/model/User.java:17
 User.getId  com/example/demo/model/User.java:15
 15      public Long getId() { return id; }

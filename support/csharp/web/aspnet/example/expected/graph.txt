@@ -39,6 +39,7 @@ ContractController.Default -IMPLEMENTS-> http:POST:/api/contracts/default  :13
 ContractController.Error -IMPLEMENTS-> http:GET:/api/contracts/error  :42
 ContractController.Form -IMPLEMENTS-> http:POST:/api/contracts/form  :28
 ContractController.Page -IMPLEMENTS-> http:GET:/api/contracts/page  :46
+ContractController.Paged -IMPLEMENTS-> http:GET:/api/contracts/paged  :49
 ContractController.Patch -IMPLEMENTS-> http:PATCH:/api/contracts  :19
 ContractController.Produced -IMPLEMENTS-> http:GET:/api/contracts/produced  :34
 ContractController.ProducedGeneric -IMPLEMENTS-> http:GET:/api/contracts/produced-generic  :38
@@ -232,6 +233,7 @@ endpoint http:GET:/api/childattrov  Controllers/Overrides.cs:12  [aspnet-endpoin
 endpoint http:GET:/api/contracts  Controllers/ContractController.cs:22  [aspnet-endpoint]
 endpoint http:GET:/api/contracts/error  Controllers/ContractController.cs:42  [aspnet-endpoint]
 endpoint http:GET:/api/contracts/page  Controllers/ContractController.cs:46  [aspnet-endpoint]
+endpoint http:GET:/api/contracts/paged  Controllers/ContractController.cs:49  [aspnet-endpoint]
 endpoint http:GET:/api/contracts/produced  Controllers/ContractController.cs:34  [aspnet-endpoint]
 endpoint http:GET:/api/contracts/produced-generic  Controllers/ContractController.cs:38  [aspnet-endpoint]
 endpoint http:GET:/api/contracts/query-attr  Controllers/ContractController.cs:25  [aspnet-endpoint]
@@ -380,6 +382,7 @@ function ContractController.Default  Controllers/ContractController.cs:13  [Crea
 function ContractController.Error  Controllers/ContractController.cs:42
 function ContractController.Form  Controllers/ContractController.cs:28  [UpdateOrderRequest]
 function ContractController.Page  Controllers/ContractController.cs:46
+function ContractController.Paged  Controllers/ContractController.cs:49
 function ContractController.Patch  Controllers/ContractController.cs:19  [UpdateOrderRequest]
 function ContractController.Produced  Controllers/ContractController.cs:34
 function ContractController.ProducedGeneric  Controllers/ContractController.cs:38
@@ -502,6 +505,8 @@ http:GET:/api/contracts -GIVES-> OrderDto  :22
 http:GET:/api/contracts -TAKES-> SearchOrders  :23
 http:GET:/api/contracts/page -GIVES-> OrderDto  :46
 http:GET:/api/contracts/page -GIVES-> Page  :46
+http:GET:/api/contracts/paged -GIVES-> OrderDto  :49
+http:GET:/api/contracts/paged -GIVES-> Page  :49
 http:GET:/api/contracts/produced -GIVES-> OrderDto  :35
 http:GET:/api/contracts/produced-generic -GIVES-> UpdateOrderRequest  :39
 http:GET:/api/contracts/query-attr -GIVES-> OrderDto  :25

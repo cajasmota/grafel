@@ -29,6 +29,7 @@
   emit:
     - {fact: endpoint-takes, value: "1"}
 
+# A GIVES link names the answer; a project type inside an envelope gets a GIVES inside link too.
 - id: spring-endpoint-gives
   on: method
   annotations:

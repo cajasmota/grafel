@@ -102,6 +102,7 @@
     - {fact: aspnet-guard-minimal, value: RequireAuthorization}
 
 # The wrappers taken off an answer type; an annotation whose response has a 2xx status also gives its type.
+# A GIVES link names the answer; a project type inside an envelope gets a GIVES inside link too.
 - id: aspnet-endpoint-gives
   on: method
   annotations:

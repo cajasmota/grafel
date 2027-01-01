@@ -45,4 +45,7 @@ public class ContractController : ControllerBase {
 
     [HttpGet("page")]
     public Page<OrderDto> Page() => null;
+
+    [HttpGet("paged")]
+    public ActionResult<Page<OrderDto>> Paged() => null;
 }

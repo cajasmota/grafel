@@ -29,3 +29,12 @@ export class UpdateCatDto extends PartialType(CreateCatDto) {}
 export class ErrorDto {
   message: string;
 }
+
+export class PagedResponse<T> {
+  items: T[];
+  total: number;
+}
+
+export class Envelope<T> {
+  value: T;
+}

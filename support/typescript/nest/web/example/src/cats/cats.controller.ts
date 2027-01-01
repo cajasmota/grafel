@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpStatus as HS, Param, Post, Query, Res } from
 import { ApiCreatedResponse, ApiOkResponse, ApiResponse } from '@nestjs/swagger';
 import { Response } from 'express';
 import { Observable } from 'rxjs';
-import { Cat, CatView, CreateCatDto, ErrorDto, IdParam, ListCats, UpdateCatDto } from './cats.dto';
+import { Cat, CatView, CreateCatDto, Envelope, ErrorDto, IdParam, ListCats, PagedResponse, UpdateCatDto } from './cats.dto';
 
 @Controller('cats')
 export class CatsController {
@@ -75,4 +75,14 @@ export class CatsController {
   @Get('created-status')
   @ApiResponse({ status: 201, type: Cat })
   createdStatus(): void {}
+
+  @Get('page')
+  page(): Promise<PagedResponse<CatView>> {
+    return null as any;
+  }
+
+  @Post('page-body')
+  pageBody(@Body() body: Envelope<Cat>): Promise<PagedResponse<CatView>> {
+    return null as any;
+  }
 }
