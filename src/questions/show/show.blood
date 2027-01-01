@@ -589,12 +589,12 @@ priv fn show_queue(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
 
 priv fn show_table(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
-    let places = show_table_places(db, e.clone())?
+    let places = grafel.db_read.table_places(db, e.clone())?
     if places.len() == 0 {
         let _ = show_put(mut c, e.name.clone())
     } else {
         for p in places {
-            if !show_put(mut c, "${e.name}  $p".clone()) { return }
+            if !show_put(mut c, "${e.name}  ${grafel.db_read.place_line(p.clone())}".clone()) { return }
         }
     }
     show_relations(mut c, db, e.clone())?
@@ -711,7 +711,7 @@ pub fn show_answer(dir: str, raw: str, budget: u64, grep: str, has_grep: bool, f
     let text = clean_name(raw.clone())
     let c = ShowCtx { dir: dir.clone(), root: root.clone(), budget, left: budget, lines: [], sources: Map.new(), hashes: show_hashes(db), shown: Map.new(), grep: grep.clone(), has_grep, from_line, to_line }
     if text == "" { return grafel.db_read.missing(dir, raw) }
-    let placed: Option<i64> = match parse_file_line(text.clone()) {
+    let placed: Option<i64> = match grafel.db_read.parse_file_line(text.clone()) {
         .Some(p) => node_at_line(db, p.0, p.1)?,
         .None => .None,
     }
@@ -766,10 +766,11 @@ pub fn show_answer(dir: str, raw: str, budget: u64, grep: str, has_grep: bool, f
         for e in query_ents { found.push(e.clone()) }
     }
     if found.len() == 0 { return grafel.db_read.missing(dir, text) }
+    let declared = show_declared_places(db, found.clone())?
     if found.len() > 1 {
-        let matches = show_match_lines_db(db, found.clone(), text.clone(), c.left)?
+        let matches = show_match_lines(db, found.clone(), text.clone(), c.left)?
         for l in matches { let _ = show_put(mut c, l) }
-        if c.left == 0 { return grafel.answers.Text { text: std.text.join(c.lines, "\n"), bad: false } }
+        if c.left == 0 { return grafel.answers.Text { text: std.text.join(c.lines, "\n"), bad: false, declared: declared.clone() } }
     }
     let first = found[0].clone()
     show_one(mut c, db, first)?
@@ -779,5 +780,5 @@ pub fn show_answer(dir: str, raw: str, budget: u64, grep: str, has_grep: bool, f
     for rel in shown {
         let _ = show_put(mut c, "note: ${rel.clone()} has syntax errors, something may be missing".clone())
     }
-    grafel.answers.Text { text: std.text.join(c.lines, "\n"), bad: false }
+    grafel.answers.Text { text: std.text.join(c.lines, "\n"), bad: false, declared }
 }

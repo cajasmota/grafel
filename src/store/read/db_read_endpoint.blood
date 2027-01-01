@@ -395,8 +395,9 @@ pub fn nearest_address_lines(db: bloody.sqlite.Db, name: str, ask: EndpointAsk) 
     for i in 0..rows.len() {
         if i >= 5 { break }
         let e = rows[i].2.clone()
-        let line = ent_line(e)
-        if !out.contains(line.clone()) { out.push(line) }
+        for line in ent_lines(db, e)? {
+            if !out.contains(line.clone()) { out.push(line.clone()) }
+        }
     }
     out
 }

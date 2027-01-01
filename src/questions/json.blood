@@ -17,6 +17,18 @@ pub fn question_json(r: grafel.answers.Text, note: str) -> grafel.answers.Text {
             grafel.text.quote(mut out, parts[i].clone())
         }
         out.push_byte(']')
+        if r.declared.len() > 0 {
+            out.push_str(",\"declared\":[")
+            for i in 0..r.declared.len() {
+                if i > 0 { out.push_byte(',') }
+                out.push_str("{\"path\":")
+                grafel.text.quote(mut out, r.declared[i].0.clone())
+                out.push_str(",\"line\":")
+                out.push_str("${r.declared[i].1}")
+                out.push_byte('}')
+            }
+            out.push_byte(']')
+        }
     }
     if note != "" {
         out.push_str(",\"note\":")

@@ -4,7 +4,7 @@ namespace grafel.answers
 
 /// An answer: its text, and whether it is an error (no such name, a bad limit, a damaged graph).
 /// `soft`: a useful answer that the command line still counts as an error (exit code); MCP returns it as an answer.
-pub struct Text { text: str, bad: bool, soft: bool = false, note: str = "" }
+pub struct Text { text: str, bad: bool, soft: bool = false, note: str = "", declared: Vec<(str, u32)> = [] }
 
 
 priv struct Staged { kind: str, name: str, file: str, line: u32, app: str, stages: str, maybe: str, all: str, differs: str, when: str, labels: str }

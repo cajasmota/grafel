@@ -235,23 +235,6 @@ priv fn clean_name(s: str) -> str {
     if r.starts_with("./") { r[2..r.len()].clone() } else { r }
 }
 
-priv fn parse_file_line(s: str) -> Option<(str, u32)> {
-    let b = std.bytes.of_str(s)
-    if b.len() == 0 { return .None }
-    let j = b.len()
-    while j > 0 && b[j - 1] >= '0' && b[j - 1] <= '9' { j -= 1 }
-    if j == b.len() || j < 2 || b[j - 1] != ':' { return .None }
-    let file = std.text.from_utf8_slice(b[0..j - 1]) ?? ""
-    if !file.contains("/") && !file.contains(".") { return .None }
-    let digits = std.text.from_utf8_slice(b[j..b.len()]) ?? ""
-    let n = try { std.text.parse_u64(digits)? } catch {
-        std.Malformed { .. } => return .None,
-        std.Overflow { .. } => return .None,
-    }
-    if n > 4294967295 { return .None }
-    .Some((file, n.to_u32()))
-}
-
 /// The node at `line` of `file`: an exact line wins, else the innermost entity whose span holds the line.
 priv fn node_at_line(db: bloody.sqlite.Db, file: str, line: u32) -> Option<i64>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
@@ -286,7 +269,7 @@ priv fn resolved_name(dir: str, raw: str) -> str
     needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let s = clean_name(raw)
     if s == "" || s.starts_with("/") { return s }
-    match parse_file_line(s.clone()) {
+    match grafel.db_read.parse_file_line(s.clone()) {
         .None => s,
         .Some(place) => {
             let db = grafel.db_read.open(dir)?
@@ -520,7 +503,7 @@ priv fn callees_answer(dir: str, name: str, n: u64) -> grafel.answers.Text
             lines.push("$total_c callees of ${e.name}")
         }
         for j in 0..shown_res {
-            lines.push(grafel.db_read.ent_line(all[j].clone()))
+            for l in grafel.db_read.ent_lines(db, all[j].clone())? { lines.push(l.clone()) }
             files.push(all[j].file.clone())
         }
         for j in 0..shown_unk {

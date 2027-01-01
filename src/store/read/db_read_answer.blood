@@ -15,17 +15,31 @@ priv fn has_caller_xlink(db: bloody.sqlite.Db, id: i64, kind: str) -> bool needs
     s.step()?
 }
 
-/// One line of an answer: name, kind, place; a file node shows its base name and its path once, and a mark follows.
-pub fn ent_line(e: Ent) -> str {
+/// One or more lines of an answer: name, kind, place; a file node shows its base name and its path once, and a mark follows.
+/// A table shows every place that declares it, one line each.
+pub fn ent_lines(db: bloody.sqlite.Db, e: Ent) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<str> = []
     if e.kind == "file" {
         let base = grafel.text.after_last(e.name.clone(), '/')
         let path = if e.file == "" { e.name.clone() } else { e.file.clone() }
         let line = "${base}  file  $path"
-        if e.mark == "" { line } else { "${line}   ${e.mark}" }
-    } else {
-        let line = if e.file == "" { "${e.name}  ${e.kind}" } else { "${e.name}  ${e.kind}  ${e.file}:${e.line}" }
-        if e.mark == "" { line } else { "${line}   ${e.mark}" }
+        out.push(if e.mark == "" { line } else { "${line}   ${e.mark}" })
+        return out
     }
+    if e.kind == "table" {
+        for p in table_places(db, e.clone())? {
+            let line = "${e.name}  ${e.kind}  ${place_line(p.clone())}"
+            out.push(if e.mark == "" { line } else { "${line}   ${e.mark}" })
+        }
+        if out.len() == 0 {
+            let line = "${e.name}  ${e.kind}"
+            out.push(if e.mark == "" { line } else { "${line}   ${e.mark}" })
+        }
+        return out
+    }
+    let line = if e.file == "" { "${e.name}  ${e.kind}" } else { "${e.name}  ${e.kind}  ${e.file}:${e.line}" }
+    out.push(if e.mark == "" { line } else { "${line}   ${e.mark}" })
+    out
 }
 
 /// The limit is checked as grafel.answers checks it.
@@ -86,7 +100,7 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
         let files: Vec<str> = []
         for i in 0..shown_n {
             let e = users[i].clone()
-            lines.push(ent_line(e.clone()))
+            for l in ent_lines(db, e.clone())? { lines.push(l.clone()) }
             files.push(e.file.clone())
         }
         add_notes(mut lines, db, files)?
@@ -101,7 +115,7 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
         let lines: Vec<str> = [head]
         let files: Vec<str> = []
         for i in 0..shown_n {
-            lines.push(ent_line(found[i].clone()))
+            for l in ent_lines(db, found[i].clone())? { lines.push(l.clone()) }
             files.push(found[i].file.clone())
         }
         add_notes(mut lines, db, files)?
@@ -137,7 +151,7 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
             lines.push("${all.len()} $noun of ${e.name}")
         }
         for j in 0..shown_here {
-            lines.push(ent_line(all[j].clone()))
+            for l in ent_lines(db, all[j].clone())? { lines.push(l.clone()) }
             files.push(all[j].file.clone())
         }
         let via = false
@@ -157,7 +171,7 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
                         lines.push("${total_s} senders of ${q.name}")
                     }
                     for k in 0..shown_s {
-                        lines.push(ent_line(ss[k].clone()))
+                        for l in ent_lines(db, ss[k].clone())? { lines.push(l.clone()) }
                         files.push(ss[k].file.clone())
                     }
                 }
@@ -177,7 +191,7 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
                     lines.push("${total_a} askers of $words")
                 }
                 for k in 0..shown_a {
-                    lines.push(ent_line(askers[k].clone()))
+                    for l in ent_lines(db, askers[k].clone())? { lines.push(l.clone()) }
                     files.push(askers[k].file.clone())
                 }
             }

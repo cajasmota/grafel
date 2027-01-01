@@ -8,6 +8,7 @@ V1__claims.sql  V1__claims.sql
 1  CREATE TABLE ods.claim (id int primary key, org int references ods.org(id));
 2  CREATE VIEW v_claim AS SELECT * FROM ods.claim;
 3  INSERT INTO claim_log SELECT * FROM ods.claim;
+4  CREATE TABLE orders (id int primary key, total int);
 V3__refresh.sql  V3__refresh.sql
 1  CREATE FUNCTION refresh_claims() RETURNS void LANGUAGE plpgsql AS $$
 2  BEGIN
@@ -45,3 +46,29 @@ writers:
   none
 readers:
   none
+$ show orders --json
+{"text":"orders  V1__claims.sql:4\nwriters:\n  none\nreaders:\n  none","lines":["orders  V1__claims.sql:4","writers:","  none","readers:","  none"],"declared":[{"path":"V1__claims.sql","line":4}]}
+$ find orders
+1 entity named orders
+orders  table  V1__claims.sql:4
+$ pack orders
+anchor  orders  V1__claims.sql:4
+body 0 lines shown; 0 lines not shown
+inbound: 0 callers
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 0 files; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out
+$ show org --json
+{"text":"org\nwriters:\n  none\nreaders:\nV1__claims.sql  V1__claims.sql\n1  CREATE TABLE ods.claim (id int primary key, org int references ods.org(id));\n2  CREATE VIEW v_claim AS SELECT * FROM ods.claim;\n3  INSERT INTO claim_log SELECT * FROM ods.claim;","lines":["org","writers:","  none","readers:","V1__claims.sql  V1__claims.sql","1  CREATE TABLE ods.claim (id int primary key, org int references ods.org(id));","2  CREATE VIEW v_claim AS SELECT * FROM ods.claim;","3  INSERT INTO claim_log SELECT * FROM ods.claim;"]}
+$ find org
+1 entity named org
+org  table
+$ pack org
+anchor  org
+body 0 lines shown; 0 lines not shown
+inbound: 0 callers
+outbound: 0 callees
+impact: 0 endpoints, 0 queues, 0 schedules; 1 file; 0 tests
+tests: none
+not included: full flow, cycles and whole modules graph; 0 more callers left out

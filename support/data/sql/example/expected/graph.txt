@@ -1,4 +1,5 @@
 V1__claims.sql -CREATES-> claim  :1
+V1__claims.sql -CREATES-> orders  :4
 V1__claims.sql -CREATES-> v_claim  :2
 V1__claims.sql -READS-> claim  :3
 V1__claims.sql -READS-> org  :1
@@ -28,6 +29,7 @@ table bad_table  -:0
 table claim  -:7  [psycopg-sql-reads]
 table claim_log  -:0
 table ghost  -:0
+table orders  -:0
 table org  -:0
 table reused  -:0
 table v_claim  -:0

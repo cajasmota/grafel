@@ -123,12 +123,18 @@ priv fn pack_block(db: bloody.sqlite.Db, dir: str, root: grafel.db_read.Ent, bud
     let excerpt = pack_excerpt(db, show_root(dir.clone()), root.clone())?
     let body_all = excerpt.0
     let body_total = excerpt.1
-    let anchor = if root.file == "" {
-        if root.line > 0 { "anchor  ${root.name}  line ${root.line}".clone() } else { "anchor  ${root.name}".clone() }
+    let anchors: Vec<str> = []
+    if root.kind == "table" {
+        for p in grafel.db_read.table_places(db, root.clone())? {
+            anchors.push("anchor  ${root.name}  ${grafel.db_read.place_line(p.clone())}".clone())
+        }
+        if anchors.len() == 0 { anchors.push("anchor  ${root.name}".clone()) }
+    } else if root.file == "" {
+        if root.line > 0 { anchors.push("anchor  ${root.name}  line ${root.line}".clone()) } else { anchors.push("anchor  ${root.name}".clone()) }
     } else if root.line > 0 {
-        "anchor  ${root.name}  ${root.file}:${root.line}".clone()
+        anchors.push("anchor  ${root.name}  ${root.file}:${root.line}".clone())
     } else {
-        "anchor  ${root.name}  ${root.file}".clone()
+        anchors.push("anchor  ${root.name}  ${root.file}".clone())
     }
     let in_line = pack_inbound_line(callers.len(), unresolved_in, own.clone())
     let out_line = pack_outbound_line(callees.len(), unresolved_out)
@@ -136,8 +142,8 @@ priv fn pack_block(db: bloody.sqlite.Db, dir: str, root: grafel.db_read.Ent, bud
     let tests_line = pack_tests_line(impact.tests.clone(), PACK_CAP)
     let tests_shown = if impact.tests.len() < PACK_CAP { impact.tests.len() } else { PACK_CAP }
     let tests_left_all = impact.tests.len() - tests_shown
-    if budget >= 7 {
-        let extra = budget - 7
+    if budget >= anchors.len() + 6 {
+        let extra = budget - (anchors.len() + 6)
         let fact_show = {
             let cap = fact_lines.len()
             if cap < extra { cap } else { extra }
@@ -160,31 +166,36 @@ priv fn pack_block(db: bloody.sqlite.Db, dir: str, root: grafel.db_read.Ent, bud
         let in_left = callers.len() - in_show
         let out_left = callees.len() - out_show
         let fact_left = if fact_show == 0 { fact_count } else { fact_lines.len() - fact_show }
-        out.push(anchor.clone())
+        for i in 0..anchors.len() { out.push(anchors[i].clone()) }
         for i in 0..fact_show { out.push(fact_lines[i].clone()) }
         out.push(pack_body_line(body_show, body_total))
         for i in 0..body_show { out.push(body_all[i].clone()) }
         out.push(in_line.clone())
-        for i in 0..in_show { out.push("  ${grafel.db_read.ent_line(callers[i].clone())}") }
+        for i in 0..in_show {
+            for l in grafel.db_read.ent_lines(db, callers[i].clone())? { out.push("  $l") }
+        }
         out.push(out_line.clone())
-        for i in 0..out_show { out.push("  ${grafel.db_read.ent_line(callees[i].clone())}") }
+        for i in 0..out_show {
+            for l in grafel.db_read.ent_lines(db, callees[i].clone())? { out.push("  $l") }
+        }
         out.push(imp_line.clone())
         out.push(tests_line.clone())
         out.push(pack_not_included(in_left, out_left, tests_left_all, fact_left))
     } else {
-        let short = budget - 1
-        let fact_show = if fact_lines.len() > 0 && short >= 2 {
-            let room = short - 1
-            if fact_lines.len() < room { fact_lines.len() } else { room }
+        let short = if budget > 1 { budget - 1 } else { 0 }
+        let a_show = if anchors.len() < short { anchors.len() } else { short }
+        for i in 0..a_show { out.push(anchors[i].clone()) }
+        let rest = short - a_show
+        let fact_show = if fact_lines.len() > 0 && rest >= 1 {
+            if fact_lines.len() < rest { fact_lines.len() } else { rest }
         } else { 0 }
-        if short >= 1 { out.push(anchor.clone()) }
         for i in 0..fact_show { out.push(fact_lines[i].clone()) }
-        if short >= 2 + fact_show { out.push(pack_body_line(0, body_total)) }
-        if short >= 3 + fact_show { out.push(in_line.clone()) }
-        if short >= 4 + fact_show { out.push(out_line.clone()) }
-        if short >= 5 + fact_show { out.push(imp_line.clone()) }
-        if short >= 6 + fact_show { out.push(tests_line.clone()) }
-        let tests_left = if short >= 6 + fact_show { tests_left_all } else { impact.tests.len() }
+        if rest >= 1 + fact_show { out.push(pack_body_line(0, body_total)) }
+        if rest >= 2 + fact_show { out.push(in_line.clone()) }
+        if rest >= 3 + fact_show { out.push(out_line.clone()) }
+        if rest >= 4 + fact_show { out.push(imp_line.clone()) }
+        if rest >= 5 + fact_show { out.push(tests_line.clone()) }
+        let tests_left = if rest >= 5 + fact_show { tests_left_all } else { impact.tests.len() }
         let fact_left = if fact_show == 0 { fact_count } else { fact_lines.len() - fact_show }
         out.push(pack_not_included(callers.len(), callees.len(), tests_left, fact_left))
     }
@@ -229,7 +240,7 @@ priv fn pack_anchors(dir: str, raw: str, lines: u64) -> grafel.answers.Text
         resolved += 1
         if avail < 2 + reserve { break }
         let share = avail - reserve
-        let matches: Vec<str> = if found.len() > 1 { show_match_lines(found.clone(), name.clone(), share) } else { [] }
+        let matches: Vec<str> = if found.len() > 1 { show_match_lines(db, found.clone(), name.clone(), share)? } else { [] }
         let used = matches.len()
         for m in matches { out.push(m.clone()) }
         if share > used + 1 {
@@ -253,7 +264,7 @@ pub fn pack_answer(dir: str, name: str, lines: u64) -> grafel.answers.Text
     defer grafel.db_read.close(move db)?
     let found = grafel.db_read.find(db, resolved.clone())?
     if found.len() == 0 { return grafel.db_read.missing(dir, resolved) }
-    let matches: Vec<str> = if found.len() > 1 { show_match_lines(found.clone(), resolved.clone(), lines) } else { [] }
+    let matches: Vec<str> = if found.len() > 1 { show_match_lines(db, found.clone(), resolved.clone(), lines)? } else { [] }
     let out: Vec<str> = []
     for m in matches { out.push(m.clone()) }
     let budget = lines - out.len()

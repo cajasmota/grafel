@@ -1,0 +1,73 @@
+/// Where a table is declared, for the place lines of show, find and pack and the `declared` field of --json.
+namespace grafel.db_read
+
+/// Parses a `file:line` fact value or request. None when it is not a path with a line number.
+pub fn parse_file_line(s: str) -> Option<(str, u32)> {
+    let b = std.bytes.of_str(s)
+    if b.len() == 0 { return .None }
+    let j = b.len()
+    while j > 0 && b[j - 1] >= '0' && b[j - 1] <= '9' { j -= 1 }
+    if j == b.len() || j < 2 || b[j - 1] != ':' { return .None }
+    let file = std.text.from_utf8_slice(b[0..j - 1]) ?? ""
+    if !file.contains("/") && !file.contains(".") { return .None }
+    let digits = std.text.from_utf8_slice(b[j..b.len()]) ?? ""
+    let n = try { std.text.parse_u64(digits)? } catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    if n > 4294967295 { return .None }
+    .Some((file, n.to_u32()))
+}
+
+priv fn decl_add(mut out: Vec<(str, u32)>, file: str, line: u32) {
+    if file == "" { return }
+    for p in out {
+        if p.0 == file && p.1 == line { return }
+    }
+    out.push((file.clone(), line))
+}
+
+/// Every place that declares table node `e`, sorted by file then line, without repeats.
+/// An owned table keeps its place; a shared table takes CREATES links and `created` facts, else MAPS_TO links.
+pub fn table_places(db: bloody.sqlite.Db, e: Ent) -> Vec<(str, u32)>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<(str, u32)> = []
+    if e.file != "" {
+        out.push((e.file.clone(), e.line))
+        return out
+    }
+    let schema: Vec<(str, u32)> = []
+    let classes: Vec<(str, u32)> = []
+    let s = db.prepare("select f.path, sn.line + l.line from link l join node sn on sn.id = l.src join file f on f.node = coalesce(sn.file, sn.id) where l.dst = ?1 and l.kind = 5")?
+    defer s.finalize()?
+    s.bind_i64(1, e.id)?
+    while s.step()? {
+        decl_add(mut schema, s.column_text(0)?.clone(), s.column_i64(1).to_u32())
+    }
+    let m = db.prepare("select sn.form, f.path, sn.line + l.line from link l join node sn on sn.id = l.src join file f on f.node = coalesce(sn.file, sn.id) where l.dst = ?1 and l.kind = 9 and sn.kind = 3")?
+    defer m.finalize()?
+    m.bind_i64(1, e.id)?
+    while m.step()? {
+        let form = m.column_i64(0)
+        let file = m.column_text(1)?.clone()
+        let line = m.column_i64(2).to_u32()
+        if form == 1 || form == 8 { decl_add(mut classes, file, line) }
+        else { decl_add(mut schema, file, line) }
+    }
+    let f = db.prepare("select value from fact where subject = ?1 and seq < 0 and key = 'created'")?
+    defer f.finalize()?
+    f.bind_i64(1, e.id)?
+    while f.step()? {
+        if parse_file_line(f.column_text(0)?.clone()) is .Some(p) {
+            if p.1 > 0 { decl_add(mut schema, p.0, p.1) }
+        }
+    }
+    if schema.len() > 0 { out = schema } else { out = classes }
+    out.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
+    out
+}
+
+/// The text of one place: `path:line`, or `path` when the line is not known.
+pub fn place_line(p: (str, u32)) -> str {
+    if p.1 > 0 { "${p.0}:${p.1}" } else { p.0.clone() }
+}

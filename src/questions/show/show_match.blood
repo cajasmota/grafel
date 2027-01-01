@@ -1,29 +1,7 @@
 /// The bounded list of entities that share one name, as `show` and `pack` report it.
 namespace grafel.questions
 
-priv fn show_match_lines(found: Vec<grafel.db_read.Ent>, text: str, budget: u64) -> Vec<str> {
-    let out: Vec<str> = []
-    if budget == 0 { return out }
-    out.push("${found.len()} entities named $text".clone())
-    let i: u64 = 0
-    while i < found.len() {
-        let after = found.len() - i - 1
-        let reserve_more: u64 = if after > 0 { 1 } else { 0 }
-        if budget - out.len() <= reserve_more {
-            let more = found.len() - i
-            let s = if more == 1 { "and 1 more".clone() } else { "and $more more".clone() }
-            if out.len() < budget { out.push(s) } else if out.len() > 0 { out[out.len() - 1] = s }
-            return out
-        }
-        let e = found[i].clone()
-        out.push("${e.name}  ${e.kind}  ${show_at(e)}".clone())
-        i += 1
-    }
-    out
-}
-
-/// The same list for `show`, where a table names every place that declares it.
-priv fn show_match_lines_db(db: bloody.sqlite.Db, found: Vec<grafel.db_read.Ent>, text: str, budget: u64) -> Vec<str>
+priv fn show_match_lines(db: bloody.sqlite.Db, found: Vec<grafel.db_read.Ent>, text: str, budget: u64) -> Vec<str>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<str> = []
     if budget == 0 { return out }
@@ -39,14 +17,14 @@ priv fn show_match_lines_db(db: bloody.sqlite.Db, found: Vec<grafel.db_read.Ent>
             return out
         }
         let e = found[i].clone()
-        if e.kind == "table" && e.file == "" {
-            let places = show_table_places(db, e.clone())?
+        if e.kind == "table" {
+            let places = grafel.db_read.table_places(db, e.clone())?
             if places.len() == 0 {
                 out.push("${e.name}  ${e.kind}".clone())
             } else {
                 for p in places {
                     if out.len() >= budget { break }
-                    out.push("${e.name}  ${e.kind}  $p".clone())
+                    out.push("${e.name}  ${e.kind}  ${grafel.db_read.place_line(p.clone())}".clone())
                 }
             }
         } else {
@@ -54,5 +32,23 @@ priv fn show_match_lines_db(db: bloody.sqlite.Db, found: Vec<grafel.db_read.Ent>
         }
         i += 1
     }
+    out
+}
+
+/// The places of every table named in a show answer, sorted and without repeats.
+fn show_declared_places(db: bloody.sqlite.Db, found: Vec<grafel.db_read.Ent>) -> Vec<(str, u32)>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<(str, u32)> = []
+    for e in found {
+        if e.kind != "table" { continue }
+        for p in grafel.db_read.table_places(db, e.clone())? {
+            let seen = false
+            for q in out {
+                if q.0 == p.0 && q.1 == p.1 { seen = true; break }
+            }
+            if !seen { out.push(p.clone()) }
+        }
+    }
+    out.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
     out
 }
