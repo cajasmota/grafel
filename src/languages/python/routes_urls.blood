@@ -45,7 +45,17 @@ priv fn rt_router_attr(rules: [grafel.rules.Rule]) -> str {
 
 priv fn rt_call_import(r: R, fi: u32, e: [u8]) -> Option<(str, str, str)> fails { grafel.wire.Corrupt } {
     let .Some(call) = rt_parse_call(e)? else { return .None }
-    if call.recv.len() != 0 { return .None }
+    if call.recv.len() != 0 {
+        // `routers.DefaultRouter()`: the receiver is an imported module.
+        let recv = call.recv.clone()
+        if recv[0] != 'v' { return .None }
+        let q = grafel.wire.split(recv.view_of())?
+        if q.len() < 1 { return .None }
+        let sp = q.at(0)
+        let .Some(m) = import_of(r, fi, std.text.from_utf8_lossy(recv[sp.from..sp.to])) else { return .None }
+        let module = if m.name == "" || m.name == "*" { m.module.clone() } else { "${m.module}.${m.name}" }
+        return .Some((call.name.clone(), module.clone(), module))
+    }
     let written = call.name.clone()
     let .Some(ref) = import_of(r, fi, written.clone()) else { return .None }
     let imported = if ref.name != "" && ref.name != "*" { ref.name } else { written }

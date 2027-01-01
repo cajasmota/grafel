@@ -57,3 +57,8 @@ urlpatterns = _patterns + router.urls + [
     path("fake/", include("fake_urls")),
     path("wrong/", include("wrong_urls")),
 ]
+
+urlpatterns += [
+    path("module/", include("through_module.urls")),
+    path("lookalike/", include("lookalike.urls")),
+]
