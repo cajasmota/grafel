@@ -32,10 +32,13 @@ UserService.create  com/example/demo/service/UserService.java:26
 reached from: 1 endpoint, 0 queues, 0 schedules; 1 file; 0 tests
 $ impact User
 User  com/example/demo/model/User.java:7
+  answers GET /users
+  answers GET /users/{email}
+  answers POST /users
   created by UserService.create  com/example/demo/service/UserService.java:26
     called by UserController.createUser  com/example/demo/controller/UserController.java:33
       answers POST /users
-reached from: 1 endpoint, 0 queues, 0 schedules; 2 files; 0 tests
+reached from: 3 endpoints, 0 queues, 0 schedules; 2 files; 0 tests
 $ search what writes the user table
 com/example/demo/
 UserService.create  function  service/UserService.java:26

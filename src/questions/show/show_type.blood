@@ -477,6 +477,7 @@ fn show_type(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
             i += 1
         }
     }
+    show_type_contract(mut c, db, e.id)?
     let funcs = show_owned_functions(db, e.id)?
     if c.left == 0 {
         if funcs.len() > 0 { show_more(mut c, funcs.len()) }

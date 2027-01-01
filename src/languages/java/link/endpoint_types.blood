@@ -1,0 +1,429 @@
+/// The types an endpoint takes and gives: the binding parameter annotations and answer wrappers come from the
+/// rule tables. A link goes from the endpoint node to the project type node.
+namespace grafel.resolve.jlean
+
+fn endpoint_pending(o: grafel.linkout.LOut) -> Map<u64, Vec<u32>> {
+    let out: Map<u64, Vec<u32>> = []
+    for i in 0..o.links.len() {
+        let l = o.links[i]
+        if l.kind != 4 || l.to < grafel.linkout.PENDING || l.from >= grafel.linkout.PENDING { continue }
+        let k = (l.to - grafel.linkout.PENDING).to_u64()
+        if k >= o.ents.len() { continue }
+        if o.ents[k].kind != 7 { continue }
+        let ctrl = match o.ent_ctrl.get_view(k.to_u32()) {
+            .Some(c) => c.clone(),
+            .None => continue,
+        }
+        let key = ctrl.to_u64() * 4294967296 + l.from.to_u64()
+        let p = k.to_u32()
+        if !out.modify(key, { list => list.push(p) }) {
+            let list: Vec<u32> = [p]
+            out.insert(key, list)
+        }
+    }
+    out
+}
+
+fn last_segment(s: str) -> str {
+    let cut: u64 = 0
+    let has = false
+    for i in 0..s.len() {
+        if s.byte(i) == '.' { cut = i + 1; has = true }
+    }
+    if has { s[cut..s.len()].clone() } else { s.clone() }
+}
+
+fn param_notes(r: R, fi: u32, x: MRow, vs: u32) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {
+    let out: Vec<grafel.emit.Note> = []
+    if fi.to_u64() >= r.notes.len() { return out }
+    let list = r.notes[fi.to_u64()]
+    let a = 0u64
+    let b = list.len()
+    while a < b {
+        let mid = (a + b) / 2
+        if list[mid].s <= x.s { a = mid + 1 } else { b = mid }
+    }
+    let i = a
+    while i < list.len() && list[i].s < x.e {
+        let row = list[i]
+        if row.e < x.e && row.s <= vs && vs < row.e { out.push(note_of_row(r, row)?) }
+        i += 1
+    }
+    out
+}
+
+fn binding_of(notes: [grafel.emit.Note], takes: grafel.linkrules.Contract) -> str {
+    let bind = ""
+    let blocked = false
+    for i in 0..notes.len() {
+        let w = grafel.linkrules.contract_word(takes, notes[i].name.clone())
+        if w == "" { continue }
+        if w == "never" { blocked = true; continue }
+        if bind == "" { bind = w.clone() } else if bind != w { blocked = true }
+    }
+    if blocked { "never".clone() } else { bind }
+}
+
+fn writes_body(class_notes: [grafel.emit.Note], method_notes: [grafel.emit.Note], gives: grafel.linkrules.Contract) -> bool {
+    for i in 0..class_notes.len() {
+        if grafel.linkrules.contract_word(gives, class_notes[i].name.clone()) == "body" { return true }
+    }
+    for i in 0..method_notes.len() {
+        if grafel.linkrules.contract_word(gives, method_notes[i].name.clone()) == "body" { return true }
+    }
+    false
+}
+
+fn project_has_fields(r: R, t: u32, depth: u32) -> bool {
+    if depth > 32 { return false }
+    if f_count(r, t.to_u64()) > 0 { return true }
+    let row = r.types[t.to_u64()]
+    for k in 0..row.next_all.to_u64() {
+        let p = r.sup[row.sup.to_u64() + k].p
+        if p != grafel.types.NONE && p != t {
+            if project_has_fields(r, p, depth + 1) { return true }
+        }
+    }
+    false
+}
+
+fn literal_project(x: grafel.types.Typ) -> bool {
+    x.p != grafel.types.NONE && x.v == "" && x.l == "" && x.dim == 0
+}
+
+fn collect_subs(r: R, t: u32, cur: grafel.types.Typ, depth: u32, mut seen: Vec<u32>,
+    mut map: Map<u32, Vec<(u32, Vec<grafel.types.Typ>)>>) {
+    if depth > 16 || cur.p == grafel.types.NONE { return }
+    let p = cur.p
+    if seen.contains(p) { return }
+    seen.push(p)
+    let tps = t_tparams(r, p)
+    let b = grafel.resolve.java.bind(tps, cur.a.view_of())
+    if p != t && tps.len() > 0 && cur.a.len() > 0 {
+        let has_lit = false
+        for i in 0..cur.a.len() { if literal_project(cur.a[i].clone()) { has_lit = true } }
+        if has_lit {
+            if map.get_cloned(p) is .Some(list) {
+                list.push((t, cur.a.clone()))
+                map.insert(p, move list)
+            } else {
+                let list: Vec<(u32, Vec<grafel.types.Typ>)> = [(t, cur.a.clone())]
+                map.insert(p, list)
+            }
+        }
+    }
+    let row = r.types[p.to_u64()]
+    for k in 0..row.next_all.to_u64() {
+        let sup = grafel.types.subst(t_super(r, p, k), b.clone())
+        collect_subs(r, t, sup, depth + 1, mut seen, mut map)
+    }
+}
+
+/// One map for the run: each generic base class to the project types that extend it with literal type arguments.
+fn fill_subs(mut r: R) {
+    let map: Map<u32, Vec<(u32, Vec<grafel.types.Typ>)>> = []
+    for ui in 0..r.types.len() {
+        if r.types[ui].simple == 0 { continue }
+        let t = ui.to_u32()
+        let start = self_typ(r, t)
+        let seen: Vec<u32> = []
+        collect_subs(r, t, start, 0, mut seen, mut map)
+    }
+    r.subs = map
+}
+
+fn project_supers(r: R, t: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let seen: Vec<u32> = [t]
+    let q: Vec<u32> = [t]
+    let at: u64 = 0
+    while at < q.len() {
+        let p = q[at]
+        let row = r.types[p.to_u64()]
+        for k in 0..row.next_all.to_u64() {
+            let u = r.sup[row.sup.to_u64() + k].p
+            if u != grafel.types.NONE && !seen.contains(u) {
+                seen.push(u)
+                out.push(u)
+                q.push(u)
+            }
+        }
+        at += 1
+    }
+    out
+}
+
+fn add_type_notes(r: R, t: u32, mut out: Vec<grafel.emit.Note>) fails { grafel.wire.Corrupt } {
+    let x = t_at(r, t)
+    let fi = r.types[t.to_u64()].file
+    for n in notes_at(r, fi, x.s, x.e)? { out.push(n.clone()) }
+}
+
+fn controller_notes(r: R, t: u32) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {
+    let out: Vec<grafel.emit.Note> = []
+    add_type_notes(r, t, mut out)?
+    for u in project_supers(r, t) { add_type_notes(r, u, mut out)? }
+    class_notes_only(out.view_of())
+}
+
+fn resolve_var_type(r: R, ctrl: u32, v: str, method_tp: [str]) -> Option<u32> {
+    if grafel.text.in_list(method_tp, v.clone()) { return .None }
+    let tps = t_tparams(r, ctrl)
+    for i in 0..tps.len() {
+        if tps[i] == v { return .None }
+    }
+    let found: Vec<u32> = []
+    for base in r.subs.keys_view() {
+        let btps = t_tparams(r, base.clone())
+        let idx: Option<u64> = .None
+        for i in 0..btps.len() {
+            if btps[i] == v { idx = .Some(i) }
+        }
+        let .Some(j) = idx else { continue }
+        let .Some(entries) = r.subs.get_view(base) else { continue }
+        for i in 0..entries.len() {
+            let e = entries[i]
+            if e.0 != ctrl || j >= e.1.len() { continue }
+            let x = e.1[j].clone()
+            if literal_project(x.clone()) && !found.contains(x.p) { found.push(x.p) }
+        }
+    }
+    if found.len() == 1 { .Some(found[0]) } else { .None }
+}
+
+/// The project type of `t`, taking off `wrappers` when `unwrap`, and replacing a type variable by the literal
+/// type argument that this controller class gives its base.
+fn project_type_of(r: R, ctrl: u32, method_tp: [str], t: grafel.types.Typ, wrappers: [str], unwrap: bool) -> Option<u32> {
+    let cur = t.clone()
+    let depth: u32 = 0
+    while depth < 32 {
+        if cur.dim > 0 { return .None }
+        if cur.p != grafel.types.NONE { return .Some(cur.p) }
+        if cur.v != "" {
+            match resolve_var_type(r, ctrl, cur.v.clone(), method_tp) {
+                .Some(p) => {
+                    cur = grafel.types.project(p, [])
+                    continue
+                },
+                .None => return .None,
+            }
+        }
+        if cur.l != "" {
+            if !unwrap { return .None }
+            let simple = last_segment(cur.l.clone())
+            let ok = grafel.text.in_list(wrappers, simple)
+            if !ok || cur.a.len() != 1 { return .None }
+            cur = cur.a[0].clone()
+            continue
+        }
+        return .None
+    }
+    .None
+}
+
+fn hit_rules(ids: [str], mut counts: Map<str, u64>) {
+    for i in 0..ids.len() {
+        if ids[i] != "" { grafel.linkrules.hit_rule(mut counts, ids[i].clone()) }
+    }
+}
+
+fn contract_one(r: R, mut w: W, plan: LPlan, takes: grafel.linkrules.Contract, gives: grafel.linkrules.Contract,
+    wrappers: [str], ctrl: u32, decl: u32, m: u32, ep_list: [u32], class_notes: [grafel.emit.Note],
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
+{
+    let x = m_row(r, decl.to_u64(), m.to_u64())
+    let fd = r.types[decl.to_u64()].file
+    let method_notes = notes_at(r, fd, x.s, x.e)?
+    let method_tp = m_tparams(r, x)
+    let npar = x.npar.to_u64()
+    let avail = m_par_count(r, decl.to_u64(), m.to_u64())
+    if npar > 0 && avail >= npar {
+        let used_takes = false
+        for j in 0..npar {
+            let vs = m_par_s(r, decl.to_u64(), m.to_u64(), j)
+            let pnotes = param_notes(r, fd, x, vs)?
+            let word = binding_of(pnotes.view_of(), takes)
+            if word == "never" { continue }
+            let bind = word
+            let pt = param_type(r, mut w, decl, m, j)
+            let target: Option<u32> = if bind == "" {
+                match project_type_of(r, ctrl, method_tp.view_of(), pt, [], false) {
+                    .Some(p) => if project_has_fields(r, p, 0) {
+                        bind = "form".clone()
+                        .Some(p)
+                    } else { .None },
+                    .None => .None,
+                }
+            } else if bind == "body" || bind == "form" {
+                project_type_of(r, ctrl, method_tp.view_of(), pt, [], false)
+            } else { .None }
+            if target is .Some(p) {
+                let line = m_par_l(r, decl.to_u64(), m.to_u64(), j)
+                let at = if line > 0 { line } else { x.l }
+                for k in 0..ep_list.len() {
+                    grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], plan.typ[p.to_u64()], 23, 16, at, bind.clone())
+                }
+                used_takes = true
+            }
+        }
+        if used_takes { hit_rules(takes.rules.view_of(), mut counts) }
+    }
+    if writes_body(class_notes, method_notes.view_of(), gives) {
+        let rt = returned_type(r, mut w, decl, m)
+        match project_type_of(r, ctrl, method_tp.view_of(), rt, wrappers, true) {
+            .Some(p) => {
+                for k in 0..ep_list.len() {
+                    grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], plan.typ[p.to_u64()], 24, 16, x.l, "gives".clone())
+                }
+                hit_rules(gives.rules.view_of(), mut counts)
+            },
+            .None => {},
+        }
+    }
+}
+
+fn endpoint_contract(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
+{
+    let takes = grafel.linkrules.contract_of(rules, grafel.linkrules.CONTRACT_TAKES)
+    let gives = grafel.linkrules.contract_of(rules, grafel.linkrules.CONTRACT_GIVES)
+    if takes.pairs.len() == 0 && gives.pairs.len() == 0 { return }
+    let eps = endpoint_pending(o)
+    if eps.len() == 0 { return }
+    let wrappers = grafel.linkrules.contract_named(gives, "wrapper".clone())
+    let fi = w.fi
+    let f = r.files[fi.to_u64()]
+    let first = f.ty.to_u64()
+    for ti in first..first + f.nty.to_u64() {
+        let t = ti.to_u32()
+        if t_at(r, t).simple == 0 { continue }
+        let class_notes = controller_notes(r, t)?
+        for mi in 0..m_count(r, t.to_u64()) {
+            let node = plan.method[t.to_u64()][mi]
+            let key = t.to_u64() * 4294967296 + node.to_u64()
+            match eps.get_view(key) {
+                .Some(ep_list) => contract_one(r, mut w, plan, takes, gives, wrappers.view_of(), t, t, mi.to_u32(), ep_list.view_of(),
+                    class_notes.view_of(), mut o, mut counts)?,
+                .None => {},
+            }
+        }
+        if t_kind_is(r, t, "abstract") { continue }
+        for u in project_supers(r, t) {
+            for mi in 0..m_count(r, u.to_u64()) {
+                let node = plan.method[u.to_u64()][mi]
+                let key = t.to_u64() * 4294967296 + node.to_u64()
+                match eps.get_view(key) {
+                    .Some(ep_list) => contract_one(r, mut w, plan, takes, gives, wrappers.view_of(), t, u, mi.to_u32(), ep_list.view_of(),
+                        class_notes.view_of(), mut o, mut counts)?,
+                    .None => {},
+                }
+            }
+        }
+    }
+}
+
+fn rule_makes_endpoint(ru: grafel.rules.Rule) -> bool {
+    for e in ru.emit {
+        if e.kind == "http_endpoint_definition" { return true }
+    }
+    false
+}
+
+fn without_endpoints(rules: [grafel.rules.Rule]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for ri in 0..rules.len() {
+        let ru = rules[ri].clone()
+        if !rule_makes_endpoint(ru.clone()) { out.push(ru) }
+    }
+    out
+}
+
+fn endpoint_rules_only(rules: [grafel.rules.Rule]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for ri in 0..rules.len() {
+        let ru = rules[ri].clone()
+        if rule_makes_endpoint(ru.clone()) { out.push(ru) }
+    }
+    out
+}
+
+/// A concrete controller that extends a project base controller gets its inherited handler method's endpoint.
+fn inherited_endpoints(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], shape: grafel.resolve.java.ShapeCfg,
+    meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let ep_rules = endpoint_rules_only(rules)
+    if ep_rules.len() == 0 { return }
+    let fi = w.fi
+    let f = r.files[fi.to_u64()]
+    let first = f.ty.to_u64()
+    for ti in first..first + f.nty.to_u64() {
+        let t = ti.to_u32()
+        if t_at(r, t).simple == 0 { continue }
+        if t_kind_is(r, t, "abstract") || t_kind_is(r, t, "interface") || t_kind_is(r, t, "annotation") { continue }
+        let sups = project_supers(r, t)
+        if sups.len() == 0 { continue }
+        let class_notes = controller_notes(r, t)?
+        let class_names = super_names(r, t)
+        let class_name = get(r.texts, r.types[t.to_u64()].simple)
+        let class_line = t_at(r, t).l
+        for u in sups {
+            let fu = r.types[u.to_u64()].file
+            for mi in 0..m_count(r, u.to_u64()) {
+                let mx = m_row(r, u.to_u64(), mi)
+                let own = false
+                for om in 0..m_count(r, t.to_u64()) {
+                    let ox = m_row(r, t.to_u64(), om)
+                    if ox.name == mx.name && ox.npar == mx.npar { own = true }
+                }
+                if own { continue }
+                let span = mx.s.to_u64() * 4294967296 + mx.e.to_u64()
+                let .Some(note_idx) = r.note_span[fu.to_u64()].get_view(span) else { continue }
+                let notes = r.notes[fu.to_u64()]
+                let has_trig = false
+                for ni in 0..note_idx.len() {
+                    let name = get(r.texts, notes[note_idx[ni].to_u64()].name)
+                    for ri in 0..ep_rules.len() {
+                        let ru = ep_rules[ri]
+                        if ru.on == "method" && grafel.linkrules.trigger_index(ru, name.clone()).is_some() { has_trig = true }
+                    }
+                }
+                if !has_trig { continue }
+                let mine: Vec<grafel.emit.Note> = []
+                for ni in 0..note_idx.len() { mine.push(note_of_row(r, notes[note_idx[ni].to_u64()])?) }
+                for ni in 0..note_idx.len() {
+                    let row = notes[note_idx[ni].to_u64()]
+                    let name = get(r.texts, row.name)
+                    let trig = false
+                    for ri in 0..ep_rules.len() {
+                        let ru = ep_rules[ri]
+                        if ru.on == "method" && grafel.linkrules.trigger_index(ru, name.clone()).is_some() { trig = true }
+                    }
+                    if !trig { continue }
+                    let ready = note_of_row(r, row)?
+                    let self_name = get(r.texts, mx.name)
+                    ready.args.push(("$$self", grafel.wire.op(83, [std.bytes.of_str(self_name.clone())])))
+                    ready.args.push(("$$self_snake", grafel.wire.op(83, [std.bytes.of_str(grafel.extract.common.snake_name(self_name))])))
+                    let bad: Option<u64> = .None
+                    let me = plan.method[u.to_u64()][mi]
+                    let applied = grafel.linkrules.apply_annotation(ep_rules.view_of(), ready, mine.view_of(),
+                        class_notes.view_of(), "method", me, class_names.view_of(), class_name.clone(),
+                        { e, en, take => try { consts(r, mut w, e, mx.s, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
+                        { j => param_type_name(r, u, mi.to_u32(), j) }, grafel.linkrules.no_asks(), mut counts)?
+                    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+                    let shaped = grafel.resolve.java.shape_result(shape, ready, move applied,
+                        { e, en, take => try { consts(r, mut w, e, mx.s, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } }, mut counts)
+                    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+                    fix_applied(meta.ctx, mut shaped)
+                    let ent_before = o.ents.len().to_u32()
+                    let _ = grafel.linkout.apply_applied(mut o, shaped)
+                    for k in ent_before..o.ents.len().to_u32() {
+                        if o.ents[k.to_u64()].kind == 7 {
+                            o.ents[k.to_u64()].line = class_line
+                            o.ent_ctrl.insert(k, t)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

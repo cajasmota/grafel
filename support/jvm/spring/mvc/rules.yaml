@@ -13,3 +13,39 @@
   vars: {error: {args: [value]}}
   emit:
     - {fact: called by, value: "Spring, for errors of type {error}"}
+
+- id: spring-endpoint-takes
+  on: method
+  annotations:
+    endpoint-takes:
+      RequestBody: body
+      ModelAttribute: form
+      PathVariable: never
+      RequestParam: never
+      AuthenticationPrincipal: never
+      RequestHeader: never
+      RequestPart: never
+      CookieValue: never
+  emit:
+    - {fact: endpoint-takes, value: "1"}
+
+- id: spring-endpoint-gives
+  on: method
+  annotations:
+    endpoint-gives:
+      ResponseEntity: wrapper
+      HttpEntity: wrapper
+      Optional: wrapper
+      List: wrapper
+      Set: wrapper
+      Collection: wrapper
+      Page: wrapper
+      Slice: wrapper
+      Mono: wrapper
+      Flux: wrapper
+      CompletableFuture: wrapper
+      Callable: wrapper
+      RestController: body
+      ResponseBody: body
+  emit:
+    - {fact: endpoint-gives, value: "1"}

@@ -1,0 +1,66 @@
+/// The fixed pairs of the endpoint contract rules: which parameter annotations bind a request and which answer
+/// wrappers an endpoint takes off. The trigger names are markers a source annotation cannot have.
+namespace grafel.linkrules
+
+pub const CONTRACT_TAKES: str = "endpoint-takes"
+pub const CONTRACT_GIVES: str = "endpoint-gives"
+
+pub struct Contract { pairs: Vec<(str, str)>, rules: Vec<str> }
+
+/// The pairs and rule ids of every rule whose trigger has the marker `marker`.
+pub fn contract_of(rules: [grafel.rules.Rule], marker: str) -> Contract {
+    let pairs: Vec<(str, str)> = []
+    let ids: Vec<str> = []
+    for ri in 0..rules.len() {
+        let rule = rules[ri]
+        for ti in 0..rule.triggers.len() {
+            let tr = rule.triggers[ti]
+            if tr.annotation != marker { continue }
+            if !ids.contains(rule.id.clone()) { ids.push(rule.id.clone()) }
+            for fi in 0..tr.fixed.len() {
+                let k = tr.fixed[fi].0.clone()
+                let v = tr.fixed[fi].1.clone()
+                let found = false
+                for pi in 0..pairs.len() {
+                    if pairs[pi].0 == k {
+                        pairs[pi] = (k.clone(), v.clone())
+                        found = true
+                        break
+                    }
+                }
+                if !found { pairs.push((k, v)) }
+            }
+        }
+    }
+    Contract { pairs, rules: ids }
+}
+
+pub fn contract_word(c: Contract, name: str) -> str {
+    for i in 0..c.pairs.len() {
+        if c.pairs[i].0 == name { return c.pairs[i].1.clone() }
+    }
+    ""
+}
+
+/// The names whose values are `word` in the contract.
+pub fn contract_named(c: Contract, word: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..c.pairs.len() {
+        if c.pairs[i].1 == word && !out.contains(c.pairs[i].0.clone()) { out.push(c.pairs[i].0.clone()) }
+    }
+    out
+}
+
+/// The annotation names that the contract tables read, so that their notes are kept.
+pub fn contract_note_names(rules: [grafel.rules.Rule]) -> Map<str, bool> {
+    let out: Map<str, bool> = []
+    for ri in 0..rules.len() {
+        let rule = rules[ri]
+        for ti in 0..rule.triggers.len() {
+            let tr = rule.triggers[ti]
+            if tr.annotation != CONTRACT_TAKES && tr.annotation != CONTRACT_GIVES { continue }
+            for fi in 0..tr.fixed.len() { out.insert(tr.fixed[fi].0.clone(), true) }
+        }
+    }
+    out
+}

@@ -1,3 +1,30 @@
+Base.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PostMapping  :1
+Base.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestBody  :1
+Base.save -IMPLEMENTS-> http:POST:/items/save  :7
+Base.save -IMPLEMENTS-> http:POST:/vets/save  :7
+InheritedControllers.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestMapping  :1
+InheritedControllers.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+ItemController -EXTENDS-> Base  :6
+PageController.java -IMPORTS-> outside ext:org.springframework.stereotype.Controller  :1
+PageController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+PageController.page -IMPLEMENTS-> http:GET:/page  :8
+ShopController.counts -CALLS-> outside ext:java.util.Map.of  :35
+ShopController.counts -IMPLEMENTS-> http:GET:/counts  :33
+ShopController.createBig -IMPLEMENTS-> http:POST:/big  :24
+ShopController.createOrder -IMPLEMENTS-> http:POST:/orders  :20
+ShopController.createOwner -IMPLEMENTS-> http:POST:/owners  :15
+ShopController.java -IMPORTS-> outside ext:java.util.List  :1
+ShopController.java -IMPORTS-> outside ext:java.util.Map  :1
+ShopController.java -IMPORTS-> outside ext:org.springframework.http.ResponseEntity  :1
+ShopController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+ShopController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.ModelAttribute  :1
+ShopController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PathVariable  :1
+ShopController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PostMapping  :1
+ShopController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestBody  :1
+ShopController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+ShopController.owner -IMPLEMENTS-> http:GET:/owners/{id}  :38
+ShopController.pets -IMPLEMENTS-> http:GET:/pets  :28
+ShopController.search -IMPLEMENTS-> http:POST:/search  :43
 StockClient -CALLS-> outside ext:org.springframework.web.reactive.function.client.WebClient.builder  :8
 StockClient.find -CALLS-> outside ?path  :16
 StockClient.find -CALLS-> outside ?toUriString  :16
@@ -17,25 +44,107 @@ StockController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotat
 StockController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
 StockController.levels -IMPLEMENTS-> http:GET:/levels/all  :8
 StockController.notOurs -IMPLEMENTS-> http:GET:/not-ours  :14
+VetController -EXTENDS-> Base  :11
+endpoint http:GET:/counts  src/com/example/web/ShopController.java:33  [spring-mvc-endpoint]
 endpoint http:GET:/items  src/com/example/web/StockController.java:11  [spring-mvc-endpoint]
 endpoint http:GET:/levels/all  src/com/example/web/StockController.java:8  [spring-mvc-endpoint]
 endpoint http:GET:/not-ours  src/com/example/web/StockController.java:14  [spring-mvc-endpoint]
+endpoint http:GET:/owners/{id}  src/com/example/web/ShopController.java:38  [spring-mvc-endpoint]
+endpoint http:GET:/page  src/com/example/web/PageController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/pets  src/com/example/web/ShopController.java:28  [spring-mvc-endpoint]
+endpoint http:POST:/big  src/com/example/web/ShopController.java:24  [spring-mvc-endpoint]
+endpoint http:POST:/items/save  src/com/example/web/InheritedControllers.java:6  [spring-mvc-endpoint]
+endpoint http:POST:/orders  src/com/example/web/ShopController.java:20  [spring-mvc-endpoint]
+endpoint http:POST:/owners  src/com/example/web/ShopController.java:15  [spring-mvc-endpoint]
+endpoint http:POST:/search  src/com/example/web/ShopController.java:43  [spring-mvc-endpoint]
+endpoint http:POST:/vets/save  src/com/example/web/InheritedControllers.java:11  [spring-mvc-endpoint]
 fact StockClient calls left out = 2
 fact StockClient.find calls left out = 1
 fact StockClient.level calls left out = 4
+field BigBody.f01: String  :3
+field BigBody.f02: String  :3
+field BigBody.f03: String  :3
+field BigBody.f04: String  :3
+field BigBody.f05: String  :3
+field BigBody.f06: String  :3
+field BigBody.f07: String  :3
+field BigBody.f08: String  :3
+field BigBody.f09: String  :3
+field BigBody.f10: String  :3
+field BigBody.f11: String  :3
+field BigBody.f12: String  :3
+field BigBody.f13: String  :3
+field BigBody.f14: String  :3
+field BigBody.f15: String  :3
+field BigBody.f16: String  :3
+field BigBody.f17: String  :3
+field BigBody.f18: String  :3
+field BigBody.f19: String  :3
+field BigBody.f20: String  :3
+field BigBody.f21: String  :3
+field BigBody.f22: String  :3
+field Item.sku: String  :3
+field OrderBody.quantity: int  :3
+field OrderBody.sku: String  :3
+field OwnerForm.firstName: String  :3
+field OwnerForm.telephone: String  :3
+field Pet.name: String  :3
+field SearchForm.query: String  :3
 field StockClient.rest: RestTemplate  :7
 field StockClient.web: WebClient  :7
+field Vet.name: String  :3
+file Base.java  -:0  [com.example.web]
+file BigBody.java  -:0  [com.example.web]
+file InheritedControllers.java  -:0  [com.example.web]
+file Item.java  -:0  [com.example.web]
+file OrderBody.java  -:0  [com.example.web]
+file OwnerForm.java  -:0  [com.example.web]
+file PageController.java  -:0  [com.example.web]
 file PathJoiner.java  -:0  [com.example.web]
+file Pet.java  -:0  [com.example.web]
+file SearchForm.java  -:0  [com.example.web]
+file ShopController.java  -:0  [com.example.web]
 file StockClient.java  -:0  [com.example.web]
 file StockController.java  -:0  [com.example.web]
+file Vet.java  -:0  [com.example.web]
+function Base.save  src/com/example/web/Base.java:7  [T]
+function PageController.page  src/com/example/web/PageController.java:8
 function PathJoiner.path  src/com/example/web/PathJoiner.java:4  [String]
 function PathJoiner.toUriString  src/com/example/web/PathJoiner.java:5
+function ShopController.counts  src/com/example/web/ShopController.java:33
+function ShopController.createBig  src/com/example/web/ShopController.java:24  [BigBody]
+function ShopController.createOrder  src/com/example/web/ShopController.java:20  [OrderBody]
+function ShopController.createOwner  src/com/example/web/ShopController.java:15  [OwnerForm]
+function ShopController.owner  src/com/example/web/ShopController.java:38  [OwnerForm]
+function ShopController.pets  src/com/example/web/ShopController.java:28
+function ShopController.search  src/com/example/web/ShopController.java:43  [SearchForm]
 function StockClient.find  src/com/example/web/StockClient.java:15
 function StockClient.level  src/com/example/web/StockClient.java:11  [String]
 function StockClient.lookalike  src/com/example/web/StockClient.java:20  [PathJoiner]
 function StockController.items  src/com/example/web/StockController.java:11
 function StockController.levels  src/com/example/web/StockController.java:8
 function StockController.notOurs  src/com/example/web/StockController.java:14
+http:GET:/pets -GIVES-> Pet  :28
+http:POST:/big -TAKES-> BigBody  :25
+http:POST:/items/save -GIVES-> Item  :7
+http:POST:/items/save -TAKES-> Item  :8
+http:POST:/orders -TAKES-> OrderBody  :21
+http:POST:/owners -TAKES-> OwnerForm  :16
+http:POST:/search -TAKES-> SearchForm  :44
+http:POST:/vets/save -GIVES-> Vet  :7
+http:POST:/vets/save -TAKES-> Vet  :8
+type Base  src/com/example/web/Base.java:6
+type BigBody  src/com/example/web/BigBody.java:3
+type Item  src/com/example/web/Item.java:3
+type ItemController  src/com/example/web/InheritedControllers.java:6
+type OrderBody  src/com/example/web/OrderBody.java:3
+type OwnerForm  src/com/example/web/OwnerForm.java:3
+type PageController  src/com/example/web/PageController.java:6
 type PathJoiner  src/com/example/web/PathJoiner.java:3
+type Pet  src/com/example/web/Pet.java:3
+type SearchForm  src/com/example/web/SearchForm.java:3
+type ShopController  src/com/example/web/ShopController.java:13
 type StockClient  src/com/example/web/StockClient.java:7
 type StockController  src/com/example/web/StockController.java:6
+type Vet  src/com/example/web/Vet.java:3
+type VetController  src/com/example/web/InheritedControllers.java:11

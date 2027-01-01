@@ -90,6 +90,8 @@ pub fn link_kind(k: str) -> u8 fails { grafel.emit.BadEmit } {
         "PASSES_NAME" => 19,
         "EXPORTS" => 20,
         "CONTAINS" => 21,
+        "TAKES" => 23,
+        "GIVES" => 24,
         other => fail grafel.emit.BadEmit { why: "a link of unknown kind '$other'" },
     }
 }

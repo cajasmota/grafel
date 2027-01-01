@@ -58,6 +58,11 @@ pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.C
                 }
                 continue
             }
+            if q.name == "show" && opt == "json" {
+                given.insert(opt, "true")
+                i += 1
+                continue
+            }
             i += 1
             if i >= a.len() { fail grafel.Usage { why: "${q.name} needs a value for --$opt" } }
             given.insert(opt, a[i].clone())

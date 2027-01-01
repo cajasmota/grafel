@@ -8,14 +8,14 @@ pub const NODE_NONE: u32 = 4294967295
 pub const PENDING: u32 = 2147483648
 
 @derive(Copy)
-pub struct LLink { from: u32, to: u32, line: u32, kind: u8, bound: u8, text: u32, route: u32 = NODE_NONE }
+pub struct LLink { from: u32, to: u32, line: u32, kind: u8, bound: u8, text: u32, route: u32 = NODE_NONE, rule: u32 = NODE_NONE }
 
 pub struct LEnt { kind: u8, shared: bool, name: str, rule: str, line: u32 }
 
 /// A field that a call rule asks for its source node (fact `page-fields`).
 pub struct LField { owner: u32, name: str, line: u32, route: str }
 
-pub struct LOut { links: Vec<LLink>, ents: Vec<LEnt>, texts: Vec<str>, fields: Vec<LField> = [] }
+pub struct LOut { links: Vec<LLink>, ents: Vec<LEnt>, texts: Vec<str>, fields: Vec<LField> = [], ent_ctrl: Map<u32, u32> = [] }
 
 pub fn out_link(mut o: LOut, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
     o.links.push(LLink { from, to, line, kind, bound, text: NODE_NONE })
@@ -25,6 +25,13 @@ pub fn out_link_route(mut o: LOut, from: u32, to: u32, kind: u8, bound: u8, line
     let at = o.texts.len().to_u32()
     o.texts.push(route)
     o.links.push(LLink { from, to, line, kind, bound, text: NODE_NONE, route: at })
+}
+
+/// A link whose bound rule is named here, not taken from the entity it points to.
+pub fn out_link_rule(mut o: LOut, from: u32, to: u32, kind: u8, bound: u8, line: u32, move rule: str) {
+    let at = o.texts.len().to_u32()
+    o.texts.push(rule)
+    o.links.push(LLink { from, to, line, kind, bound, text: NODE_NONE, rule: at })
 }
 
 pub fn out_text(mut o: LOut, from: u32, kind: u8, bound: u8, line: u32, move text: str) {

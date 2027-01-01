@@ -521,6 +521,14 @@ priv fn impact_kids_type(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Ve
         }
     }
     impact_kid_deps(db, mut st, mut kids, deps)?
+    for e in impact_in(db, id, "23,24")? {
+        if e.dst > 0 {
+            let sr = impact_row(db, mut st, e.dst)?
+            if sr.kind == 7 && !st.endpoints.contains(e.dst) {
+                impact_endpoint_kid(db, mut st, mut kids, e.dst)?
+            }
+        }
+    }
 }
 
 priv fn impact_kids_route(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)

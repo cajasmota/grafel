@@ -1,0 +1,197 @@
+/// The endpoint contract lines of `show`: what an endpoint takes and gives, and which endpoints take or give a type.
+namespace grafel.questions
+
+struct ContractLink { kind: u8, dst: i64, type_name: str, path: str, dline: u32, word: str }
+struct TypeLink { endpoint: str, path: str, line: u32 }
+
+/// The rule id of a link's bound code, from the graph's rule list.
+priv fn show_rule_word(db: bloody.sqlite.Db, bound: u8) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if bound < 16 { return "" }
+    let s = db.prepare("select value from meta where key = 'rules'")?
+    defer s.finalize()?
+    if !s.step()? { return "" }
+    let text = s.column_text(0)?.clone()
+    let idx = (bound - 16).to_u64()
+    let parts = text.split("\n")
+    if idx < parts.len() { parts[idx].clone() } else { "" }
+}
+
+/// A type followed by its project base types.
+priv fn show_type_chain(db: bloody.sqlite.Db, id: i64) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let chain: Vec<i64> = [id]
+    let seen: Map<i64, bool> = []
+    seen.insert(id, true)
+    let cur = id
+    let depth: u32 = 0
+    while depth < 32 {
+        let s = db.prepare("select l.dst from link l join node n on n.id = l.dst where l.src = ?1 and l.kind = 3 and l.dst > 0 and n.kind = 3 order by l.line, l.seq, l.dst limit 1")?
+        defer s.finalize()?
+        s.bind_i64(1, cur)?
+        if !s.step()? { break }
+        let up = s.column_i64(0)
+        if seen.contains(up.clone()) { break }
+        seen.insert(up, true)
+        chain.push(up)
+        cur = up
+        depth += 1
+    }
+    chain
+}
+
+priv fn show_fields_of(db: bloody.sqlite.Db, owner: i64) -> Vec<(str, str)>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select name, coalesce(type, '') from field where owner = ?1 order by line, id")?
+    defer s.finalize()?
+    s.bind_i64(1, owner)?
+    let out: Vec<(str, str)> = []
+    while s.step()? { out.push((s.column_text(0)?.clone(), s.column_text(1)?.clone())) }
+    out
+}
+
+/// All fields of `id` and its project base types, base fields first.
+priv fn show_all_fields(db: bloody.sqlite.Db, id: i64) -> Vec<(str, str)>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let chain = show_type_chain(db, id)?
+    let seen: Map<str, bool> = []
+    let out: Vec<(str, str)> = []
+    let i: u64 = 0
+    while i < chain.len() {
+        let owner = chain[chain.len() - 1 - i]
+        for f in show_fields_of(db, owner)? {
+            if seen.contains(f.0.clone()) { continue }
+            seen.insert(f.0.clone(), true)
+            out.push(f.clone())
+        }
+        i += 1
+    }
+    out
+}
+
+/// The TAKES and GIVES links of the endpoints in `eps`, sorted, without repeats.
+priv fn show_contract_links(db: bloody.sqlite.Db, eps: Vec<i64>) -> Vec<ContractLink>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<ContractLink> = []
+    let seen: Map<(u8, i64), bool> = []
+    let s = db.prepare("select l.kind, d.id, d.name, coalesce(f.path, ''), d.line, l.bound from link l join node d on d.id = l.dst join node n on n.id = l.src left join file f on f.node = coalesce(d.file, d.id) where l.src = ?1 and l.kind in (23, 24) and l.dst > 0 and d.kind = 3 order by l.kind, l.line, l.seq, d.id")?
+    defer s.finalize()?
+    for ep in eps {
+        s.bind_i64(1, ep)?
+        while s.step()? {
+            let kind = s.column_i64(0).to_u8()
+            let did = s.column_i64(1)
+            if seen.contains((kind, did)) { continue }
+            seen.insert((kind, did), true)
+            let word = show_rule_word(db, s.column_i64(5).to_u8())?
+            out.push(ContractLink { kind, dst: did, type_name: s.column_text(2)?.clone(), path: s.column_text(3)?.clone(),
+                dline: s.column_i64(4).to_u32(), word })
+        }
+        s.reset()?
+    }
+    out
+}
+
+priv fn show_contract_fields(mut c: ShowCtx, db: bloody.sqlite.Db, id: i64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let fields = show_all_fields(db, id)?
+    let total = fields.len()
+    let shown = if total < 20 { total } else { 20 }
+    let i: u64 = 0
+    while i < shown {
+        let f = fields[i].clone()
+        let line = if f.1 == "" { "  ${f.0}".clone() } else { "  ${f.0} ${f.1}".clone() }
+        if !show_put(mut c, line) { return }
+        i += 1
+    }
+    if total > shown {
+        let line = "  .. and ${total - shown} more".clone()
+        let _ = show_put(mut c, line)
+    }
+}
+
+/// The lines of `show` for the types an endpoint takes and gives, before the endpoint's source.
+fn show_endpoint_contract(mut c: ShowCtx, db: bloody.sqlite.Db, eps: Vec<i64>)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let links = show_contract_links(db, eps)?
+    for l in links {
+        let at = if l.path == "" { "" } else { "  ${l.path}:${l.dline}" }
+        let head = if l.kind == 23 && l.word != "" && l.word != "never" {
+            "takes ${l.type_name} (${l.word})$at".clone()
+        } else if l.kind == 23 {
+            "takes ${l.type_name}$at".clone()
+        } else {
+            "gives ${l.type_name}$at".clone()
+        }
+        if !show_put(mut c, head) { return }
+        show_contract_fields(mut c, db, l.dst)?
+    }
+}
+
+/// The endpoint of a TAKES or GIVES link into `id`, one per endpoint.
+priv fn show_type_links(db: bloody.sqlite.Db, id: i64, kind: u8) -> Vec<TypeLink>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select n.id, n.name, coalesce((select f2.path from link h join node hn on hn.id = h.src join file f2 on f2.node = coalesce(hn.file, hn.id) where h.dst = n.id and h.kind = 4 and h.src > 0 and hn.kind = 4 order by hn.line, h.seq, hn.id limit 1), f.path, ''), l.line + coalesce(n.line, 0) from link l join node n on n.id = l.src left join file f on f.node = coalesce(n.file, n.id) where l.dst = ?1 and l.kind = ?2 and l.src > 0 and n.kind = 7 order by n.name, l.line, l.seq, n.id")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    s.bind_i64(2, kind.to_i64())?
+    let seen: Map<i64, bool> = []
+    let out: Vec<TypeLink> = []
+    while s.step()? {
+        let nid = s.column_i64(0)
+        if seen.contains(nid.clone()) { continue }
+        seen.insert(nid, true)
+        out.push(TypeLink { endpoint: s.column_text(1)?.clone(), path: s.column_text(2)?.clone(), line: s.column_i64(3).to_u32() })
+    }
+    out
+}
+
+priv fn show_type_group(mut c: ShowCtx, title: str, links: Vec<TypeLink>) {
+    if links.len() == 0 { return }
+    if !show_put(mut c, "$title:".clone()) { return }
+    let total = links.len()
+    let shown = if total < 10 { total } else { 10 }
+    let i: u64 = 0
+    while i < shown {
+        let l = links[i].clone()
+        let at = if l.path == "" { "" } else { "  ${l.path}:${l.line}" }
+        if !show_put(mut c, "  ${grafel.db_read.endpoint_words(l.endpoint)}$at".clone()) { return }
+        i += 1
+    }
+    if total > shown {
+        let _ = show_put(mut c, "  .. and ${total - shown} more".clone())
+    }
+}
+
+fn show_type_contract(mut c: ShowCtx, db: bloody.sqlite.Db, id: i64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let taken = show_type_links(db, id, 23)?
+    show_type_group(mut c, "taken by".clone(), taken)
+    let given = show_type_links(db, id, 24)?
+    show_type_group(mut c, "given by".clone(), given)
+}
+
+/// The JSON form of a `show` answer: an error stays an error and is one JSON object too.
+fn show_json(r: grafel.answers.Text) -> grafel.answers.Text {
+    let out = std.bytes.Bytes.new()
+    if r.bad {
+        out.push_str("{\"error\":")
+        grafel.text.quote(mut out, r.text.clone())
+        out.push_str("}")
+    } else {
+        out.push_str("{\"text\":")
+        grafel.text.quote(mut out, r.text.clone())
+        out.push_str(",\"lines\":[")
+        let parts = r.text.split("\n")
+        for i in 0..parts.len() {
+            if i > 0 { out.push_byte(',') }
+            grafel.text.quote(mut out, parts[i].clone())
+        }
+        out.push_str("]}")
+    }
+    grafel.answers.Text { text: out.into_str_lossy(), bad: r.bad, soft: r.soft }
+}
+
+fn show_json_if(json: bool, r: grafel.answers.Text) -> grafel.answers.Text {
+    if json { show_json(r) } else { r }
+}

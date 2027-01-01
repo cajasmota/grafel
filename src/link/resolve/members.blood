@@ -31,15 +31,31 @@ fn lists_add(mut p: IdPages, x: u32) {
 }
 
 /// The members of type `t` are methods `m_from[t]` to `m_from[t + 1]` and fields `f_from[t]` to `f_from[t + 1]`.
-struct Members { methods: MethodPages, fields: Vec<FRow>, lists: IdPages, m_from: Vec<u32>, f_from: Vec<u32> }
+struct Members { methods: MethodPages, fields: Vec<FRow>, lists: IdPages, m_from: Vec<u32>, f_from: Vec<u32>, par_at: Vec<u32>, par_n: Vec<u32>, par_s: Vec<u32>, par_l: Vec<u32> }
 
 fn members_new() -> Members {
-    Members { methods: MethodPages { pages: [], n: 0 }, fields: [], lists: IdPages { pages: [], n: 0 }, m_from: [0], f_from: [0] }
+    Members { methods: MethodPages { pages: [], n: 0 }, fields: [], lists: IdPages { pages: [], n: 0 }, m_from: [0], f_from: [0], par_at: [], par_n: [], par_s: [], par_l: [] }
 }
 
 fn m_count(r: R, t: u64) -> u64 { (r.m.m_from[t + 1] - r.m.m_from[t]).to_u64() }
 fn m_row(r: R, t: u64, m: u64) -> MRow { methods_at(r.m.methods, r.m.m_from[t].to_u64() + m) }
 fn m_param(r: R, x: MRow, j: u64) -> u32 { lists_at(r.m.lists, x.par.to_u64() + j) }
+
+fn m_par_count(r: R, t: u64, m: u64) -> u64 {
+    let i = (r.m.m_from[t] + m.to_u32()).to_u64()
+    if i >= r.m.par_n.len() { return 0 }
+    r.m.par_n[i].to_u64()
+}
+fn m_par_s(r: R, t: u64, m: u64, j: u64) -> u32 {
+    let i = (r.m.m_from[t] + m.to_u32()).to_u64()
+    if i >= r.m.par_at.len() || j >= r.m.par_n[i].to_u64() { return 0 }
+    r.m.par_s[(r.m.par_at[i].to_u64() + j)]
+}
+fn m_par_l(r: R, t: u64, m: u64, j: u64) -> u32 {
+    let i = (r.m.m_from[t] + m.to_u32()).to_u64()
+    if i >= r.m.par_at.len() || j >= r.m.par_n[i].to_u64() { return 0 }
+    r.m.par_l[(r.m.par_at[i].to_u64() + j)]
+}
 
 fn m_tparams(r: R, x: MRow) -> Vec<str> {
     let out: Vec<str> = []

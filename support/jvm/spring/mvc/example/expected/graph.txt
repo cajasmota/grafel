@@ -76,6 +76,10 @@ function UserService.UserService  com/example/demo/service/UserService.java:14  
 function UserService.create  com/example/demo/service/UserService.java:26  [String;String]
 function UserService.findByEmail  com/example/demo/service/UserService.java:22  [String]
 function UserService.listAll  com/example/demo/service/UserService.java:18
+http:GET:/users -GIVES-> User  :23
+http:GET:/users/{email} -GIVES-> User  :28
+http:POST:/users -GIVES-> User  :33
+http:POST:/users -TAKES-> User  :34
 table user  -:7  [spring-entity-table]
 type DemoApplication  com/example/demo/DemoApplication.java:6
 type HealthController  com/example/demo/controller/HealthController.java:6

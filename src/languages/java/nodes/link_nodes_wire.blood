@@ -30,14 +30,22 @@ fn notes_range(r: R, fi: u32, s: u32, e: u32, relevant: Map<str, bool>, filter: 
     let out: Vec<grafel.emit.Note> = []
     if fi.to_u64() >= r.notes.len() { return out }
     let list = r.notes[fi.to_u64()]
-    for i in 0..list.len() {
-        if list[i].s > e { break }
-        if list[i].s < s { continue }
-        if is_str(r.texts, list[i].name, "$$sql") { continue }
-        if list[i].e == e {
-            if filter && length(r.texts, list[i].args) == 0 && !grafel.linkrules.annotation_used(relevant, get(r.texts, list[i].name)) { continue }
-            out.push(note_of_row(r, list[i])?)
+    let a = 0u64
+    let b = list.len()
+    while a < b {
+        let mid = (a + b) / 2
+        if list[mid].s < s { a = mid + 1 } else { b = mid }
+    }
+    let i = a
+    while i < list.len() && list[i].s <= e {
+        let row = list[i]
+        if is_str(r.texts, row.name, "$$sql") { i += 1; continue }
+        if row.e == e {
+            if !(filter && length(r.texts, row.args) == 0 && !grafel.linkrules.annotation_used(relevant, get(r.texts, row.name))) {
+                out.push(note_of_row(r, row)?)
+            }
         }
+        i += 1
     }
     out
 }

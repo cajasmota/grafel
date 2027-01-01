@@ -1,0 +1,28 @@
+/// An edit of only the DTO file keeps the links from its endpoint to the DTO.
+namespace grafel.questions
+
+test "a DTO edit keeps the endpoint links" {
+    provide { std.sys.Host, bloody.sqlite.DbFlat } {
+        let tmp = std.test.TempDir.with_prefix("epc")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("epc", tmp)?
+        lab.write("app/Controller.java", "package app;\n\nimport org.springframework.web.bind.annotation.PostMapping;\nimport org.springframework.web.bind.annotation.RequestBody;\nimport org.springframework.web.bind.annotation.RestController;\n\n@RestController\npublic class Controller {\n    @PostMapping(\"/orders\")\n    public void create(@RequestBody Order body) {\n    }\n}\n")?
+        lab.write("app/Order.java", "package app;\n\npublic class Order {\n    private String id;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let a: Map<str, str> = []
+        a.insert("name", "http:POST:/orders".clone())
+        let before = grafel.questions.ask(lab.idx.clone(), "show".clone(), a.clone())
+        assert !before.bad && before.text.contains("takes Order (body)")
+        lab.write("app/Order.java", "package app;\n\npublic class Order {\n    private String id;\n    private int qty;\n}\n")?
+        lab.save("edit")?
+        let _ = lab.index()?
+        let after = grafel.questions.ask(lab.idx.clone(), "show".clone(), a.clone())
+        assert !after.bad && after.text.contains("takes Order (body)") && after.text.contains("qty int")
+        let b: Map<str, str> = []
+        b.insert("name", "Order".clone())
+        let typ = grafel.questions.ask(lab.idx.clone(), "show".clone(), b)
+        assert !typ.bad && typ.text.contains("taken by")
+        lab.same_as_fresh()?
+    }
+}

@@ -360,7 +360,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
             k,
             s: t.start(vn),
             e: scope_end(t, ids, n),
-            l: 0,
+            l: t.line(vn),
             el: 0,
             a: tx(t, src, slot, caps.c_var_name),
             b: full,

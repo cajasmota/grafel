@@ -1,0 +1,130 @@
+$ show http:POST:/owners
+takes OwnerForm (form)  src/com/example/web/OwnerForm.java:3
+  firstName String
+  telephone String
+ShopController.createOwner  src/com/example/web/ShopController.java:15
+called by none
+15      @PostMapping("/owners")
+16      public String createOwner(@ModelAttribute OwnerForm form) {
+17          return "ok";
+18      }
+uses: none
+$ show http:POST:/orders
+takes OrderBody (body)  src/com/example/web/OrderBody.java:3
+  sku String
+  quantity int
+ShopController.createOrder  src/com/example/web/ShopController.java:20
+called by none
+20      @PostMapping("/orders")
+21      public void createOrder(@RequestBody OrderBody body) {
+22      }
+uses: none
+$ show http:GET:/pets
+gives Pet  src/com/example/web/Pet.java:3
+  name String
+ShopController.pets  src/com/example/web/ShopController.java:28
+called by none
+28      @GetMapping("/pets")
+29      public ResponseEntity<List<Pet>> pets() {
+30          return null;
+31      }
+uses: none
+$ show OwnerForm
+OwnerForm  src/com/example/web/OwnerForm.java:3
+fields:
+  firstName: String  src/com/example/web/OwnerForm.java:4
+  telephone: String  src/com/example/web/OwnerForm.java:5
+taken by:
+  POST /owners  src/com/example/web/ShopController.java:16
+functions:
+  none
+$ show Pet
+Pet  src/com/example/web/Pet.java:3
+fields:
+  name: String  src/com/example/web/Pet.java:4
+given by:
+  GET /pets  src/com/example/web/ShopController.java:28
+functions:
+  none
+$ show http:POST:/owners --json
+{"text":"takes OwnerForm (form)  src/com/example/web/OwnerForm.java:3\n  firstName String\n  telephone String\nShopController.createOwner  src/com/example/web/ShopController.java:15\ncalled by none\n15      @PostMapping(\"/owners\")\n16      public String createOwner(@ModelAttribute OwnerForm form) {\n17          return \"ok\";\n18      }\nuses: none","lines":["takes OwnerForm (form)  src/com/example/web/OwnerForm.java:3","  firstName String","  telephone String","ShopController.createOwner  src/com/example/web/ShopController.java:15","called by none","15      @PostMapping(\"/owners\")","16      public String createOwner(@ModelAttribute OwnerForm form) {","17          return \"ok\";","18      }","uses: none"]}
+$ show http:POST:/big
+takes BigBody (body)  src/com/example/web/BigBody.java:3
+  f01 String
+  f02 String
+  f03 String
+  f04 String
+  f05 String
+  f06 String
+  f07 String
+  f08 String
+  f09 String
+  f10 String
+  f11 String
+  f12 String
+  f13 String
+  f14 String
+  f15 String
+  f16 String
+  f17 String
+  f18 String
+  f19 String
+  f20 String
+  .. and 2 more
+ShopController.createBig  src/com/example/web/ShopController.java:24
+called by none
+24      @PostMapping("/big")
+25      public void createBig(@RequestBody BigBody body) {
+26      }
+uses: none
+$ show BigBody
+BigBody  src/com/example/web/BigBody.java:3
+fields:
+  f01: String  src/com/example/web/BigBody.java:4
+  f02: String  src/com/example/web/BigBody.java:5
+  f03: String  src/com/example/web/BigBody.java:6
+  f04: String  src/com/example/web/BigBody.java:7
+  f05: String  src/com/example/web/BigBody.java:8
+  f06: String  src/com/example/web/BigBody.java:9
+  f07: String  src/com/example/web/BigBody.java:10
+  f08: String  src/com/example/web/BigBody.java:11
+  f09: String  src/com/example/web/BigBody.java:12
+  f10: String  src/com/example/web/BigBody.java:13
+  f11: String  src/com/example/web/BigBody.java:14
+  f12: String  src/com/example/web/BigBody.java:15
+  f13: String  src/com/example/web/BigBody.java:16
+  f14: String  src/com/example/web/BigBody.java:17
+  f15: String  src/com/example/web/BigBody.java:18
+  f16: String  src/com/example/web/BigBody.java:19
+  f17: String  src/com/example/web/BigBody.java:20
+  f18: String  src/com/example/web/BigBody.java:21
+  f19: String  src/com/example/web/BigBody.java:22
+  f20: String  src/com/example/web/BigBody.java:23
+  f21: String  src/com/example/web/BigBody.java:24
+  f22: String  src/com/example/web/BigBody.java:25
+taken by:
+  POST /big  src/com/example/web/ShopController.java:25
+functions:
+  none
+$ show http:POST:/items/save
+takes Item (body)  src/com/example/web/Item.java:3
+  sku String
+gives Item  src/com/example/web/Item.java:3
+  sku String
+Base.save  src/com/example/web/Base.java:7
+called by none
+7      @PostMapping("/save")
+8      public T save(@RequestBody T body) {
+9          return body;
+10      }
+uses: none
+$ show Vet
+Vet  src/com/example/web/Vet.java:3
+fields:
+  name: String  src/com/example/web/Vet.java:4
+taken by:
+  POST /vets/save  src/com/example/web/Base.java:8
+given by:
+  POST /vets/save  src/com/example/web/Base.java:7
+functions:
+  none

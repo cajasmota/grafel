@@ -54,6 +54,7 @@ pub fn all() -> Vec<Question> {
             Arg { name: "grep", required: false, number: false, about: "only show body lines containing this text, with two lines of context" },
             Arg { name: "from", required: false, number: true, about: "first body line to show" },
             Arg { name: "to", required: false, number: true, about: "last body line to show" },
+            Arg { name: "json", required: false, number: false, about: "print the answer as one JSON object" },
         ],
     })
     out.push(Question {
@@ -573,34 +574,39 @@ priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answe
     }
     if q.name == "show" {
         let raw = args.get_cloned("name") ?? ""
+        let json = match args.get_cloned("json") {
+            .Some(v) => v != "false" && v != "",
+            .None => false,
+        }
         let line_arg: Option<u64> = try { number_arg(q.clone(), args.clone(), "lines")? } catch {
-            BadNumber { text } => return grafel.answers.Text { text, bad: true },
+            BadNumber { text } => return grafel.questions.show_json_if(json, grafel.answers.Text { text, bad: true }),
         }
         let n: u64 = match line_arg {
             .Some(v) => v,
             .None => 200,
         }
-        if n < 1 || n > 600 { return grafel.answers.Text { text: "lines must be an integer from 1 to 600", bad: true } }
+        if n < 1 || n > 600 { return grafel.questions.show_json_if(json, grafel.answers.Text { text: "lines must be an integer from 1 to 600", bad: true }) }
         let grep = args.get_cloned("grep") ?? ""
         let has_grep = args.contains("grep")
-        if has_grep && grep == "" { return grafel.answers.Text { text: "grep must be text that is not empty", bad: true } }
+        if has_grep && grep == "" { return grafel.questions.show_json_if(json, grafel.answers.Text { text: "grep must be text that is not empty", bad: true }) }
         let from_arg: Option<u64> = try { number_arg(q.clone(), args.clone(), "from")? } catch {
-            BadNumber { text } => return grafel.answers.Text { text, bad: true },
+            BadNumber { text } => return grafel.questions.show_json_if(json, grafel.answers.Text { text, bad: true }),
         }
         let to_arg: Option<u64> = try { number_arg(q.clone(), args.clone(), "to")? } catch {
-            BadNumber { text } => return grafel.answers.Text { text, bad: true },
+            BadNumber { text } => return grafel.questions.show_json_if(json, grafel.answers.Text { text, bad: true }),
         }
         let from_line: u32 = 0
         let to_line: u32 = 0
         if from_arg is .Some(v) {
-            if v < 1 || v > 4294967295 { return grafel.answers.Text { text: "from must be a line number from 1 to 4294967295", bad: true } }
+            if v < 1 || v > 4294967295 { return grafel.questions.show_json_if(json, grafel.answers.Text { text: "from must be a line number from 1 to 4294967295", bad: true }) }
             from_line = v.to_u32()
         }
         if to_arg is .Some(v) {
-            if v < 1 || v > 4294967295 { return grafel.answers.Text { text: "to must be a line number from 1 to 4294967295", bad: true } }
+            if v < 1 || v > 4294967295 { return grafel.questions.show_json_if(json, grafel.answers.Text { text: "to must be a line number from 1 to 4294967295", bad: true }) }
             to_line = v.to_u32()
         }
-        return grafel.questions.show_answer(dir, raw, n, grep, has_grep, from_line, to_line)?
+        let answer = grafel.questions.show_answer(dir, raw, n, grep, has_grep, from_line, to_line)?
+        return grafel.questions.show_json_if(json, answer)
     }
     if q.name == "pack" {
         let raw = args.get_cloned("name") ?? ""
@@ -711,7 +717,6 @@ priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.
     }
     t
 }
-
 /// The index folder for `dir`: itself when it has graph.db, else the index of its repository root. The bool is false
 /// when that folder has no index yet, and the string is then the root to name.
 priv fn index_for(dir: str) -> (str, bool) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {

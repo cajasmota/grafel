@@ -311,7 +311,8 @@ priv fn lean_merge(mut t: Texts, mut w: LW, o: grafel.linkout.LOut, file: u32, m
                 e = (l.to - grafel.linkout.PENDING).to_u64()
                 to = lean_entity(mut t, mut w, o.ents[e], file, mut seen).to_u64() * 2
             }
-            bound = 16 + lw_rule(mut t, mut w, o.ents[e].rule)?
+            let rid = if l.rule != NONE { o.texts[l.rule.to_u64()].clone() } else { o.ents[e].rule.clone() }
+            bound = 16 + lw_rule(mut t, mut w, rid)?
         } else if l.text != NONE {
             to = lw_str(mut t, mut w, o.texts[l.text.to_u64()]).to_u64() * 2 + 1
         }
