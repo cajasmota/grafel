@@ -45,7 +45,7 @@ fn write_applied(mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, plan: P
     nodes
 }
 
-fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>, mut mguard: MinimalGuards)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let notes = r.files[fi.to_u64()].notes.clone()
@@ -144,11 +144,13 @@ fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f
         if kind == "method" && ep_names.len() > 0 {
             let cfg = contract_cfg(rules)
             let subj = subject_of_method(r, t_id, m_id)
+            let guard_notes = member_guard_notes(r, t_id, m_id)
             for ei in 0..ep_names.len() {
                 let idx = ep_names[ei].0
                 let ep = nodes[idx]
                 let verb = verb_of_endpoint(ep_names[ei].1.clone())
                 emit_contract_one(r, mut f, ep, verb, subj, cfg, mut counts)?
+                emit_controller_guard(r, mut mguard, ep, ep_names[ei].1.clone(), t_id, class_notes.view_of(), guard_notes.view_of())?
             }
         }
     }

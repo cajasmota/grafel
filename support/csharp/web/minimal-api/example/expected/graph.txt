@@ -54,6 +54,10 @@ endpoint http:POST:/named  Program.cs:15  [aspnet-minimal-api]
 endpoint http:PUT:/profile  Program.cs:10  [aspnet-minimal-api]
 fact OrdersApi.MapOrdersApiV1 calls left out = 9
 fact Program.cs calls left out = 13
+fact http:GET:/api/items/all guard = RequireAuthorization()
+fact http:GET:/api/orders/orders/{} guard = RequireAuthorization()
+fact http:GET:/api/orders/{} guard = RequireAuthorization()
+fact http:POST:/api/orders guard = RequireAuthorization()
 file OrdersApi.cs  -:0  [MinimalApi]
 file Program.cs  -:0
 function Cache.MapGet  Endpoints/OrdersApi.cs:43  [string;System.Action]

@@ -545,7 +545,8 @@ priv fn add_subscription_node(r: R, rules: [grafel.rules.Rule], ts: [grafel.type
 
 priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], name_rules: [grafel.rules.Rule], fi: u32, x: grafel.wire.Row,
     streams: Map<u32, Vec<str>>, event_cfgs: [EventCfg],
-    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut gate: Map<str, bool>, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>)
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut gate: Map<str, bool>, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>,
+    mut mguard: MinimalGuards)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let from = owner_node(r, plan, fi, x.s)
@@ -647,7 +648,8 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], na
         }
     }
     emit_integration_event(r, mut w, plan, fi, x, ce, p, target_t, target_m, event_cfgs, mut f, mut seen)?
-    emit_minimal_api(r, mut w, plan, fi, x, ce, p, rules, mut f, mut seen, mut gate, mut counts)?
+    emit_minimal_api(r, mut w, plan, fi, x, ce, p, rules, mut f, mut seen, mut gate, mut counts, mut mguard)?
+    emit_minimal_guard_call(r, fi, x, ce, p, mut w, mut mguard)?
 }
 
 priv fn emit_ef_ops(plan: Plan, fi: u32, cfg: grafel.linkrules.ModelTable, model: EfModel,
@@ -679,7 +681,8 @@ priv fn emit_ef_ops(plan: Plan, fi: u32, cfg: grafel.linkrules.ModelTable, model
 
 priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule], name_rules: [grafel.rules.Rule],
     cfg: grafel.linkrules.ModelTable, model: EfModel, event_cfgs: [EventCfg],
-    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut gate: Map<str, bool>, mut ef_seen: Map<(u64,u64),bool>, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>)
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut gate: Map<str, bool>, mut ef_seen: Map<(u64,u64),bool>, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>,
+    mut mguard: MinimalGuards)
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -704,7 +707,7 @@ priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule], na
             if k == 'V' || k == 'W' || k == 'H' { add_local(mut w, rows[i]) }
             else if k == 'J' { add_flow(mut w, rows[i]) }
         }
-        apply_file_rules(r, fi, plan, rules, mut f, mut seen, mut counts)?
+        apply_file_rules(r, fi, plan, rules, mut f, mut seen, mut counts, mut mguard)?
         apply_method_rules_checked(r, fi, plan, rules, mut f, mut seen, mut counts)?
         emit_event_handlers(r, plan, fi, event_cfgs, mut f, mut seen)?
         let has_append = false
@@ -717,7 +720,7 @@ priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule], na
             let k = rows[i].k
             if k == 'N' { emit_creation(r, mut w, plan, fi, rows[i], mut f)? }
             else if k == 'C' {
-                emit_call_row(r, mut w, plan, rules, name_rules, fi, rows[i], streams, event_cfgs, mut f, mut seen, mut gate, mut unk, mut counts)?
+                emit_call_row(r, mut w, plan, rules, name_rules, fi, rows[i], streams, event_cfgs, mut f, mut seen, mut gate, mut unk, mut counts, mut mguard)?
                 if cfg.id != "" && model.tables.len() > 0 {
                     let from = owner_node(r, plan, fi, rows[i].s)
                     match ef_call_op(r, mut w, fi, rows[i], from, cfg, model)? {
@@ -753,6 +756,8 @@ priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, g
     if cs_offers.len() > 0 { r.offer = cs_offers[0].clone() }
     let all_rules = every_rule(all_tables.view_of())
     r.cfg = rule_cfg(all_rules.view_of())
+    let guard_attrs = build_guard_attrs(r)
+    r.guard_attrs = guard_attrs
     let name_rules = every_rule(all_tables.view_of())
     let gated = gate_rules(all_tables, r)
     let rules = rules_without_conventional(gated.view_of())
@@ -771,10 +776,13 @@ priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, g
     let gate: Map<str, bool> = []
     let ef_seen: Map<(u64,u64),bool> = []
     let counts: Map<str, u64> = []
+    let mguard = minimal_guards_new()
     emit_ef_tables(r, plan, cfg, model, mut f, mut seen, mut counts)?
-    emit_rows(dir, mut r, plan, rules, name_rules, cfg, model, event_cfgs, mut f, mut seen, mut gate, mut ef_seen, mut unk, mut counts)?
-    apply_conventional(r, plan, all_rules.view_of(), gate, mut f, mut seen, mut counts)?
-    apply_inherited_attribute(r, plan, all_rules.view_of(), mut f, mut seen, mut counts)?
+    emit_rows(dir, mut r, plan, rules, name_rules, cfg, model, event_cfgs, mut f, mut seen, mut gate, mut ef_seen, mut unk, mut counts, mut mguard)?
+    finalize_minimal_guards(mut mguard, mut f)
+    apply_conventional(r, plan, all_rules.view_of(), gate, mut f, mut seen, mut counts, mut mguard)?
+    apply_inherited_attribute(r, plan, all_rules.view_of(), mut f, mut seen, mut counts, mut mguard)?
+    finalize_controller_guards(mguard, mut f)
     write_world_extra(dir, r, all_rules.view_of(), gate)?
     save_projects(dir)?
     grafel.lean.Facts.left_out(mut f, unk)

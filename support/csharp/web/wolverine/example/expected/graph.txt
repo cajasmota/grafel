@@ -8,6 +8,11 @@ CreateOrderCommandHandler.Handle -CALLS-> outside ext:System.Threading.Tasks.Tas
 CreateOrderCommandHandler.cs -IMPORTS-> outside ext:MediatR  :1
 CreateOrderCommandHandler.cs -IMPORTS-> outside ext:System.Threading  :2
 CreateOrderCommandHandler.cs -IMPORTS-> outside ext:System.Threading.Tasks  :3
+GuardedEndpoints.One -IMPLEMENTS-> http:GET:/guarded/one  :11
+GuardedEndpoints.Open -IMPLEMENTS-> http:GET:/guarded/open  :18
+GuardedEndpoints.Two -IMPLEMENTS-> http:POST:/guarded/two  :14
+GuardedEndpoints.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Authorization  :1
+GuardedEndpoints.cs -IMPORTS-> outside ext:Wolverine.Http  :2
 IntegrationEvents.cs -IMPORTS-> outside ext:System.Threading.Tasks  :1
 MediatedBaseHandler -EXTENDS-> outside ext:RequestHandler  :27
 MediatedBaseHandler.Handle -CALLS-> outside ext:System.Threading.Tasks.Task.FromResult  :29
@@ -44,22 +49,29 @@ SubscriptionSetup.Setup -CALLS-> outside ext:System.Object.AddSubscription  :15
 XHandler -IMPLEMENTS-> IIntegrationEventHandler  :11
 XHandler.Handle -SUBSCRIBES_TO-> XEvent  :12
 endpoint http:DELETE:/orders/{id}  Endpoints/OrderEndpoints.cs:12  [wolverine-endpoint]
+endpoint http:GET:/guarded/one  GuardedEndpoints.cs:11  [wolverine-endpoint]
+endpoint http:GET:/guarded/open  GuardedEndpoints.cs:18  [wolverine-endpoint]
 endpoint http:GET:/orders/{id}  Endpoints/OrderEndpoints.cs:6  [wolverine-endpoint]
 endpoint http:PATCH:/orders/{id}  Endpoints/OrderEndpoints.cs:18  [wolverine-endpoint]
+endpoint http:POST:/guarded/two  GuardedEndpoints.cs:14  [wolverine-endpoint]
 endpoint http:POST:/orders  Endpoints/OrderEndpoints.cs:9  [wolverine-endpoint]
 endpoint http:PUT:/orders/{id}  Endpoints/OrderEndpoints.cs:15  [wolverine-endpoint]
+fact http:GET:/guarded/one guard = Authorize
+fact http:POST:/guarded/two guard = Authorize(Policy = Policies.Billing)
 field CancelOrder.Id: string  :4
 field CreateOrder.Name: string  :3
 field CreateOrderCommand.Name: string  :7
 field MediatedCommand.Name: string  :25
 field OrderPlaced.Id: string  :5
 field OrderPublisher.bus: IMessageBus  :6
+field Policies.Billing: string  :6
 field ReceiveAdr.Deadline: DateTime  :7
 field RefundOrder.OrderId: int  :3
 field ShipOrder.Id: string  :6
 field SubscribedEvent.Id: string  :3
 field XEvent.Id: string  :5
 file CreateOrderCommandHandler.cs  -:0  [Web.Messaging]
+file GuardedEndpoints.cs  -:0  [Orders]
 file IntegrationEvents.cs  -:0  [Web.Messaging]
 file Messages.cs  -:0  [Web.Messaging]
 file OrderConsumer.cs  -:0  [Web.Messaging]
@@ -77,6 +89,9 @@ function CancelOrderCommandHandler.Handle  Messaging/CreateOrderCommandHandler.c
 function CreateOrder.CreateOrder  Messaging/Messages.cs:3  [string]
 function CreateOrderCommand.CreateOrderCommand  Messaging/CreateOrderCommandHandler.cs:7  [string]
 function CreateOrderCommandHandler.Handle  Messaging/CreateOrderCommandHandler.cs:10  [CreateOrderCommand;CancellationToken]
+function GuardedEndpoints.One  GuardedEndpoints.cs:10
+function GuardedEndpoints.Open  GuardedEndpoints.cs:18
+function GuardedEndpoints.Two  GuardedEndpoints.cs:14
 function IIntegrationEventHandler.Handle  Messaging/IntegrationEvents.cs:8  [T]
 function IMySubHandler.Handle  Messaging/Subscriptions.cs:10  [SubscribedEvent]
 function MediatedBaseHandler.Handle  Messaging/CreateOrderCommandHandler.cs:28  [MediatedCommand;CancellationToken]
@@ -120,6 +135,7 @@ type CancelOrderCommandHandler  Messaging/CreateOrderCommandHandler.cs:19
 type CreateOrder  Messaging/Messages.cs:3
 type CreateOrderCommand  Messaging/CreateOrderCommandHandler.cs:7
 type CreateOrderCommandHandler  Messaging/CreateOrderCommandHandler.cs:9
+type GuardedEndpoints  GuardedEndpoints.cs:8
 type IIntegrationEventHandler  Messaging/IntegrationEvents.cs:7
 type IMySubHandler  Messaging/Subscriptions.cs:9
 type MediatedBaseHandler  Messaging/CreateOrderCommandHandler.cs:27
@@ -129,6 +145,7 @@ type OrderEndpoints  Endpoints/OrderEndpoints.cs:5
 type OrderHandler  Messaging/OrderHandler.cs:3
 type OrderPlaced  Messaging/Messages.cs:5
 type OrderPublisher  Messaging/OrderPublisher.cs:5
+type Policies  GuardedEndpoints.cs:6
 type ReceiveAdr  Messaging/Messages.cs:7
 type RefundHandlers  RefundHandlers.cs:6
 type RefundOrder  RefundHandlers.cs:3

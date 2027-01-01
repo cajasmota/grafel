@@ -151,8 +151,8 @@ priv fn hierarchy_member_notes(r: R, hier: [u32], key: str, skip_type: u32, mut 
 
 priv fn emit_conventional_note(r: R, only: [grafel.rules.Rule], plan: Plan, file: u32, node: u32,
     mnotes: [grafel.emit.Note], class_notes: [grafel.emit.Note], names: [str], class_name: str,
-    controller: str, action: str, note: grafel.emit.Note, owner_t: u32, owner_m: u32, cfg: ContractCfg,
-    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+    controller: str, action: str, note: grafel.emit.Note, owner_t: u32, owner_m: u32, ctrl: u32, cfg: ContractCfg,
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>, mut mguard: MinimalGuards)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let ready = grafel.emit.Note { name: note.name.clone(), args: note.args.clone(), s: note.s, e: note.e, line: note.line }
@@ -179,14 +179,15 @@ priv fn emit_conventional_note(r: R, only: [grafel.rules.Rule], plan: Plan, file
             let ep = nodes[idx]
             let verb = verb_of_endpoint(ep_names[ei].1.clone())
             emit_contract_one(r, mut f, ep, verb, subj, cfg, mut counts)?
+            emit_controller_guard(r, mut mguard, ep, ep_names[ei].1.clone(), ctrl, class_notes, mnotes)?
         }
     }
 }
 
 priv fn emit_accept_verb(r: R, only: [grafel.rules.Rule], plan: Plan, file: u32, node: u32,
     mnotes: [grafel.emit.Note], class_notes: [grafel.emit.Note], names: [str], class_name: str,
-    controller: str, action: str, base_note: grafel.emit.Note, verb: str, owner_t: u32, owner_m: u32, cfg: ContractCfg,
-    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+    controller: str, action: str, base_note: grafel.emit.Note, verb: str, owner_t: u32, owner_m: u32, ctrl: u32, cfg: ContractCfg,
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>, mut mguard: MinimalGuards)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let args: Vec<(str, Vec<u8>)> = []
@@ -196,7 +197,7 @@ priv fn emit_accept_verb(r: R, only: [grafel.rules.Rule], plan: Plan, file: u32,
     }
     args.push(("verb_arg".clone(), grafel.wire.op(83, [std.bytes.of_str(verb)])))
     let syn = grafel.emit.Note { name: base_note.name.clone(), args: args, s: base_note.s, e: base_note.e, line: base_note.line }
-    emit_conventional_note(r, only, plan, file, node, mnotes, class_notes, names, class_name, controller, action, syn, owner_t, owner_m, cfg, mut f, mut seen, mut counts)?
+    emit_conventional_note(r, only, plan, file, node, mnotes, class_notes, names, class_name, controller, action, syn, owner_t, owner_m, ctrl, cfg, mut f, mut seen, mut counts, mut mguard)?
 }
 
 
@@ -257,7 +258,7 @@ priv fn conventional_class(r: R, ti: u32, rule: grafel.rules.Rule) -> bool {
     grafel.linkrules.class_ok(rule, class_notes.view_of(), names.view_of(), ty.name.clone())
 }
 
-fn apply_conventional(r: R, plan: Plan, rules: [grafel.rules.Rule], gate: Map<str, bool>, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+fn apply_conventional(r: R, plan: Plan, rules: [grafel.rules.Rule], gate: Map<str, bool>, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>, mut mguard: MinimalGuards)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let found = false
@@ -318,7 +319,7 @@ fn apply_conventional(r: R, plan: Plan, rules: [grafel.rules.Rule], gate: Map<st
                                         if verb == "" { continue }
                                         let used_note = grafel.emit.Note { name: mn.name.clone(), args: mn.args.clone(), s: mn.s, e: mn.e, line: mem.l }
                                         emit_accept_verb(r, only.view_of(), plan, mem.file, mem.node, mnotes.view_of(), class_notes.view_of(), names.view_of(),
-                                            class_name.clone(), controller.clone(), mem.name.clone(), used_note, verb, cur, mi.to_u32(), cfg, mut f, mut seen, mut counts)?
+                                            class_name.clone(), controller.clone(), mem.name.clone(), used_note, verb, cur, mi.to_u32(), ti.to_u32(), cfg, mut f, mut seen, mut counts, mut mguard)?
                                     }
                                 },
                                 .None => {}
@@ -330,13 +331,13 @@ fn apply_conventional(r: R, plan: Plan, rules: [grafel.rules.Rule], gate: Map<st
                     verbs += 1
                     let used_note = grafel.emit.Note { name: mn.name.clone(), args: mn.args.clone(), s: mn.s, e: mn.e, line: mem.l }
                     emit_conventional_note(r, only.view_of(), plan, mem.file, mem.node, mnotes.view_of(), class_notes.view_of(), names.view_of(),
-                        class_name.clone(), controller.clone(), mem.name.clone(), used_note, cur, mi.to_u32(), cfg, mut f, mut seen, mut counts)?
+                        class_name.clone(), controller.clone(), mem.name.clone(), used_note, cur, mi.to_u32(), ti.to_u32(), cfg, mut f, mut seen, mut counts, mut mguard)?
                 }
                 if verbs == 0 && default_name != "" {
                     let no_args: Vec<(str, Vec<u8>)> = []
                     let mark = grafel.emit.Note { name: default_name.clone(), args: no_args, s: mem.s, e: mem.e, line: mem.l }
                     emit_conventional_note(r, only.view_of(), plan, mem.file, mem.node, mnotes.view_of(), class_notes.view_of(), names.view_of(),
-                        class_name.clone(), controller.clone(), mem.name.clone(), mark, cur, mi.to_u32(), cfg, mut f, mut seen, mut counts)?
+                        class_name.clone(), controller.clone(), mem.name.clone(), mark, cur, mi.to_u32(), ti.to_u32(), cfg, mut f, mut seen, mut counts, mut mguard)?
                 }
             }
         }
@@ -360,6 +361,19 @@ pub fn write_world_extra(dir: str, r: R, rules: [grafel.rules.Rule], gate: Map<s
                     if !paths.contains(p.clone()) { paths.push(p) }
                 }
             }
+        }
+    }
+    let gc = guard_cfg(r)
+    for ti in 0..r.tys.len() {
+        if r.tys[ti].kind != "class" { continue }
+        let ty = r.tys[ti]
+        let name = ty.name.clone()
+        let guard_attr = extends_guard_base(r, ti.to_u32(), gc.bases.view_of(), [], 0)
+            || (gc.suffix != "" && name.ends_with(gc.suffix.clone()))
+        if !guard_attr { continue }
+        for pi in 0..ty.parts.len() {
+            let p = r.files[ty.parts[pi].file.to_u64()].path.clone()
+            if !paths.contains(p.clone()) { paths.push(p) }
         }
     }
     for k in gate.keys_view() {
@@ -446,7 +460,7 @@ pub fn save_projects(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write("$dir/project.record", b.into_vec())?
 }
 
-fn apply_inherited_attribute(r: R, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+fn apply_inherited_attribute(r: R, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>, mut mguard: MinimalGuards)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let found = false
@@ -517,6 +531,8 @@ fn apply_inherited_attribute(r: R, plan: Plan, rules: [grafel.rules.Rule], mut f
             let node = nodes[ku]
             let action = actions[ku].clone()
             let file = files[ku]
+            let guard_notes: Vec<grafel.emit.Note> = []
+            hierarchy_member_notes(r, hier.view_of(), keys[ku].clone(), NONE, mut guard_notes)
             for ni in 0..mnotes.len() {
                 let mn = mnotes[ni]
                 let used_note = grafel.emit.Note { name: mn.name.clone(), args: mn.args.clone(), s: mn.s, e: mn.e, line: lines[ku] }
@@ -542,6 +558,7 @@ fn apply_inherited_attribute(r: R, plan: Plan, rules: [grafel.rules.Rule], mut f
                         let ep = nodes[idx]
                         let verb = verb_of_endpoint(ep_names[ei].1.clone())
                         emit_contract_one(r, mut f, ep, verb, subj, cfg, mut counts)?
+                        emit_controller_guard(r, mut mguard, ep, ep_names[ei].1.clone(), ti.to_u32(), class_notes.view_of(), guard_notes.view_of())?
                     }
                 }
             }

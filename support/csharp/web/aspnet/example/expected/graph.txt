@@ -19,6 +19,7 @@ AttrPartialController.Part.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :
 AttrPartialController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 AttrRouteController -EXTENDS-> outside ext:ControllerBase  :18
 AttrRouteController.Get -IMPLEMENTS-> http:GET:/api/attrroute  :19
+AuditTagAttribute -EXTENDS-> outside ext:Attribute  :50
 BaseAttrOvController -EXTENDS-> outside ext:ControllerBase  :6
 BaseAttrOvController.A -IMPLEMENTS-> http:GET:/api/baseattrov  :7
 BaseConvController -EXTENDS-> outside ext:Controller  :20
@@ -59,10 +60,16 @@ ContractEndpoints.MapContracts -CREATES-> OrderDto  :13
 ContractEndpoints.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Builder  :2
 ContractEndpoints.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Http.HttpResults  :3
 ContractEndpoints.cs -IMPORTS-> outside ext:System.Threading.Tasks  :1
+CustomGuardController -EXTENDS-> outside ext:Controller  :33
+CustomGuardController.Get -IMPLEMENTS-> http:GET:/CustomGuard/Get  :34
 DeepBaseController -EXTENDS-> outside ext:Controller  :14
 DefaultController -EXTENDS-> outside ext:Controller  :15
 DerivedRouteController -EXTENDS-> RouteBaseController  :9
 DerivedRouteController.Get -IMPLEMENTS-> http:GET:/api/derivedroute  :10
+DupClosedController -EXTENDS-> outside ext:ControllerBase  :78
+DupClosedController.Get -IMPLEMENTS-> http:GET:/api/dup  :79
+DupOpenController -EXTENDS-> outside ext:ControllerBase  :71
+DupOpenController.Get -IMPLEMENTS-> http:GET:/api/dup  :72
 GateLookalike.Check -CALLS-> Cache.AddControllers  :45
 GateLookalike.Check -CALLS-> Cache.AddControllersWithViews  :46
 GateLookalike.Check -CALLS-> Cache.AddMvc  :47
@@ -76,12 +83,39 @@ GateLookalike.Check -CALLS-> WebApplication.MapGet  :54
 GateLookalike.Check -CALLS-> outside ext:SomeLib.WebApplication.MapGet  :56
 GateTypes.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 GenericController -EXTENDS-> outside ext:Controller  :20
-GroupHolder -CALLS-> outside ?Build  :36
-GroupHolder -CALLS-> outside ext:Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder  :36
-GroupHolder -CALLS-> outside ext:Microsoft.AspNetCore.Builder.WebApplication.MapGroup  :37
-GroupHolder.Register -CALLS-> outside ext:Microsoft.AspNetCore.Builder.RouteGroupBuilder.MapPost  :39
+GrantsChildController -EXTENDS-> GrantsController  :27
+GrantsChildController.Child -IMPLEMENTS-> http:GET:/GrantsChild/Child  :28
+GrantsController -EXTENDS-> GuardBaseController  :14
+GrantsController.Both -IMPLEMENTS-> http:GET:/Grants/Both  :22
+GrantsController.Both -IMPLEMENTS-> http:GET:/GrantsChild/Both  :22
+GrantsController.List -IMPLEMENTS-> http:GET:/Grants/List  :15
+GrantsController.List -IMPLEMENTS-> http:GET:/GrantsChild/List  :15
+GrantsController.Open -IMPLEMENTS-> http:GET:/Grants/Open  :18
+GrantsController.Open -IMPLEMENTS-> http:GET:/GrantsChild/Open  :18
+GroupFactories.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Builder  :1
+GroupFactories.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Routing  :2
+GroupHolder -CALLS-> outside ?Build  :45
+GroupHolder -CALLS-> outside ext:Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder  :45
+GroupHolder -CALLS-> outside ext:Microsoft.AspNetCore.Builder.WebApplication.MapGroup  :46
+GroupHolder.Register -CALLS-> outside ext:Microsoft.AspNetCore.Builder.RouteGroupBuilder.MapPost  :48
+GuardBaseController -EXTENDS-> outside ext:Controller  :10
+GuardRouteController -EXTENDS-> outside ext:ControllerBase  :45
+GuardRouteController.Get -IMPLEMENTS-> http:GET:/api/guardroute  :46
+GuardedGroup.MapGuarded -CALLS-> Handlers.Ping  :9
+GuardedGroup.MapGuarded -CALLS-> outside ?MapGet  :9
+GuardedGroup.MapSeparate -CALLS-> Handlers.Ping  :15
+GuardedGroup.MapSeparate -CALLS-> outside ?MapGet  :15
+GuardedGroup.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Builder  :1
+GuardedGroup.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Routing  :2
+Guards.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Authorization  :1
+Guards.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :2
 Handlers.Ping -IMPLEMENTS-> http:GET:/api/grouped  :14
+Handlers.Ping -IMPLEMENTS-> http:GET:/guarded/check  :9
+Handlers.Ping -IMPLEMENTS-> http:GET:/other/leak  :13
 Handlers.Ping -IMPLEMENTS-> http:GET:/ping  :11
+Handlers.Ping -IMPLEMENTS-> http:GET:/secured/ping  :16
+Handlers.Ping -IMPLEMENTS-> http:GET:/sep-other/two  :15
+Handlers.Ping -IMPLEMENTS-> http:GET:/sep/one  :22
 HelperController -EXTENDS-> outside ext:Controller  :5
 HelperController.Good -IMPLEMENTS-> http:ANY:/Helper/Good  :6
 HelperController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
@@ -103,6 +137,10 @@ NoRouteController -EXTENDS-> outside ext:ControllerBase  :25
 NoSuffix -EXTENDS-> outside ext:Controller  :15
 NonActionBaseController -EXTENDS-> outside ext:ControllerBase  :45
 NonActionResultController -EXTENDS-> NonActionBaseController  :51
+OpenClassController -EXTENDS-> outside ext:ControllerBase  :64
+OpenClassController.Get -IMPLEMENTS-> http:GET:/api/openclass  :65
+OpenLookalikeController -EXTENDS-> outside ext:Controller  :38
+OpenLookalikeController.Get -IMPLEMENTS-> http:GET:/OpenLookalike/Get  :39
 OrdersController -EXTENDS-> outside ext:ControllerBase  :7
 OrdersController.Create -IMPLEMENTS-> http:POST:/api/orders  :14
 OrdersController.Get -IMPLEMENTS-> http:GET:/api/orders/{id}  :11
@@ -110,6 +148,8 @@ OrdersController.Health -IMPLEMENTS-> http:GET:/health  :20
 OrdersController.List -IMPLEMENTS-> http:GET:/api/orders  :8
 OrdersController.Ping -IMPLEMENTS-> http:GET:/api/orders/Ping  :17
 OrdersController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+OtherGroupFactory.MapThings -CALLS-> Handlers.Ping  :13
+OtherGroupFactory.MapThings -CALLS-> outside ?MapGet  :13
 Overrides.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 PartialController -EXTENDS-> outside ext:Controller  :5
 PartialController.P -IMPLEMENTS-> http:GET:/Partial/P  :6
@@ -117,32 +157,40 @@ PartialController.Part.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 PartialController.Q -IMPLEMENTS-> http:ANY:/Partial/Q  :6
 PartialController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 Program.cs -CALLS-> Handlers.Ping  :11
-Program.cs -CALLS-> Routes.MapPost  :19
-Program.cs -CALLS-> SomeFactory.Build  :28
+Program.cs -CALLS-> NotGroup.MapThings  :23
+Program.cs -CALLS-> Routes.MapPost  :28
+Program.cs -CALLS-> SomeFactory.Build  :37
 Program.cs -CALLS-> outside ?Build  :8
 Program.cs -CALLS-> outside ?MapContracts  :9
 Program.cs -CALLS-> outside ?MapGet  :11
+Program.cs -CALLS-> outside ?MapGuarded  :18
 Program.cs -CALLS-> outside ?MapPost  :12
+Program.cs -CALLS-> outside ?MapSeparate  :19
 Program.cs -CALLS-> outside ext:Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder  :4
+Program.cs -CALLS-> outside ext:System.String.RequireAuthorization  :23
 Program.cs -CALLS-> outside ext:builder.Services.AddDbContext  :7
 Program.cs -CALLS-> outside ext:builder.Services.AddScoped  :5
 Program.cs -CALLS-> outside ext:builder.Services.AddSingleton  :6
-Program.cs -CALLS-> outside ext:c.Response.WriteAsync  :15
-Program.cs -CREATES-> Routes  :18
-Program.cs -CREATES-> SomeFactory  :28
+Program.cs -CALLS-> outside ext:c.Response.WriteAsync  :24
+Program.cs -CREATES-> NotGroup  :23
+Program.cs -CREATES-> Routes  :27
+Program.cs -CREATES-> SomeFactory  :37
 Program.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Builder  :1
 Registration.AddInfrastructure -CALLS-> outside ext:Microsoft.Extensions.DependencyInjection.IServiceCollection.AddScoped  :11
 Registration.cs -IMPORTS-> outside ext:Microsoft.Extensions.DependencyInjection  :1
+RequireAdminAttribute -EXTENDS-> outside ext:AuthorizeAttribute  :6
 RouteBaseController -EXTENDS-> outside ext:ControllerBase  :6
 Routes.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 ServiceMap.Map -CALLS-> outside ext:Microsoft.Extensions.DependencyInjection.IServiceCollection.AddControllers  :7
 ServiceMap.cs -IMPORTS-> outside ext:Microsoft.Extensions.DependencyInjection  :1
 ShopContext -EXTENDS-> outside ext:Microsoft.EntityFrameworkCore.DbContext  :17
 SkippedCases.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
-SomeFactory.Build -CREATES-> Routes  :32
+SomeFactory.Build -CREATES-> Routes  :41
 StaticActionsController -EXTENDS-> outside ext:Controller  :25
 StaticActionsController.Instance -IMPLEMENTS-> http:GET:/StaticActions/Instance  :29
 Suffixes.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+TaggedController -EXTENDS-> outside ext:ControllerBase  :55
+TaggedController.Get -IMPLEMENTS-> http:GET:/api/tagged  :57
 Verbs.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 VerbsController -EXTENDS-> outside ext:Controller  :5
 VerbsController.Accept -IMPLEMENTS-> http:GET:/Verbs/Accept  :12
@@ -159,10 +207,19 @@ endpoint http:GET:/Account/Login  Controllers/AccountController.cs:6  [aspnet-co
 endpoint http:GET:/Attr/Get  Controllers/Suffixes.cs:6  [aspnet-conventional-endpoint]
 endpoint http:GET:/BaseConv/A  Controllers/Overrides.cs:21  [aspnet-conventional-endpoint]
 endpoint http:GET:/ChildConv/A  Controllers/Overrides.cs:31  [aspnet-conventional-endpoint]
+endpoint http:GET:/CustomGuard/Get  Controllers/Guards.cs:34  [aspnet-conventional-endpoint]
+endpoint http:GET:/Grants/Both  Controllers/Guards.cs:22  [aspnet-conventional-endpoint]
+endpoint http:GET:/Grants/List  Controllers/Guards.cs:15  [aspnet-conventional-endpoint]
+endpoint http:GET:/Grants/Open  Controllers/Guards.cs:18  [aspnet-conventional-endpoint]
+endpoint http:GET:/GrantsChild/Both  Controllers/Guards.cs:22  [aspnet-conventional-endpoint]
+endpoint http:GET:/GrantsChild/Child  Controllers/Guards.cs:28  [aspnet-conventional-endpoint]
+endpoint http:GET:/GrantsChild/List  Controllers/Guards.cs:15  [aspnet-conventional-endpoint]
+endpoint http:GET:/GrantsChild/Open  Controllers/Guards.cs:18  [aspnet-conventional-endpoint]
 endpoint http:GET:/Home/About  Controllers/HomeController.cs:8  [aspnet-conventional-endpoint]
 endpoint http:GET:/Indirect/Show  Controllers/Routes.cs:21  [aspnet-conventional-endpoint]
 endpoint http:GET:/Inherited/Inherited  Controllers/Routes.cs:26  [aspnet-conventional-endpoint]
 endpoint http:GET:/Inherited/Own  Controllers/Routes.cs:31  [aspnet-conventional-endpoint]
+endpoint http:GET:/OpenLookalike/Get  Controllers/Guards.cs:39  [aspnet-conventional-endpoint]
 endpoint http:GET:/Partial/P  Controllers/PartialController.Part.cs:6  [aspnet-conventional-endpoint]
 endpoint http:GET:/StaticActions/Instance  Controllers/SkippedCases.cs:29  [aspnet-conventional-endpoint]
 endpoint http:GET:/Verbs/Accept  Controllers/Verbs.cs:12  [aspnet-conventional-endpoint]
@@ -179,15 +236,24 @@ endpoint http:GET:/api/contracts/produced  Controllers/ContractController.cs:34 
 endpoint http:GET:/api/contracts/produced-generic  Controllers/ContractController.cs:38  [aspnet-endpoint]
 endpoint http:GET:/api/contracts/query-attr  Controllers/ContractController.cs:25  [aspnet-endpoint]
 endpoint http:GET:/api/derivedroute  Controllers/Routes.cs:10  [aspnet-endpoint]
+endpoint http:GET:/api/dup  Controllers/Guards.cs:72  [aspnet-endpoint]
 endpoint http:GET:/api/grouped  Program.cs:14  [aspnet-minimal-api]
+endpoint http:GET:/api/guardroute  Controllers/Guards.cs:46  [aspnet-endpoint]
+endpoint http:GET:/api/openclass  Controllers/Guards.cs:65  [aspnet-endpoint]
 endpoint http:GET:/api/orders  Controllers/OrdersController.cs:8  [aspnet-endpoint]
 endpoint http:GET:/api/orders/Ping  Controllers/OrdersController.cs:17  [aspnet-endpoint]
 endpoint http:GET:/api/orders/{id}  Controllers/OrdersController.cs:11  [aspnet-endpoint]
+endpoint http:GET:/api/tagged  Controllers/Guards.cs:57  [aspnet-endpoint]
 endpoint http:GET:/cost-reports  ContractEndpoints.cs:9  [aspnet-minimal-api]
+endpoint http:GET:/guarded/check  Controllers/GuardedGroup.cs:9  [aspnet-minimal-api]
 endpoint http:GET:/health  Controllers/OrdersController.cs:20  [aspnet-endpoint]
-endpoint http:GET:/logout  Program.cs:16  [aspnet-minimal-api]
+endpoint http:GET:/logout  Program.cs:25  [aspnet-minimal-api]
+endpoint http:GET:/other/leak  Controllers/GroupFactories.cs:13  [aspnet-minimal-api]
 endpoint http:GET:/ping  Program.cs:11  [aspnet-minimal-api]
-endpoint http:GET:/stored  Program.cs:23  [aspnet-minimal-api]
+endpoint http:GET:/secured/ping  Program.cs:16  [aspnet-minimal-api]
+endpoint http:GET:/sep-other/two  Controllers/GuardedGroup.cs:15  [aspnet-minimal-api]
+endpoint http:GET:/sep/one  Program.cs:22  [aspnet-minimal-api]
+endpoint http:GET:/stored  Program.cs:32  [aspnet-minimal-api]
 endpoint http:GET:/types  ContractEndpoints.cs:14  [aspnet-minimal-api]
 endpoint http:HEAD:/Verbs/Head  Controllers/Verbs.cs:6  [aspnet-conventional-endpoint]
 endpoint http:OPTIONS:/Verbs/Options  Controllers/Verbs.cs:9  [aspnet-conventional-endpoint]
@@ -198,31 +264,50 @@ endpoint http:POST:/api/contracts  Controllers/ContractController.cs:10  [aspnet
 endpoint http:POST:/api/contracts/default  Controllers/ContractController.cs:13  [aspnet-endpoint]
 endpoint http:POST:/api/contracts/form  Controllers/ContractController.cs:28  [aspnet-endpoint]
 endpoint http:POST:/api/contracts/service  Controllers/ContractController.cs:31  [aspnet-endpoint]
-endpoint http:POST:/api/logout  Program.cs:17  [aspnet-minimal-api]
+endpoint http:POST:/api/logout  Program.cs:26  [aspnet-minimal-api]
 endpoint http:POST:/api/orders  Controllers/OrdersController.cs:14  [aspnet-endpoint]
 endpoint http:POST:/contracts/items  ContractEndpoints.cs:11  [aspnet-minimal-api]
 endpoint http:POST:/contracts/lambda  ContractEndpoints.cs:13  [aspnet-minimal-api]
 endpoint http:POST:/contracts/result  ContractEndpoints.cs:12  [aspnet-minimal-api]
 endpoint http:POST:/cost-reports  ContractEndpoints.cs:10  [aspnet-minimal-api]
 endpoint http:POST:/db  ContractEndpoints.cs:17  [aspnet-minimal-api]
-endpoint http:POST:/f/x  Program.cs:39  [aspnet-minimal-api]
+endpoint http:POST:/f/x  Program.cs:48  [aspnet-minimal-api]
 endpoint http:POST:/hook  ContractEndpoints.cs:15  [aspnet-minimal-api]
-endpoint http:POST:/logout  Program.cs:15  [aspnet-minimal-api]
-endpoint http:POST:/null  Program.cs:20  [aspnet-minimal-api]
+endpoint http:POST:/logout  Program.cs:24  [aspnet-minimal-api]
+endpoint http:POST:/null  Program.cs:29  [aspnet-minimal-api]
 endpoint http:POST:/ping  Program.cs:12  [aspnet-minimal-api]
+endpoint http:POST:/policy  Program.cs:17  [aspnet-minimal-api]
 endpoint http:POST:/registered  ContractEndpoints.cs:16  [aspnet-minimal-api]
-endpoint http:POST:/stored-block  Program.cs:25  [aspnet-minimal-api]
-endpoint http:POST:/stored-ternary  Program.cs:27  [aspnet-minimal-api]
-endpoint http:POST:/ternary  Program.cs:21  [aspnet-minimal-api]
+endpoint http:POST:/stored-block  Program.cs:34  [aspnet-minimal-api]
+endpoint http:POST:/stored-ternary  Program.cs:36  [aspnet-minimal-api]
+endpoint http:POST:/ternary  Program.cs:30  [aspnet-minimal-api]
 endpoint http:POST:/two  ContractEndpoints.cs:18  [aspnet-minimal-api]
 endpoint http:PUT:/api/contracts  Controllers/ContractController.cs:16  [aspnet-endpoint]
-fact Program.cs calls left out = 1
+fact GuardedGroup.MapGuarded calls left out = 1
+fact GuardedGroup.MapSeparate calls left out = 1
+fact OtherGroupFactory.MapThings calls left out = 1
+fact Program.cs calls left out = 7
+fact http:GET:/CustomGuard/Get guard = RequireAdmin(Roles = "Admin")
+fact http:GET:/Grants/Both guard = Authorize(Roles = "Admin", Policy = "P"), Authorize, Authorize(Policy = "Action")
+fact http:GET:/Grants/List guard = Authorize(Roles = "Admin", Policy = "P"), Authorize
+fact http:GET:/Grants/Open guard = AllowAnonymous
+fact http:GET:/GrantsChild/Both guard = Authorize(Roles = "Admin", Policy = "P"), Authorize, Authorize(Policy = "Action")
+fact http:GET:/GrantsChild/Child guard = Authorize(Roles = "Admin", Policy = "P"), Authorize
+fact http:GET:/GrantsChild/List guard = Authorize(Roles = "Admin", Policy = "P"), Authorize
+fact http:GET:/GrantsChild/Open guard = AllowAnonymous
+fact http:GET:/api/dup guard = not known: several controllers
+fact http:GET:/api/guardroute guard = Authorize
+fact http:GET:/api/openclass guard = AllowAnonymous
+fact http:GET:/guarded/check guard = RequireAuthorization("GroupPolicy")
+fact http:GET:/secured/ping guard = RequireAuthorization()
+fact http:GET:/sep/one guard = RequireAuthorization("S")
+fact http:POST:/policy guard = RequireAuthorization("P")
 field CatalogDb.Work: string  :16
 field CatalogItem.Id: int  :11
 field CatalogServices.Work: string  :10
 field CreateOrderRequest.Name: string  :5
-field GroupHolder.app2: WebApplication  :36
-field GroupHolder.grp: RouteGroupBuilder  :37
+field GroupHolder.app2: WebApplication  :45
+field GroupHolder.grp: RouteGroupBuilder  :46
 field HookData.Name: string  :13
 field HookStore.Work: string  :14
 field OrderDto.Id: int  :8
@@ -240,6 +325,9 @@ file ContractController.cs  -:0  [Web.Controllers]
 file ContractEndpoints.cs  -:0  [Web]
 file Contracts.cs  -:0  [Web]
 file GateTypes.cs  -:0  [Web.GateTypes]
+file GroupFactories.cs  -:0  [Web]
+file GuardedGroup.cs  -:0  [Web]
+file Guards.cs  -:0  [Web.Controllers]
 file Handlers.cs  -:0  [Web]
 file HelperController.cs  -:0  [Web.Controllers]
 file HomeController.cs  -:0  [Web.Controllers]
@@ -304,12 +392,22 @@ function ContractEndpoints.GetResult  ContractEndpoints.cs:23  [CatalogServices]
 function ContractEndpoints.MapContracts  ContractEndpoints.cs:8  [IEndpointRouteBuilder]
 function CostReports.Year  Infrastructure/Registration.cs:5
 function CreateOrderRequest.Name  Contracts.cs:5
+function CustomGuardController.Get  Controllers/Guards.cs:34
 function DefaultController.Hidden  Controllers/SkippedCases.cs:16
 function DerivedRouteController.Get  Controllers/Routes.cs:10
+function DupClosedController.Get  Controllers/Guards.cs:79
+function DupOpenController.Get  Controllers/Guards.cs:72
 function FakeEndpointRouteBuilder.MapDefaultControllerRoute  NoGate/LookalikeGate.cs:20
 function GateLookalike.Check  NoGate/LookalikeGate.cs:44  [Cache;OtherRouter;FakeEndpointRouteBuilder;WebApplication;IServiceCollection]
 function GenericController.Hidden  Controllers/SkippedCases.cs:21
-function GroupHolder.Register  Program.cs:38
+function GrantsChildController.Child  Controllers/Guards.cs:28
+function GrantsController.Both  Controllers/Guards.cs:22
+function GrantsController.List  Controllers/Guards.cs:15
+function GrantsController.Open  Controllers/Guards.cs:18
+function GroupHolder.Register  Program.cs:47
+function GuardRouteController.Get  Controllers/Guards.cs:46
+function GuardedGroup.MapGuarded  Controllers/GuardedGroup.cs:7  [IEndpointRouteBuilder]
+function GuardedGroup.MapSeparate  Controllers/GuardedGroup.cs:13  [IEndpointRouteBuilder]
 function Handlers.Ping  Handlers.cs:4
 function HelperController.Good  Controllers/HelperController.cs:6
 function HelperController.Hidden  Controllers/HelperController.cs:10
@@ -332,6 +430,9 @@ function NoGateController.Index  NoGate/NoGateController.cs:6
 function NoRouteController.Orphan  Controllers/OrdersController.cs:26
 function NoSuffix.Get  Controllers/Lookalikes.cs:16
 function NonActionBaseController.Skipped  Controllers/Routes.cs:46
+function NotGroup.MapThings  Controllers/GroupFactories.cs:7
+function OpenClassController.Get  Controllers/Guards.cs:65
+function OpenLookalikeController.Get  Controllers/Guards.cs:39
 function OrderDto.Id  Contracts.cs:8
 function OrderDto.Name  Contracts.cs:8
 function OrderService.Work  Contracts.cs:9
@@ -340,6 +441,7 @@ function OrdersController.Get  Controllers/OrdersController.cs:11  [int]
 function OrdersController.Health  Controllers/OrdersController.cs:20
 function OrdersController.List  Controllers/OrdersController.cs:8
 function OrdersController.Ping  Controllers/OrdersController.cs:17
+function OtherGroupFactory.MapThings  Controllers/GroupFactories.cs:11  [IEndpointRouteBuilder]
 function OtherRouter.MapDefaultControllerRoute  NoGate/LookalikeGate.cs:15
 function Page.Total  Contracts.cs:12
 function PartialController.P  Controllers/PartialController.Part.cs:6
@@ -349,10 +451,11 @@ function Registration.AddInfrastructure  Infrastructure/Registration.cs:9  [ISer
 function Routes.MapPost  Handlers.cs:8  [string;System.Func<string>]
 function SearchOrders.Text  Contracts.cs:7
 function ServiceMap.Map  Controllers/ServiceMap.cs:6  [IServiceCollection]
-function SomeFactory.Build  Program.cs:32
+function SomeFactory.Build  Program.cs:41
 function StandaloneController.Run  Controllers/Lookalikes.cs:11
 function StaticActionsController.Instance  Controllers/SkippedCases.cs:29
 function StaticActionsController.StaticAction  Controllers/SkippedCases.cs:26
+function TaggedController.Get  Controllers/Guards.cs:56
 function UpdateOrderRequest.Id  Contracts.cs:6
 function VerbsController.Accept  Controllers/Verbs.cs:12
 function VerbsController.Empty  Controllers/Verbs.cs:19
@@ -364,34 +467,36 @@ function WebApplication.CreateBuilder  NoGate/LookalikeGate.cs:29  [string[]]
 function WebApplication.MapDefaultControllerRoute  NoGate/LookalikeGate.cs:31
 function WebApplication.MapGet  NoGate/LookalikeGate.cs:34  [string;System.Func<string>]
 function handler of GET /cost-reports  ContractEndpoints.cs:9
-function handler of GET /logout  Program.cs:16
-function handler of GET /stored  Program.cs:23
+function handler of GET /logout  Program.cs:25
+function handler of GET /stored  Program.cs:32
 function handler of GET /types  ContractEndpoints.cs:14
-function handler of POST /api/logout  Program.cs:17
+function handler of POST /api/logout  Program.cs:26
 function handler of POST /contracts/lambda  ContractEndpoints.cs:13
 function handler of POST /cost-reports  ContractEndpoints.cs:10
 function handler of POST /db  ContractEndpoints.cs:17
-function handler of POST /f/x  Program.cs:39
+function handler of POST /f/x  Program.cs:48
 function handler of POST /hook  ContractEndpoints.cs:15
-function handler of POST /logout  Program.cs:15
+function handler of POST /logout  Program.cs:24
 function handler of POST /ping  Program.cs:12
+function handler of POST /policy  Program.cs:17
 function handler of POST /registered  ContractEndpoints.cs:16
-function handler of POST /stored-block  Program.cs:25
+function handler of POST /stored-block  Program.cs:34
 function handler of POST /two  ContractEndpoints.cs:18
 handler of GET /cost-reports -IMPLEMENTS-> http:GET:/cost-reports  :9
-handler of GET /logout -IMPLEMENTS-> http:GET:/logout  :16
-handler of GET /stored -IMPLEMENTS-> http:GET:/stored  :23
+handler of GET /logout -IMPLEMENTS-> http:GET:/logout  :25
+handler of GET /stored -IMPLEMENTS-> http:GET:/stored  :32
 handler of GET /types -IMPLEMENTS-> http:GET:/types  :14
-handler of POST /api/logout -IMPLEMENTS-> http:POST:/api/logout  :17
+handler of POST /api/logout -IMPLEMENTS-> http:POST:/api/logout  :26
 handler of POST /contracts/lambda -IMPLEMENTS-> http:POST:/contracts/lambda  :13
 handler of POST /cost-reports -IMPLEMENTS-> http:POST:/cost-reports  :10
 handler of POST /db -IMPLEMENTS-> http:POST:/db  :17
-handler of POST /f/x -IMPLEMENTS-> http:POST:/f/x  :39
+handler of POST /f/x -IMPLEMENTS-> http:POST:/f/x  :48
 handler of POST /hook -IMPLEMENTS-> http:POST:/hook  :15
-handler of POST /logout -IMPLEMENTS-> http:POST:/logout  :15
+handler of POST /logout -IMPLEMENTS-> http:POST:/logout  :24
 handler of POST /ping -IMPLEMENTS-> http:POST:/ping  :12
+handler of POST /policy -IMPLEMENTS-> http:POST:/policy  :17
 handler of POST /registered -IMPLEMENTS-> http:POST:/registered  :16
-handler of POST /stored-block -IMPLEMENTS-> http:POST:/stored-block  :25
+handler of POST /stored-block -IMPLEMENTS-> http:POST:/stored-block  :34
 handler of POST /two -IMPLEMENTS-> http:POST:/two  :18
 http:GET:/api/contracts -GIVES-> OrderDto  :22
 http:GET:/api/contracts -TAKES-> SearchOrders  :23
@@ -427,6 +532,7 @@ type AttrChildController  Controllers/Routes.cs:41
 type AttrController  Controllers/Suffixes.cs:5
 type AttrPartialController  Controllers/AttrPartialController.Part.cs:5
 type AttrRouteController  Controllers/Suffixes.cs:17
+type AuditTagAttribute  Controllers/Guards.cs:50
 type BaseApi  Controllers/GateTypes.cs:15
 type BaseAttrOvController  Controllers/Overrides.cs:5
 type BaseConvController  Controllers/Overrides.cs:20
@@ -443,13 +549,21 @@ type ContractEndpoints  ContractEndpoints.cs:7
 type Controller  Controllers/GateTypes.cs:5
 type CostReports  Infrastructure/Registration.cs:5
 type CreateOrderRequest  Contracts.cs:5
+type CustomGuardController  Controllers/Guards.cs:32
 type DeepBaseController  Controllers/Routes.cs:14
 type DefaultController  Controllers/SkippedCases.cs:15
 type DerivedRouteController  Controllers/Routes.cs:9
+type DupClosedController  Controllers/Guards.cs:76
+type DupOpenController  Controllers/Guards.cs:69
 type FakeEndpointRouteBuilder  NoGate/LookalikeGate.cs:19
 type GateLookalike  NoGate/LookalikeGate.cs:43
 type GenericController  Controllers/SkippedCases.cs:20
-type GroupHolder  Program.cs:35
+type GrantsChildController  Controllers/Guards.cs:27
+type GrantsController  Controllers/Guards.cs:13
+type GroupHolder  Program.cs:44
+type GuardBaseController  Controllers/Guards.cs:9
+type GuardRouteController  Controllers/Guards.cs:43
+type GuardedGroup  Controllers/GuardedGroup.cs:6
 type Handlers  Handlers.cs:3
 type HelperController  Controllers/HelperController.cs:5
 type HomeController  Controllers/HomeController.cs:5
@@ -468,22 +582,28 @@ type NoRouteController  Controllers/OrdersController.cs:24
 type NoSuffix  Controllers/Lookalikes.cs:15
 type NonActionBaseController  Controllers/Routes.cs:44
 type NonActionResultController  Controllers/Routes.cs:51
+type NotGroup  Controllers/GroupFactories.cs:6
+type OpenClassController  Controllers/Guards.cs:61
+type OpenLookalikeController  Controllers/Guards.cs:38
 type OrderDto  Contracts.cs:8
 type OrderService  Contracts.cs:9
 type OrdersController  Controllers/OrdersController.cs:5
+type OtherGroupFactory  Controllers/GroupFactories.cs:10
 type OtherRouter  NoGate/LookalikeGate.cs:14
 type Page  Contracts.cs:12
 type PartialController  Controllers/PartialController.Part.cs:5
 type RegisteredService  Contracts.cs:15
 type Registration  Infrastructure/Registration.cs:7
+type RequireAdminAttribute  Controllers/Guards.cs:6
 type RouteBaseController  Controllers/Routes.cs:5
 type Routes  Handlers.cs:7
 type SearchOrders  Contracts.cs:7
 type ServiceMap  Controllers/ServiceMap.cs:5
 type ShopContext  Contracts.cs:17
-type SomeFactory  Program.cs:31
+type SomeFactory  Program.cs:40
 type StandaloneController  Controllers/Lookalikes.cs:10
 type StaticActionsController  Controllers/SkippedCases.cs:25
+type TaggedController  Controllers/Guards.cs:53
 type UpdateOrderRequest  Contracts.cs:6
 type VerbsController  Controllers/Verbs.cs:5
 type WebApplication  NoGate/LookalikeGate.cs:28

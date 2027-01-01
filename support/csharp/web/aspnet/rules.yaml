@@ -81,6 +81,26 @@
   emit:
     - {fact: endpoint-takes, value: "1"}
 
+# Authorization attributes of controllers and actions; a project attribute extending the base counts too.
+- id: aspnet-guard
+  on: method
+  annotations:
+    Authorize: {}
+    AllowAnonymous: {}
+  emit:
+    - {fact: aspnet-guard-attr, value: Authorize}
+    - {fact: aspnet-guard-attr, value: AllowAnonymous}
+    - {fact: aspnet-guard-allow, value: AllowAnonymous}
+    - {fact: aspnet-guard-base, value: AuthorizeAttribute}
+    - {fact: aspnet-guard-suffix, value: Attribute}
+
+# Authorization chained after a minimal API route or group.
+- id: aspnet-guard-minimal
+  on: call
+  method: RequireAuthorization
+  emit:
+    - {fact: aspnet-guard-minimal, value: RequireAuthorization}
+
 # The wrappers taken off an answer type; an annotation whose response has a 2xx status also gives its type.
 - id: aspnet-endpoint-gives
   on: method

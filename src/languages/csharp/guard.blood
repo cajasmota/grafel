@@ -1,0 +1,517 @@
+/// Access guards of ASP.NET controller actions and minimal API endpoints.
+namespace grafel.resolve.csharp
+
+struct GuardCfg { attrs: Vec<str>, allow: Vec<str>, bases: Vec<str>, suffix: str, calls: Vec<str> }
+
+fn guard_cfg(r: R) -> GuardCfg {
+    let suffix = ""
+    let xs = r.cfg.get_cloned("aspnet-guard-suffix".clone()) ?? []
+    if xs.len() > 0 { suffix = xs[0].clone() }
+    GuardCfg {
+        attrs: r.cfg.get_cloned("aspnet-guard-attr".clone()) ?? [],
+        allow: r.cfg.get_cloned("aspnet-guard-allow".clone()) ?? [],
+        bases: r.cfg.get_cloned("aspnet-guard-base".clone()) ?? [],
+        suffix,
+        calls: r.cfg.get_cloned("aspnet-guard-minimal".clone()) ?? [],
+    }
+}
+
+/// Asked for every call of a project: looks into the table without a copy of it.
+fn guard_word(r: R, table: str, name: str) -> bool {
+    match r.cfg.get_view(table) {
+        .Some(xs) => grafel.text.in_list(xs.view_of(), name),
+        .None => false,
+    }
+}
+
+fn has_u32(xs: [u32], v: u32) -> bool {
+    for x in xs { if x == v { return true } }
+    false
+}
+
+fn extends_guard_base(r: R, t: u32, bases: [str], seen: [u32], depth: u64) -> bool {
+    if depth > 16 || has_u32(seen, t) { return false }
+    let next: Vec<u32> = []
+    for x in seen { next.push(x) }
+    next.push(t)
+    let ty = r.tys[t.to_u64()]
+    for i in 0..ty.bases.len() {
+        let raw = ty.bases[i].text.trim().clone()
+        let target = find_base_type(r, raw.clone(), ty.ns.clone(), ty.bases[i].file, t)
+        if target != NONE {
+            if extends_guard_base(r, target, bases, next.clone(), depth + 1) { return true }
+        } else {
+            let short = last_segment(base_name(raw.clone()))
+            for b in bases {
+                if short == last_segment(base_name(b.clone())) { return true }
+            }
+            for imp in r.files[ty.bases[i].file.to_u64()].imports {
+                if imp.alias != "" && imp.alias == raw {
+                    let full = last_segment(imp.target.clone())
+                    for b in bases {
+                        if full == last_segment(base_name(b.clone())) { return true }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn build_guard_attrs(r: R) -> Map<str, bool> {
+    let cfg = guard_cfg(r)
+    let out: Map<str, bool> = []
+    for t in 0..r.tys.len() {
+        if r.tys[t].kind != "class" { continue }
+        let name = r.tys[t].name.clone()
+        let derives = extends_guard_base(r, t.to_u32(), cfg.bases.view_of(), [], 0)
+        let has_suffix = cfg.suffix != "" && name.ends_with(cfg.suffix.clone())
+        if !derives && !has_suffix { continue }
+        let key = if has_suffix { name[0..name.len() - cfg.suffix.len()].clone() } else { name.clone() }
+        if derives {
+            out.insert(key, true)
+        } else if !out.contains(key.clone()) {
+            out.insert(key, false)
+        }
+    }
+    out
+}
+
+fn is_guard_name(r: R, name: str) -> bool {
+    if r.guard_attrs.get_cloned(name.clone()) is .Some(v) { return v }
+    guard_word(r, "aspnet-guard-attr".clone(), name)
+}
+
+fn is_allow_anonymous(r: R, name: str) -> bool {
+    guard_word(r, "aspnet-guard-allow".clone(), name)
+}
+
+fn is_name_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.'
+}
+
+fn literal_guard_raw(raw: str, val: [u8]) -> bool {
+    let t = raw.trim().clone()
+    if t.len() == 0 { return false }
+    let c = t.byte(0)
+    // The name of a constant says what it is: `Policies.Billing`.
+    let named = true
+    for i in 0..t.len() { if !is_name_byte(t.byte(i)) { named = false } }
+    if named { return true }
+    if c == '"' {
+        // One text from its first to its last mark; `"A" + role` is not known.
+        for i in 1..t.len() { if t.byte(i) == '"' && t.byte(i - 1) != '\\' { return i + 1 == t.len() } }
+        return false
+    }
+    if val.len() > 0 && val[0] == 'S' { return true }
+    if c == '@' || c == '\'' { return true }
+    if c >= '0' && c <= '9' || c == '-' { return true }
+    t == "true" || t == "false" || t == "null"
+}
+
+fn guard_note_text(note: grafel.emit.Note) -> str fails { grafel.wire.Corrupt } {
+    let pieces: Vec<str> = []
+    let i: u64 = 0
+    while i < note.args.len() {
+        let key = note.args[i].0.clone()
+        if key.starts_with("$$raw") { i += 1; continue }
+        let val = note.args[i].1.clone()
+        let raw = if i + 1 < note.args.len() && note.args[i + 1].0.starts_with("$$raw") {
+            arg_text(note.args[i + 1].1.view_of())?
+        } else {
+            ""
+        }
+        let shown = if raw != "" && literal_guard_raw(raw.clone(), val.view_of()) { raw.clone() } else { "not known".clone() }
+        if key == "value" {
+            pieces.push(shown)
+        } else {
+            pieces.push("${key} = ${shown}")
+        }
+        i += 1
+        if i < note.args.len() && note.args[i].0.starts_with("$$raw") { i += 1 }
+    }
+    if pieces.len() == 0 { return note.name.clone() }
+    "${note.name}(${std.text.join(pieces, ", ")})"
+}
+
+fn guard_from_notes(r: R, class_notes: [grafel.emit.Note], method_notes: [grafel.emit.Note]) -> str fails { grafel.wire.Corrupt } {
+    let action: Vec<str> = []
+    let action_allow: Vec<str> = []
+    for i in 0..method_notes.len() {
+        let n = method_notes[i]
+        if !is_guard_name(r, n.name.clone()) { continue }
+        let text0 = guard_note_text(n)?
+        if is_allow_anonymous(r, n.name.clone()) { action_allow.push(text0) } else { action.push(text0) }
+    }
+    if action_allow.len() > 0 { return std.text.join(action_allow, ", ") }
+    let class_vals: Vec<str> = []
+    let class_allow: Vec<str> = []
+    for i in 0..class_notes.len() {
+        let n = class_notes[i]
+        if !is_guard_name(r, n.name.clone()) { continue }
+        let text0 = guard_note_text(n)?
+        if is_allow_anonymous(r, n.name.clone()) { class_allow.push(text0) } else if class_allow.len() == 0 { class_vals.push(text0) }
+    }
+    if class_allow.len() > 0 { return std.text.join(class_allow, ", ") }
+    let out = class_vals
+    for i in 0..action.len() { out.push(action[i].clone()) }
+    std.text.join(out, ", ")
+}
+
+struct ControllerGuard { ep: u32, name: str, ctrl: u32, guard: str }
+
+fn add_controller_guard(mut m: MinimalGuards, ep: u32, name: str, ctrl: u32, g: str) {
+    for i in 0..m.ctrl_guards.len() {
+        let e = m.ctrl_guards[i]
+        if e.ep == ep && e.ctrl == ctrl && e.name == name && e.guard == g { return }
+    }
+    m.ctrl_guards.push(ControllerGuard { ep, name: name.clone(), ctrl, guard: g.clone() })
+}
+
+fn emit_controller_guard(r: R, mut m: MinimalGuards, ep: u32, ep_name: str, ctrl: u32,
+    class_notes: [grafel.emit.Note], method_notes: [grafel.emit.Note])
+    fails { grafel.wire.Corrupt }
+{
+    let g = guard_from_notes(r, class_notes, method_notes)?
+    add_controller_guard(mut m, ep, ep_name, ctrl, g)
+}
+
+fn member_guard_notes(r: R, t: u32, m: u32) -> Vec<grafel.emit.Note> {
+    let out: Vec<grafel.emit.Note> = []
+    if m == NONE || t == NONE { return out }
+    let mem = r.tys[t.to_u64()].members[m.to_u64()]
+    // Its own attributes count in each form: the endpoints of Wolverine are static methods.
+    add_member_notes(r, mem, mut out)
+    let key = member_key(mem)
+    let hier = hierarchy_types(r, t)
+    hierarchy_member_notes(r, hier.view_of(), key, NONE, mut out)
+    out
+}
+
+struct MinimalGuards {
+    endpoints: Map<str, u32>
+    owners: Map<str, Vec<u32>>
+    ep_guards: Map<u32, Vec<str>>
+    pending_eps: Vec<(str, str)>
+    pending_methods: Vec<(str, str)>
+    var_eps: Map<str, Vec<u32>>
+    pending_vars: Vec<(str, str)>
+    ctrl_guards: Vec<ControllerGuard>
+}
+
+fn minimal_guards_new() -> MinimalGuards {
+    MinimalGuards { endpoints: [], owners: [], ep_guards: [], pending_eps: [], pending_methods: [], var_eps: [], pending_vars: [], ctrl_guards: [] }
+}
+
+fn add_ep_var(mut m: MinimalGuards, ep: u32, key: str) {
+    if !m.var_eps.modify(key.clone(), { v => if !v.contains(ep) { v.push(ep) } }) {
+        m.var_eps.insert(key.clone(), [ep])
+    }
+}
+
+fn local_var_key(w: W, fi: u32, e: [u8], pos: u32) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'v' { return "" }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return "" }
+    let a = p.at(0)
+    let name = text(e[a.from..a.to])
+    if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
+        return "${fi}|${row.s}|${row.e}|$name"
+    }
+    ""
+}
+
+fn add_ep_guard(mut m: MinimalGuards, ep: u32, g: str) {
+    if g == "" { return }
+    if !m.ep_guards.modify(ep, { v => if !v.contains(g.clone()) { v.push(g.clone()) } }) {
+        m.ep_guards.insert(ep, [g.clone()])
+    }
+}
+
+fn add_owner_ep(mut m: MinimalGuards, key: str, ep: u32) {
+    if !m.owners.modify(key.clone(), { v => if !v.contains(ep) { v.push(ep) } }) {
+        m.owners.insert(key.clone(), [ep])
+    }
+}
+
+fn minimal_add_endpoint(r: R, fi: u32, ep_name: str, ep: u32, pos: u32, guards: [str], mut m: MinimalGuards) {
+    m.endpoints.insert("${fi}|$ep_name", ep)
+    let (t, mth) = method_at(r, fi, pos)
+    if t != NONE && mth != NONE { add_owner_ep(mut m, "${t}|$mth", ep) }
+    for i in 0..guards.len() { add_ep_guard(mut m, ep, guards[i].clone()) }
+}
+
+fn finalize_minimal_guards(mut m: MinimalGuards, mut f: grafel.lean.Facts) {
+    for i in 0..m.pending_eps.len() {
+        let p = m.pending_eps[i].clone()
+        if m.endpoints.get_cloned(p.0) is .Some(ep) { add_ep_guard(mut m, ep, p.1.clone()) }
+    }
+    for i in 0..m.pending_methods.len() {
+        let p = m.pending_methods[i].clone()
+        if m.owners.get_cloned(p.0) is .Some(eps) {
+            for j in 0..eps.len() { add_ep_guard(mut m, eps[j], p.1.clone()) }
+        }
+    }
+    for i in 0..m.pending_vars.len() {
+        let p = m.pending_vars[i].clone()
+        if m.var_eps.get_cloned(p.0) is .Some(eps) {
+            for j in 0..eps.len() { add_ep_guard(mut m, eps[j], p.1.clone()) }
+        }
+    }
+    let ids: Vec<u32> = []
+    for k in m.ep_guards.keys_view() { ids.push(k.clone()) }
+    ids.sort_by { a, b => a.cmp(b) }
+    for id in ids {
+        let vals = m.ep_guards.get_cloned(id) ?? []
+        if vals.len() > 0 {
+            grafel.lean.Facts.node_fact(mut f, id, "guard".clone(), std.text.join(vals, ", "))
+        }
+    }
+}
+
+fn finalize_controller_guards(m: MinimalGuards, mut f: grafel.lean.Facts) {
+    if m.ctrl_guards.len() == 0 { return }
+    let groups: Map<str, Vec<ControllerGuard>> = []
+    for i in 0..m.ctrl_guards.len() {
+        let e = m.ctrl_guards[i]
+        // Two services may have the same address: each endpoint has its own guards.
+        let key = "${e.name}|${e.ep}"
+        if !groups.modify(key.clone(), { v => v.push(e.clone()) }) {
+            groups.insert(key, [e.clone()])
+        }
+    }
+    let names: Vec<str> = []
+    for k in groups.keys_view() { names.push(k.clone()) }
+    names.sort_by { a, b => a.cmp(b) }
+    for name in names {
+        let es = groups.get_cloned(name.clone()) ?? []
+        let same = true
+        let ctrls: Vec<u32> = []
+        for i in 0..es.len() {
+            if es[i].guard != es[0].guard { same = false }
+            if !ctrls.contains(es[i].ctrl) { ctrls.push(es[i].ctrl) }
+        }
+        let value = if same {
+            es[0].guard.clone()
+        } else if ctrls.len() > 1 {
+            "not known: several controllers".clone()
+        } else {
+            let vals: Vec<str> = []
+            for i in 0..es.len() {
+                if es[i].guard != "" && !vals.contains(es[i].guard.clone()) { vals.push(es[i].guard.clone()) }
+            }
+            std.text.join(vals, ", ")
+        }
+        if value == "" { continue }
+        let eps: Vec<u32> = []
+        for i in 0..es.len() {
+            if !eps.contains(es[i].ep) { eps.push(es[i].ep) }
+        }
+        for ep in eps {
+            grafel.lean.Facts.node_fact(mut f, ep, "guard".clone(), value.clone())
+        }
+    }
+}
+
+fn guard_call_text(name: str, e: [u8], p: grafel.wire.Parts) -> str fails { grafel.wire.Corrupt } {
+    let pieces: Vec<str> = []
+    if p.len() > 2 {
+        for k in 2..p.len() {
+            let a = p.at(k)
+            let sp = arg_span(e, a)?
+            pieces.push(guard_expr_text(e[sp.from..sp.to])?)
+        }
+    }
+    "$name(${std.text.join(pieces, ", ")})"
+}
+
+fn guard_expr_text(b: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if b.len() == 0 || (b.len() == 1 && b[0] == '?') { return "not known".clone() }
+    if b[0] == 'S' {
+        let p = grafel.wire.split(b)?
+        if p.len() > 0 {
+            let a = p.at(0)
+            return "\"${text(b[a.from..a.to])}\""
+        }
+        return "\"\"".clone()
+    }
+    if b[0] == 'n' {
+        let p = grafel.wire.split(b)?
+        if p.len() >= 2 {
+            let a = p.at(1)
+            return guard_expr_text(b[a.from..a.to])?
+        }
+    }
+    "not known".clone()
+}
+
+fn receiver_guards(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u64) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let out: Vec<str> = []
+    if depth > 12 || e.len() == 0 { return out }
+    let tag = e[0]
+    if tag == 'g' {
+        let (sp, _) = unwrap_call(e)?
+        if sp.from == 0 && sp.to == e.len() { return out }
+        return receiver_guards(r, mut w, fi, e[sp.from..sp.to], pos, depth + 1)?
+    }
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return out }
+        let a = p.at(0)
+        let name = text(e[a.from..a.to])
+        if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
+            if row.c.len() > 0 { return receiver_guards(r, mut w, fi, row.c.view_of(), row.s, depth + 1)? }
+            return out
+        }
+        let at = type_at(r, w.fi, pos)
+        if at != NONE {
+            if field_init(r, at, name) is .Some(q) {
+                if q.0.len() > 0 { return receiver_guards(r, mut w, fi, q.0.view_of(), q.1, depth + 1)? }
+            }
+        }
+        return out
+    }
+    if tag == 'c' {
+        let (sp, _) = unwrap_call(e)?
+        let ce = e[sp.from..sp.to]
+        let p = grafel.wire.split(ce)?
+        if p.len() < 2 { return out }
+        let recv = p.at(0)
+        if recv.from != recv.to {
+            let earlier = receiver_guards(r, mut w, fi, ce[recv.from..recv.to], pos, depth + 1)?
+            for g in earlier { out.push(g.clone()) }
+        }
+        let n = p.at(1)
+        let name = text(ce[n.from..n.to])
+        if guard_word(r, "aspnet-guard-minimal".clone(), name.clone()) {
+            let g = guard_call_text(name, ce, p)?
+            if g != "" && !out.contains(g.clone()) { out.push(g) }
+        }
+        return out
+    }
+    out
+}
+
+fn strip_to_route_expr(r: R, e: [u8], depth: u64) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
+    if depth > 12 || e.len() == 0 { return .None }
+    let inner = if e[0] == 'g' {
+        let (sp, _) = unwrap_call(e)?
+        if sp.from == 0 && sp.to == e.len() { return .None }
+        e[sp.from..sp.to].to_vec()
+    } else {
+        e.to_vec()
+    }
+    if inner.len() == 0 || inner[0] != 'c' { return .None }
+    let p = grafel.wire.split(inner.view_of())?
+    if p.len() < 2 { return .None }
+    let n = p.at(1)
+    let name = text(inner[n.from..n.to])
+    if grafel.values.offer_verb(r.offer, name.clone()) is .Some(_) { return .Some(inner) }
+    if grafel.values.offer_is_group(r.offer, name.clone()) { return .None }
+    if r.offer.mount_method != "" && r.offer.mount_method == name { return .None }
+    let recv = p.at(0)
+    if recv.from == recv.to { return .None }
+    strip_to_route_expr(r, inner[recv.from..recv.to], depth + 1)?
+}
+
+fn method_returns_group(r: R, t: u32, m: u32) -> bool {
+    if t == NONE || m == NONE { return false }
+    let mem = r.tys[t.to_u64()].members[m.to_u64()]
+    let typ = parse_type(r, mem.ret.clone(), mem.file, t)
+    if typ.p != NONE || typ.dim > 0 { return false }
+    let raw_name = grafel.linkrules.simple_type_name(mem.ret.clone())
+    if raw_name != "" {
+        if offer_has_type(r.offer.routers, raw_name.clone()) { return true }
+        if offer_has_type(r.offer.params, raw_name.clone()) { return true }
+    }
+    let name = external_typ_name(r, typ)
+    if name == "" { return false }
+    if offer_has_type(r.offer.routers, name.clone()) { return true }
+    offer_has_type(r.offer.params, name)
+}
+
+fn project_group_method(r: R, mut w: W, fi: u32, e: [u8], p: grafel.wire.Parts, name: str, pos: u32) -> Option<(u32, u32)> fails { grafel.wire.Corrupt } {
+    let c = resolve_call(r, mut w, e, p, pos)?
+    if c.hit is .Some(h) {
+        if method_returns_group(r, h.t, h.m) { return .Some((h.t, h.m)) }
+        return .None
+    }
+    let hit: Option<(u32, u32)> = .None
+    let many = false
+    for t in 0..r.tys.len() {
+        if r.tys[t].kind != "class" && r.tys[t].kind != "struct" { continue }
+        for m in 0..r.tys[t].members.len() {
+            let mem = r.tys[t].members[m]
+            if mem.name != name || (mem.form != "method" && mem.form != "extension") { continue }
+            if hit is .Some(_) { many = true } else { hit = .Some((t.to_u32(), m.to_u32())) }
+        }
+    }
+    if many { return .None }
+    match hit {
+        .Some(h) => if method_returns_group(r, h.0, h.1) { .Some(h) } else { .None },
+        .None => .None,
+    }
+}
+
+fn receiver_group_method(r: R, mut w: W, fi: u32, e: [u8], pos: u32, depth: u64) -> Option<(u32, u32)> fails { grafel.wire.Corrupt } {
+    if depth > 12 || e.len() == 0 { return .None }
+    let inner = if e[0] == 'g' {
+        let (sp, _) = unwrap_call(e)?
+        if sp.from == 0 && sp.to == e.len() { return .None }
+        e[sp.from..sp.to].to_vec()
+    } else {
+        e.to_vec()
+    }
+    if inner.len() == 0 || inner[0] != 'c' { return .None }
+    let p = grafel.wire.split(inner.view_of())?
+    if p.len() < 2 { return .None }
+    let n = p.at(1)
+    let name = text(inner[n.from..n.to])
+    let skip = grafel.values.offer_verb(r.offer, name.clone()) is .Some(_)
+        || grafel.values.offer_is_group(r.offer, name.clone())
+        || (r.offer.mount_method != "" && r.offer.mount_method == name)
+        || guard_word(r, "aspnet-guard-minimal".clone(), name.clone())
+    if !skip {
+        match project_group_method(r, mut w, fi, inner.view_of(), p, name.clone(), pos)? {
+            .Some(x) => return .Some(x),
+            .None => {}
+        }
+    }
+    let recv = p.at(0)
+    if recv.from == recv.to { return .None }
+    receiver_group_method(r, mut w, fi, inner[recv.from..recv.to], pos, depth + 1)?
+}
+
+fn emit_minimal_guard_call(r: R, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts, mut w: W, mut m: MinimalGuards)
+    fails { grafel.wire.Corrupt }
+{
+    let name = text(x.a)
+    if !guard_word(r, "aspnet-guard-minimal".clone(), name.clone()) { return }
+    if p.len() < 2 { return }
+    let g = guard_call_text(name.clone(), e, p)?
+    if g == "" { return }
+    let recv = p.at(0)
+    let re = e[recv.from..recv.to]
+    match strip_to_route_expr(r, re, 0)? {
+        .Some(rx) => {
+            let rp = grafel.wire.split(rx.view_of())?
+            match parse_route_call(r, mut w, fi, rx.view_of(), rp, x.s)? {
+                .Some(rc) => {
+                    for verb in rc.verbs {
+                        let ep_name = "http:$verb:${rc.norm}"
+                        m.pending_eps.push(("${fi}|$ep_name", g.clone()))
+                    }
+                    return
+                },
+                .None => {}
+            }
+        },
+        .None => {}
+    }
+    match receiver_group_method(r, mut w, fi, re, x.s, 0)? {
+        .Some(h) => { m.pending_methods.push(("${h.0}|${h.1}", g)); return },
+        .None => {}
+    }
+    let vk = local_var_key(w, fi, re, x.s)?
+    if vk != "" { m.pending_vars.push((vk, g)) }
+}
