@@ -100,7 +100,7 @@ client interfaces without any `@Path`.
 
 ## Ranked gaps
 
-Gaps 1 and 2 restate candidates already proposed in `docs/plan/check-java-open.md`
+Gaps 1 and 2 restate candidates already proposed in `docs/plan/checks/java/open.md`
 (T1023); this check adds RESTEasy Reactive client gap 3.
 
 ### 1. Quarkus REST Data Panache generated endpoints (highest)

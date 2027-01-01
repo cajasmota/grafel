@@ -65,7 +65,7 @@ sqlite3 "$OUT/eshop/graph.db" "select 'other_topic_links',count(*) from link l j
 ```
 
 The 10 `SUBSCRIBES_TO` rows are links to topic nodes, not receiver
-declarations; `docs/plan/check-csharp.md` lists 18 true receivers and 18
+declarations; `docs/plan/checks/csharp/csharp.md` lists 18 true receivers and 18
 `AddSubscription` calls, so this counts either distinct topics or 8 missing
 links. Recount with these SELECTs before trusting it.
 

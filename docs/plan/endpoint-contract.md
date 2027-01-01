@@ -1,6 +1,6 @@
 # What an endpoint takes, gives and asks for
 
-Why: an agent that changes an endpoint needs its fields, their checks and who may call it. The released grafel claimed this; the check on real projects (`check-old-t1281.md`, Django and Laravel follow) finds nothing of it in the new graph. One design for all languages; the frameworks only bring tables in `support/`.
+Why: an agent that changes an endpoint needs its fields, their checks and who may call it. The released grafel claimed this; the check on real projects (`docs/plan/checks/java/old-t1281.md`, Django and Laravel follow) finds nothing of it in the new graph. One design for all languages; the frameworks only bring tables in `support/`.
 
 ## In the graph
 No new node kind. Types and their fields are there already.

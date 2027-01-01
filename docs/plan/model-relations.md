@@ -1,6 +1,6 @@
 # Which model points to which
 
-Why: a change of a model touches the models that point to it. Two public Django projects have 290 such relations, three Laravel projects 563, and none is in the graph (`check-old-t1282.md`, `check-old-t1283.md`).
+Why: a change of a model touches the models that point to it. Two public Django projects have 290 such relations, three Laravel projects 563, and none is in the graph (`docs/plan/checks/python/old-t1282.md`, `docs/plan/checks/php/old-t1283.md`).
 
 ## In the graph
 Link `REFERENCES` (25) from the model type that declares the relation to the model type it names, at the line of the declaration. The rule of the link says what it is: to one, to many, many to many. No new node, no fact for each field: the line leads to the field and its options.

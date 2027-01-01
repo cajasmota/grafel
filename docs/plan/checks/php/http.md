@@ -49,7 +49,7 @@ PSR-18 has no support folder and no entry in `rules/needs/http.json`. Namespaced
 
 ### Composer autoload / PSR-4
 
-Counts for these forms are also recorded in `docs/plan/check-depth-composer-phpunit.md` (§ Composer autoload / PSR-4); keep both in step when updating.
+Counts for these forms are also recorded in `docs/plan/checks/php/composer-phpunit.md` (§ Composer autoload / PSR-4); keep both in step when updating.
 
 | Form | Count in tracked PHP fixtures | Current coverage / support folder |
 |---|---:|---|
@@ -65,7 +65,7 @@ The covered namespace/use form links project classes without consulting a Compos
 
 ### PHPUnit fixture forms
 
-Counts for these forms are also recorded in `docs/plan/check-depth-composer-phpunit.md` (§ PHPUnit groups and fixtures); keep both in step when updating.
+Counts for these forms are also recorded in `docs/plan/checks/php/composer-phpunit.md` (§ PHPUnit groups and fixtures); keep both in step when updating.
 
 | Form | Count in tracked PHP fixtures | Current coverage / support folder |
 |---|---:|---|

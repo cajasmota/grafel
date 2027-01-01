@@ -87,7 +87,7 @@ git -C "$E" grep -lE '@using' -- '*.razor' | while read -r f; do
 done | wc -l                                                                 # 20 files
 git -C "$E" grep -lE '<[A-Z][A-Za-z0-9]*[[:space:]>]' -- '*.razor' | wc -l   # 29 files with capitalized component tags
 
-# Covered adjacent graph counts (same index as check-csharp-aspnet-depth.md)
+# Covered adjacent graph counts (same index as docs/plan/checks/csharp/aspnet.md)
 grep -RIlE 'class [A-Za-z0-9_]+Controller\s*:\s*Controller(Base)?\b' \
   "$E/src" --include='*.cs' | wc -l                                     # 7 controller classes
 sqlite3 "$OUT/eshop/graph.db" "
@@ -166,11 +166,11 @@ candidate is one bounded task with a proof sketch; no rules or code were changed
 - Only one public C# sample was checked (`f75cb1d`); no second view-heavy repository
   was compared, so frequencies are bounded to this sample. The source counts were
   re-run against the local corpus copy; adjacent graph counts come from the same
-  index as `docs/plan/check-csharp-aspnet-depth.md`. Razor Pages are absent,
+  index as `docs/plan/checks/csharp/aspnet.md`. Razor Pages are absent,
   and Blazor Hybrid uses only 2 `.razor` pages here. `@page` is 13 directives in
   13 files: a naive `@page` grep gives 14 because it also matches the
   `@pageIndex` expression in `Catalog.razor`; the sibling
-  `docs/plan/check-csharp-aspnet-depth.md` records 14, so its count includes that
+  `docs/plan/checks/csharp/aspnet.md` records 14, so its count includes that
   lookalike and needs that correction when it is next edited.
 - `.razor` and `.cshtml` are currently outside `rules/endings.json`; no graph counts
   exist for these 58 files until a document reader adds them. The counts above are

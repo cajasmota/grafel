@@ -112,4 +112,4 @@ Ranked by use (occurrence count) and graph impact as a judgment rather than a st
 
 ## Notes on stale checks
 
-`check-java.md` and `check-java-open.md` remain historical baselines. This fresh index already has the fixes proposed there for Hibernate Panache, JPA table names/`@JoinTable`, reactive routes, Quarkus scheduler `every`, Spring Data `Repository`, and Reactive Messaging `@Channel` direction. Still open from that work and ranked here: MongoDB Panache (gap 4) and generated REST Data/Spring Data REST endpoints (gap 5). They are included here with current counts so the Java/JVM ranking stands on one document.
+`docs/plan/checks/java/java.md` and `docs/plan/checks/java/open.md` remain historical baselines. This fresh index already has the fixes proposed there for Hibernate Panache, JPA table names/`@JoinTable`, reactive routes, Quarkus scheduler `every`, Spring Data `Repository`, and Reactive Messaging `@Channel` direction. Still open from that work and ranked here: MongoDB Panache (gap 4) and generated REST Data/Spring Data REST endpoints (gap 5). They are included here with current counts so the Java/JVM ranking stands on one document.

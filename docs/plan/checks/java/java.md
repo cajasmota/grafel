@@ -150,6 +150,6 @@ Found links are the 5 Jakarta Data calls in `hibernate-orm-jakarta-data-quicksta
    `vetRepository.findAll()` -> `showVetList -READS-> vets`. Output: `vets` link. Edge
    cases: `save/delete` writes; unknown entity type gives no link.
 
-## Open (checked in `check-java-open.md`)
+## Open (checked in `docs/plan/checks/java/open.md`)
 
-MongoDB Panache, generated REST Data and Spring Data REST endpoints, and SQL-only QRTZ tables were checked in `check-java-open.md`: 23 missing MongoDB Panache collection links (2 collection nodes, 3 MAPS_TO, 0 found, 0 wrong), 34 generated endpoint nodes missing (29 Quarkus REST Data Panache, 5 Spring Data REST; 0 function links expected, 0 wrong), and 11 QRTZ tables named and linked by their SQL script with 0 missing and 0 Java/JPA links (correct).
+MongoDB Panache, generated REST Data and Spring Data REST endpoints, and SQL-only QRTZ tables were checked in `docs/plan/checks/java/open.md`: 23 missing MongoDB Panache collection links (2 collection nodes, 3 MAPS_TO, 0 found, 0 wrong), 34 generated endpoint nodes missing (29 Quarkus REST Data Panache, 5 Spring Data REST; 0 function links expected, 0 wrong), and 11 QRTZ tables named and linked by their SQL script with 0 missing and 0 Java/JPA links (correct).

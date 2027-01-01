@@ -1,6 +1,6 @@
 # Check on real projects: open Java areas
 
-Checked 2026-12-29. Same projects and counting rule as `check-java.md`: `~/Developer/grafel-work/corpora/spring-petclinic` (P) and `~/Developer/grafel-work/corpora/quarkus-quickstarts` (Q). "True" is read from source (`git grep` plus reading), never from grafel. A generated endpoint has no user function body, so no function link is expected for it; only its endpoint node is counted.
+Checked 2026-12-29. Same projects and counting rule as `docs/plan/checks/java/java.md`: `~/Developer/grafel-work/corpora/spring-petclinic` (P) and `~/Developer/grafel-work/corpora/quarkus-quickstarts` (Q). "True" is read from source (`git grep` plus reading), never from grafel. A generated endpoint has no user function body, so no function link is expected for it; only its endpoint node is counted.
 
 ## Commands (every number)
 
@@ -42,7 +42,7 @@ Counted by reading, without a command: the MongoDB collections, mappings, functi
 
 Source truth: `@MongoEntity(collection = "ThePerson")` at `mongodb-panache-quickstart/.../panache/entity/Person.java:11` and `.../panache/repository/Person.java:9`; default collection `Fruit` at `liquibase-mongodb-quickstart/.../Fruit.java:5` (also `.../liquibase/changelog.xml:10` `<ext:createCollection collectionName="Fruit"/>`). Existing Mongo normal form names shared collection nodes `collection:ThePerson` and `collection:Fruit`. `spring-petclinic` has none of this code (`git grep` above: 0).
 
-Graph has no collection nodes and no `READS`/`WRITES` link from either module; its only Mongo links are `CALLS` to `outside ext:io.quarkus.mongodb.panache.PanacheMongoEntity.*` and `PanacheMongoRepository.*`. Missing, by function and line (both directions count separately, as in `check-java.md`):
+Graph has no collection nodes and no `READS`/`WRITES` link from either module; its only Mongo links are `CALLS` to `outside ext:io.quarkus.mongodb.panache.PanacheMongoEntity.*` and `PanacheMongoRepository.*`. Missing, by function and line (both directions count separately, as in `docs/plan/checks/java/java.md`):
 
 - `mongodb-panache-quickstart/.../entity/Person.java:33,37` READS `ThePerson`; `:41` WRITES `ThePerson`.
 - `mongodb-panache-quickstart/.../entity/PersonResource.java:22,28,46` READS; `:33,40,47,58` WRITES `ThePerson`.
@@ -86,7 +86,7 @@ Causes: Quarkus REST Data Panache has no rule for `PanacheEntityResource`/`Panac
 | SQL script READS of FK-referenced tables | 2 distinct tables (5 FK clauses) | 2 (lines 59, 72) | 0 | 0 |
 | Java/JPA function links to `QRTZ_*` | 0 | 0 | 0 | 0 |
 
-`spring-petclinic` has no QRTZ/quartz code (`git grep` above: 0). In `quartz-quickstart/src/main/resources/db/migration/V2.0.0__QuarkusQuartzTasks.sql`, the 11 QRTZ tables are created at lines 24, 39, 62, 75, 87, 108, 119, 128, 135, 153, 162; all 11 are named as shared table nodes and linked `CREATES` from the script. The script also creates `TASKS` at line 17, the same node as `Task.java:10-11` `@Entity @Table(name = "TASKS")`; its JPA mapping and reads/writes are present. Five FK `REFERENCES` clauses (lines 59, 72, 84, 105, 116) name two distinct tables `QRTZ_JOB_DETAILS` and `QRTZ_TRIGGERS`; the script has one file-level `READS` link per table (lines 59, 72), matching the SQL script normal form (`support/data/sql/example/expected/graph.txt`). No Java source names a QRTZ table (only `application.properties:1` `quarkus.quartz.store-type=jdbc-cmt` and the migration file); no JPA entity maps one; therefore 0 Java/JPA links is correct and nothing is missing, no task is warranted. The stray table node `quarkus` is not from this script: its graph fact says `liquibase-quickstart/src/main/resources/db/changeLog.xml:10` `<createTable tableName="quarkus">` (line 11), and `check-java.md`'s earlier attribution to the Quartz script is corrected here.
+`spring-petclinic` has no QRTZ/quartz code (`git grep` above: 0). In `quartz-quickstart/src/main/resources/db/migration/V2.0.0__QuarkusQuartzTasks.sql`, the 11 QRTZ tables are created at lines 24, 39, 62, 75, 87, 108, 119, 128, 135, 153, 162; all 11 are named as shared table nodes and linked `CREATES` from the script. The script also creates `TASKS` at line 17, the same node as `Task.java:10-11` `@Entity @Table(name = "TASKS")`; its JPA mapping and reads/writes are present. Five FK `REFERENCES` clauses (lines 59, 72, 84, 105, 116) name two distinct tables `QRTZ_JOB_DETAILS` and `QRTZ_TRIGGERS`; the script has one file-level `READS` link per table (lines 59, 72), matching the SQL script normal form (`support/data/sql/example/expected/graph.txt`). No Java source names a QRTZ table (only `application.properties:1` `quarkus.quartz.store-type=jdbc-cmt` and the migration file); no JPA entity maps one; therefore 0 Java/JPA links is correct and nothing is missing, no task is warranted. The stray table node `quarkus` is not from this script: its graph fact says `liquibase-quickstart/src/main/resources/db/changeLog.xml:10` `<createTable tableName="quarkus">` (line 11), and `docs/plan/checks/java/java.md`'s earlier attribution to the Quartz script is corrected here.
 
 ## Proposal (10-20 minute tasks, most frequent first)
 

@@ -37,8 +37,8 @@ For each family:
    public docs and tickets.
 2. **Try what already works.** Index the repository and list current endpoints, tables,
    links and `show` facts. Existing check documents are the starting inventory:
-   `docs/plan/check-java.md`, `check-java-open.md`, `check-node.md`, `check-python.md`,
-   `check-csharp.md`, `vue.md`.
+   `docs/plan/checks/java/java.md`, `docs/plan/checks/java/open.md`, `docs/plan/checks/typescript/node.md`, `docs/plan/checks/python/python.md`,
+   `docs/plan/checks/csharp/csharp.md`, `vue.md`.
 3. **Score the gaps by use and blast radius.** A gap that changes many calls or tables
    first; a framework's own addition is separate from another framework that implements
    the same standard (JPA/Jakarta, JAX-RS, CDI, OpenAPI, messaging).

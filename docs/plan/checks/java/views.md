@@ -193,7 +193,7 @@ the 0-observed rows until a public project uses them.
 **GraphQL node-shape reconciliation.** For Java MicroProfile GraphQL forms this
 document uses `graphql` operation facts tied to resolver methods and clients
 (ranks 4-7). This supersedes the `http:GRAPHQL:/graphql/<Root>/<field>` endpoint
-shape proposed in `docs/plan/check-depth-graphql.md` for those Java forms; T1015
+shape proposed in `docs/plan/checks/other/graphql.md` for those Java forms; T1015
 must choose one shape before either candidate is implemented.
 
 | Rank | Missing form | Frequency observed | Current support folder | First bounded task candidate | Proof sketch |

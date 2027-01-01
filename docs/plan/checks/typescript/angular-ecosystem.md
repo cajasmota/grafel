@@ -299,9 +299,9 @@ PY
 Document proof (checked before the write-up was committed):
 
 ```sh
-. tools/env.sh && test -f docs/plan/check-depth-angular-ecosystem.md \
-  && grep -q '^## Counts' docs/plan/check-depth-angular-ecosystem.md \
-  && grep -q '^## Ranked gaps' docs/plan/check-depth-angular-ecosystem.md \
+. tools/env.sh && test -f docs/plan/checks/typescript/angular-ecosystem.md \
+  && grep -q '^## Counts' docs/plan/checks/typescript/angular-ecosystem.md \
+  && grep -q '^## Ranked gaps' docs/plan/checks/typescript/angular-ecosystem.md \
   && ! python3 tools/limits.py | grep allowed
 ```
 

@@ -22,7 +22,7 @@ Counting rules:
 Fresh index: 557 files, 2074 functions, 2417 calls; 17 datastore nodes (10
 application tables and 7 ASP.NET Identity tables), 18 `MAPS_TO` links, 38
 `READS`/`WRITES` links to tables (26 reads, 12 writes). The four links missing
-in `docs/plan/check-csharp.md` (`FindAsync<T>`, `context.Add`,
+in `docs/plan/checks/csharp/csharp.md` (`FindAsync<T>`, `context.Add`,
 `Entry.Collection.LoadAsync`, `Entry.State`) and the seven Identity tables are
 present now.
 

@@ -3,7 +3,7 @@
 Checked 2026-12-31. This is a bounded inventory, not a full repository measurement:
 no external corpus checkout was present in this worktree. Counts are occurrence
 counts in the 215 checked-in Python files under `examples/` and `support/python/`,
-plus the public-sample counts already recorded in `docs/plan/check-python.md`
+plus the public-sample counts already recorded in `docs/plan/checks/python/python.md`
 (2026-12-28). A checked-in count of 0 means the form is absent from these fixtures,
 not absent from real projects. No private repository names or paths are used here.
 
@@ -170,5 +170,5 @@ visible so a later public-repository check can reorder this list with real use.
    endpoint only for the view; a plain `head` method on a non-`MethodView` yields
    no endpoint.
 
-Document proof: `test -f docs/plan/check-python-web-depth.md`, both section
+Document proof: `test -f docs/plan/checks/python/web-depth.md`, both section
 headings present, and `python3 tools/limits.py` reports no allowed-limit row.

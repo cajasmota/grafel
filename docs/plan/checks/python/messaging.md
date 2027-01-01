@@ -2,7 +2,7 @@
 
 Checked 2026-12-31. Scope: Python Kafka, RabbitMQ and NATS producer, consumer
 and authentication forms. Celery tasks, chains and beat schedules are covered by
-`docs/plan/check-depth-celery.md` and are not counted as broker clients here.
+`docs/plan/checks/python/celery.md` and are not counted as broker clients here.
 
 **Evidence limit.** The local public corpora contain two Python web projects
 (`full-stack-fastapi-template` and `flask-realworld-example-app`); neither

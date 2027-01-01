@@ -8,8 +8,8 @@ lines, `expected/graph.txt` 1019 lines) and, for generic PHPUnit forms,
 `examples/php-test-groups` (5 PHP files). Read coverage checked:
 `support/php/laravel/{about.yaml,rules.yaml,example/}`,
 `src/languages/php/{routes.blood,annotations.blood,link_nodes.blood,model_rules.blood,table_facades.blood}`,
-`examples/php-test-groups/`, `docs/plan/check-depth-laravel-routing.md`, and
-`docs/plan/check-depth-composer-phpunit.md`. There is no Laravel auth,
+`examples/php-test-groups/`, `docs/plan/checks/php/laravel-routing.md`, and
+`docs/plan/checks/php/composer-phpunit.md`. There is no Laravel auth,
 Sanctum, Passport, Fortify or PHPUnit rules file in `support/php/laravel/`, and
 no `support/php/{sanctum,passport,fortify,phpunit}/` folder.
 
@@ -151,7 +151,7 @@ exists for them.
 |---|---:|---|---|
 | Test class extending `PHPUnit\Framework\TestCase` or a project test base | Laravel 0; `php-test-groups` 5 classes (3 direct, 2 derived) | Covered as generic PHP: `src/languages/php/link/link_nodes.blood`, `src/languages/php/link/callables.blood`; fixture `examples/php-test-groups/` | none; core PHP (`examples/php-test-groups/` fixture) |
 | Public `test*()` method or docblock `@test` entry on a test class | Laravel 0; generic 4 `test-entry = phpunit` facts | Covered core PHP: `src/languages/php/link/link_nodes.blood`, `annotations.blood`, `src/questions/flow/impact.blood`; fixture `examples/php-test-groups/` | none; core PHP |
-| Docblock `@group` on class or method; PHP 8 `#[Group]`; class-level group visible on methods | Laravel 0; generic 2 direct facts (1 class, 1 method); 0 inherited/attribute | Direct docblock facts covered in core PHP (`annotations.blood`, `show_groups.blood`); inherited class-level group and PHP 8 attributes are missing (see `check-depth-composer-phpunit.md`) | none; core PHP (`examples/php-test-groups/` fixture) |
+| Docblock `@group` on class or method; PHP 8 `#[Group]`; class-level group visible on methods | Laravel 0; generic 2 direct facts (1 class, 1 method); 0 inherited/attribute | Direct docblock facts covered in core PHP (`annotations.blood`, `show_groups.blood`); inherited class-level group and PHP 8 attributes are missing (see `docs/plan/checks/php/composer-phpunit.md`) | none; core PHP (`examples/php-test-groups/` fixture) |
 | Laravel test base `Tests\TestCase` / `Illuminate\Foundation\Testing\TestCase`, test directories `tests/Unit` and `tests/Feature` | 0 | Missing | none |
 | Laravel database lifecycle: `RefreshDatabase`, `DatabaseMigrations`, `DatabaseTransactions`, `DatabaseTruncation`, seeders | 0 | Missing | none |
 | Laravel HTTP test helpers: `$this->get()`, `post()`, `put()`, `patch()`, `delete()`, `getJson()`, `postJson()`, `json()`, `followingRedirects()` | 0 | Missing | none |
@@ -204,7 +204,7 @@ never guessed as a class. Folders: `support/php/laravel/rules.yaml`,
 `middleware = auth,web`; `middleware($name)` gives no fact; paths and
 `IMPLEMENTS` links stay unchanged; `python3 tools/examples.py` and
 `$BLOOD check` pass. This is the same observed gap as
-`check-depth-laravel-routing.md` item 1.
+`docs/plan/checks/php/laravel-routing.md` item 1.
 
 ### 2. Auth middleware class and alias/guard registry (fixture count: 0)
 
@@ -447,7 +447,7 @@ controller graph lines stay unchanged.
 **Gap.** `setUp`, `tearDown`, `setUpBeforeClass`, `tearDownAfterClass` have no
 fixture-role fact, and `@dataProvider` / `#[DataProvider]` / `@depends` /
 `#[Depends]` references are not mapped. These are generic PHPUnit gaps already
-listed in `check-depth-composer-phpunit.md`; they are included here because
+listed in `docs/plan/checks/php/composer-phpunit.md`; they are included here because
 Laravel tests use the same base.
 
 **Candidate (10-20 min).** Record one `phpunit-fixture` fact per lifecycle method
@@ -470,7 +470,7 @@ give no fact or link; existing `test-entry` facts and call links stay unchanged.
   frequencies are fixture counts from `support/php/laravel/example` and
   `examples/php-test-groups`. A real-project check is required before treating
   this ranking as measured usage.
-- `check-depth-laravel-routing.md` already records middleware attachment and
+- `docs/plan/checks/php/laravel-routing.md` already records middleware attachment and
   middleware alias/class as route gaps; items 1 and 2 here refine that work for
   auth rather than introduce a second rule engine.
 - No program, support rule or example was changed by this check. The fixture
