@@ -11,7 +11,7 @@ test "a comment in a Java file opens no SQL script and no build file" {
         let lab = grafel.testkit.lab("jctx", tmp)?
         lab.write("pom.xml", "<project><modelVersion>4.0.0</modelVersion><groupId>com.example</groupId><artifactId>app</artifactId><version>1</version><dependencies><dependency><groupId>org.springframework</groupId><artifactId>spring-boot-starter</artifactId></dependency></dependencies></project>\n")?
         lab.write("tools/build.gradle", "dependencies {\n    implementation 'com.example:tools:1'\n}\n")?
-        lab.write("application.properties", "appconf.db.url=jdbc:postgresql://db/app\n")?
+        lab.write("application.properties", "spring.datasource.url=jdbc:postgresql://db/app\n")?
         lab.write("conf/registry.xml", tctx_registry_xml())?
         lab.write("db/schema.sql", "CREATE TABLE job_table (JobName VARCHAR(64), CronExpression VARCHAR(64), Method VARCHAR(64));\nINSERT INTO job_table (JobName, CronExpression, Method) VALUES ('com.example.CleanupJob', '0 0 3 * * *', 'execute');\n")?
         lab.write("com/example/CleanupJob.java", "package com.example;\n\npublic class CleanupJob {\n    public void execute() {\n    }\n}\n")?

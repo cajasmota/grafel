@@ -3,7 +3,9 @@ package com.example.boot;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.PropertySource;
 
+@PropertySource("classpath:order-db.properties")
 public class OrderDao {
     @Qualifier("primaryDb")
     private DataSource datasource;
@@ -20,12 +22,12 @@ public class OrderDao {
     @Qualifier("missingDb")
     private DataSource missingDatasource;
 
-    @Value("${appconf.db.primary.url}")
+    @Value("${orders.db.primary.url}")
     private String url;
 
-    @Value("${appconf.db.primary.password}")
+    @Value("${orders.db.primary.password}")
     private String hiddenValue;
 
-    private static final String POOL_KEY = "appconf.db.primary.pool";
-    private static final String MONKEY_KEY = "appconf.db.monkey";
+    private static final String POOL_KEY = "orders.db.primary.pool";
+    private static final String MONKEY_KEY = "orders.db.monkey";
 }

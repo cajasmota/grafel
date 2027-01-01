@@ -438,7 +438,7 @@ pub fn parse_job_properties(bytes: [u8]) -> Vec<JobSettingsJob> {
     js_jobs_from_groups(groups)
 }
 
-priv fn js_flatten(t: grafel.documents.Tree, node: u32, prefix: str, mut out: Vec<(str, str)>) {
+pub fn js_flatten(t: grafel.documents.Tree, node: u32, prefix: str, mut out: Vec<(str, str)>) {
     let k = grafel.documents.kind_at(t, node)
     if k == grafel.documents.MAP {
         for c in grafel.documents.children(t, node) {

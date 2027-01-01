@@ -3,7 +3,9 @@ package com.example.boot;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.PropertySource;
 
+@PropertySource("classpath:shop-db.yml")
 public class OrderDao {
     @Qualifier("primaryDb")
     private DataSource datasource;
@@ -14,11 +16,20 @@ public class OrderDao {
     @Qualifier("missingDb")
     private DataSource missingDatasource;
 
-    @Value("${appconf.db.alpha.url}")
+    @Value("${shop.db.alpha.url}")
     private String url;
 
-    @Value("${appconf.db.alpha.password}")
+    @Value("${shop.db.alpha.password}")
     private String hiddenValue;
 
-    private static final String POOL_KEY = "appconf.db.alpha.pool";
+    @Value("${shop.db.replicas[0]}")
+    private String firstReplica;
+
+    private static final String PLAIN_TEXT = "orders";
+
+    private static final String HOST = "db.example.com";
+
+    private static final String SIZE_KEY = "dbpool";
+
+    private static final String POOL_KEY = "shop.db.alpha.pool";
 }

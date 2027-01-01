@@ -7,6 +7,7 @@ OrderDao -MAPS_TO-> xmlPrimaryDb  :0
 OrderDao.java -IMPORTS-> outside ext:javax.sql.DataSource  :1
 OrderDao.java -IMPORTS-> outside ext:org.springframework.beans.factory.annotation.Qualifier  :1
 OrderDao.java -IMPORTS-> outside ext:org.springframework.beans.factory.annotation.Value  :1
+OrderDao.java -IMPORTS-> outside ext:org.springframework.context.annotation.PropertySource  :1
 Setup -IMPLEMENTS-> outside ext:org.springframework.boot.ApplicationRunner  :9
 Setup.java -IMPORTS-> outside ext:jakarta.annotation.PostConstruct  :1
 Setup.java -IMPORTS-> outside ext:jakarta.annotation.PreDestroy  :1
@@ -29,7 +30,7 @@ fact DataSourceConfig.primaryDataSource qualifier = primaryDb
 fact DataSourceConfig.secondaryDb bean = secondaryDb
 fact DataSourceConfig.secondaryDb called by = Spring, at the start
 fact OrderDao datasource = primaryDb;secondaryDb;xmlPrimaryDb
-fact OrderDao datasource-key = appconf.db.primary.url;appconf.db.primary.pool;appconf.db.monkey
+fact OrderDao datasource-key = orders.db.primary.url
 fact OrderDao qualifier = primaryDb;secondaryDb;dupDb;missingDb
 fact Setup.close called by = Spring, at the end
 fact Setup.init called by = Spring, at the start
@@ -37,7 +38,6 @@ fact Setup.run called by = Spring, at the start
 fact Setup.setup called by = Spring, at the start
 fact ambiguousDao class = com.example.boot.OrderDao
 fact ambiguousDao property = qualifier
-fact appconf.properties datasource-key = appconf.db.primary.url;appconf.db.secondary.url
 fact audit class = com.example.boot.HelperBean
 fact caseBean class = setup
 fact dupDb bean = dupDb
@@ -49,6 +49,7 @@ fact dupXmlDb bean = dupXmlDb
 fact dupXmlDb class = com.example.boot.HelperBean
 fact dupXmlDb class = com.example.boot.HelperBean
 fact helper class = com.example.boot.HelperBean
+fact order-db.properties datasource-key = orders.db.primary.url;spring.datasource.url
 fact primaryDataSource bean = primaryDataSource
 fact primaryDataSource class = DataSource
 fact secondaryDb bean = secondaryDb
@@ -65,21 +66,21 @@ fact xmlPrimaryDb bean = xmlPrimaryDb
 fact xmlPrimaryDb class = com.example.boot.HelperBean
 fact xmlPrimaryDb datasource-key = driverClassName;jdbcUrl;username;monkey
 fact xmlPrimaryDb property = driverClassName;jdbcUrl;username;monkey
-field OrderDao.MONKEY_KEY: String  :7
-field OrderDao.POOL_KEY: String  :7
-field OrderDao.ambiguousDatasource: DataSource  :7
-field OrderDao.datasource: DataSource  :7
-field OrderDao.dynamicDatasource: DataSource  :7
-field OrderDao.hiddenValue: String  :7
-field OrderDao.missingDatasource: DataSource  :7
-field OrderDao.url: String  :7
+field OrderDao.MONKEY_KEY: String  :8
+field OrderDao.POOL_KEY: String  :8
+field OrderDao.ambiguousDatasource: DataSource  :8
+field OrderDao.datasource: DataSource  :8
+field OrderDao.dynamicDatasource: DataSource  :8
+field OrderDao.hiddenValue: String  :8
+field OrderDao.missingDatasource: DataSource  :8
+field OrderDao.url: String  :8
 file DataSourceConfig.java  -:0  [com.example.boot]
 file HelperBean.java  -:0  [com.example.boot]
 file OrderDao.java  -:0  [com.example.boot]
 file Setup.java  -:0  [com.example.boot]
-file appconf.properties  -:0
 file beans.xml  -:0
 file extra-beans.xml  -:0
+file order-db.properties  -:0
 function DataSourceConfig.dupOne  com/example/boot/DataSourceConfig.java:15
 function DataSourceConfig.dupTwo  com/example/boot/DataSourceConfig.java:18
 function DataSourceConfig.dynamicBean  com/example/boot/DataSourceConfig.java:21
@@ -87,7 +88,7 @@ function DataSourceConfig.hiddenBean  com/example/boot/DataSourceConfig.java:24
 function DataSourceConfig.primaryDataSource  com/example/boot/DataSourceConfig.java:8
 function DataSourceConfig.secondaryDb  com/example/boot/DataSourceConfig.java:12
 function HelperBean.help  com/example/boot/HelperBean.java:4
-function OrderDao.setDatasource  com/example/boot/OrderDao.java:11  [DataSource]
+function OrderDao.setDatasource  com/example/boot/OrderDao.java:13  [DataSource]
 function Setup.close  com/example/boot/Setup.java:16
 function Setup.init  com/example/boot/Setup.java:13
 function Setup.run  com/example/boot/Setup.java:19  [ApplicationArguments]
@@ -114,7 +115,7 @@ setup -MAPS_TO-> Setup  :0
 simpleBean -MAPS_TO-> Setup  :0
 type DataSourceConfig  com/example/boot/DataSourceConfig.java:7
 type HelperBean  com/example/boot/HelperBean.java:3
-type OrderDao  com/example/boot/OrderDao.java:7
+type OrderDao  com/example/boot/OrderDao.java:8
 type Setup  com/example/boot/Setup.java:9
 xmlDao -MAPS_TO-> OrderDao  :0
 xmlDao -MAPS_TO-> xmlPrimaryDb  :0

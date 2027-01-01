@@ -1,0 +1,252 @@
+/// Spring settings files of the run: which ones Spring loads and the non-secret key names they hold.
+namespace grafel.resolve.jlean
+
+pub struct SpringConfig {
+    pub path: str
+    pub keys: Vec<str>
+}
+
+priv struct SpringConfigData {
+    keys: Vec<str>
+    imports: Vec<str>
+}
+
+priv const SPRING_CONFIGS_VERSION: u64 = 2
+
+priv fn spring_settings_ext(rel: str) -> bool {
+    let low = grafel.syntax.ascii_lower(rel)
+    low.ends_with(".properties") || low.ends_with(".yml") || low.ends_with(".yaml")
+}
+
+priv fn spring_base_settings(rel: str) -> bool {
+    if !spring_settings_ext(rel.clone()) { return false }
+    let base = grafel.syntax.ascii_lower(grafel.text.after_last(rel, '/'))
+    base.starts_with("application") || base.starts_with("bootstrap")
+}
+
+priv fn spring_cfg_sep(line: str) -> u64 {
+    let eq = line.len()
+    let colon = line.len()
+    for i in 0..line.len() {
+        let c = line.byte(i)
+        if c == '=' && eq == line.len() { eq = i }
+        if c == ':' && colon == line.len() { colon = i }
+    }
+    if eq < colon { eq } else { colon }
+}
+
+priv fn spring_unquote(raw: str) -> str {
+    let v = std.text.trim(raw.clone())
+    if v.len() >= 2 && (v.byte(0) == '"' || v.byte(0) == '\'') && v.byte(v.len() - 1) == v.byte(0) {
+        return v[1..v.len() - 1].trim().clone()
+    }
+    v
+}
+
+priv fn spring_add_imports(value: str, mut out: Vec<str>) {
+    let v = spring_unquote(value)
+    for part in v.split(",") {
+        let p = std.text.trim(part)
+        if p != "" && !out.contains(p.clone()) { out.push(p) }
+    }
+}
+
+priv fn spring_key_pair(key: str, value: str, mut keys: Vec<str>, mut imports: Vec<str>) {
+    let k = std.text.trim(key.clone())
+    if k == "" { return }
+    if !spring_secret_key(k.clone()) && !keys.contains(k.clone()) { keys.push(k.clone()) }
+    if k == "spring.config.import" || k.starts_with("spring.config.import.") {
+        spring_add_imports(value, mut imports)
+    }
+}
+
+priv fn spring_parse_properties(body: str) -> SpringConfigData {
+    let keys: Vec<str> = []
+    let imports: Vec<str> = []
+    for line in body.split("\n") {
+        let t = std.text.trim(line.clone())
+        if t == "" || t.byte(0) == '#' || t.byte(0) == '!' || t.starts_with("//") { continue }
+        let at = spring_cfg_sep(t.clone())
+        if at >= t.len() { continue }
+        let key = t[0..at].clone()
+        let value = t[at + 1..t.len()].clone()
+        spring_key_pair(key, value, mut keys, mut imports)
+    }
+    SpringConfigData { keys, imports }
+}
+
+priv fn spring_parse_yaml(body: str) -> SpringConfigData {
+    let keys: Vec<str> = []
+    let imports: Vec<str> = []
+    if body != "" {
+        let tree: Option<grafel.documents.Tree> = try { .Some(grafel.documents.read("settings.yaml", std.bytes.of_str(body))?) } catch {
+            grafel.documents.Bad { .. } => .None,
+        }
+        match tree {
+            .Some(t) => {
+                let root = grafel.documents.root(t)
+                if root != grafel.documents.NONE {
+                    let leaves: Vec<(str, str)> = []
+                    grafel.extract.java.js_flatten(t, root, "", mut leaves)
+                    for pair in leaves {
+                        spring_key_pair(pair.0, pair.1, mut keys, mut imports)
+                    }
+                }
+            },
+            .None => {}
+        }
+    }
+    SpringConfigData { keys, imports }
+}
+
+priv fn spring_parse_file(rel: str, body: str) -> SpringConfigData {
+    let low = grafel.syntax.ascii_lower(rel)
+    if low.ends_with(".yml") || low.ends_with(".yaml") { spring_parse_yaml(body) } else { spring_parse_properties(body) }
+}
+
+priv fn spring_encode(d: SpringConfigData) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    grafel.facts.put_str_list(mut b, d.keys.view_of())
+    grafel.facts.put_str_list(mut b, d.imports.view_of())
+    b.into_vec()
+}
+
+priv fn spring_decode(data: [u8]) -> SpringConfigData {
+    try {
+        let at: u64 = 0
+        let keys = grafel.facts.get_str_list(data, mut at)?
+        let imports = grafel.facts.get_str_list(data, mut at)?
+        if at != data.len() { return SpringConfigData { keys: [], imports: [] } }
+        SpringConfigData { keys, imports }
+    } catch { grafel.wire.Corrupt { .. } => SpringConfigData { keys: [], imports: [] } }
+}
+
+priv fn spring_strip_prefix(s: str, p: str) -> str {
+    if s.len() >= p.len() && s.starts_with(p) { s[p.len()..s.len()].clone() } else { s.clone() }
+}
+
+priv fn spring_loc_norm(loc: str) -> str {
+    let s = std.text.trim(loc.clone())
+    let s = spring_strip_prefix(s, "optional:")
+    let s = spring_strip_prefix(s, "classpath*:")
+    let s = spring_strip_prefix(s, "classpath:")
+    let s = spring_strip_prefix(s, "file:")
+    let out = std.text.trim(s)
+    while out.starts_with("/") { out = out[1..out.len()].clone() }
+    if out.starts_with("./") { out = out[2..out.len()].clone() }
+    out
+}
+
+priv fn spring_split_loc(loc: str, mut out: Vec<str>) {
+    for part in loc.split(",") {
+        let p = std.text.trim(part)
+        if p == "" || p.contains("$${") || p.contains("#{") { continue }
+        if !out.contains(p.clone()) { out.push(p) }
+    }
+}
+
+priv fn spring_resolve_loc(loc: str, names: [str], mut out: Vec<str>) {
+    let path = spring_loc_norm(loc)
+    if path == "" { return }
+    for n in names {
+        if n == path {
+            if !out.contains(n.clone()) { out.push(n.clone()) }
+            return
+        }
+    }
+    let suffix = "/$path"
+    for n in names {
+        if n.ends_with(suffix.clone()) && !out.contains(n.clone()) { out.push(n.clone()) }
+    }
+}
+
+priv fn spring_property_source_locs(r: R) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let out: Vec<str> = []
+    for fi in 0..r.files.len() {
+        let notes = r.notes[fi]
+        for ni in 0..notes.len() {
+            let row = notes[ni]
+            if !is_str(r.texts, row.name, "PropertySource") { continue }
+            let vals = spring_ds_raw_strings(r, fi.to_u32(), row, ["value"])?
+            for v in vals { spring_split_loc(v, mut out) }
+        }
+    }
+    out
+}
+
+/// The entry of a YAML list as the code writes it: `urls.0` is `urls[0]`.
+priv fn spring_index_form(k: str) -> str {
+    let out = ""
+    for part in k.split(".") {
+        let digits = part.len() > 0
+        for i in 0..part.len() { if part.byte(i) < '0' || part.byte(i) > '9' { digits = false } }
+        out = if digits && out != "" { "$out[$part]" } else if out == "" { part.clone() } else { "$out.$part" }
+    }
+    out
+}
+
+priv fn spring_push_file(rel: str, mut queue: Vec<str>) {
+    if !queue.contains(rel.clone()) { queue.push(rel.clone()) }
+}
+
+/// Non-secret datasource keys of the files Spring loads: base files, @PropertySource, spring.config.import, placeholder XML.
+/// A file whose stamp is unchanged keeps its keys and imports in `<dir>/spring_configs.kept`.
+pub fn load_spring_configs(dir: str, r: R, xml_locations: [str], used: Map<str, bool>, opens: str = "") -> Vec<SpringConfig>
+    needs { std.sys.Clock, std.sys.Fs } fails { grafel.wire.Corrupt }
+{
+    let root = read_root(dir)
+    let names = run_names(dir)
+    let queue: Vec<str> = []
+    for n in names.view_of() {
+        if spring_base_settings(n.clone()) { spring_push_file(n.clone(), mut queue) }
+    }
+    let locs: Vec<str> = []
+    for loc in xml_locations { spring_split_loc(loc, mut locs) }
+    let ps = spring_property_source_locs(r)?
+    for loc in locs.view_of() { spring_resolve_loc(loc.clone(), names.view_of(), mut queue) }
+    for loc in ps.view_of() { spring_resolve_loc(loc.clone(), names.view_of(), mut queue) }
+    let kept = grafel.facts.open_kept(dir, "spring_configs", SPRING_CONFIGS_VERSION)
+    let data_of: Map<str, SpringConfigData> = []
+    let paths: Vec<str> = []
+    let visited: Map<str, bool> = []
+    let at: u64 = 0
+    while at < queue.len() {
+        let rel = queue[at].clone()
+        at += 1
+        if visited.contains(rel.clone()) { continue }
+        visited.insert(rel.clone(), true)
+        let full = if root == "" { rel.clone() } else { "$root/$rel" }
+        let data = match kept.look(rel.clone(), full.clone()) {
+            .Gone => continue,
+            .Hit { data } => spring_decode(data.view_of()),
+            .Miss { stamp } => {
+                let body = read_text(full, opens.clone(), "java-config")
+                let made = spring_parse_file(rel.clone(), body)
+                kept.put(rel.clone(), stamp, spring_encode(made))
+                made
+            },
+        }
+        for loc in data.imports.view_of() {
+            spring_resolve_loc(loc.clone(), names.view_of(), mut queue)
+        }
+        paths.push(rel.clone())
+        data_of.insert(rel, move data)
+    }
+    kept.finish()
+    let out: Vec<SpringConfig> = []
+    for rel in paths {
+        let data = data_of.get_cloned(rel.clone()) ?? SpringConfigData { keys: [], imports: [] }
+        let keys: Vec<str> = []
+        for k in data.keys {
+            if spring_secret_key(k.clone()) { continue }
+            let indexed = spring_index_form(k.clone())
+            let name = if used.contains(indexed.clone()) { indexed } else { k.clone() }
+            if spring_ds_key_name(k.clone()) || used.contains(name.clone()) {
+                if !keys.contains(name.clone()) { keys.push(name) }
+            }
+        }
+        if keys.len() > 0 { out.push(SpringConfig { path: rel.clone(), keys }) }
+    }
+    out.sort_by { a, b => a.path.cmp(b.path) }
+    out
+}

@@ -1,0 +1,8 @@
+shop.db.alpha.url: jdbc:postgresql://db/alpha
+shop.db.alpha.pool: 8
+shop.db.alpha.password: db-secret-never-print
+shop.db.alpha.legacy: unused-lookalike
+dbpool: 8
+shop.db.replicas:
+  - db-one
+  - db-two

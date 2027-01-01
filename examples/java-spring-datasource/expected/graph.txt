@@ -7,6 +7,7 @@ OrderDao -MAPS_TO-> secondaryDb  :0
 OrderDao.java -IMPORTS-> outside ext:javax.sql.DataSource  :1
 OrderDao.java -IMPORTS-> outside ext:org.springframework.beans.factory.annotation.Qualifier  :1
 OrderDao.java -IMPORTS-> outside ext:org.springframework.beans.factory.annotation.Value  :1
+OrderDao.java -IMPORTS-> outside ext:org.springframework.context.annotation.PropertySource  :1
 Setup -MAPS_TO-> primaryDataSource  :0
 fact 0 0 4 * * * job-class = com.example.boot.Setup
 fact DataSourceConfig.hiddenBean called by = Spring, at the start
@@ -17,36 +18,40 @@ fact DataSourceConfig.secondaryDb bean = secondaryDb
 fact DataSourceConfig.secondaryDb called by = Spring, at the start
 fact DataSourceConfig.setup called by = Spring, at the start
 fact OrderDao datasource = primaryDb;secondaryDb
-fact OrderDao datasource-key = appconf.db.alpha.url;appconf.db.alpha.pool
+fact OrderDao datasource-key = shop.db.alpha.url;shop.db.replicas[0];dbpool;shop.db.alpha.pool
 fact OrderDao qualifier = primaryDb;secondaryDb;missingDb
 fact Setup datasource = primaryDataSource
-fact appconf.yml datasource-key = appconf.db.alpha.url;appconf.db.alpha.pool
 fact primaryDataSource bean = primaryDataSource
 fact primaryDataSource class = DataSource
 fact secondaryDb bean = secondaryDb
 fact secondaryDb class = DataSource
+fact shop-db.yml datasource-key = shop.db.alpha.url;shop.db.alpha.pool;dbpool;shop.db.replicas[0]
 fact shopDb bean = shopDb
 fact shopDb class = com.example.boot.Setup
 fact shopDb datasource = primaryDataSource
 fact shopDb datasource-key = url;driverClassName;qualifier;monkey
 fact shopDb property = url;driverClassName;qualifier;monkey
 fact shopDb ref = primaryDataSource
-field OrderDao.POOL_KEY: String  :7
-field OrderDao.datasource: DataSource  :7
-field OrderDao.hiddenValue: String  :7
-field OrderDao.missingDatasource: DataSource  :7
-field OrderDao.url: String  :7
+field OrderDao.HOST: String  :8
+field OrderDao.PLAIN_TEXT: String  :8
+field OrderDao.POOL_KEY: String  :8
+field OrderDao.SIZE_KEY: String  :8
+field OrderDao.datasource: DataSource  :8
+field OrderDao.firstReplica: String  :8
+field OrderDao.hiddenValue: String  :8
+field OrderDao.missingDatasource: DataSource  :8
+field OrderDao.url: String  :8
 file DataSourceConfig.java  -:0  [com.example.boot]
 file OrderDao.java  -:0  [com.example.boot]
 file Setup.java  -:0  [com.example.boot]
-file appconf.yml  -:0
 file beans.xml  -:0
 file jobs.xml  -:0
+file shop-db.yml  -:0
 function DataSourceConfig.hiddenBean  com/example/boot/DataSourceConfig.java:18
 function DataSourceConfig.primaryDataSource  com/example/boot/DataSourceConfig.java:8
 function DataSourceConfig.secondaryDb  com/example/boot/DataSourceConfig.java:12
 function DataSourceConfig.setup  com/example/boot/DataSourceConfig.java:15
-function OrderDao.setDatasource  com/example/boot/OrderDao.java:11  [DataSource]
+function OrderDao.setDatasource  com/example/boot/OrderDao.java:13  [DataSource]
 job primaryDataSource  com/example/boot/DataSourceConfig.java:8
 job secondaryDb  com/example/boot/DataSourceConfig.java:12
 job shopDb  beans.xml:5
@@ -54,5 +59,5 @@ schedule 0 0 4 * * *  jobs.xml:0
 shopDb -MAPS_TO-> Setup  :0
 shopDb -MAPS_TO-> primaryDataSource  :0
 type DataSourceConfig  com/example/boot/DataSourceConfig.java:7
-type OrderDao  com/example/boot/OrderDao.java:7
+type OrderDao  com/example/boot/OrderDao.java:8
 type Setup  com/example/boot/Setup.java:3

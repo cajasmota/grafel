@@ -14,83 +14,6 @@ struct SpringJavaBean {
     like: bool
 }
 
-pub struct SpringConfig {
-    pub path: str
-    pub keys: Vec<str>
-}
-
-priv fn spring_cfg_sep(line: str) -> u64 {
-    let eq = line.len()
-    let colon = line.len()
-    for i in 0..line.len() {
-        let c = line.byte(i)
-        if c == '=' && eq == line.len() { eq = i }
-        if c == ':' && colon == line.len() { colon = i }
-    }
-    if eq < colon { eq } else { colon }
-}
-
-priv const SPRING_CONFIGS_VERSION: u64 = 1
-
-priv fn spring_config_keys(body: str) -> Vec<str> {
-    let keys: Vec<str> = []
-    for line in body.split("\n") {
-        let t = std.text.trim(line.clone())
-        if t == "" || t.byte(0) == '#' || t.byte(0) == '!' { continue }
-        let at = spring_cfg_sep(t.clone())
-        if at >= t.len() { continue }
-        let key = std.text.trim(t[0..at].clone())
-        if spring_ds_key_name(key.clone()) && !spring_secret_key(key.clone()) && !keys.contains(key.clone()) {
-            keys.push(key)
-        }
-    }
-    keys
-}
-
-priv fn encode_spring_keys(keys: [str]) -> Vec<u8> {
-    let b = std.bytes.Bytes.new()
-    grafel.facts.put_str_list(mut b, keys)
-    b.into_vec()
-}
-
-priv fn decode_spring_keys(data: [u8]) -> Vec<str> {
-    try {
-        let at: u64 = 0
-        let keys = grafel.facts.get_str_list(data, mut at)?
-        if at != data.len() { return [] }
-        keys
-    } catch { grafel.wire.Corrupt { .. } => [] }
-}
-
-/// Non-secret datasource key names of Spring properties and appconf property files of the run.
-/// Each file whose stamp is unchanged keeps its key names in `<dir>/spring_configs.kept`.
-pub fn load_spring_configs(dir: str, opens: str = "") -> Vec<SpringConfig> needs { std.sys.Clock, std.sys.Fs } {
-    let root = read_root(dir)
-    let names = run_names(dir)
-    let out: Vec<SpringConfig> = []
-    let kept = grafel.facts.open_kept(dir, "spring_configs", SPRING_CONFIGS_VERSION)
-    for rel in names {
-        let base = grafel.text.after_last(rel.clone(), '/')
-        if !(rel.ends_with(".properties")
-            || base.starts_with("appconf") && (rel.ends_with(".yml") || rel.ends_with(".yaml"))) { continue }
-        let full = if root == "" { rel.clone() } else { "$root/$rel" }
-        let keys = match kept.look(rel.clone(), full.clone()) {
-            .Gone => continue,
-            .Hit { data } => decode_spring_keys(data.view_of()),
-            .Miss { stamp } => {
-                let body = read_text(full, opens.clone(), "java-config")
-                let made = spring_config_keys(body)
-                kept.put(rel.clone(), stamp, encode_spring_keys(made.view_of()))
-                made
-            },
-        }
-        if keys.len() > 0 { out.push(SpringConfig { path: rel.clone(), keys }) }
-    }
-    kept.finish()
-    out.sort_by { a, b => a.path.cmp(b.path) }
-    out
-}
-
 priv fn spring_ds_like_name(s: str) -> bool {
     let low = grafel.syntax.ascii_lower(s)
     low.contains("datasource") || low.contains("jdbc") || low.contains("jndi")
@@ -107,13 +30,49 @@ priv fn spring_ds_like_xml(bean: SpringXmlBean) -> bool {
     false
 }
 
-priv fn spring_ds_key_name(s: str) -> bool {
+priv fn spring_key_like(s: str) -> bool {
     let t = std.text.trim(s)
     if t == "" { return false }
     let low = grafel.syntax.ascii_lower(t.clone())
-    if low.contains("://") || low.contains("/") || low.contains(" ") || low.contains("=")
-        || low.contains("$${") || low.contains("#{") { return false }
-    low.contains("datasource") || low.contains("jdbc") || low.starts_with("appconf.db")
+    !(low.contains("://") || low.contains("/") || low.contains(" ") || low.contains("=")
+        || low.contains("$${") || low.contains("#{") || low.contains("}"))
+}
+
+priv fn spring_ds_key_name(s: str) -> bool {
+    if !spring_key_like(s.clone()) { return false }
+    let low = grafel.syntax.ascii_lower(std.text.trim(s))
+    low.contains("datasource") || low.contains("jdbc")
+}
+
+priv fn spring_type_names_datasource(s: str) -> bool {
+    let low = grafel.syntax.ascii_lower(s)
+    low.contains("datasource")
+}
+
+priv fn spring_type_datasource(r: R, t: u32) -> bool {
+    let simple = get(r.texts, r.types[t.to_u64()].simple)
+    if spring_type_names_datasource(simple) { return true }
+    for k in 0..f_count(r, t.to_u64()) {
+        if spring_type_names_datasource(get(r.texts, f_row(r, t.to_u64(), k).typ)) { return true }
+    }
+    for m in 0..m_count(r, t.to_u64()) {
+        let x = m_row(r, t.to_u64(), m)
+        if spring_type_names_datasource(get(r.texts, x.ret)) { return true }
+        for j in 0..x.npar.to_u64() {
+            if spring_type_names_datasource(get(r.texts, m_param(r, x, j))) { return true }
+        }
+    }
+    false
+}
+
+priv fn spring_saved_value_key(k: str, ds: bool) -> bool {
+    if spring_secret_key(k.clone()) { return false }
+    spring_ds_key_name(k.clone()) || (ds && spring_key_like(k.clone()))
+}
+
+priv fn spring_saved_field_key(k: str, ds: bool) -> bool {
+    if spring_secret_key(k.clone()) { return false }
+    spring_ds_key_name(k.clone()) || (ds && spring_key_like(k.clone()))
 }
 
 priv fn spring_ds_placeholders(s: str, mut out: Vec<str>) {
@@ -127,7 +86,7 @@ priv fn spring_ds_placeholders(s: str, mut out: Vec<str>) {
                 let cut = raw.len()
                 for i in 0..raw.len() { if raw.byte(i) == ':' { cut = i; break } }
                 let key = std.text.trim(raw[0..cut].clone())
-                if spring_ds_key_name(key.clone()) && !spring_secret_key(key.clone()) && !out.contains(key.clone()) {
+                if spring_key_like(key.clone()) && !spring_secret_key(key.clone()) && !out.contains(key.clone()) {
                     out.push(key)
                 }
                 at = end + 1
@@ -136,6 +95,47 @@ priv fn spring_ds_placeholders(s: str, mut out: Vec<str>) {
         }
         at += 1
     }
+}
+
+/// Datasource keys used by @Value placeholders or literal field keys of datasource classes.
+pub fn spring_code_keys(r: R) -> Map<str, bool> fails { grafel.wire.Corrupt } {
+    let used: Map<str, bool> = []
+    for fi in 0..r.files.len() {
+        let notes = r.notes[fi]
+        for ni in 0..notes.len() {
+            let row = notes[ni]
+            if !is_str(r.texts, row.name, "Value") { continue }
+            let vals = spring_ds_raw_strings(r, fi.to_u32(), row, ["value"])?
+            let owner = spring_ds_owner_type(r, fi.to_u32(), row.s, row.e)
+            if owner == grafel.types.NONE { continue }
+            if !spring_type_datasource(r, owner) { continue }
+            let keys: Vec<str> = []
+            for v in vals { spring_ds_placeholders(v, mut keys) }
+            for k in keys {
+                if spring_saved_value_key(k.clone(), true) { used.insert(k.clone(), true) }
+            }
+        }
+        let f = r.files[fi]
+        for j in 0..f.nty.to_u64() {
+            let t = (f.ty.to_u64() + j).to_u32()
+            if !spring_type_datasource(r, t) { continue }
+            for k in 0..f_count(r, t.to_u64()) {
+                let row = f_row(r, t.to_u64(), k)
+                let init = get_bytes(r.texts, row.init)
+                if init.len() == 0 { continue }
+                let wt = empty_w()
+                wt.fi = fi.to_u32()
+                let vals = try { consts(r, mut wt, init, r.types[t.to_u64()].s, false, 0)? } catch { grafel.wire.Corrupt { .. } => .None }
+                if vals is .Some(vs) {
+                    for v in vs {
+                        let one = std.text.trim(v.clone())
+                        if spring_saved_field_key(one.clone(), true) { used.insert(one, true) }
+                    }
+                }
+            }
+        }
+    }
+    used
 }
 
 priv fn spring_ds_values(r: R, fi: u32, row: NoteRow, keys: [str]) -> (Vec<str>, bool) fails { grafel.wire.Corrupt } {
@@ -345,6 +345,9 @@ pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean
 {
     let idx = sj_type_index(r)
     let facts: Map<u32, Vec<(str, str)>> = []
+    // A text constant is a key only when a loaded file has it: `db.example.com` is a host.
+    let settings: Map<str, bool> = []
+    for cfg in configs { for k in cfg.keys { settings.insert(k.clone(), true) } }
     for cfg in configs {
         let node = files.get_cloned(cfg.path.clone()) ?? grafel.types.NONE
         if node == grafel.types.NONE || cfg.keys.len() == 0 { continue }
@@ -405,10 +408,11 @@ pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean
                 let owner = spring_ds_owner_type(r, fi.to_u32(), row.s, row.e)
                 if owner != grafel.types.NONE {
                     let node = plan.typ[owner.to_u64()]
+                    let ds = spring_type_datasource(r, owner)
                     let keys: Vec<str> = []
                     for v in vals { spring_ds_placeholders(v, mut keys) }
                     for k in keys {
-                        if !spring_secret_key(k.clone()) { spring_ds_fact_add(mut facts, node, "datasource-key", k.clone()) }
+                        if spring_saved_value_key(k.clone(), ds) { spring_ds_fact_add(mut facts, node, "datasource-key", k.clone()) }
                     }
                 }
             } else if is_str(r.texts, row.name, "Bean") {
@@ -421,6 +425,7 @@ pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean
             let t = (f.ty.to_u64() + j).to_u32()
             let node = plan.typ[t.to_u64()]
             if node == grafel.types.NONE { continue }
+            let ds = spring_type_datasource(r, t)
             for k in 0..f_count(r, t.to_u64()) {
                 let row = f_row(r, t.to_u64(), k)
                 let init = get_bytes(r.texts, row.init)
@@ -431,7 +436,8 @@ pub fn spring_datasource(mut r: R, mut w: LW, plan: LPlan, beans: [SpringXmlBean
                 if vals is .Some(vs) {
                     for v in vs {
                         let one = std.text.trim(v.clone())
-                        if spring_ds_key_name(one.clone()) && !spring_secret_key(one.clone()) {
+                        if spring_ds_key_name(one.clone()) || settings.contains(one.clone()) {
+                            if !spring_saved_field_key(one.clone(), ds) { continue }
                             spring_ds_fact_add(mut facts, node, "datasource-key", one)
                         }
                     }

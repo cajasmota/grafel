@@ -210,7 +210,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let out_pos: u64 = 0
     let counts: Map<str, u64> = []
     let opens = std.sys.Env.var("GRAFEL_OPENS") ?? ""
-    let (jobs, beans, xml_jobs, xml_entries) = load_xml_inputs(dir, opens.clone())
+    let (jobs, beans, xml_jobs, xml_entries, xml_configs) = load_xml_inputs(dir, opens.clone())
     let settings_jobs = load_job_settings(dir, opens.clone())
     let ctx = table_ctx(dir, r, opens.clone())
     let prepared = prepare_jobs(r, xml_entries.view_of(), xml_jobs.view_of(), settings_jobs.view_of(), ctx.sql_jobs.view_of())
@@ -222,7 +222,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         job_paths.insert(path.clone(), true)
         jobs.push(QuartzXmlFact { path: path.clone(), job_class: "", cron: "", interval: "", properties: [] })
     }
-    let configs = load_spring_configs(dir, opens.clone())
+    let used_keys = spring_code_keys(r)?
+    let configs = load_spring_configs(dir, r, xml_configs.view_of(), used_keys, opens.clone())?
     for cfg in configs.view_of() {
         let path = cfg.path.clone()
         if job_paths.contains(path.clone()) { continue }

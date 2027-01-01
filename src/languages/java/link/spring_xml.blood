@@ -75,8 +75,21 @@ priv fn spring_root(bytes: [u8]) -> bool {
     grafel.documents.root_name(bytes) == "beans"
 }
 
-priv fn spring_parse(bytes: [u8], path: str) -> Vec<SpringXmlBean> {
-    if !spring_root(bytes) { return [] }
+priv fn spring_placeholder_walk(t: grafel.documents.Tree, node: u32, mut out: Vec<str>) {
+    if grafel.documents.kind_at(t, node) != grafel.documents.MAP { return }
+    if grafel.documents.child_key(t, node) == "property-placeholder" {
+        let loc = spring_attr(t, node, "@location")
+        if loc != "" && !out.contains(loc.clone()) { out.push(loc) }
+        let locs = spring_attr(t, node, "@locations")
+        if locs != "" && !out.contains(locs.clone()) { out.push(locs) }
+    }
+    for c in grafel.documents.children(t, node) {
+        if !grafel.documents.child_key(t, c).starts_with("@") { spring_placeholder_walk(t, c, mut out) }
+    }
+}
+
+priv fn spring_parse(bytes: [u8], path: str) -> (Vec<SpringXmlBean>, Vec<str>) {
+    if !spring_root(bytes) { return ([], []) }
     let tree: Option<grafel.documents.Tree> = try {
         .Some(grafel.documents.read_xml(bytes)?)
     } catch {
@@ -84,13 +97,15 @@ priv fn spring_parse(bytes: [u8], path: str) -> Vec<SpringXmlBean> {
     }
     let t = match tree {
         .Some(v) => v,
-        .None => return [],
+        .None => return ([], []),
     }
     let tops = grafel.documents.children(t, 0)
-    if tops.len() != 1 { return [] }
+    if tops.len() != 1 { return ([], []) }
     let root = tops[0]
-    if grafel.documents.kind_at(t, root) != grafel.documents.MAP { return [] }
-    if grafel.documents.child_key(t, root) != "beans" { return [] }
+    if grafel.documents.kind_at(t, root) != grafel.documents.MAP { return ([], []) }
+    if grafel.documents.child_key(t, root) != "beans" { return ([], []) }
+    let locs: Vec<str> = []
+    spring_placeholder_walk(t, root, mut locs)
     let out: Vec<SpringXmlBean> = []
     for c in grafel.documents.children(t, root) {
         if grafel.documents.kind_at(t, c) != grafel.documents.MAP { continue }
@@ -126,7 +141,7 @@ priv fn spring_parse(bytes: [u8], path: str) -> Vec<SpringXmlBean> {
         }
         out.push(SpringXmlBean { path: path.clone(), id, class_name, line: grafel.documents.line_at(t, c), refs, props, ds_refs })
     }
-    out
+    (out, locs)
 }
 
 priv fn spring_node_fact(mut t: Texts, mut w: LW, key: str, value: str) {
