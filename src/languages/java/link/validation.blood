@@ -333,7 +333,7 @@ fn validation_facts(r: R, plan: LPlan, rules: [grafel.rules.Rule]) -> Map<u32, V
             if !is_check(r, fi.to_u32(), note, cfg, proj) { continue }
             let raw = match note_arg(note.clone(), "$$text") { .Some(v) => v, .None => continue }
             if raw.len() == 0 { continue }
-            let at = note_at(note.clone())
+            let at = row.s.to_u64() + note_at(note.clone())
             let clean = clean_annotation(raw.view_of())
             if clean == "" { continue }
             let fields = note_args_all(note.clone(), "$$field")

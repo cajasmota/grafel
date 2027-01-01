@@ -1,0 +1,21 @@
+/// A line added in the body of a method moves all below it; the other files see nothing of that.
+namespace grafel.steps
+
+test "a line added above annotated Java declarations keeps the world small" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("lineabove")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("lineabove", tmp)?
+        let head = "package a;\nimport jakarta.validation.constraints.*;\npublic class A {\n  void first() {\n    int a = 1;\n"
+        let tail = "  }\n  @NotNull @Size(min = 1, max = 9) private String code;\n  @Deprecated\n  public int second(@Min(3) int q) { return q; }\n  @Email\n  public String getCode() { return code; }\n}\n"
+        lab.write("a/A.java", "$head$tail")?
+        lab.write("a/B.java", "package a;\nclass B { void x(A a) { a.first(); } }\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("a/A.java", "$head\n$tail")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of") && !log.contains("linked whole")
+    }
+}

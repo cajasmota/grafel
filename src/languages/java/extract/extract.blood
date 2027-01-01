@@ -462,7 +462,8 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
                 grafel.wire.put_str(mut args, b"")
             }
             let atb = std.bytes.Bytes.new()
-            grafel.wire.put_uvarint(mut atb, t.start(n).to_u64())
+            // Counted from its declaration: a line added above changes nothing that other files see.
+            grafel.wire.put_uvarint(mut atb, if t.start(n) > t.start(target) { (t.start(n) - t.start(target)).to_u64() } else { 0 })
             grafel.wire.put_str(mut args, b"$at")
             grafel.wire.put_str(mut args, atb.view_of())
             grafel.wire.put_str(mut args, b"$text")
