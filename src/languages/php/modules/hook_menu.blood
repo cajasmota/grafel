@@ -2,7 +2,7 @@
 namespace grafel.resolve.php
 
 priv struct MenuOpt {
-    has_page: bool, page: str, page_dyn: bool, page_unknown: bool, page_arg: str,
+    has_page: bool, page: str, page_dyn: bool, page_unknown: bool, page_arg: str, has_page_arg: bool, is_default: bool,
     has_access: bool, access: str, access_dyn: bool, access_bool: str,
     has_args: bool, args: Vec<str>, args_dyn: bool, guard_args: str, guard_args_ok: bool,
 }
@@ -420,7 +420,7 @@ priv fn parse_options(src: [u8], toks: [PhpTok], lo: u64, hi: u64) -> MenuOpt {
             options_from_states(src, toks, states, false)
         },
         .None => {
-            let opt = MenuOpt { has_page: false, page: "", page_dyn: true, page_unknown: false, page_arg: "",
+            let opt = MenuOpt { has_page: false, page: "", page_dyn: true, page_unknown: false, page_arg: "", has_page_arg: false, is_default: false,
                 has_access: false, access: "", access_dyn: false, access_bool: "",
                 has_args: false, args: [], args_dyn: false, guard_args: "", guard_args_ok: false }
             opt
@@ -456,7 +456,7 @@ priv fn parse_options_expr(src: [u8], toks: [PhpTok], lo: u64, hi: u64, vars: Me
 }
 
 priv fn options_from_states(src: [u8], toks: [PhpTok], entries: [(str, KeyState)], saw_unknown: bool) -> MenuOpt {
-    let opt = MenuOpt { has_page: false, page: "", page_dyn: false, page_unknown: false, page_arg: "",
+    let opt = MenuOpt { has_page: false, page: "", page_dyn: false, page_unknown: false, page_arg: "", has_page_arg: false, is_default: false,
         has_access: false, access: "", access_dyn: false, access_bool: "",
         has_args: false, args: [], args_dyn: false, guard_args: "", guard_args_ok: false }
     match resolved_state(entries, "page callback", saw_unknown) {
@@ -473,10 +473,24 @@ priv fn options_from_states(src: [u8], toks: [PhpTok], entries: [(str, KeyState)
         .None => {},
     }
     match resolved_state(entries, "page arguments", saw_unknown) {
+        .Some(st) => {
+            opt.has_page_arg = true
+            match st {
+                .Known(lo, hi) => match first_string_arg(toks, lo, hi) {
+                    .Some(v) => opt.page_arg = v,
+                    .None => {},
+                },
+                .Unknown => {},
+            }
+        },
+        .None => {},
+    }
+    match resolved_state(entries, "type", saw_unknown) {
         .Some(st) => match st {
-            .Known(lo, hi) => match first_string_arg(toks, lo, hi) {
-                .Some(v) => opt.page_arg = v,
-                .None => {},
+            .Known(lo, hi) => if hi == lo + 1 && toks[lo].k == 'w' {
+                let w = toks[lo].s.clone()
+                let b = if w.len() > 0 && w.byte(0) == '\\' { w[1..w.len()].clone() } else { w.clone() }
+                opt.is_default = b == "MENU_DEFAULT_LOCAL_TASK"
             },
             .Unknown => {},
         },
@@ -746,11 +760,30 @@ priv fn scan_menu(mut f: grafel.lean.Facts, fid: u32, src: [u8], toks: [PhpTok],
     for k in 0..entries.len() { order.push(k) }
     order.sort_by { a, b => menu_depth(entries[a].raw_path.clone()).cmp(menu_depth(entries[b].raw_path.clone())).then(a.cmp(b)) }
     for k in order {
-        let parent = menu_parent_path(entries[k].raw_path.clone())
-        let pg = if parent != "" && by_path.contains(parent.clone()) {
-            let pi = by_path.get_cloned(parent) ?? 0
-            entries[pi].guard.clone()
-        } else { "".clone() }
+        let p = menu_parent_path(entries[k].raw_path.clone())
+        let have_guard = false
+        let have_page = false
+        let guard_pi: u64 = 0
+        let page_pi: u64 = 0
+        while p != "" {
+            if by_path.contains(p.clone()) {
+                let pi = by_path.get_cloned(p.clone()) ?? 0
+                if !have_guard { have_guard = true; guard_pi = pi }
+                if !have_page && entries[pi].opt.has_page { have_page = true; page_pi = pi }
+                if have_guard && have_page { break }
+            }
+            p = menu_parent_path(p)
+        }
+        if !entries[k].opt.has_page && !entries[k].opt.is_default && have_page {
+            entries[k].opt.has_page = true
+            entries[k].opt.page = entries[page_pi].opt.page.clone()
+            entries[k].opt.page_dyn = entries[page_pi].opt.page_dyn
+            entries[k].opt.page_unknown = entries[page_pi].opt.page_unknown
+            if !entries[k].opt.has_page_arg {
+                entries[k].opt.page_arg = entries[page_pi].opt.page_arg.clone()
+            }
+        }
+        let pg = if have_guard { entries[guard_pi].guard.clone() } else { "".clone() }
         entries[k].guard = menu_opt_guard(entries[k].opt.clone(), pg)
     }
     for e in entries {

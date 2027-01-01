@@ -185,6 +185,8 @@ create_inherited_ctors -CALLS-> ParentCtor.__construct  :19
 create_inherited_ctors -CREATES-> ChildWithParentCtor  :19
 create_inherited_ctors -CREATES-> OutsideCtor  :21
 create_inherited_ctors -CREATES-> OverridingCtor  :20
+endpoint http:GET:/admin/shop  sites/all/modules/custom/plain/plain.module:4  [drupal-menu]
+endpoint http:GET:/admin/shop/list/confirm  sites/all/modules/custom/plain/plain.module:6  [drupal-menu]
 endpoint http:GET:/changes/append  sites/all/modules/custom/shop_changes/shop_changes.module:6  [drupal-menu]
 endpoint http:GET:/changes/branch  sites/all/modules/custom/shop_changes/shop_changes.module:25  [drupal-menu]
 endpoint http:GET:/changes/condition  sites/all/modules/custom/shop_changes/shop_changes.module:23  [drupal-menu]
@@ -339,6 +341,10 @@ fact ghostinfo.inc module-dir = sites/all/modules/custom/ghostinfo
 fact ghostinfo.inc module-machine = ghostinfo
 fact ghostinfo_optional calls left out = 1
 fact ghostinfo_optional module-optional = other_module
+fact http:GET:/admin/shop access-arguments = administer shop
+fact http:GET:/admin/shop guard = user_access('administer shop')
+fact http:GET:/admin/shop/list/confirm access-arguments = administer shop
+fact http:GET:/admin/shop/list/confirm guard = user_access('administer shop')
 fact http:GET:/changes/append guard = not known
 fact http:GET:/changes/branch guard = not known
 fact http:GET:/changes/condition guard = not known
@@ -382,6 +388,7 @@ fact make_alt return-type = AltRepo
 fact plain.module module = Plain
 fact plain.module module-core = 7.x
 fact plain_help hook = help
+fact plain_menu hook = menu
 fact repoProvider return-type = Repo
 fact shop.module module = Shop
 fact shop.module module-core = 7.x
@@ -485,6 +492,8 @@ file shop.php  -:0
 file shop.routing.yml  -:0
 file shop_changes.module  -:0
 file vendor_query.inc  -:0
+forms_code_form -IMPLEMENTS-> http:GET:/admin/shop  :4
+forms_code_form -IMPLEMENTS-> http:GET:/admin/shop/list/confirm  :6
 forms_code_form -MAY_CALL-> forms_code_form_submit  :38
 forms_code_form -MAY_CALL-> forms_code_form_validate  :38
 forms_order_form -IMPLEMENTS-> http:GET:/forms/order  :4
@@ -668,6 +677,7 @@ function noReturnProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php
 function other_help  sites/all/modules/custom/shop/shop.module:5
 function own_query  sites/all/modules/custom/shop/own_query.inc:7
 function plain_help  sites/all/modules/custom/plain/plain.module:2
+function plain_menu  sites/all/modules/custom/plain/plain.module:3
 function repoProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:12
 function shop_added_access  sites/all/modules/custom/shop/shop.module:207
 function shop_added_between_page  sites/all/modules/custom/shop/shop.module:208

@@ -1,2 +1,9 @@
 <?php
 function plain_help() { return "Plain"; }
+function plain_menu() {
+  $items['admin/shop'] = array('page callback' => 'drupal_get_form', 'page arguments' => array('forms_code_form'), 'access arguments' => array('administer shop'));
+  $items['admin/shop/list'] = array('title' => 'List tab', 'type' => MENU_DEFAULT_LOCAL_TASK, 'access arguments' => array('administer shop'));
+  $items['admin/shop/list/confirm'] = array('title' => 'List', 'access arguments' => array('administer shop'));
+  $items['orphan/page'] = array('title' => 'Orphan');
+  return $items;
+}
