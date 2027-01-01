@@ -1,0 +1,47 @@
+/// Edit tests for the navigation rows of TypeScript templates.
+namespace grafel.resolve.typescript
+
+test "a comment in a TypeScript file opens no template" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("pages")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("pages", tmp)?
+        lab.write("a/package.json", "{\"name\": \"web\", \"dependencies\": {\"@angular/core\": \"17.0.0\", \"@angular/router\": \"17.0.0\"}}\n")?
+        lab.write("a/src/app/app.component.ts", "import { Component } from '@angular/core';\n\n@Component({ selector: 'app-root', templateUrl: './app.component.html' })\nexport class AppComponent {\n}\n")?
+        lab.write("a/src/app/app.component.html", "<a routerLink=\"/home\">Home</a>\n")?
+        lab.write("a/src/app/app.routes.ts", "import { Routes } from '@angular/router';\nimport { AppComponent } from './app.component';\n\nexport const routes: Routes = [\n  { path: 'home', component: AppComponent },\n];\n")?
+        lab.write("b/package.json", "{\"name\": \"other\", \"dependencies\": {\"@angular/core\": \"17.0.0\"}}\n")?
+        lab.write("b/src/app/other.component.ts", "import { Component } from '@angular/core';\n\n@Component({ selector: 'other-root', templateUrl: './other.component.html' })\nexport class OtherComponent {\n}\n")?
+        lab.write("b/src/app/other.component.html", "<a routerLink=\"/home\">Home</a>\n")?
+        lab.save("first")?
+        std.time.sleep(std.time.Duration { ns: 2200000000 })
+        let opens = "${lab.home}/opens"
+        std.sys.Fs.make_dir_all(lab.home.clone())?
+        std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
+        let _ = lab.index_opens(opens.clone())?
+        let first = grafel.testkit.read_file(opens.clone())?
+        assert first.contains("a/src/app/app.component.html")
+        assert !first.contains("b/src/app/other.component.html")
+        let d = lab.dump()?
+        assert d.contains("AppComponent -CALLS-> /home")
+        assert !d.contains("OtherComponent -CALLS-> /home")
+        lab.write("a/src/app/app.component.ts", "import { Component } from '@angular/core';\n// a comment\n@Component({ selector: 'app-root', templateUrl: './app.component.html' })\nexport class AppComponent {\n}\n")?
+        lab.save("comment")?
+        std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
+        let _ = lab.index_opens(opens.clone())?
+        assert !grafel.testkit.read_file(opens.clone())?.contains(".html")
+        lab.same_as_fresh()?
+        lab.write("a/src/app/app.component.html", "<a routerLink=\"/home\">Home</a>\n<a routerLink=\"/other\">Other</a>\n")?
+        lab.save("link")?
+        std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
+        let _ = lab.index_opens(opens.clone())?
+        let changed = grafel.testkit.read_file(opens.clone())?
+        assert changed.contains("a/src/app/app.component.html")
+        assert !changed.contains("b/src/app/other.component.html")
+        lab.same_as_fresh()?
+        lab.remove("a/src/app/app.component.html")?
+        lab.save("remove")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+    }
+}
