@@ -24,8 +24,38 @@ class DynamicRow {
     }
 }
 
+class StorageRow {
+    public String storageName() {
+        return "storage_items";
+    }
+}
+
 class TableLabel {
     public String getTableName() {
         return "label_table";
+    }
+}
+
+abstract class AbstractRow {
+    public String rowName() {
+        return "abstract_table";
+    }
+}
+
+class ChildRow extends AbstractRow {
+    public String rowName() {
+        return "child_table";
+    }
+}
+
+class ConcreteRow {
+    public String rowName() {
+        return "base_table";
+    }
+}
+
+class OverrideRow extends ConcreteRow {
+    public String rowName() {
+        return "override_table";
     }
 }

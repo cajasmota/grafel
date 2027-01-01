@@ -5,6 +5,9 @@ public class RowDaoService {
     private DynamicDao dynamicDao;
     private SimpleDao simpleDao;
     private BaseDao<SpecialRow> specialRowDao;
+    private StorageItemDao storageDao;
+    private NamedDao<AbstractRow> abstractDao;
+    private NamedDao<ConcreteRow> concreteDao;
 
     public void save(ShopOrderRow row) {
         orderDao.insert(row);
@@ -52,6 +55,34 @@ public class RowDaoService {
 
     public void saveSpecialRow(SpecialRow row) {
         specialRowDao.insert(row);
+    }
+
+    public void saveStorage(StorageRow row) {
+        storageDao.store(row);
+    }
+
+    public void loadStorage(StorageRow row) {
+        storageDao.fetch(row);
+    }
+
+    public void saveOther(ShopOrderRow row) {
+        orderDao.insertOther(row);
+    }
+
+    public void logOrder(ShopOrderRow row) {
+        orderDao.log(row);
+    }
+
+    public void saveThenSelect(ShopOrderRow row) {
+        orderDao.insertThenSelect(row);
+    }
+
+    public void saveAbstract(AbstractRow row) {
+        abstractDao.insert(row);
+    }
+
+    public void saveConcrete(ConcreteRow row) {
+        concreteDao.insert(row);
     }
 
     public String label(TableLabel label) {

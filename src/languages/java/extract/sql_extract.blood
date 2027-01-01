@@ -5,6 +5,8 @@ priv const EV_DECL: u8 = 1
 priv const EV_SET: u8 = 2
 priv const EV_APPEND: u8 = 3
 priv const EV_RETURN: u8 = 4
+priv const EV_PARAM: u8 = 5
+priv const EV_ARG: u8 = 6
 
 priv fn is_sql_string_type(ty: [u8]) -> bool {
     match std.text.from_utf8_lossy(ty) {
@@ -29,6 +31,8 @@ priv fn in_list(ids: Kinds, k: u32) -> bool {
 fn sql_events(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, ret_ty: [u8]) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     let types: Map<str, bool> = []
+    let param_names: Vec<Vec<u8>> = []
+    let params: Vec<str> = []
     let ps = t.child(n, ids.f_parameters)
     if ps != bloody.treesitter.NONE {
         for q in named_all(t, ps) {
@@ -36,20 +40,123 @@ fn sql_events(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, ret_ty: 
             if qk == ids.formal_parameter {
                 let ty = type_of(t, src, t.child(q, ids.f_type))
                 let nm = t.text(t.child(q, ids.f_name), src)
-                types.insert(std.text.from_utf8_lossy(nm), is_sql_string_type(ty))
+                let name = std.text.from_utf8_lossy(nm)
+                types.insert(name.clone(), is_sql_string_type(ty))
+                param_names.push(nm.clone())
+                params.push(name)
             }
         }
     }
     let body = t.child(n, ids.f_body)
     if body == bloody.treesitter.NONE { return [] }
     let count: u64 = 0
-    sql_walk(ids, t, src, body, t.start(n), is_sql_string_type(ret_ty), mut types, mut out, mut count)
+    sql_walk(ids, t, src, body, t.start(n), is_sql_string_type(ret_ty), mut types, params.view_of(), mut out, mut count)
     if count == 0 { return [] }
-    out.into_vec()
+    if params.len() == 0 || !events_have_hole(out.view_of(), params.view_of()) { return out.into_vec() }
+    let final = std.bytes.Bytes.new()
+    for i in 0..param_names.len() {
+        put_ev(mut final, EV_PARAM, i.to_u32(), param_names[i].view_of(), [])
+    }
+    final.push_bytes(out.view_of())
+    final.into_vec()
+}
+
+priv fn is_param_var(e: [u8], params: [str]) -> Option<str> {
+    if e.len() == 0 || e[0] != 'v' { return Option.None }
+    let sp: Option<grafel.wire.Parts> = try { Option.Some(grafel.wire.split(e)?) } catch { grafel.wire.Corrupt { .. } => Option.None }
+    let .Some(p) = sp else { return Option.None }
+    if p.len() != 1 { return Option.None }
+    let a = p.at(0)
+    let name = std.text.from_utf8_lossy(e[a.from..a.to])
+    for q in params {
+        if q == name { return Option.Some(name.clone()) }
+    }
+    Option.None
+}
+
+priv fn has_param_hole(e: [u8], params: [str]) -> bool {
+    if e.len() == 0 { return false }
+    let tag = e[0]
+    if tag == 'v' || tag == 'S' || tag == 't' || tag == 's' { return false }
+    let sp: Option<grafel.wire.Parts> = try { Option.Some(grafel.wire.split(e)?) } catch { grafel.wire.Corrupt { .. } => Option.None }
+    let .Some(p) = sp else { return false }
+    if tag == 'c' && p.len() >= 1 {
+        if p.len() == 2 {
+            let rs = p.at(0)
+            if is_param_var(e[rs.from..rs.to], params) is .Some(_) { return true }
+        }
+        let rs = p.at(0)
+        if has_param_hole(e[rs.from..rs.to], params) { return true }
+        if p.len() > 2 {
+            for i in 2..p.len() {
+                let a = p.at(i)
+                if has_param_hole(e[a.from..a.to], params) { return true }
+            }
+        }
+        return false
+    }
+    if tag == 'f' && p.len() >= 2 {
+        let o = p.at(0)
+        if is_param_var(e[o.from..o.to], params) is .Some(_) { return true }
+        if has_param_hole(e[o.from..o.to], params) { return true }
+        return false
+    }
+    if tag == '+' || tag == '|' {
+        for i in 0..p.len() {
+            let x = p.at(i)
+            if has_param_hole(e[x.from..x.to], params) { return true }
+        }
+    }
+    false
+}
+
+priv fn events_have_hole(b: [u8], params: [str]) -> bool {
+    let at: u64 = 0
+    while at < b.len() {
+        let tag = b[at]
+        at += 1
+        let r: Option<u64> = try { Option.Some(grafel.wire.get_uvarint(b, mut at)?) } catch { grafel.wire.Corrupt { .. } => Option.None }
+        if r is .None { return false }
+        if tag != EV_RETURN {
+            let ns: Option<grafel.wire.Span> = try { Option.Some(grafel.wire.get_str(b, mut at)?) } catch { grafel.wire.Corrupt { .. } => Option.None }
+            if ns is .None { return false }
+        }
+        let es: Option<grafel.wire.Span> = try { Option.Some(grafel.wire.get_str(b, mut at)?) } catch { grafel.wire.Corrupt { .. } => Option.None }
+        if es is .None { return false }
+        let .Some(span) = es else { return false }
+        if has_param_hole(b[span.from..span.to], params) { return true }
+    }
+    false
+}
+
+priv fn sql_collect_args(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base: u32, params: [str],
+    mut out: std.bytes.Bytes, mut count: u64)
+{
+    if n == bloody.treesitter.NONE || params.len() == 0 { return }
+    if t.kind(n) == ids.method_invocation {
+        let args = t.child(n, ids.f_arguments)
+        if args != bloody.treesitter.NONE {
+            let call_e = pexpr(ids, t, src, n, 0)
+            for a in named_all(t, args) {
+                let pe = pexpr(ids, t, src, a, 0)
+                if has_param_hole(pe.view_of(), params) {
+                    put_ev(mut out, EV_ARG, t.end(n) - base, call_e.view_of(), pe.view_of())
+                    count += 1
+                }
+                sql_collect_args(ids, t, src, a, base, params, mut out, mut count)
+            }
+        }
+        let obj = t.child(n, ids.f_object)
+        if obj != bloody.treesitter.NONE { sql_collect_args(ids, t, src, obj, base, params, mut out, mut count) }
+        return
+    }
+    for c in named_all(t, n) {
+        sql_collect_args(ids, t, src, c, base, params, mut out, mut count)
+    }
 }
 
 priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base: u32, ret_string: bool,
-    mut types: Map<str, bool>, mut out: std.bytes.Bytes, mut count: u64)
+    mut types: Map<str, bool>, params: [str], mut out: std.bytes.Bytes, mut count: u64)
 {
     let k = t.kind(n)
     if k == ids.local_decl {
@@ -91,6 +198,8 @@ priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base:
                             count += 1
                         }
                     }
+                } else {
+                    sql_collect_args(ids, t, src, ex, base, params, mut out, mut count)
                 }
             }
         }
@@ -112,7 +221,7 @@ priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base:
     }
     if in_list(ids, k) {
         for c in named_all(t, n) {
-            sql_walk(ids, t, src, c, base, ret_string, mut types, mut out, mut count)
+            sql_walk(ids, t, src, c, base, ret_string, mut types, params, mut out, mut count)
         }
     }
 }

@@ -10,8 +10,8 @@ pub struct TableCtx {
     sql_names: Map<str, str>
     sql_jobs: Vec<SqlScheduledJob>
     picked: Vec<str>
-    row_tables: Map<u32, str>
-    base_daos: Map<u32, bool>
+    sql_holes: Map<u64, bool>
+    subtypes: Map<u32, Vec<u32>>
 }
 
 struct PomInfo {
@@ -353,142 +353,45 @@ fn decode_sql_kept(rel: str, data: [u8]) -> Option<(SqlParsed, Vec<str>)> {
     try { .Some(decode_sql_kept_of(rel, data)?) } catch { grafel.wire.Corrupt { .. } => .None }
 }
 
-priv fn rd_valid_table(s: str) -> bool {
-    let t = s.trim().clone()
-    if t == "" { return false }
-    for i in 0..t.len() {
-        let c = t.byte(i)
-        if c <= ' ' || c == ';' || c == ',' || c == '(' || c == ')' || c == '\'' || c == '?' { return false }
-    }
-    true
-}
+pub fn method_key(t: u32, m: u32) -> u64 { t.to_u64() * 4294967296 + m.to_u64() }
 
-priv fn rd_const_name(name: str) -> bool {
-    let l = grafel.syntax.ascii_lower(name.clone())
-    l == "table" || l == "table_name" || l == "tablename" || l == "tbl" || l == "tbl_name" || l == "tblname"
-        || l.ends_with("_table") || l.ends_with("_table_name") || l.ends_with("tablename") || l.ends_with("tblname")
-}
-
-priv fn rd_get_method(r: R, t: u32, id: u32) -> Option<u32> {
-    if id == grafel.types.NONE { return .None }
-    for m in 0..m_count(r, t.to_u64()) {
-        let x = m_row(r, t.to_u64(), m)
-        if x.ret == 0 || x.name != id || x.npar != 0 { continue }
-        let ret = get(r.texts, x.ret)
-        if ret == "String" || ret == "java.lang.String" || ret == "CharSequence" || ret == "java.lang.CharSequence" {
-            return .Some(m.to_u32())
+priv fn rd_subtypes(r: R) -> Map<u32, Vec<u32>> {
+    let out: Map<u32, Vec<u32>> = []
+    for t in 0..r.types.len() {
+        let row = r.types[t]
+        if row.next_all == 0 { continue }
+        for k in 0..row.next_all.to_u64() {
+            let p = r.sup[row.sup.to_u64() + k].p
+            if p == grafel.types.NONE { continue }
+            let kids = out.get_cloned(p) ?? []
+            kids.push(t.to_u32())
+            out.insert(p, move kids)
         }
     }
-    .None
+    out
 }
 
-priv fn rd_method_table(r: R, t: u32, m: u32) -> str {
-    let .Some(b) = sql_note(r, t, m) else { return "" }
-    let x = m_row(r, t.to_u64(), m.to_u64())
-    let fi = r.types[t.to_u64()].file
-    let at: u64 = 0
-    let out = ""
-    let seen = false
-    while at < b.len() {
-        let tag = b[at]
-        at += 1
-        let rel = try { grafel.wire.get_uvarint(b, mut at)? } catch { grafel.wire.Corrupt { .. } => return "" }
-        if tag != 4 {
-            let _ = try { grafel.wire.get_str(b, mut at)? } catch { grafel.wire.Corrupt { .. } => return "" }
-        }
-        let es = try { grafel.wire.get_str(b, mut at)? } catch { grafel.wire.Corrupt { .. } => return "" }
-        if tag != 4 { continue }
-        let pos64 = x.s.to_u64() + rel
-        if pos64 > x.e.to_u64() { return "" }
-        let pos = pos64.to_u32()
-        let w = empty_w()
-        w.fi = fi
-        let got: Option<Vec<str>> = try { consts(r, mut w, b[es.from..es.to], pos, false, 0)? } catch { grafel.wire.Corrupt { .. } => Option.None }
-        let v = match got {
-            .Some(vs) => if vs.len() == 1 && rd_valid_table(vs[0].clone()) { vs[0].clone() } else { return "" },
-            .None => return "",
-        }
-        if seen && v != out { return "" }
-        out = v
-        seen = true
-    }
-    if seen { out } else { "" }
-}
-
-priv fn rd_table_const(r: R, t: u32) -> str {
-    for f in 0..f_count(r, t.to_u64()) {
-        let row = f_row(r, t.to_u64(), f)
-        if !row.is_final { continue }
-        if !rd_const_name(get(r.texts, row.name)) { continue }
-        let ty = get(r.texts, row.typ)
-        if !(ty == "String" || ty == "java.lang.String") { continue }
-        let w = empty_w()
-        w.fi = r.types[t.to_u64()].file
-        let got: Option<Vec<str>> = try { field_value(r, mut w, FieldAt { typ: grafel.types.unknown(), t, f }, 0)? } catch { grafel.wire.Corrupt { .. } => Option.None }
-        if got is .Some(vs) {
-            if vs.len() == 1 && rd_valid_table(vs[0].clone()) { return vs[0].clone() }
-        }
-    }
-    ""
-}
-
-priv fn rd_type_table(r: R, t: u32, get_id: u32) -> str {
-    let cur = t
-    let hops: u64 = 0
-    while cur != grafel.types.NONE && hops < 64 {
-        if rd_get_method(r, cur, get_id) is .Some(m) { return rd_method_table(r, cur, m) }
-        cur = superclass_of(r, cur)
-        hops += 1
-    }
-    cur = t
-    hops = 0
-    while cur != grafel.types.NONE && hops < 64 {
-        let c = rd_table_const(r, cur)
-        if c != "" { return c }
-        cur = superclass_of(r, cur)
-        hops += 1
-    }
-    ""
-}
-
-priv fn rd_has_crud(r: R, t: u32) -> bool {
-    for m in 0..m_count(r, t.to_u64()) {
-        if dao_call_kind(get(r.texts, m_row(r, t.to_u64(), m).name)) != 0 { return true }
-    }
-    false
-}
-
-priv fn rd_base_has(r: R, seeds: Map<u32, bool>, t: u32, d: u32) -> bool {
-    if seeds.contains(t) { return true }
-    if d > 16 { return false }
-    let row = r.types[t.to_u64()]
-    for k in 0..row.next_all.to_u64() {
-        let p = r.sup[row.sup.to_u64() + k].p
-        if p != grafel.types.NONE && rd_base_has(r, seeds, p, d + 1) { return true }
-    }
-    false
-}
-
-priv fn rd_collect(r: R) -> (Map<u32, str>, Map<u32, bool>) {
-    let seeds: Map<u32, bool> = []
+priv fn rd_hole_methods(r: R) -> Map<u64, bool> {
+    let out: Map<u64, bool> = []
+    let needle = find_str(r.texts, "$$sql")
     for t in 0..r.types.len() {
         if r.types[t].simple == 0 { continue }
-        if rd_has_crud(r, t.to_u32()) { seeds.insert(t.to_u32(), true) }
+        let fi = r.types[t].file.to_u64()
+        if fi >= r.notes.len() { continue }
+        let notes = r.notes[fi]
+        for m in 0..m_count(r, t) {
+            let x = m_row(r, t, m)
+            for i in 0..notes.len() {
+                if notes[i].s > x.e { break }
+                if notes[i].name == needle && notes[i].s == x.s && notes[i].e == x.e {
+                    let b = get_bytes(r.texts, notes[i].args)
+                    if b.len() > 0 && b[0] == 5 { out.insert(method_key(t.to_u32(), m.to_u32()), true) }
+                    break
+                }
+            }
+        }
     }
-    if seeds.len() == 0 { return ([], []) }
-    let row_tables: Map<u32, str> = []
-    let get_id = find_str(r.texts, "getTableName")
-    for t in 0..r.types.len() {
-        if r.types[t].simple == 0 { continue }
-        let name = rd_type_table(r, t.to_u32(), get_id)
-        if name != "" { row_tables.insert(t.to_u32(), name) }
-    }
-    let base_daos: Map<u32, bool> = []
-    for t in 0..r.types.len() {
-        if r.types[t].simple == 0 { continue }
-        if rd_base_has(r, seeds, t.to_u32(), 0) { base_daos.insert(t.to_u32(), true) }
-    }
-    (row_tables, base_daos)
+    out
 }
 
 /// Reads the build files and SQL scripts of the run (none when the index has no run list), then the files' imports.
@@ -596,8 +499,9 @@ pub fn table_ctx(dir: str, r: R, opens: str = "") -> TableCtx needs { std.sys.Cl
         for i in 0..parsed.jobs.len() { sql_jobs.push(parsed.jobs[i].clone()) }
     }
     kept.finish()
-    let (row_tables, base_daos) = rd_collect(r)
-    TableCtx { modules, module_text, matches: [], sql_names, sql_jobs, picked: [], row_tables, base_daos }
+    let sql_holes = rd_hole_methods(r)
+    let subtypes = rd_subtypes(r)
+    TableCtx { modules, module_text, matches: [], sql_names, sql_jobs, picked: [], sql_holes, subtypes }
 }
 
 /// The spelling a SQL script gives this table when they differ only in case, else the name itself.

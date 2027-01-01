@@ -279,7 +279,7 @@ priv fn sql_table_link(mut o: grafel.linkout.LOut, from: u32, table: str, kind: 
     grafel.linkout.out_link(mut o, from, grafel.linkout.PENDING + idx, kind, 16, line)
 }
 
-priv fn sql_read_call(hit: bool, name: str, libs: [str]) -> bool {
+fn sql_read_call(hit: bool, name: str, libs: [str]) -> bool {
     if hit { return true }
     let exec = name.starts_with("execute") || name == "prepareStatement" || name == "prepareCall"
         || name == "addBatch" || name == "createQuery" || name == "createNativeQuery"
@@ -331,6 +331,23 @@ priv fn has_arg_take(rules: [grafel.rules.Rule], method: str, arg: u64, take: st
     }
     false}
 
+priv fn sql_param_links(r: R, mut w: W, x: grafel.wire.Row, p: grafel.wire.Parts, c: Called, rules: [grafel.rules.Rule],
+    from: u32, meta: Meta, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt }
+{
+    let .Some(h) = c.hit else { return }
+    if !meta.ctx.sql_holes.contains(method_key(h.t, h.m)) { return }
+    let args: Vec<grafel.types.Typ> = []
+    for k in 2..p.len() {
+        let a = p.at(k)
+        args.push(infer(r, mut w, x.b[a.from..a.to], x.s)?)
+    }
+    let tables = sql_param_tables(r, h.t, h.m, args.view_of(), rules, meta.ctx.subtypes)?
+    for i in 0..tables.len() {
+        let kind: u8 = if tables[i].1 { 15 } else { 14 }
+        sql_table_link(mut o, from, table_name_of(meta.ctx, tables[i].0.clone()), kind, x.l)
+    }
+}
+
 priv fn lean_apply_call(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], x: grafel.wire.Row, p: grafel.wire.Parts, c: Called,
     from: u32, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) -> u64 fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -343,13 +360,7 @@ priv fn lean_apply_call(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
     let query_args: Vec<u32> = if rule_ok { query_text_arg_positions(rules, name.clone(), libs.view_of()) } else { [] }
     let reads = sql_read_call(c.hit is .Some(_), name.clone(), libs.view_of())
     lean_sql_literals(r, mut w, x, p, query_args.view_of(), reads, from, mut o)?
-    if meta.ctx.base_daos.len() > 0 {
-        let dao_kind = dao_call_kind(name.clone())
-        if dao_kind != 0 {
-            let table = call_dao_table(r, mut w, x, p, c, meta.ctx)?
-            if table != "" { sql_table_link(mut o, from, table_name_of(meta.ctx, table), dao_kind, x.l) }
-        }
-    }
+    sql_param_links(r, mut w, x, p, c, rules, from, meta, mut o)?
     if !rule_ok && !first_ref { return 0 }
     let params = callback_params(r, mut w, c, name.clone())
     if !rule_ok && params.len() == 0 { return 0 }
