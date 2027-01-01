@@ -1,0 +1,18 @@
+/// What Java's SQL rows and events look like to the small-world frame reader.
+namespace grafel.languages
+
+/// The name of the row that holds the string pieces of a method body; empty when the language has none.
+pub fn world_sql_row(lang: str) -> str {
+    match lang {
+        "java" => "$$sql",
+        _ => "",
+    }
+}
+
+/// The event tag whose event has no name before its expression.
+pub fn world_sql_plain_tag(lang: str) -> u8 {
+    match lang {
+        "java" => 4,
+        _ => 0,
+    }
+}

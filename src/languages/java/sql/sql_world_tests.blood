@@ -1,0 +1,102 @@
+/// Edit tests for Java SQL in a small world.
+namespace grafel.resolve.jlean
+
+test "a moved SQL place and a changed SQL text link only the changed method's caller" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("jsw1")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("jsw1", tmp)?
+        let h1 = "package app;\nimport jakarta.persistence.EntityManager;\npublic class H {\n  EntityManager em;\n  public H(S s) { }\n  void m(A a) { s.handle(\"Q\", n, a, () -> { if (d == X.Y.ONE) { } }, E.class); }\n  public void other() { }\n  public void keepOne() { em.createNativeQuery(\"select * from t_one\").getResultList(); }\n  public void keepNew() { em.createNativeQuery(\"select * from t_new\").getResultList(); }\n  public void save(Row row) {\n    em.createNativeQuery(\"insert into t_one (id) values (\" + row.getTableName() + \")\").executeUpdate();\n  }\n}\nclass Row { public String getTableName() { return \"orders\"; } }\n"
+        let h2 = "package app;\nimport jakarta.persistence.EntityManager;\npublic class H {\n  EntityManager em;\n  public H(S s) { }\n  void m(A a) { s.handle(\"Q\", n, a, () -> { if (d == X.Y.ONEX) { } }, E.class); }\n  public void other() { }\n  public void keepOne() { em.createNativeQuery(\"select * from t_one\").getResultList(); }\n  public void keepNew() { em.createNativeQuery(\"select * from t_new\").getResultList(); }\n  public void save(Row row) {\n    em.createNativeQuery(\"insert into t_one (id) values (\" + row.getTableName() + \")\").executeUpdate();\n  }\n}\nclass Row { public String getTableName() { return \"orders\"; } }\n"
+        let h3 = "package app;\nimport jakarta.persistence.EntityManager;\npublic class H {\n  EntityManager em;\n  public H(S s) { }\n  void m(A a) { s.handle(\"Q\", n, a, () -> { if (d == X.Y.ONEX) { } }, E.class); }\n  public void other() { }\n  public void keepOne() { em.createNativeQuery(\"select * from t_one\").getResultList(); }\n  public void keepNew() { em.createNativeQuery(\"select * from t_new\").getResultList(); }\n  public void save(Row row) {\n    em.createNativeQuery(\"insert into t_new (id) values (\" + row.getTableName() + \")\").executeUpdate();\n  }\n}\nclass Row { public String getTableName() { return \"orders\"; } }\n"
+        lab.write("app/H.java", h1)?
+        lab.write("app/Caller.java", "package app;\npublic class Caller { public void go(H h, Row r) { h.save(r); } }\n")?
+        for i in 0..510 {
+            let body = std.bytes.of_str("package app;\npublic class C$i { void go(H h) { h.other(); } }\n")
+            std.sys.Fs.write_atomic("${lab.repo}/app/C$i.java", body.view_of())?
+        }
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("app/H.java", h2)?
+        lab.save("edit")?
+        let log = lab.index()?
+        assert log.contains("linked 1 files in a world of 1") && !log.contains("linked whole")
+        lab.write("app/H.java", h3)?
+        lab.save("edit2")?
+        let log2 = lab.index()?
+        lab.same_as_fresh()?
+        let graph = lab.dump()?
+        assert graph.contains("Caller.go -WRITES-> t_new") && !graph.contains("Caller.go -WRITES-> t_one")
+    }
+}
+
+test "a caller in another file gets the new table of a base class SQL text" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("jsw2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("jsw2", tmp)?
+        let base1 = "package app;\nimport jakarta.persistence.EntityManager;\npublic class Base<T extends Row> {\n  EntityManager em;\n  public void keepA() { em.createNativeQuery(\"select * from t_one\").getResultList(); }\n  public void keepB() { em.createNativeQuery(\"select * from t_two\").getResultList(); }\n  public void save(T row) {\n    em.createNativeQuery(\"insert into t_one (id) values (\" + row.getTableName() + \")\").executeUpdate();\n  }\n}\n"
+        let base2 = "package app;\nimport jakarta.persistence.EntityManager;\npublic class Base<T extends Row> {\n  EntityManager em;\n  public void keepA() { em.createNativeQuery(\"select * from t_one\").getResultList(); }\n  public void keepB() { em.createNativeQuery(\"select * from t_two\").getResultList(); }\n  public void save(T row) {\n    em.createNativeQuery(\"insert into t_two (id) values (\" + row.getTableName() + \")\").executeUpdate();\n  }\n}\n"
+        lab.write("app/Base.java", base1)?
+        lab.write("app/Row.java", "package app;\npublic class Row { public String getTableName() { return \"orders\"; } }\n")?
+        lab.write("app/Caller.java", "package app;\npublic class Caller {\n  public void go(Base<Row> b, Row r) { b.save(r); }\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("app/Base.java", base2)?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files")
+        let graph = lab.dump()?
+        assert graph.contains("Caller.go -WRITES-> t_two") && !graph.contains("Caller.go -WRITES-> t_one")
+    }
+}
+test "a caller through a subclass gets the new table and loses a removed table" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("jsw3")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("jsw3", tmp)?
+        let base1 = "package app;\nimport jakarta.persistence.EntityManager;\npublic class Base {\n  EntityManager em;\n  public void keepOne() { em.createNativeQuery(\"select * from t_one\").getResultList(); }\n  public void keepTwo() { em.createNativeQuery(\"select * from t_two\").getResultList(); }\n  public void save(Row row) {\n    em.createNativeQuery(\"insert into t_one (id) values (\" + row.getTableName() + \")\").executeUpdate();\n  }\n}\nclass Row { public String getTableName() { return \"orders\"; } }\n"
+        let base2 = "package app;\nimport jakarta.persistence.EntityManager;\npublic class Base {\n  EntityManager em;\n  public void keepOne() { em.createNativeQuery(\"select * from t_one\").getResultList(); }\n  public void keepTwo() { em.createNativeQuery(\"select * from t_two\").getResultList(); }\n  public void save(Row row) {\n    em.createNativeQuery(\"insert into t_two (id) values (\" + row.getTableName() + \")\").executeUpdate();\n  }\n}\nclass Row { public String getTableName() { return \"orders\"; } }\n"
+        let base3 = "package app;\nimport jakarta.persistence.EntityManager;\npublic class Base {\n  EntityManager em;\n  public void keepOne() { em.createNativeQuery(\"select * from t_one\").getResultList(); }\n  public void keepTwo() { em.createNativeQuery(\"select * from t_two\").getResultList(); }\n  public void save(Row row) {\n    em.createNativeQuery(\"select 1 where id = \" + row.getTableName()).executeUpdate();\n  }\n}\nclass Row { public String getTableName() { return \"orders\"; } }\n"
+        lab.write("app/Base.java", base1)?
+        lab.write("app/Sub.java", "package app;\npublic class Sub extends Base {\n  public void own(Row row) { save(row); }\n}\n")?
+        lab.write("app/Caller.java", "package app;\npublic class Caller {\n  public void go(Sub s, Row row) { s.own(row); }\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("app/Base.java", base2)?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files")
+        let graph = lab.dump()?
+        assert graph.contains("Caller.go -WRITES-> t_two") && !graph.contains("Caller.go -WRITES-> t_one")
+        lab.write("app/Base.java", base3)?
+        lab.save("edit2")?
+        let log2 = lab.index()?
+        lab.same_as_fresh()?
+        assert log2.contains("linked 1 files")
+        let graph2 = lab.dump()?
+        assert !graph2.contains("Caller.go -WRITES-> t_two") && !graph2.contains("Caller.go -WRITES-> t_one")
+    }
+}
+
+test "a blank line above a method whose table another file uses too keeps the fresh table line" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("jsw4")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("jsw4", tmp)?
+        let one1 = "package app;\nimport jakarta.persistence.EntityManager;\npublic class One {\n  EntityManager em;\n  public void save() {\n    em.createNativeQuery(\"insert into t_shared (id) values (1)\").executeUpdate();\n  }\n}\n"
+        let one2 = "package app;\nimport jakarta.persistence.EntityManager;\npublic class One {\n  EntityManager em;\n\n  public void save() {\n    em.createNativeQuery(\"insert into t_shared (id) values (1)\").executeUpdate();\n  }\n}\n"
+        lab.write("app/One.java", one1)?
+        lab.write("app/Two.java", "package app;\nimport jakarta.persistence.EntityManager;\npublic class Two {\n  EntityManager em;\n  public void load() {\n    em.createNativeQuery(\"select * from t_shared\").getResultList();\n  }\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("app/One.java", one2)?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        let graph = lab.dump()?
+        assert graph.contains("table t_shared  -:7") && log.len() > 0
+    }
+}

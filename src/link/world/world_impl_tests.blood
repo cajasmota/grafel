@@ -1,0 +1,46 @@
+/// Edit tests for implementations that only inherit a method in a small world.
+namespace grafel.world
+
+test "a Java implementation that only inherits the method keeps the implementation count" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("wimpl1")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("wimpl1", tmp)?
+        lab.write("app/I.java", "package app;\npublic interface I { String m(); }\n")?
+        lab.write("app/A.java", "package app;\npublic abstract class A implements I {\n  public String m() { return \"a\"; }\n}\n")?
+        lab.write("app/C.java", "package app;\npublic class C extends A { }\n")?
+        lab.write("app/Res.java", "package app;\nimport jakarta.ws.rs.*;\n@Path(\"/r\")\npublic class Res {\n  @Path(\"/sub\") public I sub() { return null; }\n}\n")?
+        let b1 = "package app;\nimport jakarta.ws.rs.*;\n@Path(\"/b\")\npublic class B extends A {\n  Res r;\n  @GET public String get() { String s = \"one\"; return m(); }\n}\n"
+        let b2 = "package app;\nimport jakarta.ws.rs.*;\n@Path(\"/b\")\npublic class B extends A {\n  Res r;\n  @GET public String get() { String s = \"two\"; return m(); }\n}\n"
+        lab.write("app/B.java", b1)?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("app/B.java", b2)?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files")
+    }
+}
+
+test "a C# implementation that only inherits the method keeps the implementation count" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("wimpl2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("wimpl2", tmp)?
+        lab.write("I.cs", "namespace App;\npublic interface I { string M(); }\n")?
+        lab.write("A.cs", "namespace App;\npublic abstract class A : I {\n  public string M() { return \"a\"; }\n}\n")?
+        lab.write("B.cs", "namespace App;\npublic class B : A {\n  public string Get() { return \"b\"; }\n}\n")?
+        lab.write("C.cs", "namespace App;\npublic class C : A { }\n")?
+        let call1 = "namespace App;\npublic class Caller {\n  public string Go() {\n    var s = \"one\";\n    I i = new B();\n    return i.M();\n  }\n}\n"
+        let call2 = "namespace App;\npublic class Caller {\n  public string Go() {\n    var s = \"two\";\n    I i = new B();\n    return i.M();\n  }\n}\n"
+        lab.write("Caller.cs", call1)?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("Caller.cs", call2)?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files")
+    }
+}

@@ -3,17 +3,20 @@
 namespace grafel.world
 
 /// What `pick` gives: the files in the order of syntax.facts. `why` is not empty when it gives up, and then `files` is empty.
-pub struct Picked { files: Vec<str>, why: str }
+pub struct Picked { files: Vec<str>, why: str, callers: Vec<str> }
 
 /// What the language gives to the walk: `by_package` takes a type only from its own package or an import that names it;
 /// `by_import` takes neighbours by import links, not by type names; `always` is the stem of the files always in the world.
-pub struct Ways { pub by_package: bool, pub by_import: bool, pub always: str, pub from_bytes: u64, pub importers: bool = false }
+pub struct Ways { pub by_package: bool, pub by_import: bool, pub always: str, pub from_bytes: u64, pub importers: bool = false, pub sql: Vec<SqlMethod> = [] }
 
 /// Over this many files the world is not small: the whole language is linked.
 priv const MAX_FILES: u64 = 500
 
 /// Over this many unnamed modules from one barrel the world is not small: the whole language is linked.
 priv const MAX_PASSES: u64 = 100
+
+/// The SQL text builder follows nested calls to depth 8 (SQL_DEPTH); its callers are followed the same way.
+priv const CALL_DEPTH: u64 = 8
 
 /// The walk gives up with this reason.
 pub struct Stop { pub why: str }
@@ -37,17 +40,19 @@ priv struct Walk { files: Set<str>, order: Vec<str>, next: u64, types: Vec<i64>,
 
 const SQL_TYPES: str = "select n.id, f.path, n2.extra from node n join file f on f.node = n.file join node n2 on n2.id = f.node where n.name = ?1 and n.kind = 3 and f.lang = ?2 and +n.id < 1000000000"
 const SQL_FUNS: str = "select f.path from node n join file f on f.node = n.file where n.name = ?1 and n.kind = 4 and f.lang = ?2 and +n.id < 1000000000 order by f.source, f.path limit 2"
-const SQL_EXTENDING: str = "select f.path from link l join node n on n.id = l.src join file f on f.node = n.file where l.dst = ?1 and l.kind in (3, 4) and l.seq < 1000000"
+const SQL_EXTENDING: str = "select f.path, coalesce(pf.path, '') from link l join node n on n.id = l.src join file f on f.node = n.file left join node pn on pn.id = l.dst left join file pf on pf.node = pn.file where l.dst = ?1 and l.kind in (3, 4) and l.seq < 1000000"
 const SQL_PACKAGE: str = "select f.path from file f join node n on n.id = f.node where f.lang = ?1 and n.extra = ?2 order by f.source, f.path limit 1"
 const SQL_IMPORTS: str = "select g.path from link l join file g on g.node = l.dst join file s on s.node = l.src where s.path = ?1 and s.lang = ?2 and l.kind = 2 and l.seq < 1000000"
 const SQL_IMPORTERS: str = "select s.path from link l join file s on s.node = l.src join file g on g.node = l.dst where g.path = ?1 and g.lang = ?2 and l.kind = 2 and l.seq < 1000000"
+const SQL_METHOD_NODE: str = "select n.id from node n join file f on f.node = n.file where f.path = ?1 and f.lang = ?2 and n.kind = 4 and n.line = ?3 and n.len = ?4 order by n.id"
+const SQL_CALLERS: str = "select distinct ns.id, s.path from link l join node ns on ns.id = l.src join file s on s.node = coalesce(ns.file, ns.id) where l.dst = ?1 and l.kind = 1 and l.seq < 1000000 and s.lang = ?2 order by s.path, ns.id"
 const SQL_DECLARED: str = "select n.id, n.name, n.kind from node n join file f on f.node = n.file where f.path = ?1 and f.lang = ?2 and +n.id < 1000000000"
 const SQL_COUNT: str = "select count(*) from file where path = ?1 and lang = ?2"
 const SQL_GLOBAL: str = "select path from file where lang = ?1 and stem = ?2 order by path"
 const SQL_ROUTES: str = "select distinct f.path from node n join file f on f.node = n.file where n.kind = 6 and f.lang = ?1 order by f.path"
 
 /// The statements of one walk, each prepared once; each is reset before its use. `finish_queries` ends them all.
-priv linear struct Queries { count: bloody.sqlite.Stmt, global: bloody.sqlite.Stmt, routes: bloody.sqlite.Stmt, package: bloody.sqlite.Stmt, types: bloody.sqlite.Stmt, funs: bloody.sqlite.Stmt, extending: bloody.sqlite.Stmt, imports: bloody.sqlite.Stmt, importers: bloody.sqlite.Stmt, declared: bloody.sqlite.Stmt }
+priv linear struct Queries { count: bloody.sqlite.Stmt, global: bloody.sqlite.Stmt, routes: bloody.sqlite.Stmt, package: bloody.sqlite.Stmt, types: bloody.sqlite.Stmt, funs: bloody.sqlite.Stmt, extending: bloody.sqlite.Stmt, imports: bloody.sqlite.Stmt, importers: bloody.sqlite.Stmt, method: bloody.sqlite.Stmt, callers: bloody.sqlite.Stmt, declared: bloody.sqlite.Stmt }
 
 /// A node a file declares: its id, its name and its kind.
 priv struct Decl { id: i64, name: str, kind: i64 }
@@ -56,16 +61,17 @@ priv struct Decl { id: i64, name: str, kind: i64 }
 /// Gives up with `why` for a new file, for a world over 500 files, and for a frame or file that does not read.
 pub fn pick(dir: str, lang: str, changed: Vec<Said>, ways: Ways) -> Picked needs { std.sys.Fs, bloody.sqlite.DbFlat } {
     try {
-        Picked { files: world_of(dir, lang, changed, ways)?, why: "" }
+        let (files, callers) = world_of(dir, lang, changed, ways)?
+        Picked { files, why: "", callers }
     } catch {
-        Stop { why } => Picked { files: [], why },
-        bloody.sqlite.DbError { .. } => Picked { files: [], why: "graph.db does not read" },
-        std.sys.IoError { .. } => Picked { files: [], why: "a file of the world does not read" },
-        grafel.wire.Corrupt { .. } => Picked { files: [], why: "syntax.index does not read" },
+        Stop { why } => Picked { files: [], why, callers: [] },
+        bloody.sqlite.DbError { .. } => Picked { files: [], why: "graph.db does not read", callers: [] },
+        std.sys.IoError { .. } => Picked { files: [], why: "a file of the world does not read", callers: [] },
+        grafel.wire.Corrupt { .. } => Picked { files: [], why: "syntax.index does not read", callers: [] },
     }
 }
 
-priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> Vec<str> needs { std.sys.Fs, bloody.sqlite.DbFlat }
+priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> (Vec<str>, Vec<str>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
     fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     let db = bloody.sqlite.Db.open_read("$dir/graph.db")?
     defer db.close_keep()?
@@ -112,6 +118,13 @@ priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> Vec<str> n
     let w = Walk { files: Set.new(), order: Vec.new(), next: 0, types: Vec.new(), typed: Set.new(), unknown }
     let seen: Map<str, Vec<Found>> = Map.new()
     for i in 0..changed.len() { add(mut w, changed[i].path.clone())? }
+    let caller_paths: Vec<str> = []
+    if ways.sql.len() > 0 && !ways.by_import {
+        for p in callers_closed(q, lang.clone(), ways.sql.view_of())? {
+            add(mut w, p.clone())?
+            caller_paths.push(p.clone())
+        }
+    }
     if ways.always != "" {
         for p in global_files(q, lang, ways.always.clone())? { add(mut w, p.clone())? }
     }
@@ -120,10 +133,25 @@ priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> Vec<str> n
     }
     close_world(q, lang, ways.clone(), fd, at_of, mut used, changed, paths, mut w, mut seen)?
     // The files that extend or implement a type of the world, and then their signatures.
+    let called: Set<str> = Set.new()
+    for i in 0..changed.len() {
+        for c in changed[i].calls.items_view() { let _ = called.insert(c.clone()) }
+    }
     let found_types = w.types.clone()
     for id in found_types {
-        let subs = extending(q, id)?
-        for p in subs { add(mut w, p.clone())? }
+        let (subs, parents) = extending(q, id)?
+        let inherited = if ways.by_import || called.len() == 0 || subs.len() == 0 {
+            false
+        } else {
+            declares_one_of(q, parents[0].clone(), lang.clone(), called)?
+        }
+        for k in 0..subs.len() {
+            let p = subs[k].clone()
+            // A method of its own, or one inherited from the parent, can answer a call of a changed file.
+            if ways.by_import || inherited || declares_one_of(q, p.clone(), lang.clone(), called)? {
+                add(mut w, p.clone())?
+            }
+        }
     }
     close_world(q, lang, ways.clone(), fd, at_of, mut used, changed, paths, mut w, mut seen)?
     // For each name a changed file imports, the smallest file that declares this namespace: else it looks like one from outside.
@@ -152,7 +180,7 @@ priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> Vec<str> n
         if w.files.contains(entries[i].path.clone()) { out.push(entries[i].path.clone()) }
     }
     if out.len() != w.files.len() { fail Stop { why: "a file of the world is not in syntax.index" } }
-    out
+    (out, caller_paths)
 }
 
 /// Adds a file to the world, and to the files to read after the ones before it.
@@ -220,9 +248,11 @@ priv fn import_step(q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>
         }
     }
     let nbrs = imports_of(q, path.clone(), lang.clone())?
+    let words: Set<str> = Set.new()
+    for w in t.words.view_of() { let _ = words.insert(w.clone()) }
     for i in 0..nbrs.len() {
         let n = nbrs[i].clone()
-        let keep = chg || declares_one_of(q, n.clone(), lang.clone(), t.words.view_of())?
+        let keep = chg || declares_one_of(q, n.clone(), lang.clone(), words)?
             || passes_names(fd, at_of, n.clone(), lang.clone(), used, w.unknown.contains(n.clone()))?
         if keep { add(mut w, n)? }
     }
@@ -281,6 +311,52 @@ priv fn imports_of(q: Queries, path: str, lang: str) -> Vec<str> needs { bloody.
     out
 }
 
+/// The files that call a method of `methods` by a link of kind 1, closed over calls backwards for `CALL_DEPTH` steps.
+priv fn callers_closed(q: Queries, lang: str, methods: [SqlMethod]) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { Stop, bloody.sqlite.DbError } {
+    let seen_nodes: Set<i64> = Set.new()
+    let seen_paths: Set<str> = Set.new()
+    let out: Vec<str> = []
+    let layer: Vec<i64> = []
+    for m in methods {
+        q.method.reset()?
+        q.method.bind_text(1, m.path.clone())?
+        q.method.bind_text(2, lang.clone())?
+        q.method.bind_i64(3, m.line.to_i64())?
+        q.method.bind_i64(4, m.length.to_i64())?
+        while q.method.step()? {
+            let id = q.method.column_i64(0)
+            if !seen_nodes.contains(id) {
+                let _ = seen_nodes.insert(id)
+                layer.push(id)
+            }
+        }
+    }
+    for _ in 0..CALL_DEPTH {
+        if layer.len() == 0 { break }
+        let next_layer: Vec<i64> = []
+        for i in 0..layer.len() {
+            q.callers.reset()?
+            q.callers.bind_i64(1, layer[i])?
+            q.callers.bind_text(2, lang.clone())?
+            while q.callers.step()? {
+                let nid = q.callers.column_i64(0)
+                let p = q.callers.column_text(1)?.clone()
+                if !seen_paths.contains(p.clone()) {
+                    let _ = seen_paths.insert(p.clone())
+                    out.push(p)
+                    if out.len() > MAX_FILES { fail Stop { why: "many callers of a changed SQL text" } }
+                }
+                if !seen_nodes.contains(nid) {
+                    let _ = seen_nodes.insert(nid)
+                    next_layer.push(nid)
+                }
+            }
+        }
+        layer = move next_layer
+    }
+    out
+}
+
 /// The files that import a file by a link of kind 2, as graph.db has them (the last whole run).
 priv fn importers_of(q: Queries, path: str, lang: str) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<str> = []
@@ -304,13 +380,11 @@ priv fn declared(q: Queries, path: str, lang: str) -> Vec<Decl> needs { bloody.s
 }
 
 /// True when the file declares a type or a function (kind 3 or 4) with one of the words.
-priv fn declares_one_of(q: Queries, path: str, lang: str, words: [str]) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+priv fn declares_one_of(q: Queries, path: str, lang: str, words: Set<str>) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let decls = declared(q, path, lang)?
     for d in decls {
         if d.kind != 3 && d.kind != 4 { continue }
-        for i in 0..words.len() {
-            if words[i] == d.name { return true }
-        }
+        if words.contains(d.name.clone()) { return true }
     }
     false
 }
@@ -457,12 +531,12 @@ pub fn read_frame(fd: std.os.Fd, p: Place, path: str) -> Vec<u8> needs { std.sys
 priv fn open_queries(db: bloody.sqlite.Db) -> Queries needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     Queries { count: db.prepare(SQL_COUNT)?, global: db.prepare(SQL_GLOBAL)?, routes: db.prepare(SQL_ROUTES)?, types: db.prepare(SQL_TYPES)?,
         package: db.prepare(SQL_PACKAGE)?, funs: db.prepare(SQL_FUNS)?, extending: db.prepare(SQL_EXTENDING)?,
-        imports: db.prepare(SQL_IMPORTS)?, importers: db.prepare(SQL_IMPORTERS)?, declared: db.prepare(SQL_DECLARED)? }
+        imports: db.prepare(SQL_IMPORTS)?, importers: db.prepare(SQL_IMPORTERS)?, method: db.prepare(SQL_METHOD_NODE)?, callers: db.prepare(SQL_CALLERS)?, declared: db.prepare(SQL_DECLARED)? }
 }
 
 /// Finalizes every statement, also those after one that fails, and fails when one of them did not finalize.
 priv fn finish_queries(move q: Queries) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let Queries { count, global, routes, package, types, funs, extending, imports, importers, declared } = move q
+    let Queries { count, global, routes, package, types, funs, extending, imports, importers, method, callers, declared } = move q
     let a = finish_one(count)
     let b = finish_one(global)
     let r = finish_one(routes)
@@ -472,8 +546,10 @@ priv fn finish_queries(move q: Queries) needs { bloody.sqlite.DbFlat } fails { b
     let f = finish_one(package)
     let g = finish_one(imports)
     let i = finish_one(importers)
+    let j = finish_one(method)
+    let k = finish_one(callers)
     let h = finish_one(declared)
-    if a || b || r || c || d || e || f || g || i || h { fail bloody.sqlite.DbError { code: 0, text: "a statement of the small world did not finalize" } }
+    if a || b || r || c || d || e || f || g || i || j || k || h { fail bloody.sqlite.DbError { code: 0, text: "a statement of the small world did not finalize" } }
 }
 
 priv fn finish_one(move s: bloody.sqlite.Stmt) -> bool needs { bloody.sqlite.DbFlat } {
@@ -541,10 +617,14 @@ priv fn funs_named(q: Queries, name: str, lang: str) -> Vec<str> needs { bloody.
     out
 }
 
-priv fn extending(q: Queries, id: i64) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+priv fn extending(q: Queries, id: i64) -> (Vec<str>, Vec<str>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<str> = []
+    let parents: Vec<str> = []
     q.extending.reset()?
     q.extending.bind_i64(1, id)?
-    while q.extending.step()? { out.push(q.extending.column_text(0)?.clone()) }
-    out
+    while q.extending.step()? {
+        out.push(q.extending.column_text(0)?.clone())
+        parents.push(q.extending.column_text(1)?.clone())
+    }
+    (out, parents)
 }

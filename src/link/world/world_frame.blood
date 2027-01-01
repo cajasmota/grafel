@@ -145,8 +145,13 @@ pub fn passes(frame: [u8], imports: bool) -> Vec<Pass> fails { grafel.wire.Corru
 
 /// A digest of what other files can see: the rows in order, by kind, a, b and c, with no places. Two frames with
 /// the same digest look the same to every other file. A frame that does not read is hashed as bytes instead.
-pub fn outside(frame: [u8]) -> [u8; 32] {
-    try { outside_of(frame)? } catch { grafel.wire.Corrupt { .. } => raw_digest(frame) }
+pub fn outside(frame: [u8], lang: str) -> [u8; 32] {
+    try { outside_of(frame, lang)? } catch { grafel.wire.Corrupt { .. } => raw_digest(frame) }
+}
+
+/// The SQL row of a method body is for its own file and its callers, not for outside.
+priv fn is_sql_row(r: grafel.wire.Row, name: str) -> bool {
+    name != "" && r.k == 'A' && r.a.len() == name.len() && std.text.from_utf8_lossy(r.a) == name
 }
 
 priv fn is_word(c: u8) -> bool {
@@ -174,7 +179,8 @@ priv fn left_out(k: u8) -> bool {
     k == 'C' || k == 'N' || k == 'V' || k == 'W' || k == 'H' || k == 'B' || k == 'Z' || k == 'J' || k == 'Q' || k == 'S' || k == 'O'
 }
 
-priv fn outside_of(frame: [u8]) -> [u8; 32] fails { grafel.wire.Corrupt } {
+priv fn outside_of(frame: [u8], lang: str) -> [u8; 32] fails { grafel.wire.Corrupt } {
+    let sql_row = grafel.languages.world_sql_row(lang)
     let at: u64 = 0
     let _ = grafel.wire.get_str(frame, mut at)?
     let h = std.hash.Blake3.new()
@@ -184,7 +190,7 @@ priv fn outside_of(frame: [u8]) -> [u8; 32] fails { grafel.wire.Corrupt } {
     let one = std.bytes.Bytes.new()
     while at < frame.len() {
         let r = grafel.wire.get_row(frame, mut at)?
-        if left_out(r.k) { continue }
+        if left_out(r.k) || is_sql_row(r, sql_row.clone()) { continue }
         one.clear()
         one.push_byte(r.k)
         // A returned value names its function by its place.
@@ -206,21 +212,134 @@ priv fn raw_digest(frame: [u8]) -> [u8; 32] {
 
 /// True when the local variable rows of two frames differ, places aside: bodies of called functions can change
 /// without another file's outside view changing.
-pub fn locals_differ(old: [u8], new: [u8]) -> bool {
-    try { local_sig(old)? != local_sig(new)? } catch { grafel.wire.Corrupt { .. } => old != new }
+pub fn locals_differ(old: [u8], new: [u8], lang: str) -> bool {
+    try { local_sig(old, lang.clone())? != local_sig(new, lang)? } catch { grafel.wire.Corrupt { .. } => old != new }
 }
 
-priv fn local_sig(frame: [u8]) -> Vec<u8> fails { grafel.wire.Corrupt } {
+/// A method whose SQL row changed content, with its file and its old line span in graph.db.
+pub struct SqlMethod { pub path: str, pub line: u32, pub length: u32 }
+
+priv struct MRow { ord: u32, s: u32, e: u32, line: u32, len: u32 }
+priv struct SqlRow { ord: u32, line: u32, len: u32, sig: Vec<u8> }
+
+/// The methods whose SQL rows differ in content, places aside: a moved call keeps its tables.
+pub fn sql_changed(old: [u8], new: [u8], lang: str) -> Vec<SqlMethod> fails { grafel.wire.Corrupt } {
+    let (opath, om, orows) = sql_rows(old, lang.clone())?
+    let (npath, nm, nrows) = sql_rows(new, lang)?
+    let path = if npath != "" { npath } else { opath }
+    let oi: Map<u32, u64> = []
+    for i in 0..orows.len() { oi.insert(orows[i].ord, i) }
+    let ni: Map<u32, u64> = []
+    for i in 0..nrows.len() { ni.insert(nrows[i].ord, i) }
+    let out: Vec<SqlMethod> = []
+    for i in 0..orows.len() {
+        let ord = orows[i].ord
+        let same = if ni.get_cloned(ord) is .Some(j) { nrows[j].sig == orows[i].sig } else { false }
+        if !same {
+            out.push(SqlMethod { path: path.clone(), line: orows[i].line, length: orows[i].len })
+        }
+    }
+    for i in 0..nrows.len() {
+        if oi.contains(nrows[i].ord) { continue }
+        let mut_line: u32 = 0
+        let mut_len: u32 = 0
+        for m in om.view_of() {
+            if m.ord == nrows[i].ord { mut_line = m.line; mut_len = m.len }
+        }
+        if mut_len == 0 {
+            mut_line = nrows[i].line
+            mut_len = nrows[i].len
+        }
+        out.push(SqlMethod { path: path.clone(), line: mut_line, length: mut_len })
+    }
+    out
+}
+
+priv fn sql_rows(frame: [u8], lang: str) -> (str, Vec<MRow>, Vec<SqlRow>) fails { grafel.wire.Corrupt } {
+    let sql_row = grafel.languages.world_sql_row(lang.clone())
+    let plain = grafel.languages.world_sql_plain_tag(lang)
+    let at: u64 = 0
+    let ps = grafel.wire.get_str(frame, mut at)?
+    let path = std.text.from_utf8_lossy(frame[ps.from..ps.to])
+    let ms: Vec<MRow> = []
+    let rows: Vec<grafel.wire.Row> = []
+    while at < frame.len() {
+        let r = grafel.wire.get_row(frame, mut at)?
+        if r.k == 'M' {
+            let len = if r.el >= r.l { r.el - r.l + 1 } else { 1 }
+            ms.push(MRow { ord: ms.len().to_u32(), s: r.s, e: r.e, line: r.l, len })
+        }
+        rows.push(r)
+    }
+    let out: Vec<SqlRow> = []
+    let unmatched: u64 = 0
+    for r in rows.view_of() {
+        if !is_sql_row(r, sql_row.clone()) { continue }
+        let found = false
+        for m in ms.view_of() {
+            if m.s == r.s && m.e == r.e {
+                out.push(SqlRow { ord: m.ord, line: m.line, len: m.len, sig: sql_row_sig(r, plain) })
+                found = true
+                break
+            }
+        }
+        if !found {
+            let len = if r.el >= r.l { r.el - r.l + 1 } else { 1 }
+            out.push(SqlRow { ord: (ms.len() + unmatched).to_u32(), line: r.l, len, sig: sql_row_sig(r, plain) })
+            unmatched += 1
+        }
+    }
+    (path, ms, out)
+}
+
+priv fn sql_row_sig(r: grafel.wire.Row, plain: u8) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(r.k)
+    grafel.wire.put_str(mut out, r.a.view_of())
+    let b: Vec<u8> = try { sql_events_sig(r.b.view_of(), plain)? } catch { grafel.wire.Corrupt { .. } => r.b.clone() }
+    grafel.wire.put_str(mut out, b.view_of())
+    grafel.wire.put_str(mut out, r.c.view_of())
+    out.into_vec()
+}
+
+priv fn local_sig(frame: [u8], lang: str) -> Vec<u8> fails { grafel.wire.Corrupt } {
+    let sql_row = grafel.languages.world_sql_row(lang.clone())
+    let plain = grafel.languages.world_sql_plain_tag(lang)
     let out = std.bytes.Bytes.new()
     let at: u64 = 0
     let _ = grafel.wire.get_str(frame, mut at)?
     while at < frame.len() {
         let r = grafel.wire.get_row(frame, mut at)?
-        if r.k != 'V' { continue }
-        out.push_byte(r.k)
-        grafel.wire.put_str(mut out, r.a.view_of())
-        grafel.wire.put_str(mut out, grafel.wire.without_places(r.b.view_of()).view_of())
-        grafel.wire.put_str(mut out, grafel.wire.without_places(r.c.view_of()).view_of())
+        if r.k == 'V' {
+            out.push_byte(r.k)
+            grafel.wire.put_str(mut out, r.a.view_of())
+            grafel.wire.put_str(mut out, grafel.wire.without_places(r.b.view_of()).view_of())
+            grafel.wire.put_str(mut out, grafel.wire.without_places(r.c.view_of()).view_of())
+        } else if is_sql_row(r, sql_row.clone()) {
+            out.push_byte(r.k)
+            grafel.wire.put_str(mut out, r.a.view_of())
+            grafel.wire.put_str(mut out, sql_events_sig(r.b.view_of(), plain)?.view_of())
+            grafel.wire.put_str(mut out, r.c.view_of())
+        }
+    }
+    out.into_vec()
+}
+
+/// The events of a SQL row without their places, in order; the names and expressions stay.
+priv fn sql_events_sig(b: [u8], plain: u8) -> Vec<u8> fails { grafel.wire.Corrupt } {
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < b.len() {
+        let tag = b[at]
+        at += 1
+        let _ = grafel.wire.get_uvarint(b, mut at)?
+        out.push_byte(tag)
+        if tag != plain {
+            let ns = grafel.wire.get_str(b, mut at)?
+            grafel.wire.put_str(mut out, b[ns.from..ns.to])
+        }
+        let es = grafel.wire.get_str(b, mut at)?
+        grafel.wire.put_str(mut out, b[es.from..es.to])
     }
     out.into_vec()
 }

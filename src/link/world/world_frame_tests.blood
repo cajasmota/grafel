@@ -54,15 +54,15 @@ test "a comment keeps outside, another return type changes it, a removed call ke
     let moved = frame_of("a.java", [row('M', 19, "run", "int", "x"), row('C', 15, "doIt", "", "")])
     let other = frame_of("a.java", [row('M', 8, "run", "long", "x"), row('C', 15, "doIt", "", "")])
     let nocall = frame_of("a.java", [row('M', 8, "run", "int", "x")])
-    assert outside(base) == outside(moved)
-    assert outside(base) != outside(other)
-    assert outside(base) == outside(nocall)
+    assert outside(base, "java") == outside(moved, "java")
+    assert outside(base, "java") != outside(other, "java")
+    assert outside(base, "java") == outside(nocall, "java")
 }
 
 test "an unknown kind counts in outside" {
     let one = frame_of("a.java", [row('U', 1, "odd_word", "", "")])
     let two = frame_of("a.java", [row('U', 1, "other_word", "", "")])
-    assert outside(one) != outside(two)
+    assert outside(one, "java") != outside(two, "java")
 }
 
 test "a frame with no rows says nothing" {
@@ -75,8 +75,8 @@ test "the place of a function is not seen from outside" {
     let one = frame_of("a.ts", [row('M', 8, "run", "int", " 167 string"), row('R', 9, "167", "v", "")])
     let two = frame_of("a.ts", [row('M', 9, "run", "int", " 190 string"), row('R', 10, "190", "v", "")])
     let other = frame_of("a.ts", [row('M', 9, "run", "int", " 190 number"), row('R', 10, "190", "v", "")])
-    assert outside(one) == outside(two)
-    assert outside(one) != outside(other)
+    assert outside(one, "typescript") == outside(two, "typescript")
+    assert outside(one, "typescript") != outside(other, "typescript")
 }
 
 fn expr(tag: u8, parts: [Vec<u8>]) -> Vec<u8> {
@@ -104,4 +104,52 @@ test "a call says the class it names in quotes and the classes of its query, als
     let joined = call_texts(move expr('+', [lit("select c from Claims c "), lit("join ShopTenant ct on c.id = ct.id")]))?
     assert joined.len() == 2 && joined.contains("ShopTenant")
     assert call_texts(move lit("nothing to see"))?.len() == 0
+}
+
+fn sql_ev(tag: u8, pos: u64, name: str, expr: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(tag)
+    grafel.wire.put_uvarint(mut out, pos)
+    if tag != 4 { grafel.wire.put_str(mut out, std.bytes.of_str(name)) }
+    grafel.wire.put_str(mut out, std.bytes.of_str(expr))
+    out.into_vec()
+}
+
+fn sql_row(move ev: Vec<u8>) -> grafel.wire.Row {
+    grafel.wire.Row { k: 'A', s: 0, e: 0, l: 1, el: 1, a: std.bytes.of_str("$$sql"), b: ev, c: [] }
+}
+
+fn join_ev(a: Vec<u8>, b: Vec<u8>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(a.view_of())
+    out.push_bytes(b.view_of())
+    out.into_vec()
+}
+
+test "a SQL row keeps its events without places, and a content or order change is local" {
+    let one = sql_ev(2, 10, "s", "old_table")
+    let moved = frame_of("a.java", [sql_row(sql_ev(2, 40, "s", "old_table"))])
+    let base = frame_of("a.java", [sql_row(one.clone())])
+    let other = frame_of("a.java", [sql_row(sql_ev(2, 10, "s", "new_table"))])
+    assert outside(base, "java") == outside(moved, "java")
+    assert outside(base, "java") == outside(other, "java")
+    assert !locals_differ(base, moved, "java")
+    assert locals_differ(base, other, "java")
+    assert sql_changed(base, moved, "java")?.len() == 0
+    assert sql_changed(base, other, "java")?.len() > 0
+    let two = sql_ev(1, 5, "q", "select")
+    let a = frame_of("a.java", [sql_row(join_ev(one.clone(), two.clone()))])
+    let b = frame_of("a.java", [sql_row(join_ev(two, one))])
+    assert locals_differ(a, b, "java")
+    assert sql_changed(a, b, "java")?.len() > 0
+    let local = frame_of("a.java", [row('V', 10, "x", "int", "e"), sql_row(one)])
+    let local2 = frame_of("a.java", [row('V', 10, "x", "int", "f"), sql_row(sql_ev(2, 40, "s", "old_table"))])
+    assert locals_differ(local, local2, "java")
+    assert sql_changed(local, local2, "java")?.len() == 0
+}
+
+test "a new annotation on a method is still outside" {
+    let base = frame_of("a.java", [row('M', 8, "run", "void", ""), sql_row(sql_ev(2, 10, "s", "x"))])
+    let ann = frame_of("a.java", [row('M', 8, "run", "void", ""), row('A', 8, "Ann", "", ""), sql_row(sql_ev(2, 10, "s", "x"))])
+    assert outside(base, "java") != outside(ann, "java")
 }
