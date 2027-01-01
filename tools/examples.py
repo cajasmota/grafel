@@ -4,6 +4,7 @@
   tools/examples.py [NAME...]          all, or those named by one of the words: whole folders of the name, so data/sql is support/data/sql/example and not python/data/sqlalchemy (an example of a technology is support/<path>/example, named by <path>)
   tools/examples.py --write NAME...    writes what comes out as the expected result; read the change before you keep it
   tools/examples.py --edit [NAME...]   edits each project several times (sources, and the documents that a step reads) and checks that the edited index is the index of the edited files
+  tools/examples.py --edit changed     the examples that the own change touches: each task runs it before it is given in
   tools/examples.py --cost [NAME...]   time of each example and how many of its link and node forms no other example has
 
 examples/<name>/expected/graph.txt     nodes and links of the graph, sorted
@@ -798,6 +799,13 @@ def rules_one(name):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def changed(names):
+    """The examples with a file that is changed and not committed yet; when nothing is, those of the last commit."""
+    git = lambda *x: subprocess.run(["git", "-c", "core.quotePath=false", *x], cwd=ROOT, capture_output=True, text=True).stdout.split("\n")
+    files = [f for f in git("diff", "--name-only", "HEAD") + git("ls-files", "-o", "--exclude-standard") if f] or git("diff", "--name-only", "HEAD~1", "HEAD")
+    return [n for n in names if any(f.startswith(os.path.relpath(project(n), ROOT) + "/") for f in files)]
+
+
 def main(a):
     short = a[a.index("--short") + 1:] if "--short" in a else []; full = a[:a.index("--short")] if short else a
     a = [x for x in a if x != "--short"]
@@ -805,7 +813,10 @@ def main(a):
     words = [x for x in a if x not in ("--write", "--edit", "--cost", "--rules")]; t0 = time.time()
     if write and not words: print("--write needs a name"); return 2
     if write and edit: print("--write and --edit do not go together"); return 2
-    names = all_names(); names = [n for n in names if not words or any(named(n, w) for w in words)]
+    names = all_names(); own = changed(names) if "changed" in words else []
+    words = [w for w in words if w != "changed"] + (["/"] if words == ["changed"] else [])
+    names = [n for n in names if n in own or not words or any(named(n, w) for w in words)]
+    if not names and "changed" in a: print("0 examples edited: no example changed; 0 differ, 0 failed"); return 0
     if not names: print("no such example"); return 1
     if short:
         wide = [x for x in full if not x.startswith("--") and x not in short]
