@@ -50,19 +50,21 @@ priv fn show_fields_of(db: bloody.sqlite.Db, owner: i64) -> Vec<(str, str)>
     out
 }
 
-/// All fields of `id` and its project base types, base fields first.
-priv fn show_all_fields(db: bloody.sqlite.Db, id: i64) -> Vec<(str, str)>
+/// All fields of `id` and its project base types, base fields first, with their checks.
+priv fn show_all_fields(db: bloody.sqlite.Db, id: i64) -> Vec<(str, str, str)>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let chain = show_type_chain(db, id)?
     let seen: Map<str, bool> = []
-    let out: Vec<(str, str)> = []
+    let out: Vec<(str, str, str)> = []
     let i: u64 = 0
     while i < chain.len() {
         let owner = chain[chain.len() - 1 - i]
+        let checks = field_checks(db, owner)?
         for f in show_fields_of(db, owner)? {
             if seen.contains(f.0.clone()) { continue }
             seen.insert(f.0.clone(), true)
-            out.push(f.clone())
+            let chk = match checks.get_cloned(f.0.clone()) { .Some(x) => x, .None => "".clone() }
+            out.push((f.0.clone(), f.1.clone(), chk))
         }
         i += 1
     }
@@ -101,6 +103,7 @@ priv fn show_contract_fields(mut c: ShowCtx, db: bloody.sqlite.Db, id: i64)
     while i < shown {
         let f = fields[i].clone()
         let line = if f.1 == "" { "  ${f.0}".clone() } else { "  ${f.0} ${f.1}".clone() }
+        let line = if f.2 == "" { line } else { "$line  ${f.2}" }
         if !show_put(mut c, line) { return }
         i += 1
     }

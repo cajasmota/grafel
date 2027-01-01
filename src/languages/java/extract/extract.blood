@@ -443,9 +443,62 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
                 grafel.wire.put_str(mut args, b"$no_body")
                 grafel.wire.put_str(mut args, b"")
             }
+            let atb = std.bytes.Bytes.new()
+            grafel.wire.put_uvarint(mut atb, t.start(n).to_u64())
+            grafel.wire.put_str(mut args, b"$at")
+            grafel.wire.put_str(mut args, atb.view_of())
+            grafel.wire.put_str(mut args, b"$text")
+            grafel.wire.put_str(mut args, t.text(n, src))
+            ann_target(ids, t, src, target, mut args)
             out.push(grafel.extract.common.mk('A', t, target, grafel.extract.common.short_name(tx(t, src, slot, caps.c_annotation_name)), args.into_vec(), b""))
         }
     }
+}
+
+priv fn ann_name_node(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let c = t.child(n, ids.f_name)
+    if c != bloody.treesitter.NONE && t.kind(c) == ids.identifier { return c }
+    for k in named_all(t, n) {
+        if t.kind(k) == ids.identifier { return k }
+    }
+    bloody.treesitter.NONE
+}
+
+priv fn ann_put_target(t: bloody.treesitter.Tree, src: [u8], key: [u8], nm: u32, mut args: std.bytes.Bytes) {
+    if nm == bloody.treesitter.NONE { return }
+    grafel.wire.put_str(mut args, key)
+    grafel.wire.put_str(mut args, t.text(nm, src))
+}
+
+/// Marks whether an annotation sits on a field, record component or method parameter, with its name.
+priv fn ann_target(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], target: u32, mut args: std.bytes.Bytes) {
+    let k = t.kind(target)
+    if k == ids.field_decl || k == ids.constant_decl {
+        for c in named_all(t, target) {
+            if t.kind(c) == ids.variable_declarator { ann_put_target(t, src, b"$field", ann_name_node(ids, t, c), mut args) }
+        }
+        return
+    }
+    if k != ids.formal_parameter && k != ids.spread_parameter { return }
+    let par = t.parent(target)
+    if par == bloody.treesitter.NONE { return }
+    let gp = t.parent(par)
+    if gp == bloody.treesitter.NONE { return }
+    let gk = t.kind(gp)
+    let in_record = gk == ids.record_decl
+    let in_method = gk == ids.method_decl || gk == ids.constructor_decl
+    if !in_record && !in_method { return }
+    let nm = if k == ids.formal_parameter {
+        ann_name_node(ids, t, target)
+    } else {
+        let vd = bloody.treesitter.NONE
+        for c in named_all(t, target) {
+            if t.kind(c) == ids.variable_declarator { vd = c }
+        }
+        if vd != bloody.treesitter.NONE { ann_name_node(ids, t, vd) } else { bloody.treesitter.NONE }
+    }
+    if in_record { ann_put_target(t, src, b"$field", nm, mut args) }
+    else { ann_put_target(t, src, b"$param", nm, mut args) }
 }
 
 priv fn type_abstract(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {

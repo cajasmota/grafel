@@ -1,0 +1,57 @@
+Handler.java -IMPORTS-> outside ext:jakarta.validation.constraints.NotNull  :1
+Lookalike.java -IMPORTS-> Size  :1
+Person.java -IMPORTS-> outside ext:jakarta.validation.Valid  :1
+Person.java -IMPORTS-> outside ext:jakarta.validation.constraints.NotBlank  :1
+Person.java -IMPORTS-> outside ext:jakarta.validation.constraints.NotNull  :1
+Person.java -IMPORTS-> outside ext:jakarta.validation.constraints.Pattern  :1
+Person.java -IMPORTS-> outside ext:jakarta.validation.constraints.Size  :1
+PersonRecord.java -IMPORTS-> outside ext:jakarta.validation.constraints.Min  :1
+PersonRecord.java -IMPORTS-> outside ext:jakarta.validation.constraints.NotBlank  :1
+Uppercase.java -IMPORTS-> outside ext:jakarta.validation.Constraint  :1
+Uppercase.java -IMPORTS-> outside ext:jakarta.validation.Payload  :1
+Uppercase.java -IMPORTS-> outside ext:java.lang.annotation.ElementType  :1
+Uppercase.java -IMPORTS-> outside ext:java.lang.annotation.Retention  :1
+Uppercase.java -IMPORTS-> outside ext:java.lang.annotation.RetentionPolicy  :1
+Uppercase.java -IMPORTS-> outside ext:java.lang.annotation.Target  :1
+fact Code check = code: @Uppercase
+fact Handler.create check = id: @NotNull
+fact Person check = address: @Valid
+fact Person check = firstName: @NotBlank @Size(max = 30)
+fact Person check = lastName: @NotNull(groups = Create.class)
+fact Person check = nickname: @Size(max = 10)
+fact Person check = telephone: @Pattern(regexp = "\\d{10}")
+fact PersonRecord check = age: @Min(1)
+fact PersonRecord check = name: @NotBlank
+field Address.city: String  :3
+field Code.code: String  :3
+field Lookalike.label: String  :5
+field Person.address: Address  :9
+field Person.firstName: String  :9
+field Person.lastName: String  :9
+field Person.nickname: String  :9
+field Person.telephone: String  :9
+field PersonRecord.age: int  :6
+field PersonRecord.name: String  :6
+field PersonRecord.note: String  :6
+file Address.java  -:0  [com.example.validation]
+file Code.java  -:0  [com.example.validation]
+file Create.java  -:0  [com.example.validation]
+file Handler.java  -:0  [com.example.validation]
+file Lookalike.java  -:0  [com.example.validation]
+file Person.java  -:0  [com.example.validation]
+file PersonRecord.java  -:0  [com.example.validation]
+file Size.java  -:0  [com.example.validation.local]
+file Uppercase.java  -:0  [com.example.validation]
+file UppercaseValidator.java  -:0  [com.example.validation]
+function Handler.create  src/com/example/validation/Handler.java:6  [String;String]
+function Person.getNickname  src/com/example/validation/Person.java:22
+type Address  src/com/example/validation/Address.java:3
+type Code  src/com/example/validation/Code.java:3
+type Create  src/com/example/validation/Create.java:3
+type Handler  src/com/example/validation/Handler.java:5
+type Lookalike  src/com/example/validation/Lookalike.java:5
+type Person  src/com/example/validation/Person.java:9
+type PersonRecord  src/com/example/validation/PersonRecord.java:6
+type Size  src/com/example/validation/local/Size.java:3
+type Uppercase  src/com/example/validation/Uppercase.java:10
+type UppercaseValidator  src/com/example/validation/UppercaseValidator.java:3

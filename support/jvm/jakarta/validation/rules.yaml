@@ -1,0 +1,12 @@
+# Check annotations and their packages; the Java linker reads these values.
+- id: jakarta-validation-check
+  on: call
+  method: validation-check
+  emit:
+    - {fact: validation-constraint-package, value: jakarta.validation.constraints}
+    - {fact: validation-constraint-package, value: javax.validation.constraints}
+    - {fact: validation-constraint-package, value: org.hibernate.validator.constraints}
+    - {fact: validation-valid-package, value: jakarta.validation}
+    - {fact: validation-valid-package, value: javax.validation}
+    - {fact: validation-valid, value: Valid}
+    - {fact: validation-constraint, value: Constraint}

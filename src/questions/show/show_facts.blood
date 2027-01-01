@@ -19,6 +19,31 @@ fn entity_facts(db: bloody.sqlite.Db, id: i64) -> Vec<(str, str)>
     out
 }
 
+/// Checks of the fields of one type, by field name, from its `check` facts.
+fn field_checks(db: bloody.sqlite.Db, owner: i64) -> Map<str, str>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Map<str, str> = []
+    let s = db.prepare("select value from fact where subject = ?1 and key = 'check' and seq < 0 order by seq")?
+    defer s.finalize()?
+    s.bind_i64(1, owner)?
+    while s.step()? {
+        let v = s.column_text(0)?.clone()
+        let b = std.bytes.of_str(v)
+        let i: u64 = 0
+        let cut: u64 = 0
+        let found = false
+        while i + 1 < b.len() {
+            if b[i] == ':' && b[i + 1] == ' ' { cut = i; found = true; break }
+            i += 1
+        }
+        if !found { continue }
+        let name = std.text.from_utf8_slice(b[0..cut]) ?? ""
+        let rest = std.text.from_utf8_slice(b[cut + 2..b.len()]) ?? ""
+        if name != "" && rest != "" && !out.contains(name.clone()) { out.insert(name, rest) }
+    }
+    out
+}
+
 /// The lines of one facts block: its title, then one line per fact.
 fn fact_block(facts: Vec<(str, str)>) -> Vec<str> {
     let out: Vec<str> = []

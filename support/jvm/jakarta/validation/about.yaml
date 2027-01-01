@@ -1,0 +1,5 @@
+name: Validation
+language: java
+type: framework
+packages: [jakarta.validation, jakarta.validation.constraints, javax.validation, javax.validation.constraints, org.hibernate.validator.constraints]
+uses: []

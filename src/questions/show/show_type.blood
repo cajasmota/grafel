@@ -440,6 +440,7 @@ fn show_type(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
         if c.left > 0 { let _ = show_put(mut c, "  none".clone()) }
     } else {
         let olen = show_len(db, e.id)?
+        let checks = field_checks(db, e.id)?
         let frows = if e.file != "" { show_fact_fields(c.dir.clone(), show_file_lang(db, e.file.clone())?, e.file.clone()) } else { [] }
         let nested = show_child_types(db, e.id)?
         let field_lines: Vec<str> = []
@@ -473,6 +474,10 @@ fn show_type(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
                 let val = show_field_value(field_lines.view_of(), fields.view_of(), frows.view_of(),
                     e.line, olen, nested.view_of(), f.0.clone(), f.1.clone(), line, end_line, 8)
                 if val != "" { s = "$s  = $val" }
+            }
+            match checks.get_cloned(f.0.clone()) {
+                .Some(chk) => { s = "$s  $chk" },
+                .None => {},
             }
             let _ = show_put(mut c, s)
             i += 1

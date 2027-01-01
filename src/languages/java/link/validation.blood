@@ -1,0 +1,509 @@
+/// Checks of fields and method parameters, in the words of their annotations.
+namespace grafel.resolve.jlean
+
+struct ValidationCfg { constraint_packages: Vec<str>, valid_packages: Vec<str>, valid_names: Vec<str>, constraint_names: Vec<str> }
+
+struct AnnCheck { at: u64, text: str }
+
+priv fn cfg_facts(rules: [grafel.rules.Rule], fact: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let ri: u64 = 0
+    while ri < rules.len() {
+        let ems = rules[ri].emit
+        let ei: u64 = 0
+        while ei < ems.len() {
+            if ems[ei].fact == fact && ems[ei].value != "" && !out.contains(ems[ei].value.clone()) {
+                out.push(ems[ei].value.clone())
+            }
+            ei += 1
+        }
+        ri += 1
+    }
+    out
+}
+
+fn validation_cfg(rules: [grafel.rules.Rule]) -> ValidationCfg {
+    ValidationCfg {
+        constraint_packages: cfg_facts(rules, "validation-constraint-package"),
+        valid_packages: cfg_facts(rules, "validation-valid-package"),
+        valid_names: cfg_facts(rules, "validation-valid"),
+        constraint_names: cfg_facts(rules, "validation-constraint"),
+    }
+}
+
+priv fn note_arg(note: grafel.emit.Note, key: str) -> Option<Vec<u8>> {
+    for i in 0..note.args.len() {
+        if note.args[i].0 == key { return .Some(note.args[i].1.clone()) }
+    }
+    .None
+}
+
+priv fn note_args_all(note: grafel.emit.Note, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..note.args.len() {
+        if note.args[i].0 == key { out.push(std.text.from_utf8_lossy(note.args[i].1.view_of())) }
+    }
+    out
+}
+
+priv fn note_at(note: grafel.emit.Note) -> u64 {
+    match note_arg(note, "$$at") {
+        .Some(v) => {
+            let p: u64 = 0
+            try { grafel.wire.get_uvarint(v.view_of(), mut p)? } catch { grafel.wire.Corrupt { .. } => 0 }
+        },
+        .None => 0,
+    }
+}
+
+priv fn before_dot(s: str) -> str {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s.byte(i) == '.' { return s[0..i].clone() }
+    }
+    ""
+}
+
+priv fn written_name(raw: [u8]) -> str {
+    let i: u64 = 0
+    while i < raw.len() && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') { i += 1 }
+    if i < raw.len() && raw[i] == '@' { i += 1 }
+    let start = i
+    while i < raw.len() {
+        let c = raw[i]
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '.'
+        if !ok { break }
+        i += 1
+    }
+    if i <= start { return "" }
+    std.text.from_utf8_lossy(raw[start..i])
+}
+
+priv fn ann_written(r: R, note: grafel.emit.Note) -> str {
+    match note_arg(note, "$$text") {
+        .Some(v) => written_name(v.view_of()),
+        .None => "",
+    }
+}
+
+priv fn ann_in_package(r: R, fi: u32, note: grafel.emit.Note, simple: str, pkgs: [str]) -> bool {
+    let written = ann_written(r, note)
+    if written.contains(".") { return grafel.text.in_list(pkgs, before_dot(written)) }
+    match f_import(r, fi, simple.clone()) {
+        .Some(path) => return grafel.text.in_list(pkgs, before_dot(path)),
+        .None => {},
+    }
+    for star in f_stars(r, fi) {
+        if grafel.text.in_list(pkgs, star) { return true }
+    }
+    false
+}
+
+priv fn ann_is_project(r: R, fi: u32, note: grafel.emit.Note, simple: str, proj: Map<str, bool>) -> bool {
+    let written = ann_written(r, note)
+    if written.contains(".") { return proj.contains(written) }
+    match f_import(r, fi, simple.clone()) {
+        .Some(path) => return proj.contains(path),
+        .None => {},
+    }
+    let pkg = f_pkg(r, fi)
+    if pkg != "" && proj.contains("$pkg.$simple") { return true }
+    for star in f_stars(r, fi) {
+        if proj.contains("$star.$simple") { return true }
+    }
+    false
+}
+
+priv fn is_check(r: R, fi: u32, note: grafel.emit.Note, cfg: ValidationCfg, proj: Map<str, bool>) -> bool {
+    let written = ann_written(r, note)
+    if written == "" { return false }
+    let simple = grafel.text.after_last(written, '.')
+    if grafel.text.in_list(cfg.valid_names, simple.clone()) && ann_in_package(r, fi, note.clone(), simple.clone(), cfg.valid_packages) { return true }
+    if ann_in_package(r, fi, note.clone(), simple.clone(), cfg.constraint_packages) { return true }
+    ann_is_project(r, fi, note, simple, proj)
+}
+
+fn project_constraints(r: R, cfg: ValidationCfg) -> Map<str, bool> fails { grafel.wire.Corrupt } {
+    let out: Map<str, bool> = []
+    if cfg.constraint_names.len() == 0 { return out }
+    for fi in 0..r.files.len() {
+        let f = r.files[fi]
+        let notes = r.notes[fi]
+        for j in 0..f.nty.to_u64() {
+            let t = (f.ty.to_u64() + j).to_u32()
+            if !t_kind_is(r, t, "annotation") { continue }
+            let x = r.types[t.to_u64()]
+            let hit = false
+            for ni in 0..notes.len() {
+                let row = notes[ni]
+                if row.s > x.e { break }
+                if row.s != x.s || row.e != x.e { continue }
+                if is_str(r.texts, row.name, "$$sql") { continue }
+                let note = note_of_row(r, row)?
+                let written = ann_written(r, note)
+                if written == "" { continue }
+                let simple = grafel.text.after_last(written, '.')
+                if grafel.text.in_list(cfg.constraint_names, simple.clone())
+                    && ann_in_package(r, fi.to_u32(), note, simple, cfg.valid_packages) { hit = true; break }
+            }
+            if hit { out.insert(get(r.texts, x.fq), true) }
+        }
+    }
+    out
+}
+
+priv fn is_space(c: u8) -> bool { c == ' ' || c == '\t' || c == '\r' || c == '\n' }
+
+priv fn secret_word(b: [u8]) -> bool {
+    let low = std.bytes.Bytes.new()
+    for c in b {
+        low.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    let s = low.into_str_lossy()
+    for w in ["password", "passwd", "passphrase", "secret", "token", "credential", "private_key", "private key", "private-key", "privatekey", "api_key", "api key", "api-key", "apikey", "access_key", "access key", "access-key", "accesskey", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "keystore", "key_store", "key-store", "authorization", "pwd"] {
+        if s.contains(w) { return true }
+    }
+    false
+}
+
+priv fn ann_open(raw: [u8]) -> u64 {
+    let i: u64 = 0
+    while i < raw.len() {
+        if raw[i] == '(' { return i }
+        if !is_space(raw[i]) && raw[i] != '@' {
+            let c = raw[i]
+            if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '.') { break }
+        }
+        i += 1
+    }
+    0
+}
+
+priv fn strip_secret_message(raw: [u8]) -> Vec<u8> {
+    let open = ann_open(raw)
+    if open == 0 { return raw.to_vec() }
+    let depth: i64 = 0
+    let quote: u8 = 0
+    let closed = false
+    let i = open + 1
+    while i < raw.len() {
+        let c = raw[i]
+        if quote != 0 {
+            if c == '\\' && i + 1 < raw.len() { i += 2; continue }
+            if c == quote { quote = 0 }
+            i += 1
+            continue
+        }
+        if c == '"' || c == '\'' { quote = c; i += 1; continue }
+        if c == '(' || c == '{' || c == '[' { depth += 1 }
+        else if c == ')' || c == '}' || c == ']' {
+            if c == ')' && depth == 0 { closed = true; break }
+            depth -= 1
+        }
+        i += 1
+    }
+    if !closed { return raw.to_vec() }
+    let end = i
+    let parts: Vec<(u64, u64)> = []
+    let a = open + 1
+    let j = a
+    let d: i64 = 0
+    let q: u8 = 0
+    let start = a
+    while j <= end {
+        let c = if j < end { raw[j] } else { ',' }
+        if q != 0 {
+            if c == '\\' && j + 1 < end { j += 2; continue }
+            if c == q { q = 0 }
+            j += 1
+            continue
+        }
+        if j < end && (c == '"' || c == '\'') { q = c; j += 1; continue }
+        if j < end && (c == '(' || c == '{' || c == '[') { d += 1 }
+        else if j < end && (c == ')' || c == '}' || c == ']') { d -= 1 }
+        if c == ',' && d == 0 {
+            let lo = start
+            let hi = j
+            while lo < hi && is_space(raw[lo]) { lo += 1 }
+            while hi > lo && is_space(raw[hi - 1]) { hi -= 1 }
+            if hi > lo { parts.push((lo, hi)) }
+            start = j + 1
+        }
+        j += 1
+    }
+    let kept: Vec<(u64, u64)> = []
+    let dropped = false
+    for p in parts {
+        let a = p.0
+        let b = p.1
+        let eq: i64 = -1
+        let d2: i64 = 0
+        let q2: u8 = 0
+        let k = a
+        while k < b {
+            let c = raw[k]
+            if q2 != 0 {
+                if c == '\\' && k + 1 < b { k += 2; continue }
+                if c == q2 { q2 = 0 }
+                k += 1
+                continue
+            }
+            if c == '"' || c == '\'' { q2 = c; k += 1; continue }
+            if c == '(' || c == '{' || c == '[' { d2 += 1 }
+            else if c == ')' || c == '}' || c == ']' { d2 -= 1 }
+            else if c == '=' && d2 == 0 { eq = k.to_i64(); break }
+            k += 1
+        }
+        if eq >= 0 {
+            let ka = a
+            let kb = eq.to_u64()
+            while ka < kb && is_space(raw[ka]) { ka += 1 }
+            while kb > ka && is_space(raw[kb - 1]) { kb -= 1 }
+            if kb > ka && std.slice.cmp(raw[ka..kb], b"message") is .Equal && secret_word(raw[a..b]) {
+                dropped = true
+                continue
+            }
+        }
+        kept.push(p)
+    }
+    if !dropped { return raw.to_vec() }
+    let out = std.bytes.Bytes.new()
+    let pre = open
+    while pre > 0 && is_space(raw[pre - 1]) { pre -= 1 }
+    out.push_bytes(raw[0..pre])
+    if kept.len() == 0 { return out.into_vec() }
+    out.push_byte('(')
+    for z in 0..kept.len() {
+        if z > 0 { out.push_str(", ") }
+        out.push_bytes(raw[kept[z].0..kept[z].1])
+    }
+    out.push_byte(')')
+    out.into_vec()
+}
+
+priv fn normalize_ann(raw: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < raw.len() {
+        let c = raw[i]
+        if !is_space(c) {
+            out.push_byte(c)
+            i += 1
+            continue
+        }
+        let j = i
+        let nl = false
+        while j < raw.len() && is_space(raw[j]) {
+            if raw[j] == '\n' || raw[j] == '\r' { nl = true }
+            j += 1
+        }
+        if nl {
+            if out.len() > 0 && out.view_of()[out.len() - 1] != ' ' { out.push_byte(' ') }
+        } else {
+            for k in i..j { out.push_byte(raw[k]) }
+        }
+        i = j
+    }
+    let b = out.view_of()
+    let lo: u64 = 0
+    let hi = b.len()
+    while lo < hi && b[lo] == ' ' { lo += 1 }
+    while hi > lo && b[hi - 1] == ' ' { hi -= 1 }
+    std.text.from_utf8_lossy(b[lo..hi])
+}
+
+priv fn clean_annotation(raw: [u8]) -> str {
+    let stripped = strip_secret_message(raw)
+    normalize_ann(stripped.view_of())
+}
+
+priv fn format_anns(list: [AnnCheck]) -> str {
+    let sorted: Vec<AnnCheck> = []
+    for a in list { sorted.push(AnnCheck { at: a.at, text: a.text.clone() }) }
+    sorted.sort_by { a, b => a.at.cmp(b.at).then(a.text.cmp(b.text)) }
+    let out = std.bytes.Bytes.new()
+    let seen: Vec<str> = []
+    for a in sorted {
+        if a.text == "" || seen.contains(a.text.clone()) { continue }
+        seen.push(a.text.clone())
+        if out.len() > 0 { out.push_byte(' ') }
+        out.push_str(a.text)
+    }
+    let s = out.into_str_lossy()
+    let b = std.bytes.of_str(s)
+    let cut: u64 = 0
+    let chars: u64 = 0
+    while cut < b.len() && chars < 200 {
+        if (b[cut] & 0xC0) != 0x80 { chars += 1 }
+        cut += 1
+    }
+    if cut >= b.len() { return s }
+    let head = std.text.from_utf8_lossy(b[0..cut])
+    "$head.."
+}
+
+priv fn validation_owner_type(r: R, fi: u32, s: u32, e: u32) -> u32 {
+    let f = r.files[fi.to_u64()]
+    let best = grafel.types.NONE
+    let best_len = std.u64.MAX
+    for j in 0..f.nty.to_u64() {
+        let t = (f.ty.to_u64() + j).to_u32()
+        let x = r.types[t.to_u64()]
+        if x.s <= s && e <= x.e {
+            let len = (x.e - x.s).to_u64()
+            if len < best_len { best = t; best_len = len }
+        }
+    }
+    best
+}
+
+priv fn validation_method_exact(r: R, fi: u32, s: u32, e: u32) -> (u32, u32) {
+    let t = validation_owner_type(r, fi, s, e)
+    if t == grafel.types.NONE { return (grafel.types.NONE, grafel.types.NONE) }
+    for m in 0..m_count(r, t.to_u64()) {
+        let x = m_row(r, t.to_u64(), m)
+        if x.s == s && x.e == e { return (t, m.to_u32()) }
+    }
+    (grafel.types.NONE, grafel.types.NONE)
+}
+
+priv fn validation_method_inside(r: R, fi: u32, s: u32, e: u32) -> (u32, u32) {
+    let t = validation_owner_type(r, fi, s, e)
+    if t == grafel.types.NONE { return (t, grafel.types.NONE) }
+    let best = grafel.types.NONE
+    let best_len = std.u64.MAX
+    for m in 0..m_count(r, t.to_u64()) {
+        let x = m_row(r, t.to_u64(), m)
+        if x.s <= s && e <= x.e {
+            let len = (x.e - x.s).to_u64()
+            if len < best_len { best = m.to_u32(); best_len = len }
+        }
+    }
+    (t, best)
+}
+
+priv fn decap(s: str) -> str {
+    if s.len() == 0 { return s.clone() }
+    let c0 = s.byte(0)
+    if c0 < 'A' || c0 > 'Z' { return s.clone() }
+    if s.len() > 1 {
+        let c1 = s.byte(1)
+        if c1 >= 'A' && c1 <= 'Z' { return s.clone() }
+    }
+    let b = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    out.push_byte(c0 + 32)
+    out.push_bytes(b[1..b.len()])
+    out.into_str_lossy()
+}
+
+priv fn getter_fields(mname: str, record: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    if mname.starts_with("get") && mname.len() > 3 { out.push(decap(mname[3..mname.len()].clone())) }
+    if mname.starts_with("is") && mname.len() > 2 { out.push(decap(mname[2..mname.len()].clone())) }
+    if record { out.push(mname.clone()) }
+    out
+}
+
+priv fn add_field_ann(mut m: Map<str, Vec<AnnCheck>>, t: u32, name: str, a: AnnCheck) {
+    let key = "$t:$name"
+    let list = m.get_cloned(key.clone()) ?? []
+    list.push(a.clone())
+    m.insert(key, move list)
+}
+
+priv fn add_param_ann(mut m: Map<u32, Vec<(str, Vec<AnnCheck>)>>, node: u32, name: str, a: AnnCheck) {
+    let list = m.get_cloned(node) ?? []
+    for i in 0..list.len() {
+        if list[i].0 == name {
+            list[i].1.push(a.clone())
+            m.insert(node, move list)
+            return
+        }
+    }
+    let anns: Vec<AnnCheck> = [a.clone()]
+    list.push((name.clone(), anns))
+    m.insert(node, move list)
+}
+
+priv fn add_check_fact(mut out: Map<u32, Vec<(str, str)>>, node: u32, value: str) {
+    if node == grafel.types.NONE || value == "" { return }
+    let list = out.get_cloned(node) ?? []
+    list.push(("check", value.clone()))
+    out.insert(node, move list)
+}
+
+fn validation_facts(r: R, plan: LPlan, rules: [grafel.rules.Rule]) -> Map<u32, Vec<(str, str)>> fails { grafel.wire.Corrupt } {
+    let out: Map<u32, Vec<(str, str)>> = []
+    let cfg = validation_cfg(rules)
+    if cfg.constraint_packages.len() == 0 && cfg.valid_names.len() == 0 { return out }
+    let proj = project_constraints(r, cfg.clone())?
+    let field_anns: Map<str, Vec<AnnCheck>> = []
+    let param_anns: Map<u32, Vec<(str, Vec<AnnCheck>)>> = []
+    for fi in 0..r.files.len() {
+        let notes = r.notes[fi]
+        for ni in 0..notes.len() {
+            let row = notes[ni]
+            if is_str(r.texts, row.name, "$$sql") { continue }
+            let note = note_of_row(r, row)?
+            if !is_check(r, fi.to_u32(), note, cfg, proj) { continue }
+            let raw = match note_arg(note.clone(), "$$text") { .Some(v) => v, .None => continue }
+            if raw.len() == 0 { continue }
+            let at = note_at(note.clone())
+            let clean = clean_annotation(raw.view_of())
+            if clean == "" { continue }
+            let fields = note_args_all(note.clone(), "$$field")
+            let params = note_args_all(note.clone(), "$$param")
+            if fields.len() > 0 {
+                let t = validation_owner_type(r, fi.to_u32(), row.s, row.e)
+                if t == grafel.types.NONE { continue }
+                for fnm in fields { add_field_ann(mut field_anns, t, fnm, AnnCheck { at, text: clean.clone() }) }
+            } else if params.len() > 0 {
+                let (t, m) = validation_method_inside(r, fi.to_u32(), row.s, row.e)
+                if t == grafel.types.NONE || m == grafel.types.NONE { continue }
+                let node = plan.method[t.to_u64()][m.to_u64()]
+                if node == grafel.types.NONE { continue }
+                for pnm in params { add_param_ann(mut param_anns, node, pnm, AnnCheck { at, text: clean.clone() }) }
+            } else {
+                let (t, m) = validation_method_exact(r, fi.to_u32(), row.s, row.e)
+                if t == grafel.types.NONE || m == grafel.types.NONE { continue }
+                let mname = get(r.texts, m_row(r, t.to_u64(), m.to_u64()).name)
+                let record = t_kind_is(r, t, "record")
+                for cand in getter_fields(mname, record) {
+                    if field_index(r, t, cand.clone()).is_some() {
+                        add_field_ann(mut field_anns, t, cand, AnnCheck { at, text: clean.clone() })
+                        break
+                    }
+                }
+            }
+        }
+    }
+    for fi in 0..r.files.len() {
+        let f = r.files[fi]
+        for j in 0..f.nty.to_u64() {
+            let t = (f.ty.to_u64() + j).to_u32()
+            let node = plan.typ[t.to_u64()]
+            if node == grafel.types.NONE { continue }
+            for fi2 in 0..f_count(r, t.to_u64()) {
+                let fname = get(r.texts, f_row(r, t.to_u64(), fi2).name)
+                let key = "$t:$fname"
+                match field_anns.get_cloned(key) {
+                    .Some(list) => {
+                        let text = format_anns(list.view_of())
+                        if text != "" { add_check_fact(mut out, node, "$fname: $text") }
+                    },
+                    .None => {},
+                }
+            }
+        }
+    }
+    for node in param_anns.keys_view() {
+        let list = param_anns.get_cloned(node.clone()) ?? []
+        for entry in list {
+            let text = format_anns(entry.1.view_of())
+            if text != "" { add_check_fact(mut out, node.clone(), "${entry.0}: $text") }
+        }
+    }
+    out
+}

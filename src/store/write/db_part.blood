@@ -1,6 +1,23 @@
 /// Writes one part of graph.db (a language or `cross`) from its lean.facts, record by record.
 namespace grafel.dbgraph
 
+/// The next place for a fact beside a node: -1, then -3, -4, ... (skipping the cross facts at -2).
+fn fact_seq_next(mut seen: Map<u64, Vec<(Vec<u8>, i64)>>, node: u64, key: [u8]) -> i64 {
+    let list = seen.get_cloned(node) ?? []
+    for i in 0..list.len() {
+        if list[i].0 == key.to_vec() {
+            let prev = list[i].1
+            let next = if prev == -1 { -3 } else { prev - 1 }
+            list[i].1 = next
+            seen.insert(node, move list)
+            return next
+        }
+    }
+    list.push((key.to_vec(), -1))
+    seen.insert(node, move list)
+    -1
+}
+
 /// The key of local node `v` of a language part (`part` is not 0), from the first pass of its lean.facts.
 priv fn pkey_of(c: Ctx, part: u8, v: u32) -> u64 fails { grafel.wire.Corrupt } {
     for i in 0..c.pkeys.len() {
@@ -163,6 +180,7 @@ fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cross: bo
     let st: u32 = NO_ST
     let skey: u64 = 0
     let facts: Vec<(Vec<u8>, Vec<u8>)> = []
+    let fact_seqs: Map<u64, Vec<(Vec<u8>, i64)>> = []
     let p = Pend { src: 0, rows: [] }
     let dg = Dig { starts: [], sts: [], ids: [], nodes: [], fields: [], links: [], fidx: [] }
     // The folders of this part by node id, for the paths of the files below them (`note_path`).
@@ -292,12 +310,13 @@ fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cross: bo
             if r.a == 0 {
                 // A fact beside a node: `cross` puts those of a language's node at -2, its own at -1.
                 let subject = last.to_i64()
-                let fseq: i64 = -1
-                if cross && last < CROSS_BASE { fseq = -2 }
-                put_fact(ins_fact, subject, fseq, local(b, strs, r.b)?, local(b, strs, r.c)?)?
+                let key = local(b, strs, r.b)?
+                let val = local(b, strs, r.c)?
+                let fseq: i64 = if cross { if last < CROSS_BASE { -2 } else { -1 } } else { fact_seq_next(mut fact_seqs, last, key) }
+                put_fact(ins_fact, subject, fseq, key, val)?
                 if !cross {
                     let sn = state_of(dg, (okey.len() - 1).to_u32())
-                    if sn != NO_ST { fact_add(mut dg, sn, okey[okey.len() - 1], local(b, strs, r.b)?, local(b, strs, r.c)?) }
+                    if sn != NO_ST { fact_add(mut dg, sn, okey[okey.len() - 1], key, val) }
                 }
             } else {
                 facts.push((local(b, strs, r.b)?.to_vec(), local(b, strs, r.c)?.to_vec()))

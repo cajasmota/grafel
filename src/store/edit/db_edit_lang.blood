@@ -169,6 +169,7 @@ fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, rank: u32, p: Plan, mut 
     defer ins_link.finalize()?
     let ins_fact = db.prepare(SQL_FACT)?
     defer ins_fact.finalize()?
+    let fact_seqs: Map<u64, Vec<(Vec<u8>, i64)>> = []
     let ins_out = db.prepare(SQL_OUTSIDE)?
     defer ins_out.finalize()?
     let seqs = db.prepare(SQL_SEQS)?
@@ -283,7 +284,10 @@ fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, rank: u32, p: Plan, mut 
                 facts.push((local(b, strs, r.b)?.to_vec(), local(b, strs, r.c)?.to_vec()))
             } else if v > 0 && p.sts[v - 1] != NO_ST && bit_get(chg, p.sts[v - 1].to_u64()) {
                 // Beside a node that was written again: its facts went with the old row.
-                put_fact(ins_fact, own_at(q_key, p.keys[v - 1], v - 1, mut own, mut looked)?.to_i64(), -1, local(b, strs, r.b)?, local(b, strs, r.c)?)?
+                let key = local(b, strs, r.b)?
+                let val = local(b, strs, r.c)?
+                let fseq = fact_seq_next(mut fact_seqs, v - 1, key)
+                put_fact(ins_fact, own_at(q_key, p.keys[v - 1], v - 1, mut own, mut looked)?.to_i64(), fseq, key, val)?
             }
         }
     }
