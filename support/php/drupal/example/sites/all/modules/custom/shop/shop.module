@@ -37,6 +37,109 @@ function shop_menu() {
   $items['shop/missing'] = array(
     'page callback' => 'missing_callback',
   );
+  $base_four = array(
+    'type' => MENU_CALLBACK,
+    'access callback' => '_shop_access',
+    'access arguments' => array('orders'),
+    'page callback' => 'shop_base_page',
+    'file' => 'shop.module',
+  );
+  $items['shop/four'] = array(
+    'title' => 'Four',
+    'page callback' => 'shop_four_page',
+  ) + $base_four;
+  $base_five = array(
+    'type' => MENU_CALLBACK,
+    'file' => 'shop.module',
+    'page callback' => 'shop_five_page',
+    'access callback' => '_shop_access',
+  );
+  $items['shop/five'] = $base_five + array(
+    'title' => 'Five',
+    'page callback' => 'shop_wrong_page',
+  );
+  $base_six = array(
+    'page callback' => 'shop_wrong_page',
+    'access callback' => '_shop_access',
+  );
+  $items['shop/six'] = array_merge($base_six, array(
+    'title' => 'Six',
+    'page callback' => 'shop_six_page',
+    'access arguments' => array('manage orders'),
+  ));
+  $base_seven = array(
+    'type' => MENU_CALLBACK,
+    'access callback' => '_shop_access',
+    'page callback' => 'shop_seven_page',
+  );
+  $items['shop/seven'] = array(
+    'title' => 'Seven',
+  ) + $base_seven;
+  $items['shop/unknown_base'] = array(
+    'title' => 'Unknown base',
+  ) + $unknown_base;
+  $loop_base = array(
+    'access callback' => '_shop_access',
+  );
+  foreach (array('x') as $loop_item) {
+    $loop_base['page callback'] = $loop_item;
+  }
+  $items['shop/loop'] = array(
+    'title' => 'Loop',
+    'page callback' => 'shop_loop_page',
+  ) + $loop_base;
+  $items['shop/loop_only'] = array(
+    'title' => 'Loop only',
+  ) + $loop_base;
+  $base_tab = array(
+    'type' => MENU_LOCAL_TASK,
+    'access callback' => '_shop_access',
+  );
+  $items['shop/tab'] = array(
+    'title' => 'Tab',
+    'type' => MENU_DEFAULT_LOCAL_TASK,
+  ) + $base_tab;
+  $items['shop/unknown_left'] = $unknown_defaults + array(
+    'title' => 'Unknown left',
+    'page callback' => 'shop_unknown_left_page',
+  );
+  $items['shop/unknown_right'] = array(
+    'title' => 'Unknown right',
+    'page callback' => 'shop_unknown_right_page',
+  ) + $unknown_defaults;
+  $items['shop/merge_first'] = array_merge($unknown_defaults, array(
+    'title' => 'Merge first',
+    'page callback' => 'shop_merge_first_page',
+  ));
+  $items['shop/merge_last'] = array_merge(array(
+    'title' => 'Merge last',
+    'page callback' => 'shop_merge_last_page',
+  ), $unknown_defaults);
+  $items['shop/after_assign'] = array(
+    'title' => 'After assign',
+  ) + $late_base;
+  $late_base = array(
+    'page callback' => 'shop_late_page',
+    'access callback' => '_shop_access',
+  );
+  $changed_base = array(
+    'access callback' => '_shop_access',
+  );
+  $changed_base['access callback'] = 'shop_changed_access';
+  $items['shop/changed_between'] = array(
+    'title' => 'Changed between',
+    'page callback' => 'shop_changed_between_page',
+  ) + $changed_base;
+  $added_base = array(
+    'access callback' => '_shop_access',
+  );
+  $added_base += array(
+    'access callback' => 'shop_added_access',
+  );
+  $items['shop/added_between'] = array(
+    'title' => 'Added between',
+    'page callback' => 'shop_added_between_page',
+  ) + $added_base;
   return $items;
 }
 function shop_orders_page() {}
@@ -45,6 +148,22 @@ function _shop_access() {}
 function shop_node_page() {}
 function shop_user_edit() {}
 function shop_after_page() {}
+function shop_four_page() {}
+function shop_five_page() {}
+function shop_six_page() {}
+function shop_seven_page() {}
+function shop_loop_page() {}
+function shop_base_page() {}
+function shop_wrong_page() {}
+function shop_unknown_left_page() {}
+function shop_unknown_right_page() {}
+function shop_merge_first_page() {}
+function shop_merge_last_page() {}
+function shop_late_page() {}
+function shop_changed_access() {}
+function shop_changed_between_page() {}
+function shop_added_access() {}
+function shop_added_between_page() {}
 // $items['shop/commented'] = array('page callback' => 'shop_orders_page');
 function shop_menu_lookalike() {
   $items['shop/lookalike'] = array('page callback' => 'shop_orders_page');

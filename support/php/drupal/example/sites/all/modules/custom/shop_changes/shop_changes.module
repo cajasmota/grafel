@@ -1,0 +1,34 @@
+<?php
+// Each change of the defaults before their use: the page callback is not known.
+function shop_changes_menu() {
+  $a = array('page callback' => 'shop_changes_page');
+  $a['page callback'] .= '_x';
+  $items['changes/append'] = array('title' => 'T') + $a;
+  $a = array('page callback' => 'shop_changes_page');
+  $a += array('page callback' => 'x');
+  $items['changes/plus'] = array('title' => 'T') + $a;
+  $a = array('page callback' => 'shop_changes_page');
+  $a['page callback'] ??= 'x';
+  $items['changes/preset'] = array('title' => 'T') + $a;
+  $a = array('page callback' => 'shop_changes_page');
+  unset($a['page callback']);
+  $items['changes/unset'] = array('title' => 'T') + $a;
+  $a = array('page callback' => 'shop_changes_page');
+  foreach ($rows as &$a) { }
+  $items['changes/ref'] = array('title' => 'T') + $a;
+  $a = array('page callback' => 'shop_changes_page');
+  global $a;
+  $items['changes/global'] = array('title' => 'T') + $a;
+  if ($c && ($b = array('page callback' => 'shop_changes_page'))) { }
+  $items['changes/condition'] = array('title' => 'T') + $b;
+  if ($c) $d = array('page callback' => 'shop_changes_page');
+  $items['changes/branch'] = array('title' => 'T') + $d;
+  $c or $e = array('page callback' => 'shop_changes_page');
+  $items['changes/or'] = array('title' => 'T') + $e;
+  $f = array('page callback' => 'shop_changes_page');
+  $items['changes/plain'] = array('title' => 'T') + $f;
+  return $items;
+}
+
+function shop_changes_page() {
+}

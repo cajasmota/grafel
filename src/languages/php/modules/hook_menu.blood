@@ -2,7 +2,7 @@
 namespace grafel.resolve.php
 
 priv struct MenuOpt {
-    has_page: bool, page: str, page_dyn: bool, page_arg: str,
+    has_page: bool, page: str, page_dyn: bool, page_unknown: bool, page_arg: str,
     has_access: bool, access: str, access_dyn: bool,
     args: Vec<str>, args_dyn: bool,
 }
@@ -126,41 +126,333 @@ priv fn first_string_arg(toks: [PhpTok], lo: u64, hi: u64) -> Option<str> {
     }
 }
 
-/// Parses the options array of one menu entry.
-priv fn parse_options(toks: [PhpTok], lo: u64, hi: u64) -> MenuOpt {
-    let opt = MenuOpt { has_page: false, page: "", page_dyn: false, page_arg: "",
-        has_access: false, access: "", access_dyn: false, args: [], args_dyn: false }
+priv enum KeyState { Known(u64, u64), Unknown }
+
+priv enum Operand { Known(Vec<(str, u64, u64)>), Unknown }
+
+priv enum VarValue { Known(Vec<(str, u64, u64)>), Unknown }
+
+priv struct VarEvent { name: str, at: u64, value: VarValue }
+
+priv struct MenuVars { events: Vec<VarEvent> }
+
+priv fn set_entry(mut out: Vec<(str, u64, u64)>, key: str, lo: u64, hi: u64) {
+    for i in 0..out.len() {
+        if out[i].0 == key {
+            out[i] = (out[i].0.clone(), lo, hi)
+            return
+        }
+    }
+    out.push((key.clone(), lo, hi))
+}
+
+priv fn entries_from_array(toks: [PhpTok], open: u64, close: u64) -> Vec<(str, u64, u64)> {
+    let out: Vec<(str, u64, u64)> = []
+    for r in array_ranges(toks, open, close) {
+        let a = arrow_in(toks, r.0, r.1)
+        if a >= r.1 { continue }
+        if a != r.0 + 1 || toks[r.0].k != 's' { continue }
+        if a + 1 >= r.1 { continue }
+        set_entry(mut out, toks[r.0].s.clone(), a + 1, r.1)
+    }
+    out
+}
+
+/// Splits a top-level `+` expression into its operands.
+priv fn plus_parts(toks: [PhpTok], lo: u64, hi: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let from = lo
+    let depth: i64 = 0
+    for i in lo..hi {
+        let s = toks[i].s.clone()
+        if s == "(" || s == "[" || s == "{" { depth += 1 }
+        else if s == ")" || s == "]" || s == "}" { depth -= 1 }
+        else if s == "+" && depth == 0 {
+            if i > from { out.push((from, i)) }
+            from = i + 1
+        }
+    }
+    if hi > from { out.push((from, hi)) }
+    out
+}
+
+priv fn array_merge_args(toks: [PhpTok], lo: u64, hi: u64) -> Option<Vec<(u64, u64)>> {
+    if lo + 2 >= hi || toks[lo].k != 'w' { return .None }
+    let name = grafel.syntax.ascii_lower(toks[lo].s.clone())
+    if name != "array_merge" && name != "\\array_merge" { return .None }
+    if !tok_at(toks, lo + 1, "(") { return .None }
+    let c = close_of(toks, lo + 1)
+    if c + 1 != hi { return .None }
+    .Some(array_ranges(toks, lo + 1, c))
+}
+
+priv fn set_key_state(mut out: Vec<(str, KeyState)>, key: str, st: KeyState) {
+    for i in 0..out.len() {
+        if out[i].0 == key {
+            out[i] = (out[i].0.clone(), st.clone())
+            return
+        }
+    }
+    out.push((key.clone(), st.clone()))
+}
+
+priv fn has_key_state(entries: [(str, KeyState)], key: str) -> bool {
+    for e in entries {
+        if e.0 == key { return true }
+    }
+    false
+}
+
+priv fn resolved_state(entries: [(str, KeyState)], key: str, saw_unknown: bool) -> Option<KeyState> {
+    for e in entries {
+        if e.0 == key { return .Some(e.1.clone()) }
+    }
+    if saw_unknown { return .Some(KeyState.Unknown) }
+    .None
+}
+
+priv fn var_operand(vars: MenuVars, name: str, pos: u64) -> Operand {
+    let found = false
+    let best: u64 = 0
+    let value: VarValue = VarValue.Unknown
+    for e in vars.events {
+        if e.name != name || e.at > pos { continue }
+        if !found || e.at >= best {
+            found = true
+            best = e.at
+            match e.value {
+                .Known(v) => value = VarValue.Known(v.clone()),
+                .Unknown => value = VarValue.Unknown,
+            }
+        }
+    }
+    if !found { return Operand.Unknown }
+    match value {
+        .Known(v) => Operand.Known(v),
+        .Unknown => Operand.Unknown,
+    }
+}
+
+priv fn operand_entries(toks: [PhpTok], lo: u64, hi: u64, vars: MenuVars) -> Operand {
+    if lo >= hi { return Operand.Unknown }
     match array_expr(toks, lo, hi) {
-        .Some(ac) => {
-            for r in array_ranges(toks, ac.0, ac.1) {
-                let a = arrow_in(toks, r.0, r.1)
-                if a >= r.1 { continue }
-                if a != r.0 + 1 || toks[r.0].k != 's' { continue }
-                let key = toks[r.0].s.clone()
-                let vs = a + 1
-                if vs >= r.1 { continue }
-                if key == "page callback" {
-                    opt.has_page = true
-                    if r.1 == vs + 1 && toks[vs].k == 's' { opt.page = toks[vs].s.clone() }
-                    else { opt.page_dyn = true }
-                } else if key == "page arguments" {
-                    match first_string_arg(toks, vs, r.1) {
-                        .Some(v) => opt.page_arg = v,
-                        .None => {},
-                    }
-                } else if key == "access callback" {
-                    opt.has_access = true
-                    if r.1 == vs + 1 && toks[vs].k == 's' { opt.access = toks[vs].s.clone() }
-                    else { opt.access_dyn = true }
-                } else if key == "access arguments" {
-                    match menu_string_list(toks, vs, r.1) {
-                        .Some(v) => opt.args = v,
-                        .None => opt.args_dyn = true,
-                    }
+        .Some(ac) => return Operand.Known(entries_from_array(toks, ac.0, ac.1)),
+        .None => {},
+    }
+    if lo + 1 == hi && toks[lo].k == 'v' {
+        return var_operand(vars, toks[lo].s.clone(), lo)
+    }
+    Operand.Unknown
+}
+
+/// `+` keeps the left value: an unknown left operand hides later keys not already known.
+priv fn merge_plus(mut acc: Vec<(str, KeyState)>, op: Operand, saw_unknown: bool) -> bool {
+    match op {
+        .Unknown => return true,
+        .Known(entries) => {
+            if saw_unknown { return saw_unknown }
+            for e in entries {
+                if !has_key_state(acc.view_of(), e.0.clone()) {
+                    acc.push((e.0.clone(), KeyState.Known(e.1, e.2)))
                 }
             }
         },
-        .None => opt.page_dyn = true,
+    }
+    saw_unknown
+}
+
+/// `array_merge` keeps the right value: an unknown operand hides earlier keys until a later one sets them.
+priv fn merge_right(mut acc: Vec<(str, KeyState)>, op: Operand, saw_unknown: bool) -> bool {
+    match op {
+        .Unknown => {
+            for i in 0..acc.len() {
+                acc[i] = (acc[i].0.clone(), KeyState.Unknown)
+            }
+            return true
+        },
+        .Known(entries) => {
+            for e in entries {
+                set_key_state(mut acc, e.0.clone(), KeyState.Known(e.1, e.2))
+            }
+        },
+    }
+    saw_unknown
+}
+
+/// Whether a statement of its own starts here: not behind a condition, inside of a call or after `or`.
+priv fn starts_statement(toks: [PhpTok], pos: u64) -> bool {
+    if pos == 0 { return true }
+    let s = toks[pos - 1].s.clone()
+    toks[pos - 1].k == 'p' && (s == ";" || s == "{" || s == "}")
+}
+
+/// Finds assignments and changes of variables with their order in the menu function.
+priv fn menu_vars(toks: [PhpTok]) -> MenuVars {
+    let vars = MenuVars { events: [] }
+    let depth: i64 = 0
+    let i: u64 = 0
+    while i < toks.len() {
+        let s = toks[i].s.clone()
+        if s == "{" { depth += 1; i += 1; continue }
+        if s == "}" { depth -= 1; i += 1; continue }
+        if toks[i].k == 'v' {
+            let name = toks[i].s.clone()
+            let j = i + 1
+            if name != "$$items" {
+                let safe = depth == 1 && starts_statement(toks, i)
+                if tok_at(toks, j, "=") {
+                    let end = expr_end(toks, j + 1)
+                    let value = VarValue.Unknown
+                    if safe {
+                        match array_expr(toks, j + 1, end) {
+                            .Some(ac) => value = VarValue.Known(entries_from_array(toks, ac.0, ac.1)),
+                            .None => {},
+                        }
+                    }
+                    vars.events.push(VarEvent { name: name.clone(), at: end, value: value })
+                } else if menu_mutates(toks, j) {
+                    let end = mutation_end(toks, j)
+                    vars.events.push(VarEvent { name: name.clone(), at: end, value: VarValue.Unknown })
+                }
+            }
+        }
+        i += 1
+    }
+    vars
+}
+
+/// The token after a variable and its brackets.
+priv fn after_brackets(toks: [PhpTok], j: u64) -> u64 {
+    let k = j
+    while tok_at(toks, k, "[") { k = close_of(toks, k) + 1 }
+    k
+}
+
+/// The token behind the operator of a change (`=`, `.=`, `+=`, `??=`, `++`) at k, or 0.
+priv fn change_end(toks: [PhpTok], k: u64) -> u64 {
+    if k >= toks.len() || toks[k].k != 'p' { return 0 }
+    let s = toks[k].s.clone()
+    let compares = s == "==" || s == "===" || s == "!=" || s == "!==" || s == "<=" || s == ">="
+    if s.ends_with("=") && !compares { return k + 1 }
+    if (s == "+" || s == "-") && tok_at(toks, k + 1, s) { return k + 2 }
+    0
+}
+
+/// Changed by an operator, by reference, in `unset`, `global`, `list` or as the variable of a loop.
+priv fn menu_mutates(toks: [PhpTok], j: u64) -> bool {
+    if change_end(toks, after_brackets(toks, j)) > 0 { return true }
+    let i = j - 1
+    if i == 0 { return false }
+    let b = toks[i - 1].s.clone()
+    if b == "&" || b == "global" || b == "as" || b == "=>" && !tok_at(toks, j, ",") { return true }
+    if b == "+" && i > 1 && toks[i - 2].s == "+" || b == "-" && i > 1 && toks[i - 2].s == "-" { return true }
+    while i > 0 {
+        i -= 1
+        let s = toks[i].s.clone()
+        if s == ";" || s == "{" || s == "}" { return false }
+        if s == "(" && i > 0 && (toks[i - 1].s == "unset" || toks[i - 1].s == "list") { return true }
+    }
+    false
+}
+
+priv fn mutation_end(toks: [PhpTok], j: u64) -> u64 {
+    let e = change_end(toks, after_brackets(toks, j))
+    if e > 0 { expr_end(toks, e) } else { j }
+}
+
+/// Parses the options array of one menu entry.
+priv fn parse_options(toks: [PhpTok], lo: u64, hi: u64) -> MenuOpt {
+    match array_expr(toks, lo, hi) {
+        .Some(ac) => {
+            let states: Vec<(str, KeyState)> = []
+            for e in entries_from_array(toks, ac.0, ac.1) {
+                states.push((e.0.clone(), KeyState.Known(e.1, e.2)))
+            }
+            options_from_states(toks, states, false)
+        },
+        .None => {
+            let opt = MenuOpt { has_page: false, page: "", page_dyn: true, page_unknown: false, page_arg: "",
+                has_access: false, access: "", access_dyn: false, args: [], args_dyn: false }
+            opt
+        },
+    }
+}
+
+/// Parses one entry's options, merging joined defaults with PHP's precedence.
+priv fn parse_options_expr(toks: [PhpTok], lo: u64, hi: u64, vars: MenuVars) -> MenuOpt {
+    let parts = plus_parts(toks, lo, hi)
+    if parts.len() > 1 {
+        let acc: Vec<(str, KeyState)> = []
+        let saw_unknown = false
+        for p in parts {
+            let op = operand_entries(toks, p.0, p.1, vars)
+            saw_unknown = merge_plus(mut acc, op, saw_unknown)
+        }
+        return options_from_states(toks, acc, saw_unknown)
+    }
+    match array_merge_args(toks, lo, hi) {
+        .Some(args) => {
+            let acc: Vec<(str, KeyState)> = []
+            let saw_unknown = false
+            for a in args {
+                let op = operand_entries(toks, a.0, a.1, vars)
+                saw_unknown = merge_right(mut acc, op, saw_unknown)
+            }
+            return options_from_states(toks, acc, saw_unknown)
+        },
+        .None => {},
+    }
+    parse_options(toks, lo, hi)
+}
+
+priv fn options_from_states(toks: [PhpTok], entries: [(str, KeyState)], saw_unknown: bool) -> MenuOpt {
+    let opt = MenuOpt { has_page: false, page: "", page_dyn: false, page_unknown: false, page_arg: "",
+        has_access: false, access: "", access_dyn: false, args: [], args_dyn: false }
+    match resolved_state(entries, "page callback", saw_unknown) {
+        .Some(st) => {
+            opt.has_page = true
+            match st {
+                .Known(lo, hi) => {
+                    if hi == lo + 1 && toks[lo].k == 's' { opt.page = toks[lo].s.clone() }
+                    else { opt.page_dyn = true }
+                },
+                .Unknown => opt.page_unknown = true,
+            }
+        },
+        .None => {},
+    }
+    match resolved_state(entries, "page arguments", saw_unknown) {
+        .Some(st) => match st {
+            .Known(lo, hi) => match first_string_arg(toks, lo, hi) {
+                .Some(v) => opt.page_arg = v,
+                .None => {},
+            },
+            .Unknown => {},
+        },
+        .None => {},
+    }
+    match resolved_state(entries, "access callback", saw_unknown) {
+        .Some(st) => {
+            opt.has_access = true
+            match st {
+                .Known(lo, hi) => {
+                    if hi == lo + 1 && toks[lo].k == 's' { opt.access = toks[lo].s.clone() }
+                    else { opt.access_dyn = true }
+                },
+                .Unknown => opt.access_dyn = true,
+            }
+        },
+        .None => {},
+    }
+    match resolved_state(entries, "access arguments", saw_unknown) {
+        .Some(st) => match st {
+            .Known(lo, hi) => match menu_string_list(toks, lo, hi) {
+                .Some(v) => opt.args = v,
+                .None => opt.args_dyn = true,
+            },
+            .Unknown => opt.args_dyn = true,
+        },
+        .None => {},
     }
     opt
 }
@@ -214,38 +506,47 @@ priv fn emit_menu_entry(mut f: grafel.lean.Facts, fid: u32, raw_path: str, opt: 
     fails { grafel.emit.BadEmit } {
     let path = menu_path(raw_path)
     if path == "" { return }
-    if !opt.has_page || opt.page_dyn || opt.page == "" { return }
-    let raw_page = opt.page.trim().clone()
-    let bare_page = if raw_page.len() > 0 && raw_page.byte(0) == '\\' { raw_page[1..raw_page.len()].clone() } else { raw_page.clone() }
+    if !opt.has_page { return }
     let page: u32 = 0
-    if grafel.syntax.ascii_lower(bare_page) == "drupal_get_form" {
-        if opt.page_arg == "" { return }
-        let cnt = form_fn_count(decl, opt.page_arg.clone())
-        if cnt == 0 {
-            count_open(mut unk, menu_fn)
-            return
-        }
-        if cnt != 1 { return }
-        match unique_form_fn(decl, opt.page_arg.clone()) {
-            .Some(n) => {
-                page = n
-                forms.used_forms.insert(n, true)
-            },
-            .None => return,
-        }
+    let have_page = false
+    if opt.page_unknown {
+        count_open(mut unk, menu_fn)
     } else {
-        match callable_function(opt.page.clone(), decl, imports, fn_imports, ns.clone()) {
-            .Some(n) => page = n,
-            .None => return,
+        if opt.page_dyn || opt.page == "" { return }
+        let raw_page = opt.page.trim().clone()
+        let bare_page = if raw_page.len() > 0 && raw_page.byte(0) == '\\' { raw_page[1..raw_page.len()].clone() } else { raw_page.clone() }
+        if grafel.syntax.ascii_lower(bare_page) == "drupal_get_form" {
+            if opt.page_arg == "" { return }
+            let cnt = form_fn_count(decl, opt.page_arg.clone())
+            if cnt == 0 {
+                count_open(mut unk, menu_fn)
+                return
+            }
+            if cnt != 1 { return }
+            match unique_form_fn(decl, opt.page_arg.clone()) {
+                .Some(n) => {
+                    page = n
+                    forms.used_forms.insert(n, true)
+                },
+                .None => return,
+            }
+        } else {
+            match callable_function(opt.page.clone(), decl, imports, fn_imports, ns.clone()) {
+                .Some(n) => page = n,
+                .None => return,
+            }
         }
+        have_page = true
     }
     let ep = menu_endpoint(mut f, fid, "drupal-menu", path, line, mut seen)?
     grafel.linkrules.hit_rule(mut counts, "drupal-menu")
     let bound = grafel.lean.Facts.rule(mut f, "drupal-menu")?
-    let lk = (page, ep)
-    if !used.contains(lk.clone()) {
-        used.insert(lk, true)
-        grafel.lean.Facts.link(mut f, page, 4, bound, ep.to_u64() * 2, line)
+    if have_page {
+        let lk = (page, ep)
+        if !used.contains(lk.clone()) {
+            used.insert(lk, true)
+            grafel.lean.Facts.link(mut f, page, 4, bound, ep.to_u64() * 2, line)
+        }
     }
     if opt.access != "" && !opt.access_dyn {
         match callable_function(opt.access.clone(), decl, imports, fn_imports, ns) {
@@ -289,14 +590,15 @@ pub fn hook_menu_file(mut f: grafel.lean.Facts, root: str, path: str, fid: u32, 
         if x.s >= raw.len().to_u32() || x.e > raw.len().to_u32() || x.e <= x.s { continue }
         let src = raw[x.s.to_u64()..x.e.to_u64()].to_vec()
         let toks = php_tokens(src.view_of(), x.l, false)
+        let vars = menu_vars(toks.view_of())
         let menu_fn = fn_at_pos(fns, x.s, fid)
-        scan_menu(mut f, fid, toks.view_of(), decl, imports, fn_imports, ns.clone(), menu_fn,
+        scan_menu(mut f, fid, toks.view_of(), decl, imports, fn_imports, ns.clone(), menu_fn, vars,
             mut forms, mut unk, mut seen, mut used, mut counts)?
     }
 }
 
 priv fn scan_menu(mut f: grafel.lean.Facts, fid: u32, toks: [PhpTok], decl: Decl,
-    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, menu_fn: u32,
+    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, menu_fn: u32, vars: MenuVars,
     mut forms: FormsState, mut unk: grafel.lean.Unknowns,
     mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut counts: Map<str, u64>)
     fails { grafel.emit.BadEmit } {
@@ -309,7 +611,7 @@ priv fn scan_menu(mut f: grafel.lean.Facts, fid: u32, toks: [PhpTok], decl: Decl
             let p = toks[j + 1].s.clone()
             let line = toks[j + 1].line
             let end = expr_end(toks, j + 4)
-            let opt = parse_options(toks, j + 4, end)
+            let opt = parse_options_expr(toks, j + 4, end, vars)
             emit_menu_entry(mut f, fid, p, opt, line, decl, imports, fn_imports, ns.clone(), menu_fn,
                 mut forms, mut unk, mut seen, mut used, mut counts)?
             i = if end > i { end } else { i + 1 }
@@ -325,7 +627,7 @@ priv fn scan_menu(mut f: grafel.lean.Facts, fid: u32, toks: [PhpTok], decl: Decl
                         if a != r.0 + 1 || toks[r.0].k != 's' { continue }
                         let p = toks[r.0].s.clone()
                         let line = toks[r.0].line
-                        let opt = parse_options(toks, a + 1, r.1)
+                        let opt = parse_options_expr(toks, a + 1, r.1, vars)
                         emit_menu_entry(mut f, fid, p, opt, line, decl, imports, fn_imports, ns.clone(), menu_fn,
                             mut forms, mut unk, mut seen, mut used, mut counts)?
                     }

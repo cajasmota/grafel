@@ -2,15 +2,23 @@ $ find http:GET:/shop/orders
 1 entity named http:GET:/shop/orders
 http:GET:/shop/orders  endpoint  sites/all/modules/custom/shop/shop.module:11
 $ impact _shop_access
-_shop_access  sites/all/modules/custom/shop/shop.module:44
+_shop_access  sites/all/modules/custom/shop/shop.module:147
   answers GET /shop/orders
-reached from: 1 endpoint, 0 queues, 0 schedules; 0 files; 0 tests
+  answers GET /shop/four
+  answers GET /shop/five
+  answers GET /shop/six
+  answers GET /shop/seven
+reached from: 5 endpoints, 0 queues, 0 schedules; 0 files; 0 tests
 $ flow http:GET:/shop/orders
 http:GET:/shop/orders  sites/all/modules/custom/shop/shop.module:11
-  shop_orders_page  sites/all/modules/custom/shop/shop.module:42
+  shop_orders_page  sites/all/modules/custom/shop/shop.module:145
     answers GET /shop/orders
-  _shop_access  sites/all/modules/custom/shop/shop.module:44
+  _shop_access  sites/all/modules/custom/shop/shop.module:147
     answers GET /shop/orders
+    answers GET /shop/four
+    answers GET /shop/five
+    answers GET /shop/six
+    answers GET /shop/seven
 $ impact forms_save_order
 forms_save_order  sites/all/modules/custom/forms/forms.module:31
   called by forms_order_submit  sites/all/modules/custom/forms/forms.module:28
@@ -36,11 +44,11 @@ $ show http:GET:/shop/orders
 facts:
   access-arguments = manage orders
 2 entities named http:GET:/shop/orders
-shop_orders_page  function  sites/all/modules/custom/shop/shop.module:42
-_shop_access  function  sites/all/modules/custom/shop/shop.module:44
-shop_orders_page  sites/all/modules/custom/shop/shop.module:42
+shop_orders_page  function  sites/all/modules/custom/shop/shop.module:145
+_shop_access  function  sites/all/modules/custom/shop/shop.module:147
+shop_orders_page  sites/all/modules/custom/shop/shop.module:145
 called by none
-42  function shop_orders_page() {}
+145  function shop_orders_page() {}
 uses: none
 $ pack http:GET:/shop/orders --lines 40
 anchor  http:GET:/shop/orders  sites/all/modules/custom/shop/shop.module:11
