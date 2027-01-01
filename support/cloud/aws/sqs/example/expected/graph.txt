@@ -1,0 +1,28 @@
+fact aws_sqs_queue.orders app = envs/dev
+fact aws_sqs_queue.orders path = module.orders/aws_sqs_queue.orders
+fact aws_sqs_queue.orders physicals = dev-orders,prod-orders
+fact aws_sqs_queue.same app = envs/dev
+fact aws_sqs_queue.same app = envs/dev
+fact aws_sqs_queue.same path = module.left/aws_sqs_queue.same
+fact aws_sqs_queue.same path = module.right/aws_sqs_queue.same
+fact aws_sqs_queue.same physical = shared-name
+fact aws_sqs_queue.same physical = shared-name
+fact aws_sqs_queue.shard app = envs/dev
+fact aws_sqs_queue.shard physicals = shard-a,shard-b,shard-c
+fact send calls left out = 2
+fact send file = app/send.py
+field send.py.sqs: -  :0
+file main.tf  -:0
+file main.tf  -:0
+file main.tf  -:0
+file main.tf  -:0
+file send.py  -:0
+function send  app/send.py:6
+send -SENDS_TO-> aws_sqs_queue.orders  :7
+send -SENDS_TO-> aws_sqs_queue.shard  :8
+send.py -CALLS-> outside ext:boto3.client  :3
+send.py -IMPORTS-> outside ext:boto3  :1
+topic aws_sqs_queue.orders  modules/orders/main.tf:2
+topic aws_sqs_queue.same  modules/left/main.tf:1
+topic aws_sqs_queue.same  modules/right/main.tf:1
+topic aws_sqs_queue.shard  envs/dev/main.tf:11
