@@ -1,0 +1,15 @@
+- id: cdi-start-postconstruct
+  on: method
+  annotations: {PostConstruct: {}}
+  from: [jakarta.annotation, javax.annotation]
+  modules: [jakarta.enterprise.context, javax.enterprise.context, jakarta.enterprise.inject, javax.enterprise.inject, jakarta.inject, javax.inject, io.quarkus, "!org.springframework"]
+  emit:
+    - {fact: called by, value: "CDI, at the start"}
+
+- id: cdi-end-predestroy
+  on: method
+  annotations: {PreDestroy: {}}
+  from: [jakarta.annotation, javax.annotation]
+  modules: [jakarta.enterprise.context, javax.enterprise.context, jakarta.enterprise.inject, javax.enterprise.inject, jakarta.inject, javax.inject, io.quarkus, "!org.springframework"]
+  emit:
+    - {fact: called by, value: "CDI, at the end"}

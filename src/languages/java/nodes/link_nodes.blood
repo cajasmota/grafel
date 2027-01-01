@@ -228,13 +228,14 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         jobs.push(QuartzXmlFact { path: path.clone(), job_class: "", cron: "", interval: "", properties: [] })
     }
     let ctx = table_ctx(dir, r, opens.clone())
+    warm_module_markers(mut ctx, use_rules.view_of(), r.files.len())
     for i in 0..ctx.sql_jobs.len() {
         let path = ctx.sql_jobs[i].path.clone()
         if job_paths.contains(path.clone()) { continue }
         job_paths.insert(path.clone(), true)
         jobs.push(QuartzXmlFact { path: path.clone(), job_class: "", cron: "", interval: "", properties: [] })
     }
-    let (plan, qfiles) = lean_declare(mut r, mut w, out, mut out_pos, file_form, use_rules.view_of(), mut sw, mut unk, mut counts, jobs.view_of())?
+    let (plan, qfiles) = lean_declare(mut r, mut w, out, mut out_pos, file_form, use_rules.view_of(), ctx.clone(), mut sw, mut unk, mut counts, jobs.view_of())?
     out_pos = append_tmp(out, out_pos, mut w)?
     let picked = choose_fallbacks(mut ctx, use_rules.view_of(), r.files.len())
     ctx.picked = picked

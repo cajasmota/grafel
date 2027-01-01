@@ -1,0 +1,216 @@
+/// Which rules hold for a file of a module: what the module and its parents depend on, and what the file imports.
+namespace grafel.resolve.jlean
+
+pub fn module_has(mut ctx: TableCtx, fi: u32, marker: str) -> bool {
+    let l = ctx.modules.len()
+    if fi.to_u64() >= l { return false }
+    let mod = ctx.modules[fi.to_u64()]
+    let key = "$mod\n$marker"
+    match ctx.matches.get_cloned(key.clone()) {
+        .Some(v) => return v,
+        .None => {}
+    }
+    let hit = match ctx.module_text.get_view(mod) {
+        .Some(tokens) => {
+            let found = false
+            for t in tokens { if t.contains(marker.clone()) { found = true } }
+            found
+        }
+        .None => false,
+    }
+    ctx.matches.insert(key, hit)
+    hit
+}
+
+fn fallback_of(rule: grafel.rules.Rule) -> Option<Fallback> {
+    if rule.on != "class" || rule.implements.len() != 0 { return .None }
+    for v in rule.vars {
+        if v.self_mode != "" {
+            return .Some(Fallback { id: rule.id.clone(), mode: v.self_mode.clone(), modules: rule.modules.clone() })
+        }
+    }
+    .None
+}
+
+fn marker_in_imports(imports: [str], stars: [str], marker: str) -> bool {
+    for q in imports { if q == marker || q.starts_with("$marker.") { return true } }
+    for q in stars { if q == marker || q.starts_with("$marker.") { return true } }
+    false
+}
+
+fn module_sees(ctx: TableCtx, fi: u32, marker: str) -> bool {
+    let l = ctx.modules.len()
+    if fi.to_u64() >= l { return false }
+    let mod = ctx.modules[fi.to_u64()]
+    let key = "$mod\n$marker"
+    match ctx.matches.get_cloned(key.clone()) {
+        .Some(v) => return v,
+        .None => {}
+    }
+    match ctx.module_text.get_view(mod) {
+        .Some(tokens) => {
+            for t in tokens { if t.contains(marker.clone()) { return true } }
+            false
+        },
+        .None => false,
+    }
+}
+
+/// Works out each module marker once before the workers read the cached answer.
+pub fn warm_module_markers(mut ctx: TableCtx, rules: [grafel.rules.Rule], n: u64) {
+    for rule in rules {
+        if rule.modules.len() == 0 || fallback_of(rule) is .Some(_) { continue }
+        for m in rule.modules {
+            if m.starts_with("!") { continue }
+            for fi in 0..n {
+                let _ = module_has(mut ctx, fi.to_u32(), m.clone())
+            }
+        }
+    }
+}
+
+fn positive_in_imports(imports: [str], stars: [str], markers: [str]) -> bool {
+    for m in markers {
+        if m.starts_with("!") { continue }
+        if marker_in_imports(imports, stars, m.clone()) { return true }
+    }
+    false
+}
+
+fn negative_in_imports(imports: [str], stars: [str], markers: [str]) -> bool {
+    for m in markers {
+        if !m.starts_with("!") { continue }
+        let marker = m[1..m.len()].clone()
+        if marker_in_imports(imports, stars, marker) { return true }
+    }
+    false
+}
+
+fn rule_modules_sees(ctx: TableCtx, fi: u32, imports: [str], stars: [str], all_rules: [grafel.rules.Rule], rule: grafel.rules.Rule) -> bool {
+    if rule.modules.len() == 0 { return true }
+    if negative_in_imports(imports, stars, rule.modules) { return false }
+    if positive_in_imports(imports, stars, rule.modules) { return true }
+    for ru in all_rules {
+        if positive_in_imports(imports, stars, ru.modules) { return false }
+    }
+    let own = false
+    for m in rule.modules {
+        if m.starts_with("!") { continue }
+        if module_sees(ctx, fi, m.clone()) { own = true }
+    }
+    if !own { return false }
+    for ru in all_rules {
+        if ru.modules.len() == rule.modules.len() {
+            let same = true
+            for i in 0..ru.modules.len() {
+                if ru.modules[i] != rule.modules[i] { same = false }
+            }
+            if same { continue }
+        }
+        for m in ru.modules {
+            if m.starts_with("!") { continue }
+            if module_sees(ctx, fi, m.clone()) { return false }
+        }
+    }
+    true
+}
+
+/// Whether a rule with `modules` is not a class fallback (those pick their module in `choose_fallbacks`).
+pub fn any_gated(rules: [grafel.rules.Rule]) -> bool {
+    for ru in rules {
+        if ru.modules.len() > 0 && fallback_of(ru) is .None { return true }
+    }
+    false
+}
+
+/// The rules whose `modules` the file sees: an import in the file decides first, else its module when no rule module is imported.
+pub fn rules_by_modules(rules: [grafel.rules.Rule], all_rules: [grafel.rules.Rule], ctx: TableCtx, fi: u32, imports: [str], stars: [str]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for ru in rules {
+        if fallback_of(ru) is .Some(_) { out.push(ru.clone()); continue }
+        if rule_modules_sees(ctx, fi, imports, stars, all_rules, ru) { out.push(ru.clone()) }
+    }
+    out
+}
+
+pub fn fallbacks(rules: [grafel.rules.Rule]) -> Vec<Fallback> {
+    let out: Vec<Fallback> = []
+    for ru in rules {
+        match fallback_of(ru) {
+            .Some(f) => out.push(f),
+            .None => {}
+        }
+    }
+    out.sort_by { a, b => a.id.cmp(b.id) }
+    out
+}
+
+fn fallback_matches(f: Fallback, mut ctx: TableCtx, fi: u32) -> bool {
+    for m in f.modules {
+        if module_has(mut ctx, fi, m) { return true }
+    }
+    false
+}
+
+pub fn pick_fallback(fbs: [Fallback], mut ctx: TableCtx, fi: u32) -> Option<Fallback> {
+    let def: Option<Fallback> = .None
+    let chosen: Option<Fallback> = .None
+    for f in fbs {
+        if f.modules.len() == 0 {
+            if def is .None { def = .Some(f.clone()) }
+        } else if chosen is .None && fallback_matches(f, mut ctx, fi) {
+            chosen = .Some(f.clone())
+        }
+    }
+    match chosen { .Some(c) => .Some(c), .None => def }
+}
+
+/// The chosen fallback rule id of each file, empty when none applies: computed once before the workers.
+pub fn choose_fallbacks(mut ctx: TableCtx, rules: [grafel.rules.Rule], n: u64) -> Vec<str> {
+    let fbs = fallbacks(rules)
+    let out: Vec<str> = []
+    for fi in 0..n {
+        match pick_fallback(fbs.view_of(), mut ctx, fi.to_u32()) {
+            .Some(p) => out.push(p.id.clone()),
+            .None => out.push(""),
+        }
+    }
+    out
+}
+
+/// The plain rules once per chosen fallback id, so a file with no imported module rules borrows its list.
+pub fn rule_sets(rules: [grafel.rules.Rule], ctx: TableCtx) -> Map<str, Vec<grafel.rules.Rule>> {
+    let base = grafel.linkrules.plain_rules(rules)
+    let keys: Vec<str> = []
+    for id in ctx.picked {
+        if !keys.contains(id.clone()) { keys.push(id.clone()) }
+    }
+    if !keys.contains("") { keys.push("") }
+    let out: Map<str, Vec<grafel.rules.Rule>> = []
+    for k in keys {
+        let one: Vec<grafel.rules.Rule> = []
+        for ru in base {
+            match fallback_of(ru) {
+                .Some(f) => if f.id == k { one.push(ru.clone()) },
+                .None => one.push(ru.clone()),
+            }
+        }
+        out.insert(k.clone(), one.clone())
+    }
+    out
+}
+
+/// The rules one file uses: the fallback class rule of its module, and all other rules.
+pub fn rules_for_file(move rules: Vec<grafel.rules.Rule>, ctx: TableCtx, fi: u32) -> Vec<grafel.rules.Rule> {
+    let picked = if fi.to_u64() < ctx.picked.len() { ctx.picked[fi.to_u64()].clone() } else { "" }
+    let out: Vec<grafel.rules.Rule> = []
+    for ru in move rules {
+        match fallback_of(ru) {
+            .Some(f) => {
+                if f.id == picked { out.push(move ru) }
+            }
+            .None => out.push(move ru),
+        }
+    }
+    out
+}

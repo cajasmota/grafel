@@ -1,0 +1,75 @@
+Bean.java -IMPORTS-> outside ext:jakarta.annotation.PostConstruct  :1
+Bean.java -IMPORTS-> outside ext:jakarta.annotation.PreDestroy  :1
+Bean.java -IMPORTS-> outside ext:jakarta.enterprise.context.ApplicationScoped  :1
+BothBean.java -IMPORTS-> outside ext:jakarta.annotation.PostConstruct  :1
+BothBean.java -IMPORTS-> outside ext:jakarta.annotation.PreDestroy  :1
+InjectBean.java -IMPORTS-> outside ext:jakarta.annotation.PostConstruct  :1
+InjectBean.java -IMPORTS-> outside ext:jakarta.annotation.PreDestroy  :1
+InjectBean.java -IMPORTS-> outside ext:jakarta.inject.Singleton  :1
+JavaxInjectBean.java -IMPORTS-> outside ext:javax.annotation.PostConstruct  :1
+JavaxInjectBean.java -IMPORTS-> outside ext:javax.annotation.PreDestroy  :1
+JavaxInjectBean.java -IMPORTS-> outside ext:javax.inject.Singleton  :1
+LegacyBean.java -IMPORTS-> outside ext:jakarta.enterprise.context.RequestScoped  :1
+LegacyBean.java -IMPORTS-> outside ext:javax.annotation.PostConstruct  :1
+LegacyBean.java -IMPORTS-> outside ext:javax.annotation.PreDestroy  :1
+MixedBean.java -IMPORTS-> outside ext:jakarta.annotation.PostConstruct  :1
+MixedBean.java -IMPORTS-> outside ext:jakarta.annotation.PreDestroy  :1
+MixedBean.java -IMPORTS-> outside ext:jakarta.enterprise.context.ApplicationScoped  :1
+MixedBean.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+PlainBean.java -IMPORTS-> outside ext:jakarta.annotation.PostConstruct  :1
+PlainBean.java -IMPORTS-> outside ext:jakarta.annotation.PreDestroy  :1
+SpringBean.java -IMPORTS-> outside ext:jakarta.annotation.PostConstruct  :1
+SpringBean.java -IMPORTS-> outside ext:jakarta.annotation.PreDestroy  :1
+SpringBean.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+StartupBean.java -IMPORTS-> outside ext:jakarta.annotation.PostConstruct  :1
+StartupBean.java -IMPORTS-> outside ext:jakarta.annotation.PreDestroy  :1
+fact Bean.close called by = CDI, at the end
+fact Bean.init called by = CDI, at the start
+fact InjectBean.close called by = CDI, at the end
+fact InjectBean.init called by = CDI, at the start
+fact JavaxInjectBean.close called by = CDI, at the end
+fact JavaxInjectBean.init called by = CDI, at the start
+fact LegacyBean.open called by = CDI, at the start
+fact LegacyBean.stop called by = CDI, at the end
+fact MixedBean.close called by = Spring, at the end
+fact MixedBean.init called by = Spring, at the start
+fact SpringBean.close called by = Spring, at the end
+fact SpringBean.init called by = Spring, at the start
+fact StartupBean.close called by = CDI, at the end
+fact StartupBean.init called by = CDI, at the start
+file Bean.java  -:0  [com.example.cdi]
+file BothBean.java  -:0  [com.example.both]
+file InjectBean.java  -:0  [com.example.inject]
+file JavaxInjectBean.java  -:0  [com.example.inject]
+file LegacyBean.java  -:0  [com.example.cdi]
+file MixedBean.java  -:0  [com.example.mixed]
+file PlainBean.java  -:0  [com.example.plain]
+file SpringBean.java  -:0  [com.example.spring]
+file StartupBean.java  -:0  [com.example.quarkus]
+function Bean.close  com/example/cdi/Bean.java:12
+function Bean.init  com/example/cdi/Bean.java:9
+function BothBean.close  both-module/src/main/java/com/example/both/BothBean.java:10
+function BothBean.init  both-module/src/main/java/com/example/both/BothBean.java:7
+function InjectBean.close  inject-module/src/main/java/com/example/inject/InjectBean.java:12
+function InjectBean.init  inject-module/src/main/java/com/example/inject/InjectBean.java:9
+function JavaxInjectBean.close  inject-module/src/main/java/com/example/inject/JavaxInjectBean.java:12
+function JavaxInjectBean.init  inject-module/src/main/java/com/example/inject/JavaxInjectBean.java:9
+function LegacyBean.open  com/example/cdi/LegacyBean.java:9
+function LegacyBean.stop  com/example/cdi/LegacyBean.java:12
+function MixedBean.close  mixed-module/src/main/java/com/example/mixed/MixedBean.java:14
+function MixedBean.init  mixed-module/src/main/java/com/example/mixed/MixedBean.java:11
+function PlainBean.close  plain-module/src/main/java/com/example/plain/PlainBean.java:10
+function PlainBean.init  plain-module/src/main/java/com/example/plain/PlainBean.java:7
+function SpringBean.close  spring-module/src/main/java/com/example/spring/SpringBean.java:12
+function SpringBean.init  spring-module/src/main/java/com/example/spring/SpringBean.java:9
+function StartupBean.close  quarkus-module/src/main/java/com/example/quarkus/StartupBean.java:10
+function StartupBean.init  quarkus-module/src/main/java/com/example/quarkus/StartupBean.java:7
+type Bean  com/example/cdi/Bean.java:7
+type BothBean  both-module/src/main/java/com/example/both/BothBean.java:6
+type InjectBean  inject-module/src/main/java/com/example/inject/InjectBean.java:7
+type JavaxInjectBean  inject-module/src/main/java/com/example/inject/JavaxInjectBean.java:7
+type LegacyBean  com/example/cdi/LegacyBean.java:7
+type MixedBean  mixed-module/src/main/java/com/example/mixed/MixedBean.java:8
+type PlainBean  plain-module/src/main/java/com/example/plain/PlainBean.java:6
+type SpringBean  spring-module/src/main/java/com/example/spring/SpringBean.java:7
+type StartupBean  quarkus-module/src/main/java/com/example/quarkus/StartupBean.java:6

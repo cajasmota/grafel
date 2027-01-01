@@ -1,6 +1,14 @@
 - id: spring-start-bean
   on: method
-  annotations: {Bean: {}, PostConstruct: {}}
+  annotations: {Bean: {}}
+  emit:
+    - {fact: called by, value: "Spring, at the start"}
+
+- id: spring-start-postconstruct
+  on: method
+  annotations: {PostConstruct: {}}
+  from: [jakarta.annotation, javax.annotation]
+  modules: [org.springframework]
   emit:
     - {fact: called by, value: "Spring, at the start"}
 
@@ -14,5 +22,7 @@
 - id: spring-end-predestroy
   on: method
   annotations: {PreDestroy: {}}
+  from: [jakarta.annotation, javax.annotation]
+  modules: [org.springframework]
   emit:
     - {fact: called by, value: "Spring, at the end"}

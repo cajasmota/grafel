@@ -1,0 +1,5 @@
+name: CDI
+language: java
+type: framework
+packages: [jakarta.enterprise.context, javax.enterprise.context, jakarta.enterprise.inject, javax.enterprise.inject, jakarta.inject, javax.inject, jakarta.annotation, javax.annotation]
+uses: []

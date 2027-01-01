@@ -26,7 +26,7 @@ priv fn lean_file_node(mut r: R, mut w: LW, path: str, file_form: u8, pkg: str, 
     lw_node(mut w, 2, file_form, owner, NONE, name, extra, 0, 0)
 }
 
-priv fn lean_declare(mut r: R, mut w: LW, out: std.os.Fd, mut out_pos: u64, file_form: u8, rules: [grafel.rules.Rule], mut sw: W, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>,
+priv fn lean_declare(mut r: R, mut w: LW, out: std.os.Fd, mut out_pos: u64, file_form: u8, rules: [grafel.rules.Rule], ctx: TableCtx, mut sw: W, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>,
     jobs: [QuartzXmlFact]) -> (LPlan, Map<str, u32>) needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit, std.sys.IoError } {
     let p = LPlan { file: [], typ: [], method: [] }
     for _ in 0..r.types.len() {
@@ -52,9 +52,15 @@ priv fn lean_declare(mut r: R, mut w: LW, out: std.os.Fd, mut out_pos: u64, file
     let fields: Map<u64, bool> = []
     let plain = grafel.linkrules.plain_rules(rules)
     for fi in 0..r.files.len() {
-        let sees = grafel.linkrules.sees_from(rules, f_imports(r, fi.to_u32()), f_stars(r, fi.to_u32()))
-        let own: Vec<grafel.rules.Rule> = if sees { grafel.linkrules.rules_of_file(rules, f_imports(r, fi.to_u32()), f_stars(r, fi.to_u32())) } else { [] }
-        let frules = if sees { own.view_of() } else { plain.view_of() }
+        let imports = f_imports(r, fi.to_u32())
+        let stars = f_stars(r, fi.to_u32())
+        let sees = grafel.linkrules.sees_from(rules, imports, stars)
+        let own: Vec<grafel.rules.Rule> = if sees { grafel.linkrules.rules_of_file(rules, imports, stars) } else { [] }
+        let gated = if sees { any_gated(own.view_of()) } else { any_gated(plain.view_of()) }
+        let filtered: Vec<grafel.rules.Rule> = if gated {
+            if sees { rules_by_modules(own.view_of(), rules, ctx, fi.to_u32(), imports, stars) } else { rules_by_modules(plain.view_of(), rules, ctx, fi.to_u32(), imports, stars) }
+        } else { [] }
+        let frules = if gated { filtered.view_of() } else if sees { own.view_of() } else { plain.view_of() }
         let relevant = grafel.linkrules.annotation_names(frules)
         seen.clear()
         fields.clear()
@@ -181,16 +187,33 @@ priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let path = grafel.extract.common.frame_rows(body, mut rows, mut spare)?
-    let sees = grafel.linkrules.sees_from(all, f_imports(r, w.fi), f_stars(r, w.fi))
+    let imports = f_imports(r, w.fi)
+    let stars = f_stars(r, w.fi)
+    let sees = grafel.linkrules.sees_from(all, imports, stars)
     if sees {
-        let own = grafel.linkrules.rules_of_file(all, f_imports(r, w.fi), f_stars(r, w.fi))
+        let own = grafel.linkrules.rules_of_file(all, imports, stars)
         let mine = rules_for_file(own, meta.ctx, w.fi)
-        lean_frame_rules(r, mut w, plan, mut rows, path, mine.view_of(), meta, mut o, mut st, mut cfacts)?
+        if any_gated(mine.view_of()) {
+            let mods = rules_by_modules(mine.view_of(), all, meta.ctx, w.fi, imports, stars)
+            lean_frame_rules(r, mut w, plan, mut rows, path, mods.view_of(), meta, mut o, mut st, mut cfacts)?
+        } else {
+            lean_frame_rules(r, mut w, plan, mut rows, path, mine.view_of(), meta, mut o, mut st, mut cfacts)?
+        }
     } else {
         let picked = if w.fi.to_u64() < meta.ctx.picked.len() { meta.ctx.picked[w.fi.to_u64()].clone() } else { "" }
         match meta.rule_sets.get_view(picked) {
-            .Some(v) => lean_frame_rules(r, mut w, plan, mut rows, path, v.view_of(), meta, mut o, mut st, mut cfacts)?,
-            .None => lean_frame_rules(r, mut w, plan, mut rows, path, plain, meta, mut o, mut st, mut cfacts)?,
+            .Some(v) => {
+                if any_gated(v.view_of()) {
+                    let mods = rules_by_modules(v.view_of(), all, meta.ctx, w.fi, imports, stars)
+                    lean_frame_rules(r, mut w, plan, mut rows, path, mods.view_of(), meta, mut o, mut st, mut cfacts)?
+                } else { lean_frame_rules(r, mut w, plan, mut rows, path, v.view_of(), meta, mut o, mut st, mut cfacts)? }
+            },
+            .None => {
+                if any_gated(plain) {
+                    let mods = rules_by_modules(plain, all, meta.ctx, w.fi, imports, stars)
+                    lean_frame_rules(r, mut w, plan, mut rows, path, mods.view_of(), meta, mut o, mut st, mut cfacts)?
+                } else { lean_frame_rules(r, mut w, plan, mut rows, path, plain, meta, mut o, mut st, mut cfacts)? }
+            },
         }
     }
 }
