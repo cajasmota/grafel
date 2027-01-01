@@ -22,6 +22,10 @@ struct SState {
     used_hole: bool,
     hole_failed: bool,
     used_helper: bool,
+    used_local: bool,
+    given_subs: bool,
+    subs_done: bool,
+    subs: Map<u32, Vec<u32>>,
 }
 
 fn mkey(t: u32, m: u32) -> u64 { t.to_u64() * 4294967296 + m.to_u64() }
@@ -301,3 +305,75 @@ fn sql_has_word(s: str, target: str) -> bool {
     false
 }
 
+fn param_var_name(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'v' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() != 1 { return .None }
+    let a = p.at(0)
+    .Some(std.text.from_utf8_lossy(e[a.from..a.to]))
+}
+
+fn arg_type_of(r: R, mut w: W, ae: [u8], pos: u32, h: Found, idx: u64, st: SState) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let mut_tp = grafel.types.unknown()
+    match param_var_name(ae)? {
+        .Some(vn) => {
+            match st.params.get_cloned(vn) {
+                .Some(tp) => mut_tp = tp,
+                .None => mut_tp = infer(r, mut w, ae, pos)?,
+            }
+        },
+        .None => mut_tp = infer(r, mut w, ae, pos)?,
+    }
+    hole_arg_type(r, h, idx, mut_tp)
+}
+
+priv fn sql_complete(text: str) -> bool {
+    let first = ""
+    let i: u64 = 0
+    let n = text.len()
+    while i < n {
+        let c = text.byte(i)
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' { i += 1; continue }
+        let start = i
+        while i < n {
+            let x = text.byte(i)
+            if x == ' ' || x == '\t' || x == '\r' || x == '\n' { break }
+            i += 1
+        }
+        first = grafel.syntax.ascii_lower(text[start..i].clone())
+        break
+    }
+    if first == "select" { return sql_has_word(text, "from") }
+    if first == "with" {
+        return sql_has_word(text, "select") || sql_has_word(text, "insert") || sql_has_word(text, "update")
+            || sql_has_word(text, "delete") || sql_has_word(text, "merge")
+    }
+    if first == "update" { return sql_has_word(text, "set") }
+    if first == "insert" {
+        return sql_has_word(text, "values") || sql_has_word(text, "select") || sql_has_word(text, "set")
+    }
+    if first == "delete" { return sql_has_word(text, "from") }
+    if first == "merge" { return sql_has_word(text, "into") || sql_has_word(text, "using") }
+    first == "truncate"
+}
+
+priv fn sql_complete_loose(text: str) -> bool {
+    if sql_complete(text.clone()) { return true }
+    let first = ""
+    let i: u64 = 0
+    let n = text.len()
+    while i < n {
+        let c = text.byte(i)
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' { i += 1; continue }
+        let start = i
+        while i < n {
+            let x = text.byte(i)
+            if x == ' ' || x == '\t' || x == '\r' || x == '\n' { break }
+            i += 1
+        }
+        first = grafel.syntax.ascii_lower(text[start..i].clone())
+        break
+    }
+    if first == "insert" { return sql_has_word(text, "into") }
+    first == "update"
+}

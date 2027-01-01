@@ -272,7 +272,7 @@ priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base:
                 count += 1
             }
             if val != bloody.treesitter.NONE {
-                sql_collect_args(ids, t, src, val, base, params, sym, false, mut out, mut count)
+                sql_collect_args(ids, t, src, val, base, params, sym, true, mut out, mut count)
             }
         }
         return
@@ -300,7 +300,7 @@ priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base:
             count += 1
         }
         if val != bloody.treesitter.NONE {
-            sql_collect_args(ids, t, src, val, base, params, sym, false, mut out, mut count)
+            sql_collect_args(ids, t, src, val, base, params, sym, true, mut out, mut count)
         }
         return
     }
@@ -344,7 +344,7 @@ priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base:
     if k == ids.return_stmt {
         let kids = named_all(t, n)
         if kids.len() > 0 {
-            sql_collect_args(ids, t, src, kids[0], base, params, sym, false, mut out, mut count)
+            sql_collect_args(ids, t, src, kids[0], base, params, sym, true, mut out, mut count)
             if ret_string {
                 put_ev(mut out, EV_RETURN, t.end(n) - base, b"", pexpr(ids, t, src, kids[0], 0).view_of())
                 count += 1
@@ -370,7 +370,7 @@ priv fn sql_assign(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], ex: u32, st
 {
     let right = t.child(ex, ids.f_right)
     if right == bloody.treesitter.NONE { return }
-    sql_collect_args(ids, t, src, right, base, params, sym, false, mut out, mut count)
+    sql_collect_args(ids, t, src, right, base, params, sym, true, mut out, mut count)
     let left = t.child(ex, ids.f_left)
     if left == bloody.treesitter.NONE || t.kind(left) != ids.identifier { return }
     let nm = t.text(left, src)

@@ -20,6 +20,7 @@ ShopDao.literalSelect -READS-> payments  :24
 ShopDao.literalUpdate -CALLS-> ShopDao.runQuery  :36
 ShopDao.literalUpdate -WRITES-> accounts  :36
 ShopDao.localShadow -CALLS-> outside ext:java.sql.Connection.prepareStatement  :58
+ShopDao.localShadow -READS-> actual_local  :58
 ShopDao.loggedLookalike -CALLS-> outside ext:java.util.logging.Logger.info  :78
 ShopDao.mutableField -CALLS-> outside ext:java.sql.Connection.prepareStatement  :66
 ShopDao.mutableThis -CALLS-> outside ext:java.sql.Connection.prepareStatement  :70
@@ -27,6 +28,7 @@ ShopDao.parameterShadow -CALLS-> outside ext:java.sql.Connection.prepareStatemen
 ShopDao.prose -CALLS-> outside ext:java.sql.Connection.prepareStatement  :82
 ShopDao.runQuery -CALLS-> outside ext:java.sql.Connection.prepareStatement  :40
 ShopDao.variable -CALLS-> outside ext:java.sql.Connection.prepareStatement  :45
+ShopDao.variable -READS-> hidden_table  :45
 field ShopDao.CLEAR: String  :4
 field ShopDao.FIND: String  :4
 field ShopDao.finalSql: String  :4
@@ -52,9 +54,11 @@ function ShopDao.prose  ShopDao.java:81  [Connection]
 function ShopDao.runQuery  ShopDao.java:39  [Connection;String]
 function ShopDao.variable  ShopDao.java:43  [Connection]
 table accounts  -:36  [java-sql-writes]
+table actual_local  -:58  [java-sql-reads]
 table audit_log  -:32  [java-sql-writes]
 table audit_view  -:74  [java-sql-reads]
 table final_orders  -:62  [java-sql-reads]
+table hidden_table  -:45  [java-sql-reads]
 table invoices  -:24  [java-sql-reads]
 table items  -:16  [java-sql-reads]
 table orders  -:16  [java-sql-reads]
