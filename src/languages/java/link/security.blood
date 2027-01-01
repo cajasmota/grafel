@@ -502,13 +502,20 @@ priv fn security_file_chains(r: R, fi: u32, module: str, calls: [SecCall], lambd
 }
 
 pub fn security_build(dir: str, r: R, vocab: SecVocab, ctx: TableCtx, mut counts: Map<str, u64>) -> SecCfg
-    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
 {
     let chains: Vec<SecChain> = []
     let any = false
+    // Written on every link, also with none: a small world reads it to find the rules that guard its endpoints.
+    let guards = std.bytes.Bytes.new()
     for fi in 0..r.files.len() {
-        if sec_has_security_import(r, fi.to_u32(), vocab) { any = true; break }
+        if sec_has_security_import(r, fi.to_u32(), vocab) {
+            any = true
+            guards.push_str(f_path(r, fi.to_u32()))
+            guards.push_byte('\n')
+        }
     }
+    grafel.facts.write_publish("$dir/guards.files", guards.view_of())?
     if !any { return SecCfg { chains } }
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)

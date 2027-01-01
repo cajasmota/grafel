@@ -64,3 +64,23 @@ test "an edit of a controller without security imports stays in a small world" {
         assert !log.contains("has rules for other files")
     }
 }
+
+test "an edit of a guarded controller stays in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("secw3")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("secw3", tmp)?
+        lab.write("app/SecurityConfig.java", security_config("authenticated", false))?
+        lab.write("app/Controller.java", security_controller("/orders/{id}", "one"))?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("app/Controller.java", security_controller("/orders/{id}", "two"))?
+        lab.save("return edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of") && !log.contains("linked whole")
+        let after = lab.dump()?
+        assert after.contains("fact http:GET:/orders/{id} guard = authenticated")
+        assert after.contains("fact http:GET:/orders/{id} guard at = app/SecurityConfig.java:12")
+    }
+}

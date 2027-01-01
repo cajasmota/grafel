@@ -49,10 +49,11 @@ const SQL_CALLERS: str = "select distinct ns.id, s.path from link l join node ns
 const SQL_DECLARED: str = "select n.id, n.name, n.kind from node n join file f on f.node = n.file where f.path = ?1 and f.lang = ?2 and +n.id < 1000000000"
 const SQL_COUNT: str = "select count(*) from file where path = ?1 and lang = ?2"
 const SQL_GLOBAL: str = "select path from file where lang = ?1 and stem = ?2 order by path"
+const SQL_GUARDED: str = "select distinct f.path from fact x join node n on n.id = x.subject join file f on f.node = n.file where x.key = 'guard' and f.lang = ?1 order by f.path"
 const SQL_ROUTES: str = "select distinct f.path from node n join file f on f.node = n.file where n.kind = 6 and f.lang = ?1 order by f.path"
 
 /// The statements of one walk, each prepared once; each is reset before its use. `finish_queries` ends them all.
-priv linear struct Queries { count: bloody.sqlite.Stmt, global: bloody.sqlite.Stmt, routes: bloody.sqlite.Stmt, package: bloody.sqlite.Stmt, types: bloody.sqlite.Stmt, funs: bloody.sqlite.Stmt, extending: bloody.sqlite.Stmt, imports: bloody.sqlite.Stmt, importers: bloody.sqlite.Stmt, method: bloody.sqlite.Stmt, callers: bloody.sqlite.Stmt, declared: bloody.sqlite.Stmt }
+priv linear struct Queries { count: bloody.sqlite.Stmt, global: bloody.sqlite.Stmt, routes: bloody.sqlite.Stmt, guarded: bloody.sqlite.Stmt, package: bloody.sqlite.Stmt, types: bloody.sqlite.Stmt, funs: bloody.sqlite.Stmt, extending: bloody.sqlite.Stmt, imports: bloody.sqlite.Stmt, importers: bloody.sqlite.Stmt, method: bloody.sqlite.Stmt, callers: bloody.sqlite.Stmt, declared: bloody.sqlite.Stmt }
 
 /// A node a file declares: its id, its name and its kind.
 priv struct Decl { id: i64, name: str, kind: i64 }
@@ -174,7 +175,17 @@ priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> (Vec<str>,
         }
     }
     // And the files with routes, for the addresses that a call opens; what they import is not followed: often all pages.
-    for p in route_files(q, lang.clone())? { add(mut w, p.clone())? }
+    let routes = route_files(q, lang.clone())?
+    let guarded = guarded_files(q, lang.clone())?
+    let endpoints = false
+    for i in 0..changed.len() { if guarded.contains(changed[i].path.clone()) { endpoints = true } }
+    for p in routes { add(mut w, p.clone())? }
+    // The rules that guard an endpoint sit in other files: a file with endpoints brings them along.
+    if endpoints {
+        for p in guard_files(dir.clone(), lang.clone()) {
+            if at_of.contains(p.clone()) { add(mut w, p.clone())? }
+        }
+    }
     let out: Vec<str> = []
     for i in 0..entries.len() {
         if w.files.contains(entries[i].path.clone()) { out.push(entries[i].path.clone()) }
@@ -529,17 +540,18 @@ pub fn read_frame(fd: std.os.Fd, p: Place, path: str) -> Vec<u8> needs { std.sys
 }
 
 priv fn open_queries(db: bloody.sqlite.Db) -> Queries needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    Queries { count: db.prepare(SQL_COUNT)?, global: db.prepare(SQL_GLOBAL)?, routes: db.prepare(SQL_ROUTES)?, types: db.prepare(SQL_TYPES)?,
+    Queries { count: db.prepare(SQL_COUNT)?, global: db.prepare(SQL_GLOBAL)?, routes: db.prepare(SQL_ROUTES)?, guarded: db.prepare(SQL_GUARDED)?, types: db.prepare(SQL_TYPES)?,
         package: db.prepare(SQL_PACKAGE)?, funs: db.prepare(SQL_FUNS)?, extending: db.prepare(SQL_EXTENDING)?,
         imports: db.prepare(SQL_IMPORTS)?, importers: db.prepare(SQL_IMPORTERS)?, method: db.prepare(SQL_METHOD_NODE)?, callers: db.prepare(SQL_CALLERS)?, declared: db.prepare(SQL_DECLARED)? }
 }
 
 /// Finalizes every statement, also those after one that fails, and fails when one of them did not finalize.
 priv fn finish_queries(move q: Queries) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let Queries { count, global, routes, package, types, funs, extending, imports, importers, method, callers, declared } = move q
+    let Queries { count, global, routes, guarded, package, types, funs, extending, imports, importers, method, callers, declared } = move q
     let a = finish_one(count)
     let b = finish_one(global)
     let r = finish_one(routes)
+    let r2 = finish_one(guarded)
     let c = finish_one(types)
     let d = finish_one(funs)
     let e = finish_one(extending)
@@ -549,7 +561,7 @@ priv fn finish_queries(move q: Queries) needs { bloody.sqlite.DbFlat } fails { b
     let j = finish_one(method)
     let k = finish_one(callers)
     let h = finish_one(declared)
-    if a || b || r || c || d || e || f || g || i || j || k || h { fail bloody.sqlite.DbError { code: 0, text: "a statement of the small world did not finalize" } }
+    if a || b || r || r2 || c || d || e || f || g || i || j || k || h { fail bloody.sqlite.DbError { code: 0, text: "a statement of the small world did not finalize" } }
 }
 
 priv fn finish_one(move s: bloody.sqlite.Stmt) -> bool needs { bloody.sqlite.DbFlat } {
@@ -570,6 +582,22 @@ priv fn route_files(q: Queries, lang: str) -> Vec<str> needs { bloody.sqlite.DbF
     q.routes.reset()?
     q.routes.bind_text(1, lang)?
     while q.routes.step()? { out.push(q.routes.column_text(0)?.clone()) }
+    out
+}
+
+/// The files its linker found to hold security rules, one path a line in `<lang>/guards.files`; none when the file is missing.
+priv fn guard_files(dir: str, lang: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let raw = try { std.sys.Fs.read("$dir/$lang/guards.files")? } catch { _ => return out }
+    for l in std.text.from_utf8_lossy(raw.view_of()).split("\n") { if l != "" { out.push(l.clone()) } }
+    out
+}
+
+priv fn guarded_files(q: Queries, lang: str) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<str> = []
+    q.guarded.reset()?
+    q.guarded.bind_text(1, lang)?
+    while q.guarded.step()? { out.push(q.guarded.column_text(0)?.clone()) }
     out
 }
 
