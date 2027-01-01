@@ -93,7 +93,21 @@ priv fn annotation_consts(mut r: R, e: [u8], pos: u32, is_enum: bool, take: str,
     }
 }
 
-priv fn make_call_arg(mut r: R, p: Plan, e: [u8], pos: u32) -> grafel.linkrules.CallArg fails { grafel.wire.Corrupt } {
+/// Whether any call rule reads SQL from a call of this method.
+priv fn sql_takes(rules: [grafel.rules.Rule], method: str) -> bool {
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        if ru.on != "call" { continue }
+        if !(ru.call_method == method || grafel.text.in_list(ru.methods, method.clone())) { continue }
+        for vi in 0..ru.vars.len() {
+            let take = ru.vars[vi].take
+            if take == "sql_reads" || take == "sql_writes" { return true }
+        }
+    }
+    false
+}
+
+priv fn make_call_arg(mut r: R, p: Plan, e: [u8], pos: u32, holes: bool = false) -> grafel.linkrules.CallArg fails { grafel.wire.Corrupt } {
     let typ_s = ""
     if e.len() > 0 && !(e.len() == 1 && e[0] == '?') {
         let t = infer(mut r, e, pos)?
@@ -101,7 +115,7 @@ priv fn make_call_arg(mut r: R, p: Plan, e: [u8], pos: u32) -> grafel.linkrules.
     }
     let strs: Vec<str> = []
     if e.len() > 0 && !(e.len() == 1 && e[0] == '?') {
-        match consts(mut r, e, pos, false, 0)? {
+        match consts(mut r, e, pos, false, 0, holes)? {
             .Some(v) => { for x in v { strs.push(x.clone()) } },
             .None => {},
         }

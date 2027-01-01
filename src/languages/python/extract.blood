@@ -630,24 +630,29 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
         }
         return sub(ids, t, src, n, ids.f_right, d)
     }
-    if k == ids.binary_op && grafel.extract.common.bytes_eq(txt(t, src, grafel.extract.common.field_child(t, n, ids.f_operator)), b"+") {
-        return grafel.wire.op('+', [sub(ids, t, src, n, ids.f_left, d), sub(ids, t, src, n, ids.f_right, d)])
-    }
-    if k == ids.string_lit {
-        for c in named_of(t, n) {
-            if t.kind(c) == ids.interpolation { return grafel.wire.op('T', []) }
+    if k == ids.binary_op {
+        let op = txt(t, src, grafel.extract.common.field_child(t, n, ids.f_operator))
+        if grafel.extract.common.bytes_eq(op, b"+") {
+            return grafel.wire.op('+', [sub(ids, t, src, n, ids.f_left, d), sub(ids, t, src, n, ids.f_right, d)])
         }
-        return grafel.wire.op('S', [str_of(ids, t, src, n)])
-    }
-    if k == ids.concat_string {
-        for c in named_of(t, n) {
-            for g in named_of(t, c) {
-                if t.kind(g) == ids.interpolation { return grafel.wire.op('T', []) }
+        if grafel.extract.common.bytes_eq(op, b"%") {
+            let left = grafel.extract.common.field_child(t, n, ids.f_left)
+            let lk = t.kind(left)
+            if lk == ids.string_lit || lk == ids.concat_string {
+                let (text, _) = str_text(ids, t, src, left)
+                return grafel.wire.op('T', [text])
             }
         }
-        let o = std.bytes.Bytes.new()
-        for c in named_of(t, n) { o.push_bytes(str_of(ids, t, src, c)) }
-        return grafel.wire.op('S', [o.into_vec()])
+    }
+    if k == ids.string_lit {
+        let (text, holes) = str_text(ids, t, src, n)
+        if holes { return grafel.wire.op('T', [text]) }
+        return grafel.wire.op('S', [text])
+    }
+    if k == ids.concat_string {
+        let (text, holes) = str_text(ids, t, src, n)
+        if holes { return grafel.wire.op('T', [text]) }
+        return grafel.wire.op('S', [text])
     }
     if k == ids.list_lit || k == ids.set_lit || k == ids.tuple_lit || k == ids.expr_list {
         let parts: Vec<Vec<u8>> = []
@@ -726,16 +731,6 @@ priv fn call_parts(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], p0: Vec<u8>
 
 priv fn sub(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, f: u32, d: u64) -> Vec<u8> {
     expr(ids, t, src, grafel.extract.common.field_child(t, n, f), d + 1)
-}
-
-/// The value of a string; a raw string (r"...") keeps its escapes as written.
-priv fn str_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
-    let o = std.bytes.Bytes.new()
-    for c in named_of(t, n) {
-        if t.kind(c) == ids.string_content || t.kind(c) == ids.escape { o.push_bytes(txt(t, src, c)) }
-    }
-    if is_raw(txt(t, src, n)) { return o.into_vec() }
-    grafel.syntax.unescape_bytes(o.into_vec())
 }
 
 /// True when the prefix before the first quote has an r.

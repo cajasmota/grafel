@@ -722,27 +722,40 @@ fn super_call(mut r: R, name: str, pos: u32) -> Called fails { grafel.wire.Corru
     }
     Called { hit: .None, libs }
 }
-fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32, holes: bool = false) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
     let p = grafel.wire.split(e)?
     let tag = e[0]
     if tag == 'S' {
         need(p, 1)?; let out: Vec<str> = []; out.push(std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to])); return .Some(out)
     }
+    if tag == 'T' {
+        if !holes { return .None }
+        need(p, 1)?; let out: Vec<str> = []; out.push(std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to])); return .Some(out)
+    }
+    if (tag == 'c' || tag == 'C') && holes {
+        if p.len() < 2 || std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to]) != "format" { return .None }
+        return consts(mut r, e[p.at(0).from..p.at(0).to], pos, is_enum, d + 1, true)?
+    }
     if tag == '[' || tag == 'u' {
         let out: Vec<str> = []
         for i in 0..p.len() {
-            let .Some(v) = consts(mut r, e[p.at(i).from..p.at(i).to], pos, is_enum, d + 1)? else { return .None }
+            let .Some(v) = consts(mut r, e[p.at(i).from..p.at(i).to], pos, is_enum, d + 1, holes)? else { return .None }
             for k in 0..v.len() { out.push(v[k].clone()) }
         }
         return .Some(out)
     }
     if tag == '+' {
         need(p, 2)?
-        let a = consts(mut r, e[p.at(0).from..p.at(0).to], pos, false, d + 1)?
-        let b = consts(mut r, e[p.at(1).from..p.at(1).to], pos, false, d + 1)?
+        let a = consts(mut r, e[p.at(0).from..p.at(0).to], pos, false, d + 1, holes)?
+        let b = consts(mut r, e[p.at(1).from..p.at(1).to], pos, false, d + 1, holes)?
         if a is .Some(x) && b is .Some(y) && x.len() == 1 && y.len() == 1 {
             let left = x[0].clone(); let right = y[0].clone(); let out: Vec<str> = ["$left$right"]; return .Some(out)
+        }
+        if holes {
+            let left = if a is .Some(x) && x.len() == 1 { x[0].clone() } else { "{0}" }
+            let right = if b is .Some(y) && y.len() == 1 { y[0].clone() } else { "{0}" }
+            return .Some(["$left$right"])
         }
         return .None
     }
@@ -761,24 +774,24 @@ fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>
             for k in 0..c.len() {
                 if c[k].e != c[0].e { break }
                 let (written, value, at) = local_row(r, nm.clone(), c[k].i)
-                if written == "" && value.len() > 0 { let got = consts(mut r, value, at, false, d + 1)?; if got is .Some(v) { return .Some(v) } }
+                if written == "" && value.len() > 0 { let got = consts(mut r, value, at, false, d + 1, holes)?; if got is .Some(v) { return .Some(v) } }
             }
             return .None
         }
         let b = binding(r, r.fi, nm)
         if b.lib == "" && b.f != grafel.types.NONE { found = field(mut r, grafel.types.project(module_of(r, b.f), []), b.name)? }
     }
-    if found is .Some(f) { return field_value(mut r, f, d)? }
+    if found is .Some(f) { return field_value(mut r, f, d, holes)? }
     .None
 }
-fn field_value(mut r: R, x: FieldAt, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+fn field_value(mut r: R, x: FieldAt, d: u32, holes: bool) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
     if x.f == grafel.types.NONE { return .None }
     let t = x.t.to_u64()
     let init = r.p.types[t].fields[x.f.to_u64()].init.clone()
     if init.len() == 0 { return .None }
     let s = r.p.types[t].fields[x.f.to_u64()].s
     let old = enter(mut r, r.p.types[t].file)?
-    let v = consts(mut r, init, s, false, d + 1)?
+    let v = consts(mut r, init, s, false, d + 1, holes)?
     leave(mut r, old)
     v
 }

@@ -54,6 +54,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, c
     for k in 0..c.libs.len() { libs.push(c.libs[k].l.clone()) }
     let args: Vec<grafel.linkrules.CallArg> = []
     let kws: Vec<(str, grafel.linkrules.CallArg)> = []
+    let holes = sql_takes(rules, std.text.from_utf8_lossy(x.a))
     if e.len() > 0 && e[0] == 'C' && parts.len() >= 3 {
         let last = parts.at(parts.len() - 1)
         let npos = atoi(e[last.from..last.to]) ?? 0
@@ -61,7 +62,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, c
         let k = 2
         while k < end && k < 2 + npos.to_u64() {
             let sp = parts.at(k)
-            let a = make_call_arg(mut r, p, e[sp.from..sp.to].to_vec(), x.s)?
+            let a = make_call_arg(mut r, p, e[sp.from..sp.to].to_vec(), x.s, holes)?
             args.push(a)
             k += 1
         }
@@ -69,14 +70,14 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, c
             let kn = parts.at(k)
             let kv = parts.at(k + 1)
             let kk = std.text.from_utf8_lossy(e[kn.from..kn.to])
-            let a = make_call_arg(mut r, p, e[kv.from..kv.to].to_vec(), x.s)?
+            let a = make_call_arg(mut r, p, e[kv.from..kv.to].to_vec(), x.s, holes)?
             kws.push((kk, a))
             k += 2
         }
     } else {
         for k in 2..parts.len() {
             let sp = parts.at(k)
-            let a = make_call_arg(mut r, p, e[sp.from..sp.to].to_vec(), x.s)?
+            let a = make_call_arg(mut r, p, e[sp.from..sp.to].to_vec(), x.s, holes)?
             args.push(a)
         }
     }

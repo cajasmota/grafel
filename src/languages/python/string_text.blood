@@ -1,0 +1,30 @@
+namespace grafel.extract.python
+
+/// The text of a string or adjacent strings, with each interpolation a placeholder.
+priv fn str_text(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> (Vec<u8>, bool) {
+    if t.kind(n) == ids.concat_string {
+        let o = std.bytes.Bytes.new()
+        let any = false
+        for c in named_of(t, n) {
+            let (p, h) = str_text(ids, t, src, c)
+            o.push_bytes(p)
+            if h { any = true }
+        }
+        return (o.into_vec(), any)
+    }
+    let o = std.bytes.Bytes.new()
+    let any = false
+    for c in named_of(t, n) {
+        let ck = t.kind(c)
+        if ck == ids.interpolation {
+            o.push_str("{0}")
+            any = true
+        } else if ck == ids.string_content || ck == ids.escape {
+            o.push_bytes(txt(t, src, c))
+        }
+    }
+    let raw = o.into_vec()
+    if is_raw(txt(t, src, n)) { return (raw, any) }
+    (grafel.syntax.unescape_bytes(raw), any)
+}
+

@@ -10,9 +10,12 @@ function no_table  app/service.py:65
 function other_type  app/service.py:60
 function read_fstring  app/service.py:43
 function read_many  app/service.py:26
+function read_table_fstring  app/service.py:71
 function read_top  app/service.py:13
 function read_unknown  app/service.py:49
 function save  app/service.py:7
+function text_fstring  app/service.py:83
+function write_fstring  app/service.py:77
 function write_local  app/service.py:19
 function write_many  app/service.py:32
 no_table -CALLS-> outside ext:psycopg.Connection.cursor  :67
@@ -23,10 +26,14 @@ other_type -CREATES-> Executor  :61
 read_fstring -CALLS-> outside ext:psycopg.Connection.cursor  :45
 read_fstring -CALLS-> outside ext:psycopg.Cursor.execute  :46
 read_fstring -CALLS-> outside ext:psycopg.connect  :44
+read_fstring -READS-> orders  :46
 read_many -CALLS-> outside ext:psycopg2.Connection.cursor  :28
 read_many -CALLS-> outside ext:psycopg2.Cursor.executemany  :29
 read_many -CALLS-> outside ext:psycopg2.connect  :27
 read_many -READS-> claim_audit  :29
+read_table_fstring -CALLS-> outside ext:psycopg.Connection.cursor  :73
+read_table_fstring -CALLS-> outside ext:psycopg.Cursor.execute  :74
+read_table_fstring -CALLS-> outside ext:psycopg.connect  :72
 read_top -CALLS-> outside ext:psycopg.Connection.cursor  :15
 read_top -CALLS-> outside ext:psycopg.Cursor.execute  :16
 read_top -CALLS-> outside ext:psycopg.connect  :14
@@ -43,7 +50,12 @@ service.py -IMPORTS-> outside ext:psycopg  :1
 service.py -IMPORTS-> outside ext:psycopg2  :1
 table claim_audit  -:10  [psycopg-sql-reads]
 table claim_log  -:10  [psycopg-sql-writes]
+table orders  -:46  [psycopg-sql-reads]
 type Executor  app/service.py:55
+write_fstring -CALLS-> outside ext:psycopg.Connection.cursor  :79
+write_fstring -CALLS-> outside ext:psycopg.Cursor.execute  :80
+write_fstring -CALLS-> outside ext:psycopg.connect  :78
+write_fstring -WRITES-> orders  :80
 write_local -CALLS-> outside ext:psycopg.Connection.cursor  :21
 write_local -CALLS-> outside ext:psycopg.Cursor.execute  :23
 write_local -CALLS-> outside ext:psycopg.connect  :20

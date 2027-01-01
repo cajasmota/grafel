@@ -43,7 +43,7 @@ def conn_read():
 def read_fstring(schema):
     with psycopg.connect("dbname=app") as conn:
         with conn.cursor() as cur:
-            cur.execute(f"select * from {schema}.claim")
+            cur.execute(f"select * from {schema}.orders")
 
 
 def read_unknown(table):
@@ -66,3 +66,19 @@ def no_table():
     with psycopg.connect("dbname=app") as conn:
         with conn.cursor() as cur:
             cur.execute("select 1")
+
+
+def read_table_fstring(table):
+    with psycopg.connect("dbname=app") as conn:
+        with conn.cursor() as cur:
+            cur.execute(f"select * from {table}")
+
+
+def write_fstring(ids):
+    with psycopg.connect("dbname=app") as conn:
+        with conn.cursor() as cur:
+            cur.execute(f"delete from orders where id in ({ids})")
+
+
+def text_fstring(name):
+    return f"hello {name}"
