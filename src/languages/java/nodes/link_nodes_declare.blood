@@ -272,6 +272,7 @@ priv fn lean_frame_rules(r: R, mut w: W, plan: LPlan, mut rows: Vec<grafel.wire.
     }
     st.unresolved += lean_framework(r, mut w, plan, rules, rows, annotations, path, meta, mut o, mut st.rules)?
     model_relation_links(r, plan, meta, w.fi, mut o)?
+    message_type_links(r, mut w, plan, rows.view_of(), meta, mut o, mut st.rules)?
 }
 
 priv fn lean_entity(mut t: Texts, mut w: LW, e: grafel.linkout.LEnt, file: u32, mut seen: Map<(u64, u64), u32>) -> u32 {

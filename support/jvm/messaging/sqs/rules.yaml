@@ -1,0 +1,22 @@
+- id: java-sqs-message
+  on: call
+  type: software.amazon.awssdk.services.sqs.SqsClient
+  method: sendMessage
+  emit:
+    - {fact: __message-publish, value: "true"}
+    - {fact: __message-body-call, value: messageBody}
+
+- id: java-sqs-message
+  on: call
+  type: software.amazon.awssdk.services.sqs.SqsAsyncClient
+  method: sendMessage
+  emit:
+    - {fact: __message-publish, value: "true"}
+    - {fact: __message-body-call, value: messageBody}
+
+- id: java-sqs-listener
+  on: method
+  from: [io.awspring.cloud.sqs.annotation]
+  annotations: {SqsListener: {}}
+  emit:
+    - {fact: __message-listener, value: receive}

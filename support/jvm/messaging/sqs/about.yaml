@@ -1,0 +1,5 @@
+name: AWS SQS for Java
+language: java
+type: messaging
+packages: [software.amazon.awssdk.services.sqs, io.awspring.cloud.sqs.annotation]
+uses: [cloud/aws/sqs]

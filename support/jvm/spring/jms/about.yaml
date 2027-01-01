@@ -1,0 +1,5 @@
+name: Spring JMS
+language: java
+type: messaging
+packages: [org.springframework.jms.annotation, org.springframework.jms.core]
+uses: []

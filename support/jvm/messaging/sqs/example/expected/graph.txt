@@ -1,0 +1,76 @@
+SqsListenerClass.java -IMPORTS-> outside ext:com.fasterxml.jackson.databind.JsonNode  :1
+SqsListenerClass.java -IMPORTS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper  :1
+SqsListenerClass.java -IMPORTS-> outside ext:io.awspring.cloud.sqs.annotation.SqsListener  :1
+SqsListenerClass.on -GIVES-> OrderEvent  :10
+SqsListenerClass.on -RECEIVES_FROM-> orders  :10
+SqsListenerClass.onBody -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.readValue  :16
+SqsListenerClass.onBody -GIVES-> OrderEvent  :14
+SqsListenerClass.onBody -RECEIVES_FROM-> orders.json  :14
+SqsListenerClass.onPlain -RECEIVES_FROM-> orders.plain  :19
+SqsListenerClass.onTree -CALLS-> outside ext:com.fasterxml.jackson.databind.JsonNode.get  :27
+SqsListenerClass.onTree -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.readTree  :26
+SqsListenerClass.onTree -RECEIVES_FROM-> orders.tree  :24
+SqsListenerClass.onTyped -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.readTree  :34
+SqsListenerClass.onTyped -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.treeToValue  :35
+SqsListenerClass.onTyped -GIVES-> OrderEvent  :32
+SqsListenerClass.onTyped -RECEIVES_FROM-> orders.typed  :32
+SqsPublisher.java -IMPORTS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper  :1
+SqsPublisher.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
+SqsPublisher.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.model.SendMessageRequest  :1
+SqsPublisher.lambda -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :23
+SqsPublisher.lambda -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :23
+SqsPublisher.lambda -SENDS_TO-> orders.lambda  :23
+SqsPublisher.lambda -TAKES-> OrderEvent  :23
+SqsPublisher.publish -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :18
+SqsPublisher.publish -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :16
+SqsPublisher.publish -CALLS-> outside ext:software.amazon.awssdk.services.sqs.model.SendMessageRequest.builder  :16
+SqsPublisher.publish -SENDS_TO-> orders  :16
+SqsPublisher.publish -TAKES-> OrderEvent  :16
+fact SqsListenerClass.on file = com/example/sqs/SqsListenerClass.java
+fact SqsListenerClass.onBody file = com/example/sqs/SqsListenerClass.java
+fact SqsListenerClass.onPlain file = com/example/sqs/SqsListenerClass.java
+fact SqsListenerClass.onTree calls left out = 2
+fact SqsListenerClass.onTree file = com/example/sqs/SqsListenerClass.java
+fact SqsListenerClass.onTyped file = com/example/sqs/SqsListenerClass.java
+fact SqsPublisher.lambda calls left out = 2
+fact SqsPublisher.lambda file = com/example/sqs/SqsPublisher.java
+fact SqsPublisher.publish calls left out = 3
+fact SqsPublisher.publish file = com/example/sqs/SqsPublisher.java
+fact orders origin = named
+fact orders qname = cdk:name:queue:orders
+fact orders.json origin = named
+fact orders.json qname = cdk:name:queue:orders.json
+fact orders.lambda origin = named
+fact orders.lambda qname = cdk:name:queue:orders.lambda
+fact orders.plain origin = named
+fact orders.plain qname = cdk:name:queue:orders.plain
+fact orders.tree origin = named
+fact orders.tree qname = cdk:name:queue:orders.tree
+fact orders.typed origin = named
+fact orders.typed qname = cdk:name:queue:orders.typed
+field OrderEvent.id: String  :3
+field SqsListenerClass.mapper: ObjectMapper  :7
+field SqsPublisher.mapper: ObjectMapper  :7
+field SqsPublisher.sqsClient: SqsClient  :7
+file OrderEvent.java  -:0  [com.example.sqs]
+file SqsListenerClass.java  -:0  [com.example.sqs]
+file SqsPublisher.java  -:0  [com.example.sqs]
+function OrderEvent.OrderEvent  com/example/sqs/OrderEvent.java:6  [String]
+function OrderEvent.id  com/example/sqs/OrderEvent.java:10
+function SqsListenerClass.on  com/example/sqs/SqsListenerClass.java:10  [OrderEvent]
+function SqsListenerClass.onBody  com/example/sqs/SqsListenerClass.java:14  [String]
+function SqsListenerClass.onPlain  com/example/sqs/SqsListenerClass.java:19  [String]
+function SqsListenerClass.onTree  com/example/sqs/SqsListenerClass.java:24  [String]
+function SqsListenerClass.onTyped  com/example/sqs/SqsListenerClass.java:32  [String]
+function SqsPublisher.SqsPublisher  com/example/sqs/SqsPublisher.java:11  [SqsClient]
+function SqsPublisher.lambda  com/example/sqs/SqsPublisher.java:22  [OrderEvent]
+function SqsPublisher.publish  com/example/sqs/SqsPublisher.java:15  [OrderEvent]
+topic orders  -:0
+topic orders.json  -:0
+topic orders.lambda  -:0
+topic orders.plain  -:0
+topic orders.tree  -:0
+topic orders.typed  -:0
+type OrderEvent  com/example/sqs/OrderEvent.java:3
+type SqsListenerClass  com/example/sqs/SqsListenerClass.java:7
+type SqsPublisher  com/example/sqs/SqsPublisher.java:7

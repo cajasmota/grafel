@@ -1,0 +1,313 @@
+/// The project types that messages carry: the function that sends a value of a type, and the one that reads it.
+namespace grafel.resolve.jlean
+
+struct PubRule { types: Vec<str>, methods: Vec<str>, body_calls: Vec<str>, body_arg: u64, has_body_arg: bool, body_last: bool, id: str }
+struct ListenRule { ann: str, from: Vec<str>, id: str }
+struct MsgCfg { json_write: Vec<str>, json_read: Vec<str>, pubs: Vec<PubRule>, listens: Vec<ListenRule> }
+
+priv fn msg_num(s: str) -> Option<u64> {
+    if s == "" { return .None }
+    let v: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return .None }
+        v = v * 10 + (c - '0').to_u64()
+    }
+    .Some(v)
+}
+
+/// The marker facts are written with two underscores, so that they are not node facts.
+fn message_cfg(rules: [grafel.rules.Rule]) -> MsgCfg {
+    let cfg = MsgCfg { json_write: [], json_read: [], pubs: [], listens: [] }
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        let json = ""
+        let is_pub = false
+        let is_listen = false
+        let p = PubRule { types: [], methods: [], body_calls: [], body_arg: 0, has_body_arg: false, body_last: false, id: ru.id.clone() }
+        for ei in 0..ru.emit.len() {
+            let em = ru.emit[ei]
+            if em.fact == "__message-json" {
+                json = em.value.clone()
+            } else if em.fact == "__message-publish" {
+                is_pub = true
+            } else if em.fact == "__message-body-call" {
+                p.body_calls.push(em.value.clone())
+            } else if em.fact == "__message-body-arg" {
+                if em.value == "last" {
+                    p.body_last = true
+                    p.has_body_arg = true
+                } else if msg_num(em.value.clone()) is .Some(x) {
+                    p.body_arg = x
+                    p.has_body_arg = true
+                }
+            } else if em.fact == "__message-listener" {
+                is_listen = true
+            }
+        }
+        if json == "write" || json == "read" {
+            let names: Vec<str> = []
+            if ru.call_method != "" { names.push(ru.call_method.clone()) }
+            for mi in 0..ru.methods.len() { names.push(ru.methods[mi].clone()) }
+            for nm in names {
+                if json == "write" { cfg.json_write.push(nm.clone()) } else { cfg.json_read.push(nm.clone()) }
+            }
+        }
+        if is_pub {
+            if ru.call_type != "" { p.types.push(ru.call_type.clone()) }
+            if ru.call_method != "" { p.methods.push(ru.call_method.clone()) }
+            for mi in 0..ru.methods.len() { p.methods.push(ru.methods[mi].clone()) }
+            if p.types.len() > 0 && p.methods.len() > 0 { cfg.pubs.push(move p) }
+        }
+        if is_listen {
+            for ti in 0..ru.triggers.len() {
+                cfg.listens.push(ListenRule { ann: ru.triggers[ti].annotation.clone(), from: ru.from.clone(), id: ru.id.clone() })
+            }
+        }
+    }
+    cfg
+}
+
+fn msg_type_of_expr(r: R, mut w: W, e: [u8], pos: u32, rows: [grafel.wire.Row], cfg: MsgCfg, depth: u32, mut out: Vec<u32>)
+    fails { grafel.wire.Corrupt }
+{
+    if depth > 8 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
+    let tag = e[0]
+    if tag == 'c' {
+        let p = grafel.wire.split(e)?
+        if p.len() >= 2 {
+            let ns = p.at(1)
+            let name = text(e[ns.from..ns.to])
+            if grafel.text.in_list(cfg.json_write, name.clone()) {
+                if p.len() > 2 {
+                    let a = p.at(2)
+                    msg_type_of_expr(r, mut w, e[a.from..a.to], pos, rows, cfg, depth + 1, mut out)?
+                }
+                return
+            }
+        }
+    }
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() == 1 {
+            let a = p.at(0)
+            let name = text(e[a.from..a.to])
+            match wire_local_visible(w.locals, name, pos) {
+                .Some(row) => {
+                    let before = out.len()
+                    if row.c.len() > 0 { msg_type_of_expr(r, mut w, row.c, row.s, rows, cfg, depth + 1, mut out)? }
+                    if out.len() > before { return }
+                    msg_helper_param_types(r, mut w, row, rows, cfg, depth + 1, mut out)?
+                    if out.len() > before { return }
+                },
+                .None => {},
+            }
+        }
+    }
+    let t = infer(r, mut w, e, pos)?
+    if t.p != grafel.types.NONE && t.dim == 0 {
+        if r.types[t.p.to_u64()].simple != 0 && !out.contains(t.p) { out.push(t.p) }
+    }
+}
+
+priv fn msg_helper_param_types(r: R, mut w: W, row: grafel.wire.Row, rows: [grafel.wire.Row], cfg: MsgCfg, depth: u32, mut out: Vec<u32>)
+    fails { grafel.wire.Corrupt }
+{
+    if row.k != 'V' || depth > 8 { return }
+    let (t, m) = method_at(r, w, row.s, false)
+    if t == grafel.types.NONE || m == grafel.types.NONE { return }
+    let ti = t.to_u64()
+    let mi = m.to_u64()
+    let npar = m_row(r, ti, mi).npar.to_u64()
+    let idx: Option<u64> = .None
+    for j in 0..npar { if m_par_s(r, ti, mi, j) == row.s { idx = .Some(j) } }
+    let .Some(j) = idx else { return }
+    let mname = get(r.texts, m_row(r, ti, mi).name)
+    for i in 0..rows.len() {
+        let c = rows[i]
+        if c.k != 'C' || text(c.a) != mname { continue }
+        let cp = grafel.wire.split(c.b)?
+        if cp.len() < 2 { continue }
+        let hit = call(r, mut w, c.b, cp, c.s)?
+        let .Some(h) = hit.hit else { continue }
+        if h.t != t || h.m != m { continue }
+        if 2 + j < cp.len() {
+            let a = cp.at(2 + j)
+            msg_type_of_expr(r, mut w, c.b[a.from..a.to], c.s, rows, cfg, depth + 1, mut out)?
+        }
+    }
+}
+
+/// The project types a listener method reads: its parameters, and the X of `readValue(text, X.class)` in its body.
+priv fn msg_listener_types(r: R, mut w: W, t: u32, m: u32, rows: [grafel.wire.Row], cfg: MsgCfg, mut out: Vec<u32>)
+    fails { grafel.wire.Corrupt }
+{
+    let ti = t.to_u64()
+    let mi = m.to_u64()
+    let x = m_row(r, ti, mi)
+    for j in 0..x.npar.to_u64() {
+        let pt = param_type(r, mut w, t, m, j)
+        if pt.p != grafel.types.NONE && pt.dim == 0 && r.types[pt.p.to_u64()].simple != 0 && !out.contains(pt.p) { out.push(pt.p) }
+    }
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if row.k != 'C' || row.s < x.s || row.s >= x.e { continue }
+        let p = grafel.wire.split(row.b)?
+        if p.len() < 2 { continue }
+        let ns = p.at(1)
+        let name = text(row.b[ns.from..ns.to])
+        if !grafel.text.in_list(cfg.json_read, name.clone()) { continue }
+        for k in 2..p.len() {
+            let a = p.at(k)
+            let at = arg_type(r, mut w, row.b[a.from..a.to].to_vec(), row.s)?
+            if at.p != grafel.types.NONE && at.dim == 0 && r.types[at.p.to_u64()].simple != 0 && !out.contains(at.p) { out.push(at.p) }
+        }
+    }
+}
+
+priv fn msg_type_matches(r: R, w: W, t: grafel.types.Typ, pats: [str]) -> bool {
+    if t.p != grafel.types.NONE || t.l == "" { return false }
+    for pat in pats {
+        if t.l == pat { return true }
+        let last = grafel.text.after_last(pat.clone(), '.')
+        if t.l == "?.$last" {
+            if f_import(r, w.fi, last.clone()) is .Some(p) && p == pat { return true }
+            let pkg = if pat.len() > last.len() { pat[0..pat.len() - last.len() - 1].clone() } else { "" }
+            for s in f_stars(r, w.fi) { if pkg != "" && s == pkg { return true } }
+        }
+    }
+    false
+}
+
+priv fn msg_imports_from(r: R, fi: u32, ann: str, from: [str]) -> bool {
+    if from.len() == 0 { return true }
+    let imports = f_imports(r, fi)
+    let stars = f_stars(r, fi)
+    for m in from {
+        if grafel.text.in_list(stars, m.clone()) { return true }
+        for q in imports { if q == "${m}.$ann" { return true } }
+    }
+    false
+}
+
+/// The argument that holds the message itself, where the rule names one.
+priv fn msg_pub_body(rule: PubRule, e_args: [Vec<u8>]) -> Option<Vec<u8>> {
+    if !rule.has_body_arg { return .None }
+    if rule.body_last { return if e_args.len() > 0 { .Some(e_args[e_args.len() - 1].clone()) } else { .None } }
+    if rule.body_arg < e_args.len() { .Some(e_args[rule.body_arg].clone()) } else { .None }
+}
+
+/// One link from a function to a project type: TAKES when it sends, GIVES when it reads. Nothing when the
+/// function has no node (a type without one has no methods in the plan).
+priv fn msg_link(plan: LPlan, mut o: grafel.linkout.LOut, t: u32, m: u32, ty: u32, kind: u8, line: u32, word: str) {
+    if ty == grafel.types.NONE { return }
+    let ti = t.to_u64()
+    if ti >= plan.method.len() || m.to_u64() >= plan.method[ti].len() { return }
+    let to = plan.typ[ty.to_u64()]
+    if to == grafel.linkout.NODE_NONE { return }
+    let from = plan.method[ti][m.to_u64()]
+    for i in 0..o.links.len() {
+        let l = o.links[i]
+        if l.from == from && l.to == to && l.kind == kind && l.line == line { return }
+    }
+    grafel.linkout.out_link_rule(mut o, from, to, kind, 16, line, word.clone())
+}
+
+/// The call of a sender: the message is one project type, as it is or written as JSON.
+priv fn msg_cfg_publish(r: R, mut w: W, plan: LPlan, rows: [grafel.wire.Row], meta: Meta,
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
+{
+    let cfg = meta.msg
+    if cfg.pubs.len() == 0 { return }
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if row.k != 'C' || row.b.len() == 0 || row.b[0] != 'c' { continue }
+        let p = grafel.wire.split(row.b)?
+        if p.len() < 2 { continue }
+        let rs = p.at(0)
+        if rs.to <= rs.from { continue }
+        let ns = p.at(1)
+        let name = text(row.b[ns.from..ns.to])
+        let any_rule = false
+        for ri in 0..cfg.pubs.len() { if cfg.pubs[ri].methods.contains(name.clone()) { any_rule = true } }
+        if !any_rule { continue }
+        let rt = infer(r, mut w, row.b[rs.from..rs.to], row.s)?
+        let e_args: Vec<Vec<u8>> = []
+        for k in 2..p.len() {
+            let a = p.at(k)
+            e_args.push(row.b[a.from..a.to].to_vec())
+        }
+        for ri in 0..cfg.pubs.len() {
+            let rule = cfg.pubs[ri]
+            if !rule.methods.contains(name.clone()) { continue }
+            if !msg_type_matches(r, w, rt.clone(), rule.types.view_of()) { continue }
+            let types: Vec<u32> = []
+            if msg_pub_body(rule, e_args.view_of()) is .Some(b) { msg_type_of_expr(r, mut w, b.view_of(), row.s, rows, cfg, 0, mut types)? }
+            let (t, m) = method_at(r, w, row.s, false)
+            if t == grafel.types.NONE || m == grafel.types.NONE { continue }
+            if rule.body_calls.len() > 0 { msg_body_calls(r, mut w, t, m, rows, cfg, rule.body_calls.view_of(), mut types)? }
+            if types.len() != 1 { continue }
+            msg_link(plan, mut o, t, m, types[0], 23, row.l, "sent".clone())
+            grafel.linkrules.hit_rule(mut counts, rule.id.clone())
+        }
+    }
+}
+
+/// What a request object is given as its message, in the method that sends it: the argument of `.message(x)`.
+/// The object is built in steps or in one line; text, or anything that is no project type, gives nothing.
+priv fn msg_body_calls(r: R, mut w: W, t: u32, m: u32, rows: [grafel.wire.Row], cfg: MsgCfg, names: [str], mut out: Vec<u32>)
+    fails { grafel.wire.Corrupt }
+{
+    let x = m_row(r, t.to_u64(), m.to_u64())
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if row.k != 'C' || row.s < x.s || row.s >= x.e || row.b.len() == 0 || row.b[0] != 'c' { continue }
+        let p = grafel.wire.split(row.b)?
+        if p.len() != 3 { continue }
+        let ns = p.at(1)
+        if !grafel.text.in_list(names, text(row.b[ns.from..ns.to])) { continue }
+        let a = p.at(2)
+        let before = out.len()
+        msg_type_of_expr(r, mut w, row.b[a.from..a.to], row.s, rows, cfg, 0, mut out)?
+        // Two messages in one method, one of them unknown: which call sends which is not known either.
+        if out.len() == before { out.push(grafel.types.NONE) }
+    }
+}
+
+/// A listener method: the types it reads must be exactly one.
+priv fn msg_cfg_listeners(r: R, mut w: W, plan: LPlan, rows: [grafel.wire.Row], meta: Meta,
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
+{
+    let cfg = meta.msg
+    if cfg.listens.len() == 0 { return }
+    let fi = w.fi
+    let notes = r.notes[fi.to_u64()]
+    for ni in 0..notes.len() {
+        let nm = get(r.texts, notes[ni].name)
+        let wanted = false
+        for li in 0..cfg.listens.len() { if cfg.listens[li].ann == nm { wanted = true } }
+        if !wanted { continue }
+        let note = note_of_row(r, notes[ni])?
+        for li in 0..cfg.listens.len() {
+            let lr = cfg.listens[li]
+            if lr.ann != note.name { continue }
+            if !msg_imports_from(r, fi, lr.ann.clone(), lr.from.view_of()) { continue }
+            let (t, m) = method_at(r, w, note.s, false)
+            if t == grafel.types.NONE || m == grafel.types.NONE { continue }
+            let mx = m_row(r, t.to_u64(), m.to_u64())
+            if note.s < mx.s || note.s >= mx.e { continue }
+            let types: Vec<u32> = []
+            msg_listener_types(r, mut w, t, m, rows, cfg, mut types)?
+            if types.len() != 1 { continue }
+            msg_link(plan, mut o, t, m, types[0], 24, note.line, "read".clone())
+            grafel.linkrules.hit_rule(mut counts, lr.id.clone())
+        }
+    }
+}
+
+pub fn message_type_links(r: R, mut w: W, plan: LPlan, rows: [grafel.wire.Row], meta: Meta,
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
+{
+    msg_cfg_publish(r, mut w, plan, rows, meta, mut o, mut counts)?
+    msg_cfg_listeners(r, mut w, plan, rows, meta, mut o, mut counts)?
+}

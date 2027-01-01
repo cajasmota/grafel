@@ -3,6 +3,7 @@
   annotations: {EventListener: {}, TransactionalEventListener: {}}
   vars: {topic: {args: [classes, value], param: 0, take: type}}
   emit:
+    - {fact: __message-listener, value: receive}
     - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: SUBSCRIBES_TO}
 
 - id: spring-publish
@@ -11,6 +12,8 @@
   method: publishEvent
   vars: {t: {arg: 0, take: type}}
   emit:
+    - {fact: __message-publish, value: "true"}
+    - {fact: __message-body-arg, value: "0"}
     - {kind: SCOPE.MessageTopic, name: "{t}", shared: true, in: PUBLISHES_TO}
 
 - id: spring-publish
@@ -19,4 +22,6 @@
   method: publishEvent
   vars: {t: {arg: 0, take: type}}
   emit:
+    - {fact: __message-publish, value: "true"}
+    - {fact: __message-body-arg, value: "0"}
     - {kind: SCOPE.MessageTopic, name: "{t}", shared: true, in: PUBLISHES_TO}

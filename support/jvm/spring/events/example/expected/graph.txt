@@ -3,6 +3,7 @@ OrderEvents.afterOrder -SUBSCRIBES_TO-> OrderPlaced  :24
 OrderEvents.java -IMPORTS-> outside ext:org.springframework.context.event.EventListener  :1
 OrderEvents.java -IMPORTS-> outside ext:org.springframework.scheduling.annotation.Scheduled  :1
 OrderEvents.java -IMPORTS-> outside ext:org.springframework.transaction.event.TransactionalEventListener  :1
+OrderEvents.onOrder -GIVES-> OrderPlaced  :20
 OrderEvents.onOrder -SUBSCRIBES_TO-> OrderPlaced  :20
 OrderPublisher.java -IMPORTS-> outside ext:org.springframework.context.ApplicationContext  :1
 OrderPublisher.java -IMPORTS-> outside ext:org.springframework.context.ApplicationEventPublisher  :1
@@ -12,6 +13,7 @@ OrderPublisher.place -CALLS-> outside ext:org.springframework.context.Applicatio
 OrderPublisher.place -CALLS-> outside ext:org.springframework.context.ApplicationEventPublisher.publishEvent  :18
 OrderPublisher.place -CREATES-> OrderPlaced  :18
 OrderPublisher.place -PUBLISHES_TO-> OrderPlaced  :18
+OrderPublisher.place -TAKES-> OrderPlaced  :18
 every ${orders.delay:1500} ms after the end -TRIGGERS-> OrderEvents.retry  :16
 every 5000 ms -TRIGGERS-> OrderEvents.poll  :12
 fact OrderPublisher.place guard = hasRole('ADMIN')

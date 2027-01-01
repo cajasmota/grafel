@@ -1,0 +1,106 @@
+SnsPublisher -CREATES-> SnsConfiguration  :10
+SnsPublisher.configured -CALLS-> SnsConfiguration.getTopic  :24
+SnsPublisher.configured -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :24
+SnsPublisher.configured -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :24
+SnsPublisher.configured -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :24
+SnsPublisher.configured -SENDS_TO-> orders.configured  :24
+SnsPublisher.configured -TAKES-> OrderEvent  :24
+SnsPublisher.java -IMPORTS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper  :1
+SnsPublisher.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sns.SnsClient  :1
+SnsPublisher.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest  :1
+SnsPublisher.local -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :28
+SnsPublisher.local -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :29
+SnsPublisher.local -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :29
+SnsPublisher.local -SENDS_TO-> orders.local  :29
+SnsPublisher.local -TAKES-> OrderEvent  :29
+SnsPublisher.plain -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :41
+SnsPublisher.plain -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :41
+SnsPublisher.plain -SENDS_TO-> orders.plain  :41
+SnsPublisher.publish -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :19
+SnsPublisher.publish -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :17
+SnsPublisher.publish -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :17
+SnsPublisher.publish -SENDS_TO-> orders  :17
+SnsPublisher.publish -TAKES-> OrderEvent  :17
+SnsPublisher.send -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :37
+SnsPublisher.send -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :37
+SnsPublisher.send -SENDS_TO-> orders.helper  :37
+SnsPublisher.send -TAKES-> OrderEvent  :37
+SnsPublisher.throughHelper -CALLS-> SnsPublisher.send  :33
+SnsPublisher.throughHelper -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :33
+SnsPublisher.unknown -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :45
+SnsPublisher.unknown -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :45
+StepPublisher.java -IMPORTS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper  :1
+StepPublisher.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sns.SnsClient  :1
+StepPublisher.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest  :1
+StepPublisher.ping -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :20
+StepPublisher.ping -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :22
+StepPublisher.ping -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :21
+StepPublisher.ping -SENDS_TO-> orders.ping  :22
+StepPublisher.publish -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :13
+StepPublisher.publish -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :15
+StepPublisher.publish -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :14
+StepPublisher.publish -SENDS_TO-> orders.steps  :15
+StepPublisher.publish -TAKES-> OrderEvent  :15
+fact SnsPublisher.configured calls left out = 3
+fact SnsPublisher.configured file = com/example/sns/SnsPublisher.java
+fact SnsPublisher.local calls left out = 3
+fact SnsPublisher.local file = com/example/sns/SnsPublisher.java
+fact SnsPublisher.plain calls left out = 3
+fact SnsPublisher.plain file = com/example/sns/SnsPublisher.java
+fact SnsPublisher.publish calls left out = 3
+fact SnsPublisher.publish file = com/example/sns/SnsPublisher.java
+fact SnsPublisher.send calls left out = 3
+fact SnsPublisher.send file = com/example/sns/SnsPublisher.java
+fact SnsPublisher.unknown calls left out = 3
+fact StepPublisher.ping calls left out = 4
+fact StepPublisher.ping file = com/example/sns/StepPublisher.java
+fact StepPublisher.publish calls left out = 3
+fact StepPublisher.publish file = com/example/sns/StepPublisher.java
+fact orders origin = named
+fact orders qname = cdk:name:topic:orders
+fact orders.configured origin = named
+fact orders.configured qname = cdk:name:topic:orders.configured
+fact orders.helper origin = named
+fact orders.helper qname = cdk:name:topic:orders.helper
+fact orders.local origin = named
+fact orders.local qname = cdk:name:topic:orders.local
+fact orders.ping origin = named
+fact orders.ping qname = cdk:name:topic:orders.ping
+fact orders.plain origin = named
+fact orders.plain qname = cdk:name:topic:orders.plain
+fact orders.steps origin = named
+fact orders.steps qname = cdk:name:topic:orders.steps
+field OrderEvent.id: String  :3
+field SnsPublisher.configuration: SnsConfiguration  :7
+field SnsPublisher.mapper: ObjectMapper  :7
+field SnsPublisher.snsClient: SnsClient  :7
+field StepPublisher.client: SnsClient  :8
+field StepPublisher.mapper: ObjectMapper  :8
+file OrderEvent.java  -:0  [com.example.sns]
+file SnsConfiguration.java  -:0  [com.example.sns]
+file SnsPublisher.java  -:0  [com.example.sns]
+file StepPublisher.java  -:0  [com.example.sns]
+function OrderEvent.OrderEvent  com/example/sns/OrderEvent.java:6  [String]
+function OrderEvent.id  com/example/sns/OrderEvent.java:10
+function SnsConfiguration.getTopic  com/example/sns/SnsConfiguration.java:4
+function SnsPublisher.SnsPublisher  com/example/sns/SnsPublisher.java:12  [SnsClient]
+function SnsPublisher.configured  com/example/sns/SnsPublisher.java:23  [OrderEvent]
+function SnsPublisher.local  com/example/sns/SnsPublisher.java:27  [OrderEvent]
+function SnsPublisher.plain  com/example/sns/SnsPublisher.java:40
+function SnsPublisher.publish  com/example/sns/SnsPublisher.java:16  [OrderEvent]
+function SnsPublisher.send  com/example/sns/SnsPublisher.java:36  [String]
+function SnsPublisher.throughHelper  com/example/sns/SnsPublisher.java:32  [OrderEvent]
+function SnsPublisher.unknown  com/example/sns/SnsPublisher.java:44  [String;String]
+function StepPublisher.ping  com/example/sns/StepPublisher.java:19  [OrderEvent]
+function StepPublisher.publish  com/example/sns/StepPublisher.java:12  [OrderEvent]
+topic orders  -:0
+topic orders.configured  -:0
+topic orders.helper  -:0
+topic orders.local  -:0
+topic orders.ping  -:0
+topic orders.plain  -:0
+topic orders.steps  -:0
+type OrderEvent  com/example/sns/OrderEvent.java:3
+type SnsConfiguration  com/example/sns/SnsConfiguration.java:3
+type SnsPublisher  com/example/sns/SnsPublisher.java:7
+type StepPublisher  com/example/sns/StepPublisher.java:8

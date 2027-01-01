@@ -1,0 +1,11 @@
+- id: java-json-write
+  on: call
+  methods: [writeValueAsString, writeValueAsBytes, writeValue, toJson]
+  emit:
+    - {fact: __message-json, value: write}
+
+- id: java-json-read
+  on: call
+  methods: [readValue, fromJson, treeToValue]
+  emit:
+    - {fact: __message-json, value: read}

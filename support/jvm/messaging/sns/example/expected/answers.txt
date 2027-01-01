@@ -1,0 +1,81 @@
+$ show orders
+orders
+carries OrderEvent  (sent by SnsPublisher.publish)
+senders:
+SnsPublisher.publish  com/example/sns/SnsPublisher.java:16
+15  
+16      public void publish(OrderEvent event) {
+17          snsClient.publish(PublishRequest.builder()
+18              .topicArn("orders")
+19              .message(mapper.writeValueAsString(event))
+receivers:
+  none
+$ show orders.configured
+orders.configured
+carries OrderEvent  (sent by SnsPublisher.configured)
+senders:
+SnsPublisher.configured  com/example/sns/SnsPublisher.java:23
+22  
+23      public void configured(OrderEvent event) {
+24          snsClient.publish(PublishRequest.builder().topicArn(configuration.getTopic()).message(mapper.writeValueAsString(event)).build());
+25      }
+26  
+receivers:
+  none
+$ show OrderEvent
+OrderEvent  com/example/sns/OrderEvent.java:3
+fields:
+  id: String  com/example/sns/OrderEvent.java:4
+sent by:
+  SnsPublisher.configured  to orders.configured  com/example/sns/SnsPublisher.java:23
+  SnsPublisher.local  to orders.local  com/example/sns/SnsPublisher.java:27
+  SnsPublisher.publish  to orders  com/example/sns/SnsPublisher.java:16
+  SnsPublisher.send  to orders.helper  com/example/sns/SnsPublisher.java:36
+  StepPublisher.publish  to orders.steps  com/example/sns/StepPublisher.java:12
+functions:
+OrderEvent.OrderEvent  com/example/sns/OrderEvent.java:6
+6      public OrderEvent(String id) {
+... 2 of 3 lines not shown; read com/example/sns/OrderEvent.java:7-8 (sampled body)
+OrderEvent.id  com/example/sns/OrderEvent.java:10
+10      public String id() {
+... 2 of 3 lines not shown; read com/example/sns/OrderEvent.java:11-12 (sampled body)
+$ impact OrderEvent
+OrderEvent  com/example/sns/OrderEvent.java:3
+  mapped by SnsPublisher.publish  com/example/sns/SnsPublisher.java:16
+  mapped by SnsPublisher.configured  com/example/sns/SnsPublisher.java:23
+  mapped by SnsPublisher.local  com/example/sns/SnsPublisher.java:27
+  mapped by SnsPublisher.send  com/example/sns/SnsPublisher.java:36
+    called by SnsPublisher.throughHelper  com/example/sns/SnsPublisher.java:32
+  mapped by StepPublisher.publish  com/example/sns/StepPublisher.java:12
+  receives from topic orders
+    sent by SnsPublisher.publish  com/example/sns/SnsPublisher.java:16 (above)
+  receives from topic orders.configured
+    sent by SnsPublisher.configured  com/example/sns/SnsPublisher.java:23 (above)
+  receives from topic orders.helper
+    sent by SnsPublisher.send  com/example/sns/SnsPublisher.java:36 (above)
+  receives from topic orders.local
+    sent by SnsPublisher.local  com/example/sns/SnsPublisher.java:27 (above)
+  receives from topic orders.steps
+    sent by StepPublisher.publish  com/example/sns/StepPublisher.java:12 (above)
+reached from: 0 endpoints, 5 queues, 0 schedules; 2 files; 0 tests
+$ show StepPublisher.publish
+StepPublisher.publish  com/example/sns/StepPublisher.java:12
+called by none
+sends OrderEvent  com/example/sns/OrderEvent.java:3
+12      public void publish(OrderEvent event) throws Exception {
+13          String payload = mapper.writeValueAsString(event);
+14          PublishRequest request = PublishRequest.builder().topicArn("orders.steps").message(payload).build();
+15          client.publish(request);
+16      }
+uses: none
+$ show orders.ping
+orders.ping
+senders:
+StepPublisher.ping  com/example/sns/StepPublisher.java:19
+20          System.out.println(mapper.writeValueAsString(event));
+21          PublishRequest request = PublishRequest.builder().topicArn("orders.ping").message("ping").build();
+22          client.publish(request);
+23      }
+24  }
+receivers:
+  none

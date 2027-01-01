@@ -36,7 +36,7 @@ fn emit_facts_of_rule<A: AsksValue>(rule: grafel.rules.Rule, ti: u64, note: graf
             if emit.fact == "" { continue }
             let key = template(emit.fact, sets[si])
             let value = template(emit.value, sets[si])
-            if key != "" {
+            if key != "" && !(key.len() > 0 && key.byte(0) == '_') {
                 one_fact(mut out, key, value)
                 matched = true
             }

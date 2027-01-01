@@ -16,7 +16,7 @@ priv struct LPlan { file: Vec<u32>, typ: Vec<u32>, method: Vec<Vec<u32>> }
 
 priv struct TableRef { name: str, rule: str, line: u32 }
 
-priv struct Meta { tables: Map<u32, TableRef>, annotated: Map<u32, TableRef>, entities: Map<u32, str>, queries: Map<str, Vec<QueryText>>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, ctx: TableCtx, rule_sets: Map<str, Vec<grafel.rules.Rule>>, sql_call_methods: Vec<str>, rel_cfg: ModelRelCfg, rel_marks: ModelMarks, client_built: Map<u32, bool> = [], client_only: Map<u32, bool> = [], sub_ann: str = "", sub_ways: Map<u32, Vec<SubWay>> = [] }
+priv struct Meta { tables: Map<u32, TableRef>, annotated: Map<u32, TableRef>, entities: Map<u32, str>, queries: Map<str, Vec<QueryText>>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, ctx: TableCtx, rule_sets: Map<str, Vec<grafel.rules.Rule>>, sql_call_methods: Vec<str>, rel_cfg: ModelRelCfg, rel_marks: ModelMarks, msg: MsgCfg, client_built: Map<u32, bool> = [], client_only: Map<u32, bool> = [], sub_ann: str = "", sub_ways: Map<u32, Vec<SubWay>> = [] }
 priv enum Fault { Fine, Io { path: str, kind: std.sys.IoKind }, Bad { at: u64 }, Refused { why: str } }
 
 priv const WORKERS: u64 = 3

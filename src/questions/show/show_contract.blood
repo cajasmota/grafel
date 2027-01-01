@@ -2,7 +2,7 @@
 namespace grafel.questions
 
 struct ContractLink { kind: u8, dst: i64, type_name: str, path: str, dline: u32, word: str }
-struct TypeLink { endpoint: str, path: str, line: u32, word: str, method: bool }
+struct TypeLink { endpoint: str, path: str, line: u32, word: str, method: bool, topics: str }
 
 /// The rule id of a link's bound code, from the graph's rule list.
 priv fn show_rule_word(db: bloody.sqlite.Db, bound: u8) -> str
@@ -121,7 +121,7 @@ priv fn show_contract_fields(mut c: ShowCtx, db: bloody.sqlite.Db, id: i64)
 /// The line of one TAKES or GIVES link. What an endpoint takes says how it gets it: body, query, path.
 priv fn show_contract_head(l: ContractLink, from_method: bool) -> str {
     let at = if l.path == "" { "" } else { "  ${l.path}:${l.dline}" }
-    let verb = if l.kind == 23 { "takes" } else { "gives" }
+    let verb = if l.word == "sent" { "sends" } else if l.word == "read" { "reads" } else if l.kind == 23 { "takes" } else { "gives" }
     let named = !from_method && l.kind == 23
     let via = if !named || l.word == "" || l.word == "never" { "" } else { " (${l.word})" }
     "$verb ${l.type_name}$via$at".clone()
@@ -156,7 +156,7 @@ fn show_method_contract(mut c: ShowCtx, db: bloody.sqlite.Db, id: i64)
 /// A mapper method's name is its owner's and its own; its line is the method's, not an offset.
 priv fn show_type_links(db: bloody.sqlite.Db, id: i64, kind: u8) -> Vec<TypeLink>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = db.prepare("select n.id, case when n.kind = 4 and n.owner > 0 then (select o.name from node o where o.id = n.owner) || '.' || n.name else n.name end, coalesce((select f2.path from link h join node hn on hn.id = h.src join file f2 on f2.node = coalesce(hn.file, hn.id) where h.dst = n.id and h.kind = 4 and h.src > 0 and hn.kind = 4 order by hn.line, h.seq, hn.id limit 1), f.path, ''), case when n.kind = 4 then n.line else l.line + coalesce(n.line, 0) end, l.bound, n.kind from link l join node n on n.id = l.src left join file f on f.node = coalesce(n.file, n.id) where l.dst = ?1 and l.kind = ?2 and l.src > 0 and n.kind in (4, 7) order by 2, l.line, l.seq, n.id")?
+    let s = db.prepare("select n.id, case when n.kind = 4 and n.owner > 0 then (select o.name from node o where o.id = n.owner) || '.' || n.name else n.name end, coalesce((select f2.path from link h join node hn on hn.id = h.src join file f2 on f2.node = coalesce(hn.file, hn.id) where h.dst = n.id and h.kind = 4 and h.src > 0 and hn.kind = 4 order by hn.line, h.seq, hn.id limit 1), f.path, ''), case when n.kind = 4 then n.line else l.line + coalesce(n.line, 0) end, l.bound, n.kind, (select group_concat(x, ', ') from (select distinct d.name as x from link p join node d on d.id = p.dst where p.src = n.id and p.kind in (7, 8, 12, 13) and p.dst > 0 order by 1)) from link l join node n on n.id = l.src left join file f on f.node = coalesce(n.file, n.id) where l.dst = ?1 and l.kind = ?2 and l.src > 0 and n.kind in (4, 7) order by 2, l.line, l.seq, n.id")?
     defer s.finalize()?
     s.bind_i64(1, id)?
     s.bind_i64(2, kind.to_i64())?
@@ -168,7 +168,7 @@ priv fn show_type_links(db: bloody.sqlite.Db, id: i64, kind: u8) -> Vec<TypeLink
         seen.insert(nid, true)
         let word = show_rule_word(db, s.column_i64(4).to_u8())?
         out.push(TypeLink { endpoint: s.column_text(1)?.clone(), path: s.column_text(2)?.clone(), line: s.column_i64(3).to_u32(),
-            word, method: s.column_i64(5) == 4 })
+            word, method: s.column_i64(5) == 4, topics: s.column_text(6)?.clone() })
     }
     out
 }
@@ -183,7 +183,8 @@ priv fn show_type_group(mut c: ShowCtx, title: str, links: Vec<TypeLink>) {
         let l = links[i].clone()
         let at = if l.path == "" { "" } else { "  ${l.path}:${l.line}" }
         let name = if l.method { l.endpoint.clone() } else { grafel.db_read.endpoint_words(l.endpoint) }
-        if !show_put(mut c, "  $name$at".clone()) { return }
+        let to = if l.topics == "" { "" } else { "  to ${l.topics}" }
+        if !show_put(mut c, "  $name$to$at".clone()) { return }
         i += 1
     }
     if total > shown {
@@ -191,12 +192,23 @@ priv fn show_type_group(mut c: ShowCtx, title: str, links: Vec<TypeLink>) {
     }
 }
 
+/// The links whose word is `word`, or the others when `want` is false.
+priv fn show_type_pick(links: Vec<TypeLink>, word: str, want: bool) -> Vec<TypeLink> {
+    let out: Vec<TypeLink> = []
+    for l in links {
+        if (l.word == word) == want { out.push(l.clone()) }
+    }
+    out
+}
+
 fn show_type_contract(mut c: ShowCtx, db: bloody.sqlite.Db, id: i64)
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let taken = show_type_links(db, id, 23)?
-    show_type_group(mut c, "taken by".clone(), taken)
+    show_type_group(mut c, "taken by".clone(), show_type_pick(taken.clone(), "sent", false))
+    show_type_group(mut c, "sent by".clone(), show_type_pick(taken, "sent", true))
     let given = show_type_links(db, id, 24)?
-    show_type_group(mut c, "given by".clone(), given)
+    show_type_group(mut c, "given by".clone(), show_type_pick(given.clone(), "read", false))
+    show_type_group(mut c, "read by".clone(), show_type_pick(given, "read", true))
 }
 
 

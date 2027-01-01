@@ -1,0 +1,5 @@
+name: JSON codecs
+language: java
+type: messaging
+packages: [com.fasterxml.jackson.databind, com.google.gson]
+uses: []

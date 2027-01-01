@@ -1,0 +1,18 @@
+$ show orders.events
+orders.events  line 11
+carries OrderEvent  (sent by OrderPublisher.publishEvent)
+carries OrderEvent  (read by OrderListener.onEvent)
+senders:
+OrderPublisher.publishEvent  com/example/orders/OrderPublisher.java:22
+21  
+22      public void publishEvent(OrderEvent event) {
+23          kafkaTemplate.send("orders.events", "id", mapper.writeValueAsString(event));
+24      }
+25  
+receivers:
+OrderListener.onEvent  com/example/orders/OrderListener.java:11
+9      public void onOrder(String payload) { }
+10  
+11      @KafkaListener(topics = "orders.events")
+12      public void onEvent(OrderEvent event) { }
+13  

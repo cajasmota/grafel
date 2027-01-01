@@ -562,6 +562,28 @@ priv fn impact_kids_type(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Ve
         }
     }
     impact_kid_deps(db, mut st, mut kids, deps)?
+    // A sent type reaches the topics its senders send to, and the functions that read those topics.
+    let readers: Map<i64, u8> = []
+    for e in impact_in(db, id, "23")? {
+        if e.dst > 0 {
+            let sr = impact_row(db, mut st, e.dst)?
+            if sr.kind == 4 {
+                for t in impact_out(db, e.dst, "8,12")? {
+                    if t.dst <= 0 { continue }
+                    if !st.queues.contains(t.dst) { impact_queue_kid(db, mut st, mut kids, t.dst)? }
+                    for r in impact_in(db, t.dst, "7,13")? {
+                        if r.dst <= 0 { continue }
+                        // A reader that is known to read another type of this topic is none of this one.
+                        let reads = impact_out(db, r.dst, "24")?
+                        let other = reads.len() > 0
+                        for g in reads { if g.dst == id { other = false } }
+                        if !other { impact_note_dep(mut readers, r.dst, r.kind) }
+                    }
+                }
+            }
+        }
+    }
+    impact_kid_deps(db, mut st, mut kids, readers)?
     for e in impact_in(db, id, "23,24")? {
         if e.dst > 0 {
             let sr = impact_row(db, mut st, e.dst)?

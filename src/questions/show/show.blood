@@ -575,6 +575,12 @@ priv fn show_group(mut c: ShowCtx, db: bloody.sqlite.Db, title: str, acts: Vec<S
 priv fn show_queue(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let _ = show_put(mut c, show_place(e.clone()))
+    for line in show_carries_lines(db, e.id, "8,12", 23, "sent")? {
+        if !show_put(mut c, line) { return }
+    }
+    for line in show_carries_lines(db, e.id, "7,13", 24, "read")? {
+        if !show_put(mut c, line) { return }
+    }
     let senders = show_acts(db, e.id, "8,12", "0")?
     let receivers = show_acts(db, e.id, "7,13", "18")?
     show_group(mut c, db, "senders", senders)

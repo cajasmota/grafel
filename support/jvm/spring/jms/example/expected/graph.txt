@@ -1,0 +1,19 @@
+JmsOrders.java -IMPORTS-> outside ext:org.springframework.jms.annotation.JmsListener  :1
+JmsOrders.java -IMPORTS-> outside ext:org.springframework.jms.core.JmsTemplate  :1
+JmsOrders.on -GIVES-> OrderEvent  :17
+JmsOrders.on -SUBSCRIBES_TO-> orders  :17
+JmsOrders.publish -CALLS-> outside ext:org.springframework.jms.core.JmsTemplate.convertAndSend  :14
+JmsOrders.publish -PUBLISHES_TO-> orders  :14
+JmsOrders.publish -TAKES-> OrderEvent  :14
+field JmsOrders.jmsTemplate: JmsTemplate  :6
+field OrderEvent.id: String  :3
+file JmsOrders.java  -:0  [com.example.jms]
+file OrderEvent.java  -:0  [com.example.jms]
+function JmsOrders.JmsOrders  com/example/jms/JmsOrders.java:9  [JmsTemplate]
+function JmsOrders.on  com/example/jms/JmsOrders.java:17  [OrderEvent]
+function JmsOrders.publish  com/example/jms/JmsOrders.java:13  [OrderEvent]
+function OrderEvent.OrderEvent  com/example/jms/OrderEvent.java:6  [String]
+function OrderEvent.id  com/example/jms/OrderEvent.java:10
+topic orders  -:14  [spring-jms-send]
+type JmsOrders  com/example/jms/JmsOrders.java:6
+type OrderEvent  com/example/jms/OrderEvent.java:3

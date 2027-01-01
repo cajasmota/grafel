@@ -1,0 +1,5 @@
+name: AWS SNS for Java
+language: java
+type: messaging
+packages: [software.amazon.awssdk.services.sns, io.awspring.cloud.sns.core]
+uses: [cloud/aws/sns]

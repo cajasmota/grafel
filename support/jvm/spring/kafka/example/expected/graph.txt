@@ -3,36 +3,64 @@ LookalikeSender -CREATES-> MessageSender  :7
 LookalikeSender.java -IMPORTS-> MessageSender  :1
 LookalikeSender.lookalike -CALLS-> KafkaTemplate.send  :10
 LookalikeSender.lookalike -CALLS-> MessageSender.send  :11
+OrderListener.java -IMPORTS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper  :1
 OrderListener.java -IMPORTS-> outside ext:org.springframework.kafka.annotation.KafkaListener  :1
-OrderListener.onOrder -SUBSCRIBES_TO-> orders.placed  :6
-OrderPublisher.dynamic -CALLS-> outside ext:org.springframework.kafka.core.KafkaTemplate.send  :17
+OrderListener.onEvent -GIVES-> OrderEvent  :11
+OrderListener.onEvent -SUBSCRIBES_TO-> orders.events  :11
+OrderListener.onJson -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.readValue  :16
+OrderListener.onJson -GIVES-> OrderEvent  :14
+OrderListener.onJson -SUBSCRIBES_TO-> orders.json  :14
+OrderListener.onOrder -SUBSCRIBES_TO-> orders.placed  :8
+OrderPublisher.dynamic -CALLS-> outside ext:org.springframework.kafka.core.KafkaTemplate.send  :19
+OrderPublisher.java -IMPORTS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper  :1
 OrderPublisher.java -IMPORTS-> outside ext:org.springframework.kafka.core.KafkaTemplate  :1
-OrderPublisher.publish -CALLS-> outside ext:org.springframework.kafka.core.KafkaTemplate.send  :13
-OrderPublisher.publish -PUBLISHES_TO-> orders  :13
+OrderPublisher.publish -CALLS-> outside ext:org.springframework.kafka.core.KafkaTemplate.send  :15
+OrderPublisher.publish -PUBLISHES_TO-> orders  :15
+OrderPublisher.publishEvent -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :23
+OrderPublisher.publishEvent -CALLS-> outside ext:org.springframework.kafka.core.KafkaTemplate.send  :23
+OrderPublisher.publishEvent -PUBLISHES_TO-> orders.events  :23
+OrderPublisher.publishEvent -TAKES-> OrderEvent  :23
+OrderPublisher.publishObject -CALLS-> outside ext:org.springframework.kafka.core.KafkaTemplate.send  :27
+OrderPublisher.publishObject -PUBLISHES_TO-> orders.objects  :27
+OrderPublisher.publishObject -TAKES-> OrderEvent  :27
 field LookalikeSender.kafkaTemplate: KafkaTemplate  :5
 field LookalikeSender.sender: MessageSender  :5
-field OrderPublisher.kafkaTemplate: KafkaTemplate<String,String>  :5
+field OrderEvent.id: String  :3
+field OrderListener.mapper: ObjectMapper  :6
+field OrderPublisher.kafkaTemplate: KafkaTemplate<String,String>  :6
+field OrderPublisher.mapper: ObjectMapper  :6
 file KafkaListener.java  -:0  [com.example.lookalike]
 file KafkaTemplate.java  -:0  [com.example.lookalike]
 file LookalikeListener.java  -:0  [com.example.lookalike]
 file LookalikeSender.java  -:0  [com.example.lookalike]
 file MessageSender.java  -:0  [com.example.orders]
+file OrderEvent.java  -:0  [com.example.orders]
 file OrderListener.java  -:0  [com.example.orders]
 file OrderPublisher.java  -:0  [com.example.orders]
 function KafkaTemplate.send  com/example/lookalike/KafkaTemplate.java:4  [String;String]
 function LookalikeListener.onMessage  com/example/lookalike/LookalikeListener.java:4  [String]
 function LookalikeSender.lookalike  com/example/lookalike/LookalikeSender.java:9
 function MessageSender.send  com/example/orders/MessageSender.java:4  [String;String]
-function OrderListener.onOrder  com/example/orders/OrderListener.java:6  [String]
-function OrderPublisher.OrderPublisher  com/example/orders/OrderPublisher.java:8  [KafkaTemplate<String,String>]
-function OrderPublisher.dynamic  com/example/orders/OrderPublisher.java:16  [String]
-function OrderPublisher.publish  com/example/orders/OrderPublisher.java:12
-topic orders  -:13  [spring-kafka-send]
-topic orders.placed  -:6  [spring-kafka-listener]
+function OrderEvent.OrderEvent  com/example/orders/OrderEvent.java:6  [String]
+function OrderEvent.id  com/example/orders/OrderEvent.java:10
+function OrderListener.onEvent  com/example/orders/OrderListener.java:11  [OrderEvent]
+function OrderListener.onJson  com/example/orders/OrderListener.java:14  [String]
+function OrderListener.onOrder  com/example/orders/OrderListener.java:8  [String]
+function OrderPublisher.OrderPublisher  com/example/orders/OrderPublisher.java:10  [KafkaTemplate<String,String>]
+function OrderPublisher.dynamic  com/example/orders/OrderPublisher.java:18  [String]
+function OrderPublisher.publish  com/example/orders/OrderPublisher.java:14
+function OrderPublisher.publishEvent  com/example/orders/OrderPublisher.java:22  [OrderEvent]
+function OrderPublisher.publishObject  com/example/orders/OrderPublisher.java:26  [OrderEvent]
+topic orders  -:15  [spring-kafka-send]
+topic orders.events  -:11  [spring-kafka-listener]
+topic orders.json  -:14  [spring-kafka-listener]
+topic orders.objects  -:27  [spring-kafka-send]
+topic orders.placed  -:8  [spring-kafka-listener]
 type KafkaListener  com/example/lookalike/KafkaListener.java:3
 type KafkaTemplate  com/example/lookalike/KafkaTemplate.java:3
 type LookalikeListener  com/example/lookalike/LookalikeListener.java:3
 type LookalikeSender  com/example/lookalike/LookalikeSender.java:5
 type MessageSender  com/example/orders/MessageSender.java:3
-type OrderListener  com/example/orders/OrderListener.java:5
-type OrderPublisher  com/example/orders/OrderPublisher.java:5
+type OrderEvent  com/example/orders/OrderEvent.java:3
+type OrderListener  com/example/orders/OrderListener.java:6
+type OrderPublisher  com/example/orders/OrderPublisher.java:6

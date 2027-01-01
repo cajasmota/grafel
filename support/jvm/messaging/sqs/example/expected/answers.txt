@@ -1,0 +1,18 @@
+$ show orders
+orders
+carries OrderEvent  (sent by SqsPublisher.publish)
+carries OrderEvent  (read by SqsListenerClass.on)
+senders:
+SqsPublisher.publish  com/example/sqs/SqsPublisher.java:15
+14  
+15      public void publish(OrderEvent event) {
+16          sqsClient.sendMessage(SendMessageRequest.builder()
+17              .queueUrl("orders")
+18              .messageBody(mapper.writeValueAsString(event))
+receivers:
+SqsListenerClass.on  com/example/sqs/SqsListenerClass.java:10
+8      private final ObjectMapper mapper = new ObjectMapper();
+9  
+10      @SqsListener("orders")
+11      public void on(OrderEvent event) {
+12      }

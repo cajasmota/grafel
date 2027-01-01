@@ -1,0 +1,19 @@
+Codec.java -IMPORTS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper  :1
+Codec.java -IMPORTS-> outside ext:com.google.gson.Gson  :1
+Codec.readGson -CALLS-> outside ext:com.google.gson.Gson.fromJson  :23
+Codec.readJackson -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.readValue  :15
+Codec.writeGson -CALLS-> outside ext:com.google.gson.Gson.toJson  :19
+Codec.writeJackson -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :11
+field Codec.gson: Gson  :6
+field Codec.mapper: ObjectMapper  :6
+field OrderEvent.id: String  :3
+file Codec.java  -:0  [com.example.codec]
+file OrderEvent.java  -:0  [com.example.codec]
+function Codec.readGson  com/example/codec/Codec.java:22  [String]
+function Codec.readJackson  com/example/codec/Codec.java:14  [String]
+function Codec.writeGson  com/example/codec/Codec.java:18  [OrderEvent]
+function Codec.writeJackson  com/example/codec/Codec.java:10  [OrderEvent]
+function OrderEvent.OrderEvent  com/example/codec/OrderEvent.java:6  [String]
+function OrderEvent.id  com/example/codec/OrderEvent.java:10
+type Codec  com/example/codec/Codec.java:6
+type OrderEvent  com/example/codec/OrderEvent.java:3
