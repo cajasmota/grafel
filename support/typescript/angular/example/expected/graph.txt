@@ -89,15 +89,9 @@ fact VisitsPage selector = visits-page
 fact app-routing.module.ts calls left out = 8
 fact loop.module.ts calls left out = 1
 field NavComponent.router: -  :5
-field ProfileFormComponent.address.city: -  :12
-field ProfileFormComponent.age: -  :12
-field ProfileFormComponent.birthday: -  :12
-field ProfileFormComponent.email: -  :12
-field ProfileFormComponent.name: -  :12
-field ProfileFormComponent.note: -  :12
-field ProfileFormComponent.phone: -  :12
-field ProfileFormComponent.site: -  :12
-field ProfileFormComponent.zip: -  :12
+field ProfileFormComponent.fb: -  :7
+field ProfileFormComponent.form: -  :7
+field ProfileFormComponent.zipPattern: -  :7
 field app-routing.module.ts.routes: -  :0
 field constants.ts.DATE_PICKER: -  :0
 field direct.module.ts.routes: -  :0

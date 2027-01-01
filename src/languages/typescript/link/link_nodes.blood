@@ -227,7 +227,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let f = grafel.lean.facts_new()
     let schemas = grafel.resolve.typescript.prisma_load(mut r, dir.clone())
     let p = declare_nodes(mut r, mut f, schemas.view_of())?
-    let ValFields { fields: vfields, files: vfiles } = validation_fields(mut r, rules)?
+    let ValFields { fields: vfields, forms: vforms, files: vfiles } = validation_fields(mut r, rules)?
     build_stores(mut r, p, rules, mut st.rules)?
     let state = build_state(mut r, p, rules, mut st.rules)?
     let ngrx = build_ngrx(mut r, p, nrules, ngrx_on, mut st.rules)?
@@ -279,7 +279,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         let types = r.p.files[fi].types.clone()
         for k in 0..types.len() {
             let tt = types[k]
-            if vfields.get_cloned(tt) is .Some(vs) {
+            for of in [vfields.get_cloned(tt), vforms.get_cloned(tt)] {
+                let .Some(vs) = of else { continue }
                 for j in 0..vs.len() {
                     if vs[j].checks.len() == 0 { continue }
                     let text = std.text.join(vs[j].checks.clone(), ", ")

@@ -2,7 +2,8 @@
 namespace grafel.resolve.typescript
 
 pub struct ValField { pub name: str, pub line: u32, pub checks: Vec<str> }
-pub struct ValFields { pub fields: Map<u32, Vec<ValField>>, pub files: Vec<str> }
+/// `forms`: the controls of the forms that a class builds. They are no fields of the class.
+pub struct ValFields { pub fields: Map<u32, Vec<ValField>>, pub forms: Map<u32, Vec<ValField>>, pub files: Vec<str> }
 
 struct ValCall { written: str, args: Vec<str> }
 
@@ -244,7 +245,7 @@ pub fn validation_fields(mut r: R, rules: [grafel.rules.Rule]) -> ValFields fail
     let out: Map<u32, Vec<ValField>> = []
     let files: Vec<str> = []
     let cfg = val_cfg(rules)
-    if cfg.check_pkgs.len() == 0 { return ValFields { fields: out, files } }
+    if cfg.check_pkgs.len() == 0 { return ValFields { fields: out, forms: [], files } }
     let fcfg = form_cfg(rules)
     let forms: Vec<(u32, ValField)> = []
     let own: Map<u32, Vec<ValField>> = []
@@ -317,11 +318,12 @@ pub fn validation_fields(mut r: R, rules: [grafel.rules.Rule]) -> ValFields fail
             if util || any { out.insert(t, move fields) }
         }
     }
+    let of_forms: Map<u32, Vec<ValField>> = []
     for fo in forms {
         let (t, f) = fo
-        let cur = out.get_cloned(t) ?? []
+        let cur = of_forms.get_cloned(t) ?? []
         val_merge_field(mut cur, f)
-        out.insert(t, move cur)
+        of_forms.insert(t, move cur)
     }
-    ValFields { fields: out, files }
+    ValFields { fields: out, forms: of_forms, files }
 }
