@@ -468,7 +468,7 @@ priv fn emit_method(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
                     if k == ids.property_promotion_parameter {
                         let dv = child_of_field(t, p, ids.f_default_value)
                         let init = std.bytes.Bytes.new()
-                        if dv != NONE { put_expr(ids, t, src, dv, mut init) }
+                        if dv != NONE { put_expr(ids, t, src, dv, true, mut init) }
                         out.push(grafel.extract.common.mk('F', t, p, pn, pt, init.into_vec()))
                     }
                 }
@@ -497,7 +497,7 @@ priv fn emit_property(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
         let k: u8 = if statics > 0 { 'G' } else { 'F' }
         let dv = child_of_field(t, c, ids.f_default_value)
         let init = std.bytes.Bytes.with_capacity(if dv == NONE { 0 } else { (t.end(dv) - t.start(dv)).to_u64() })
-        if dv != NONE { put_expr(ids, t, src, dv, mut init) }
+        if dv != NONE { put_expr(ids, t, src, dv, true, mut init) }
         out.push(grafel.extract.common.mk(k, t, c, nm, ptyp, init.into_vec()))
     }
 }
@@ -585,7 +585,7 @@ priv fn unquote(raw: [u8]) -> Vec<u8> {
 /// The arguments of a call, each as a string or unknown.
 priv fn emit_args(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
-    put_call_arguments(ids, t, src, child_of_field(t, n, ids.f_arguments), mut out)
+    put_call_arguments(ids, t, src, child_of_field(t, n, ids.f_arguments), true, mut out)
     out.into_vec()
 }
 
@@ -627,7 +627,7 @@ pub fn string_literal(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) ->
 }
 
 /// A small expression tree for a static call's arguments: S string, C name::class, A array, ? unknown.
-priv fn put_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: std.bytes.Bytes) {
+priv fn put_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, arrays: bool, mut out: std.bytes.Bytes) {
     if n == NONE {
         out.push_byte('?')
         return
@@ -647,6 +647,7 @@ priv fn put_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out
             out.push_byte('?')
         }
     } else if k == ids.array_creation_expression {
+        if !arrays { out.push_byte('?'); return }
         let count: u64 = 0
         for c in t.named(n) { if t.kind(c) == ids.array_element_initializer { count += 1 } }
         out.push_byte('A')
@@ -656,12 +657,12 @@ priv fn put_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out
             let inn = t.named(c)
             if inn.len() >= 2 {
                 out.push_byte('K')
-                put_expr(ids, t, src, inn[0], mut out)
-                put_expr(ids, t, src, inn[1], mut out)
+                put_expr(ids, t, src, inn[0], arrays, mut out)
+                put_expr(ids, t, src, inn[1], arrays, mut out)
             } else if inn.len() == 1 {
-                put_expr(ids, t, src, inn[0], mut out)
+                put_expr(ids, t, src, inn[0], arrays, mut out)
             } else {
-                put_expr(ids, t, src, NONE, mut out)
+                put_expr(ids, t, src, NONE, arrays, mut out)
             }
         }
     } else {
@@ -669,7 +670,7 @@ priv fn put_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out
     }
 }
 
-priv fn put_call_arguments(ids: Ids, t: bloody.treesitter.Tree, src: [u8], args_node: u32, mut out: std.bytes.Bytes) {
+priv fn put_call_arguments(ids: Ids, t: bloody.treesitter.Tree, src: [u8], args_node: u32, arrays: bool, mut out: std.bytes.Bytes) {
     let exprs: Vec<u32> = []
     if args_node != NONE {
         for c in t.named(args_node) {
@@ -684,13 +685,11 @@ priv fn put_call_arguments(ids: Ids, t: bloody.treesitter.Tree, src: [u8], args_
         }
     }
     grafel.wire.put_uvarint(mut out, exprs.len())
-    for e in exprs { put_expr(ids, t, src, e, mut out) }
+    for e in exprs { put_expr(ids, t, src, e, arrays, mut out) }
 }
 
 /// The arguments of a call as a count, then one expression per positional argument.
-priv fn put_arguments(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: std.bytes.Bytes) {
-    put_call_arguments(ids, t, src, first_kind(ids, t, n, ids.arguments), mut out)
-}
+priv fn put_arguments(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: std.bytes.Bytes) { put_call_arguments(ids, t, src, first_kind(ids, t, n, ids.arguments), true, mut out) }
 
 priv fn first_kind(ids: Ids, t: bloody.treesitter.Tree, n: u32, k: u32) -> u32 {
     for c in t.named(n) { if t.kind(c) == k { return c } }

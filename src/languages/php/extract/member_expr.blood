@@ -1,6 +1,13 @@
 /// PHP expression encoding for receivers and assignments: v variable, t $this, L clone, M member call, P member access, F function call, K static call, N new, Q coalesce, j match, E elvis, C conditional.
 namespace grafel.extract.php
 
+/// The arguments of a call inside another call's expression: only the names a receiver reader uses.
+pub fn emit_expr_args(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    put_call_arguments(ids, t, src, child_of_field(t, n, ids.f_arguments), false, mut out)
+    out.into_vec()
+}
+
 pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     if n == NONE { return grafel.wire.op('?', []) }
     let k = t.kind(n)
@@ -52,7 +59,7 @@ pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8
         let base = expr_of(ids, t, src, obj)
         let nm = names_text(t, src, name_node)
         if nm.len() == 0 { return grafel.wire.op('?', []) }
-        let args = emit_args(ids, t, src, n)
+        let args = emit_expr_args(ids, t, src, n)
         return grafel.wire.op('M', [base, nm, args])
     }
     if k == ids.member_access_expression || k == ids.nullsafe_member_access_expression {
@@ -71,7 +78,7 @@ pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8
         let raw = names_text(t, src, scope)
         let nm = names_text(t, src, name_node)
         if raw.len() == 0 || nm.len() == 0 { return grafel.wire.op('?', []) }
-        let args = emit_args(ids, t, src, n)
+        let args = emit_expr_args(ids, t, src, n)
         return grafel.wire.op('K', [raw, nm, args])
     }
     if k == ids.scoped_property_access_expression {

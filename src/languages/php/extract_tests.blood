@@ -1,0 +1,51 @@
+namespace grafel.extract.php
+
+priv fn rows_times_index(repo: str, out: str, home: str) -> (i32, str, str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let script = "R=\"$$PWD\"; GRAFEL_HOME=\"$$1\" GRAFEL_GRAMMARS=\"$$R/grammars/built\" GRAFEL_WORLD_FROM=0 HOME=\"$$1\" GIT_CONFIG_GLOBAL=/dev/null \"$$R/grafel\" index \"$$2\" \"$$3\" --times"
+    let args: Vec<str> = ["-c", script, "sh", home.clone(), repo.clone(), out.clone()]
+    let o = std.sys.Process.run_status(std.sys.Command { args: move args, ..std.sys.command("sh") })?
+    let code: i32 = match o.status { .Code { code } => code.to_i32(), _ => 0 - 1 }
+    (code, o.stdout, o.stderr)
+}
+
+priv fn rows_peak(stdout: str) -> u64 {
+    for line in stdout.split("\n") {
+        if line.starts_with("time facts php:") {
+            let parts = line.split("peak rss ")
+            if parts.len() < 2 { return 0 }
+            let num = parts[1].split(" ")[0]
+            return try { std.num.parse_u64(num)? } catch {
+                std.Malformed { .. } => 0,
+                std.Overflow { .. } => 0,
+            }
+        }
+    }
+    0
+}
+
+test "a nested list of 20,000 rows keeps the step under 150 MB and the graph right" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("phprows")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("phprows", tmp)?
+        let src = std.bytes.Bytes.new()
+        src.push_str("<?php\nfunction big_rows($$db) {\n  $$db->insert('rows')->fields(array('id', 'name'))->values(array(\n")
+        for i in 0..20_000 {
+            src.push_str("    array('id' => ${i}, 'name' => 'item'),\n")
+        }
+        src.push_str("  ))")
+        for i in 0..80 {
+            src.push_str("\n  ->step${i}()")
+        }
+        src.push_str("\n  ->execute();\n  big_helper();\n}\nfunction big_helper() {\n}\n")
+        lab.write("rows.php", src.into_str_lossy())?
+        lab.save("rows")?
+        let (code, out, err) = rows_times_index(lab.repo, lab.idx, lab.home)?
+        assert code == 0 && err == ""
+        let peak = rows_peak(out)
+        assert peak > 0 && peak < 150
+        let graph = lab.dump()?
+        assert graph.contains("function big_rows") && graph.contains("function big_helper")
+        assert graph.contains("big_rows -CALLS-> big_helper")
+    }
+}
