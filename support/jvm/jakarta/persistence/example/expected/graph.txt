@@ -16,6 +16,8 @@ BillDao.nativeRead -READS-> legacy_bills  :18
 BillDao.quoted -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :30
 BillDao.quoted -READS-> user  :30
 BillDao.shared -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :26
+ChildOwner -EXTENDS-> MappedOwner  :5
+ChildOwner -MAPS_TO-> ChildOwner  :5
 Detail -MAPS_TO-> Order Details  :5
 EmptyTableName -MAPS_TO-> empty_table_name  :5
 EntityDao.byName -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :29
@@ -44,12 +46,33 @@ FruitEntity -MAPS_TO-> FruitEntity  :5
 GreetingCase -MAPS_TO-> Greeting  :5
 Group -MAPS_TO-> groups  :5
 HeldInvoice -MAPS_TO-> held_invoices  :5
+LegacyOwner -MAPS_TO-> LegacyOwner  :5
+LegacyOwner -REFERENCES-> Owner  :9
 LineItem -MAPS_TO-> LineItem  :5
+MappedOwner -REFERENCES-> Owner  :7
 Odd -MAPS_TO-> `odd  :5
 Order -MAPS_TO-> orders  :5
 Other -MAPS_TO-> other_rows  :5
+Owner -MAPS_TO-> Owner  :9
+Owner -REFERENCES-> Address  :28
+Owner -REFERENCES-> Address  :31
+Owner -REFERENCES-> Pet  :13
+Owner -REFERENCES-> Pet  :16
+Owner -REFERENCES-> Profile  :19
+Owner -REFERENCES-> Tag  :22
+Owner -REFERENCES-> Tag  :25
+Owner.java -IMPORTS-> outside ext:java.util.Collection  :1
+Owner.java -IMPORTS-> outside ext:java.util.List  :1
+Owner.java -IMPORTS-> outside ext:java.util.Map  :1
+Owner.java -IMPORTS-> outside ext:java.util.Set  :1
 Person -MAPS_TO-> PersonForEntity  :5
+Pet -MAPS_TO-> Pet  :5
+Pet -REFERENCES-> Owner  :12
+Pet -REFERENCES-> Owner  :15
+Pet -REFERENCES-> Owner  :9
+Pet -REFERENCES-> Profile  :25
 PlainCustomer -MAPS_TO-> PlainCustomer  :5
+Profile -MAPS_TO-> Profile  :5
 QueryPerson.java -IMPORTS-> outside ext:jakarta.persistence.EntityManager  :1
 QueryPerson.java -IMPORTS-> outside ext:java.util.List  :1
 QueryPerson.personForEntity -CALLS-> outside ext:jakarta.persistence.EntityManager.createQuery  :10
@@ -58,10 +81,15 @@ QueryPerson.wrongPersonName -CALLS-> outside ext:jakarta.persistence.EntityManag
 SpringCustomer -MAPS_TO-> spring_customer  :6
 SpringCustomer.java -IMPORTS-> outside ext:org.springframework.stereotype.Component  :1
 TableWins -MAPS_TO-> chosen_table  :5
+Tag -MAPS_TO-> Tag  :5
 UnnamedTable -MAPS_TO-> UnnamedTable  :5
 Vet -MAPS_TO-> vet_specialties  :11
 Vet -MAPS_TO-> vets  :6
 Vet.java -IMPORTS-> outside ext:java.util.Set  :1
+WrongPackage -MAPS_TO-> WrongPackage  :7
+WrongPackage.java -IMPORTS-> ManyToOne  :1
+WrongPackage.java -IMPORTS-> outside ext:jakarta.persistence.Entity  :1
+WrongPackage.java -IMPORTS-> outside ext:jakarta.persistence.Id  :1
 fact BillDao.closeAll calls left out = 1
 fact BillDao.findBills calls left out = 1
 fact BillDao.findOpen calls left out = 1
@@ -73,11 +101,13 @@ fact EntityDao.byName calls left out = 1
 fact EntityDao.findAll calls left out = 1
 fact QueryPerson.personForEntity calls left out = 1
 fact QueryPerson.wrongPersonName calls left out = 1
+field Address.street: String  :5
 field Alpha.id: Long  :5
 field BareTable.id: Long  :5
 field Beta.id: Long  :5
 field Bill.id: Long  :5
 field BillDao.em: EntityManager  :6
+field ChildOwner.id: Long  :5
 field Detail.id: Long  :5
 field EmptyTableName.id: Long  :5
 field EntityDao.em: EntityManager  :5
@@ -86,24 +116,48 @@ field GreetingCase.id: Long  :5
 field Group.id: Long  :5
 field HeldInvoice.id: Long  :5
 field HeldInvoice.open: boolean  :5
+field LegacyOwner.id: Long  :5
+field LegacyOwner.owner: Owner  :5
 field LineItem.id: Long  :5
+field MappedOwner.owner: Owner  :5
 field Odd.id: Long  :5
 field Order.id: Long  :5
 field Other.id: Long  :5
+field Owner.addresses: Set<Address>  :9
+field Owner.home: Address  :9
+field Owner.id: Long  :9
+field Owner.petCollection: Collection<Pet>  :9
+field Owner.pets: List<Pet>  :9
+field Owner.profile: Profile  :9
+field Owner.tagMap: Map<String,Tag>  :9
+field Owner.tags: Set<Tag>  :9
 field Person.id: Long  :5
+field Pet.backupOwner: Owner  :5
+field Pet.id: Long  :5
+field Pet.named: Named  :5
+field Pet.namedOwner: Named  :5
+field Pet.owner: Owner  :5
+field Pet.plainOwner: Owner  :5
+field Pet.viaGetter: Profile  :5
 field PlainCustomer.id: Long  :5
+field Profile.id: Long  :5
 field QueryPerson.em: EntityManager  :6
 field SpringCustomer.id: Long  :6
 field TableWins.id: Long  :5
+field Tag.id: Long  :5
 field UnnamedTable.id: Long  :5
 field Vet.id: Long  :6
 field Vet.specialties: Set<String>  :6
 field Vet.unassigned: Set<String>  :6
+field WrongPackage.id: Long  :7
+field WrongPackage.owner: Owner  :7
+file Address.java  -:0  [com.example.jpa]
 file Alpha.java  -:0  [com.example.jpa]
 file BareTable.java  -:0  [com.example.jpa]
 file Beta.java  -:0  [com.example.jpa]
 file Bill.java  -:0  [com.example.jpa]
 file BillDao.java  -:0  [com.example.jpa]
+file ChildOwner.java  -:0  [com.example.jpa]
 file Detail.java  -:0  [com.example.jpa]
 file EmptyTableName.java  -:0  [com.example.spring]
 file EntityDao.java  -:0  [com.example.jpa]
@@ -111,18 +165,27 @@ file FruitEntity.java  -:0  [com.example.jpa]
 file GreetingCase.java  -:0  [com.example.jpa]
 file Group.java  -:0  [com.example.jpa]
 file HeldInvoice.java  -:0  [com.example.jpa]
+file LegacyOwner.java  -:0  [com.example.jpa]
 file LineItem.java  -:0  [com.example.jpa]
+file ManyToOne.java  -:0  [com.example.other]
+file MappedOwner.java  -:0  [com.example.jpa]
+file Named.java  -:0  [com.example.jpa]
 file Odd.java  -:0  [com.example.jpa]
 file Order.java  -:0  [com.example.jpa]
 file Other.java  -:0  [com.example.jpa]
+file Owner.java  -:0  [com.example.jpa]
 file Person.java  -:0  [com.example.jpa]
+file Pet.java  -:0  [com.example.jpa]
 file Plain.java  -:0  [com.example.jpa]
 file PlainCustomer.java  -:0  [com.example.plain]
+file Profile.java  -:0  [com.example.jpa]
 file QueryPerson.java  -:0  [com.example.jpa]
 file SpringCustomer.java  -:0  [com.example.spring]
 file TableWins.java  -:0  [com.example.jpa]
+file Tag.java  -:0  [com.example.jpa]
 file UnnamedTable.java  -:0  [com.example.jpa]
 file Vet.java  -:0  [com.example.jpa]
+file WrongPackage.java  -:0  [com.example.jpa]
 file schema.sql  -:0
 function BillDao.closeAll  com/example/jpa/BillDao.java:13
 function BillDao.findBills  com/example/jpa/BillDao.java:21
@@ -141,19 +204,27 @@ function EntityDao.remove  com/example/jpa/EntityDao.java:20  [Bill]
 function EntityDao.removeReference  com/example/jpa/EntityDao.java:24  [long]
 function EntityDao.unknown  com/example/jpa/EntityDao.java:46
 function EntityDao.untyped  com/example/jpa/EntityDao.java:42  [Object]
+function Pet.getViaGetter  com/example/jpa/Pet.java:25
 function Plain.persist  com/example/jpa/Plain.java:4  [Object]
 function QueryPerson.personForEntity  com/example/jpa/QueryPerson.java:9
 function QueryPerson.wrongPersonName  com/example/jpa/QueryPerson.java:13
 schema.sql -CREATES-> Greeting  :1
 schema.sql -WRITES-> Greeting  :4
 table BareTable  -:5  [jpa-entity-table]
+table ChildOwner  -:5  [jpa-entity-table]
 table FruitEntity  -:5  [jpa-entity-table]
 table Greeting  -:5  [jpa-entity-table]
+table LegacyOwner  -:5  [jpa-entity-table]
 table LineItem  -:5  [jpa-entity-table]
 table Order Details  -:5  [jpa-table]
+table Owner  -:9  [jpa-entity-table]
 table PersonForEntity  -:5  [jpa-entity-table]
+table Pet  -:5  [jpa-entity-table]
 table PlainCustomer  -:5  [jpa-entity-table]
+table Profile  -:5  [jpa-entity-table]
+table Tag  -:5  [jpa-entity-table]
 table UnnamedTable  -:5  [jpa-entity-table]
+table WrongPackage  -:7  [jpa-entity-table]
 table `odd  -:5  [jpa-table]
 table alphas  -:5  [jpa-table]
 table betas  -:5  [jpa-table]
@@ -169,11 +240,13 @@ table spring_customer  -:6  [spring-entity-table]
 table user  -:30  [jpa-native-query-reads]
 table vet_specialties  -:11  [jpa-join-table]
 table vets  -:6  [jpa-table]
+type Address  com/example/jpa/Address.java:5
 type Alpha  com/example/jpa/Alpha.java:5
 type BareTable  com/example/jpa/BareTable.java:5
 type Beta  com/example/jpa/Beta.java:5
 type Bill  com/example/jpa/Bill.java:5
 type BillDao  com/example/jpa/BillDao.java:6
+type ChildOwner  com/example/jpa/ChildOwner.java:5
 type Detail  com/example/jpa/Detail.java:5
 type EmptyTableName  spring-module/src/main/java/com/example/spring/EmptyTableName.java:5
 type EntityDao  com/example/jpa/EntityDao.java:5
@@ -181,15 +254,24 @@ type FruitEntity  com/example/jpa/FruitEntity.java:5
 type GreetingCase  com/example/jpa/GreetingCase.java:5
 type Group  com/example/jpa/Group.java:5
 type HeldInvoice  com/example/jpa/HeldInvoice.java:5
+type LegacyOwner  com/example/jpa/LegacyOwner.java:5
 type LineItem  com/example/jpa/LineItem.java:5
+type ManyToOne  com/example/other/ManyToOne.java:3
+type MappedOwner  com/example/jpa/MappedOwner.java:5
+type Named  com/example/jpa/Named.java:3
 type Odd  com/example/jpa/Odd.java:5
 type Order  com/example/jpa/Order.java:5
 type Other  com/example/jpa/Other.java:5
+type Owner  com/example/jpa/Owner.java:9
 type Person  com/example/jpa/Person.java:5
+type Pet  com/example/jpa/Pet.java:5
 type Plain  com/example/jpa/Plain.java:3
 type PlainCustomer  plain-module/src/main/java/com/example/plain/PlainCustomer.java:5
+type Profile  com/example/jpa/Profile.java:5
 type QueryPerson  com/example/jpa/QueryPerson.java:6
 type SpringCustomer  spring-module/src/main/java/com/example/spring/SpringCustomer.java:6
 type TableWins  com/example/jpa/TableWins.java:5
+type Tag  com/example/jpa/Tag.java:5
 type UnnamedTable  com/example/jpa/UnnamedTable.java:5
 type Vet  com/example/jpa/Vet.java:6
+type WrongPackage  com/example/jpa/WrongPackage.java:7

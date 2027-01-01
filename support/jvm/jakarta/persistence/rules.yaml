@@ -177,3 +177,21 @@
   vars: {table: {arg: 1, take: named_reads, optional: true}}
   emit:
     - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+# Relation annotations and markers of JPA; the Java linker reads these values.
+- id: jpa-relation-config
+  on: field
+  annotations:
+    ManyToOne: {role: "to one", target: entity}
+    OneToOne: {role: "to one", target: entity}
+    OneToMany: {role: "to many", target: entity}
+    ManyToMany: {role: "many to many", target: entity}
+    ElementCollection: {role: "to many", target: embeddable}
+    Embedded: {role: "to one", target: embeddable}
+    Entity: {marker: entity}
+    MappedSuperclass: {marker: mapped-superclass}
+    Embeddable: {marker: embeddable}
+  emit:
+    - {fact: model-relation-package, value: jakarta.persistence}
+    - {fact: model-relation-package, value: javax.persistence}
+    - {fact: model-relation-target-entity, value: targetEntity}

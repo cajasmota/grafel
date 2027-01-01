@@ -1,0 +1,193 @@
+/// Model relations: REFERENCES links from a class to the class its relation field or getter names.
+namespace grafel.resolve.jlean
+
+struct RelRule { ann: str, role: str, target: str }
+
+pub struct ModelRelCfg {
+    packages: Vec<str>, rels: Vec<RelRule>, entity: str, embeddable: str, mapped: str, target_arg: str,
+}
+
+pub struct ModelMarks {
+    entities: Map<u32, bool>, embeddables: Map<u32, bool>, mapped: Map<u32, bool>,
+}
+
+fn model_rel_cfg(rules: [grafel.rules.Rule]) -> ModelRelCfg {
+    let cfg = ModelRelCfg { packages: [], rels: [], entity: "", embeddable: "", mapped: "", target_arg: "" }
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        for ei in 0..ru.emit.len() {
+            let em = ru.emit[ei]
+            if em.fact == "model-relation-package" && em.value != "" && !cfg.packages.contains(em.value.clone()) {
+                cfg.packages.push(em.value.clone())
+            } else if em.fact == "model-relation-target-entity" && em.value != "" {
+                cfg.target_arg = em.value.clone()
+            }
+        }
+        for ti in 0..ru.triggers.len() {
+            let tr = ru.triggers[ti]
+            let role = ""
+            let target = ""
+            let marker = ""
+            for fi in 0..tr.fixed.len() {
+                if tr.fixed[fi].0 == "role" { role = tr.fixed[fi].1.clone() }
+                else if tr.fixed[fi].0 == "target" { target = tr.fixed[fi].1.clone() }
+                else if tr.fixed[fi].0 == "marker" { marker = tr.fixed[fi].1.clone() }
+            }
+            if role != "" && target != "" {
+                let found = false
+                for k in 0..cfg.rels.len() {
+                    if cfg.rels[k].ann == tr.annotation {
+                        cfg.rels[k] = RelRule { ann: tr.annotation.clone(), role: role.clone(), target: target.clone() }
+                        found = true
+                    }
+                }
+                if !found {
+                    cfg.rels.push(RelRule { ann: tr.annotation.clone(), role: role.clone(), target: target.clone() })
+                }
+            } else if marker != "" {
+                if marker == "entity" { cfg.entity = tr.annotation.clone() }
+                else if marker == "embeddable" { cfg.embeddable = tr.annotation.clone() }
+                else if marker == "mapped-superclass" { cfg.mapped = tr.annotation.clone() }
+            }
+        }
+    }
+    cfg
+}
+
+fn rel_rule_of(cfg: ModelRelCfg, name: str) -> Option<RelRule> {
+    for i in 0..cfg.rels.len() {
+        if cfg.rels[i].ann == name { return .Some(cfg.rels[i].clone()) }
+    }
+    .None
+}
+
+fn model_marks(r: R, cfg: ModelRelCfg) -> ModelMarks fails { grafel.wire.Corrupt } {
+    let out = ModelMarks { entities: [], embeddables: [], mapped: [] }
+    if cfg.entity == "" && cfg.embeddable == "" && cfg.mapped == "" { return out }
+    for fi in 0..r.files.len() {
+        let f = r.files[fi]
+        for j in 0..f.nty.to_u64() {
+            let t = (f.ty.to_u64() + j).to_u32()
+            let x = r.types[t.to_u64()]
+            if x.simple == 0 { continue }
+            let notes = notes_at(r, fi.to_u32(), x.s, x.e)?
+            for ni in 0..notes.len() {
+                let n = notes[ni].clone()
+                if n.name != cfg.entity && n.name != cfg.embeddable && n.name != cfg.mapped { continue }
+                if !relation_ann_ok(r, fi.to_u32(), n.clone(), cfg.packages.view_of()) { continue }
+                if n.name == cfg.entity { out.entities.insert(t, true) }
+                else if n.name == cfg.embeddable { out.embeddables.insert(t, true) }
+                else if n.name == cfg.mapped { out.mapped.insert(t, true) }
+            }
+        }
+    }
+    out
+}
+
+fn relation_ann_ok(r: R, fi: u32, note: grafel.emit.Note, pkgs: [str]) -> bool {
+    if !ann_in_package(r, fi, note.clone(), note.name.clone(), pkgs) { return false }
+    let written = ann_written(r, note)
+    if written.contains(".") { return true }
+    if f_import(r, fi, note.name.clone()) is .Some(_) { return true }
+    let pkg = f_pkg(r, fi)
+    if pkg != "" && fq_ids(r, "$pkg.${note.name}").len() > 0 { return false }
+    true
+}
+
+fn source_ok(marks: ModelMarks, t: u32) -> bool {
+    marks.entities.contains(t) || marks.mapped.contains(t) || marks.embeddables.contains(t)
+}
+
+fn wrapper_target(move t: grafel.types.Typ, d: u32) -> grafel.types.Typ {
+    if d > 8 || t.p != grafel.types.NONE || t.l == "" { return t }
+    let simple = grafel.text.after_last(t.l.clone(), '.')
+    if simple == "List" || simple == "Set" || simple == "Collection" {
+        if t.a.len() >= 1 { return wrapper_target(t.a[0].clone(), d + 1) }
+        return t
+    }
+    if simple == "Map" {
+        if t.a.len() >= 2 { return wrapper_target(t.a[1].clone(), d + 1) }
+        return t
+    }
+    t
+}
+
+fn relation_target(r: R, fi: u32, owner: u32, note: grafel.emit.Note, cfg: ModelRelCfg, written: str)
+    -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt }
+{
+    let w = empty_w()
+    w.fi = fi
+    if cfg.target_arg != "" {
+        if note_arg(note.clone(), cfg.target_arg.clone()) is .Some(e) {
+            let core = class_literal_core(e)?
+            if core == "" { return .None }
+            let t = typ(r, mut w, core, fi, owner, [])
+            return .Some(t)
+        }
+    }
+    let t = typ(r, mut w, written, fi, owner, [])
+    .Some(wrapper_target(t, 0))
+}
+
+fn target_class_ok(r: R, marks: ModelMarks, t: grafel.types.Typ, want: str) -> Option<u32> {
+    if t.p == grafel.types.NONE || t.dim != 0 { return .None }
+    let id = t.p
+    if r.types[id.to_u64()].simple == 0 { return .None }
+    let kind = get(r.texts, r.types[id.to_u64()].kind)
+    if kind == "interface" || kind == "annotation" || kind == "enum" || kind == "anonymous" { return .None }
+    if want == "embeddable" {
+        if marks.embeddables.contains(id) { return .Some(id) }
+    } else {
+        if marks.entities.contains(id) { return .Some(id) }
+    }
+    .None
+}
+
+fn relation_link(r: R, plan: LPlan, mut o: grafel.linkout.LOut, source: u32, target: u32, role: str, line: u32) {
+    let sn = plan.typ[source.to_u64()]
+    let tn = plan.typ[target.to_u64()]
+    if sn == grafel.types.NONE || tn == grafel.types.NONE { return }
+    let at = if line > 0 { line } else { r.types[source.to_u64()].l }
+    grafel.linkout.out_link_rule(mut o, sn, tn, 25, 16, at, role.clone())
+}
+
+/// Adds the REFERENCES links of the relation annotations and getters of one file.
+pub fn model_relation_links(r: R, plan: LPlan, meta: Meta, fi: u32, mut o: grafel.linkout.LOut)
+    fails { grafel.wire.Corrupt }
+{
+    if meta.rel_cfg.rels.len() == 0 { return }
+    let notes = r.notes[fi.to_u64()]
+    for ni in 0..notes.len() {
+        let row = notes[ni]
+        let .Some(rel) = rel_rule_of(meta.rel_cfg, get(r.texts, row.name)) else { continue }
+        let note = note_of_row(r, row)?
+        if !relation_ann_ok(r, fi, note.clone(), meta.rel_cfg.packages.view_of()) { continue }
+        let fields = note_args_all(note.clone(), "$$field")
+        if fields.len() > 0 {
+            let owner = validation_owner_type(r, fi, row.s, row.e)
+            if owner == grafel.types.NONE || !source_ok(meta.rel_marks, owner) { continue }
+            for k in 0..fields.len() {
+                let .Some(fidx) = field_index(r, owner, fields[k].clone()) else { continue }
+                let fr = f_row(r, owner.to_u64(), fidx)
+                let written = get(r.texts, fr.typ)
+                if written == "" { continue }
+                let .Some(tt) = relation_target(r, fi, owner, note.clone(), meta.rel_cfg, written)? else { continue }
+                let .Some(target) = target_class_ok(r, meta.rel_marks, tt, rel.target.clone()) else { continue }
+                relation_link(r, plan, mut o, owner, target, rel.role.clone(), note.line)
+            }
+            continue
+        }
+        let (t, m) = validation_method_exact(r, fi, row.s, row.e)
+        if t == grafel.types.NONE || m == grafel.types.NONE { continue }
+        if !source_ok(meta.rel_marks, t) { continue }
+        let mx = m_row(r, t.to_u64(), m.to_u64())
+        let mname = get(r.texts, mx.name)
+        let candidates = getter_fields(mname, t_kind_is(r, t, "record"))
+        if candidates.len() == 0 { continue }
+        let written = get(r.texts, mx.ret)
+        if written == "" { continue }
+        let .Some(tt) = relation_target(r, fi, t, note.clone(), meta.rel_cfg, written)? else { continue }
+        let .Some(target) = target_class_ok(r, meta.rel_marks, tt, rel.target.clone()) else { continue }
+        relation_link(r, plan, mut o, t, target, rel.role.clone(), note.line)
+    }
+}

@@ -1,0 +1,119 @@
+/// Annotation notes, packages, owners and getter fields shared by annotation readers.
+namespace grafel.resolve.jlean
+
+priv fn note_arg(note: grafel.emit.Note, key: str) -> Option<Vec<u8>> {
+    for i in 0..note.args.len() {
+        if note.args[i].0 == key { return .Some(note.args[i].1.clone()) }
+    }
+    .None
+}
+
+priv fn note_args_all(note: grafel.emit.Note, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..note.args.len() {
+        if note.args[i].0 == key { out.push(std.text.from_utf8_lossy(note.args[i].1.view_of())) }
+    }
+    out
+}
+
+priv fn note_at(note: grafel.emit.Note) -> u64 {
+    match note_arg(note, "$$at") {
+        .Some(v) => {
+            let p: u64 = 0
+            try { grafel.wire.get_uvarint(v.view_of(), mut p)? } catch { grafel.wire.Corrupt { .. } => 0 }
+        },
+        .None => 0,
+    }
+}
+
+priv fn before_dot(s: str) -> str {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s.byte(i) == '.' { return s[0..i].clone() }
+    }
+    ""
+}
+
+priv fn written_name(raw: [u8]) -> str {
+    let i: u64 = 0
+    while i < raw.len() && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') { i += 1 }
+    if i < raw.len() && raw[i] == '@' { i += 1 }
+    let start = i
+    while i < raw.len() {
+        let c = raw[i]
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '.'
+        if !ok { break }
+        i += 1
+    }
+    if i <= start { return "" }
+    std.text.from_utf8_lossy(raw[start..i])
+}
+
+priv fn ann_written(r: R, note: grafel.emit.Note) -> str {
+    match note_arg(note, "$$text") {
+        .Some(v) => written_name(v.view_of()),
+        .None => "",
+    }
+}
+
+priv fn ann_in_package(r: R, fi: u32, note: grafel.emit.Note, simple: str, pkgs: [str]) -> bool {
+    let written = ann_written(r, note)
+    if written.contains(".") { return grafel.text.in_list(pkgs, before_dot(written)) }
+    match f_import(r, fi, simple.clone()) {
+        .Some(path) => return grafel.text.in_list(pkgs, before_dot(path)),
+        .None => {},
+    }
+    for star in f_stars(r, fi) {
+        if grafel.text.in_list(pkgs, star) { return true }
+    }
+    false
+}
+
+priv fn validation_owner_type(r: R, fi: u32, s: u32, e: u32) -> u32 {
+    let f = r.files[fi.to_u64()]
+    let best = grafel.types.NONE
+    let best_len = std.u64.MAX
+    for j in 0..f.nty.to_u64() {
+        let t = (f.ty.to_u64() + j).to_u32()
+        let x = r.types[t.to_u64()]
+        if x.s <= s && e <= x.e {
+            let len = (x.e - x.s).to_u64()
+            if len < best_len { best = t; best_len = len }
+        }
+    }
+    best
+}
+
+priv fn validation_method_exact(r: R, fi: u32, s: u32, e: u32) -> (u32, u32) {
+    let t = validation_owner_type(r, fi, s, e)
+    if t == grafel.types.NONE { return (grafel.types.NONE, grafel.types.NONE) }
+    for m in 0..m_count(r, t.to_u64()) {
+        let x = m_row(r, t.to_u64(), m)
+        if x.s == s && x.e == e { return (t, m.to_u32()) }
+    }
+    (grafel.types.NONE, grafel.types.NONE)
+}
+
+priv fn decap(s: str) -> str {
+    if s.len() == 0 { return s.clone() }
+    let c0 = s.byte(0)
+    if c0 < 'A' || c0 > 'Z' { return s.clone() }
+    if s.len() > 1 {
+        let c1 = s.byte(1)
+        if c1 >= 'A' && c1 <= 'Z' { return s.clone() }
+    }
+    let b = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    out.push_byte(c0 + 32)
+    out.push_bytes(b[1..b.len()])
+    out.into_str_lossy()
+}
+
+priv fn getter_fields(mname: str, record: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    if mname.starts_with("get") && mname.len() > 3 { out.push(decap(mname[3..mname.len()].clone())) }
+    if mname.starts_with("is") && mname.len() > 2 { out.push(decap(mname[2..mname.len()].clone())) }
+    if record { out.push(mname.clone()) }
+    out
+}
