@@ -56,27 +56,41 @@ pub fn chain_mw(chain: [ChainCall], cv: ContractVocab) -> (Vec<str>, Vec<str>) {
     (adds, removes)
 }
 
-priv fn chain_prefix(chain: [ChainCall]) -> str {
-    let prefix = ""
-    for i in 0..chain.len() {
-        if chain[i].name == "prefix" {
-            match arg_of(chain[i].args.view_of(), 0) {
-                .Some(a) => if a.tag == 'S' { prefix = join_piece(prefix, a.text) },
-                .None => {},
-            }
-        } else if chain[i].name == "group" {
-            for j in 0..chain[i].args.len() {
-                if chain[i].args[j].tag != 'A' { continue }
-                let elems = chain[i].args[j].elems.view_of()
-                for k in 0..elems.len() {
-                    if elems[k].tag != 'K' || elems[k].elems.len() < 2 { continue }
-                    if elems[k].elems[0].tag != 'S' || elems[k].elems[0].text != "prefix" { continue }
-                    if elems[k].elems[1].tag == 'S' { prefix = join_piece(prefix, elems[k].elems[1].text) }
-                }
+priv fn call_prefix(prefix: str, name: str, args: [WalkExpr]) -> str {
+    let out = prefix.clone()
+    if name == "prefix" {
+        match arg_of(args, 0) {
+            .Some(a) => if a.tag == 'S' { out = join_piece(out, a.text) },
+            .None => {},
+        }
+    } else if name == "group" {
+        for a in args {
+            if a.tag != 'A' { continue }
+            let elems = a.elems.view_of()
+            for k in 0..elems.len() {
+                if elems[k].tag != 'K' || elems[k].elems.len() < 2 { continue }
+                if elems[k].elems[0].tag != 'S' || elems[k].elems[0].text != "prefix" { continue }
+                if elems[k].elems[1].tag == 'S' { out = join_piece(out, elems[k].elems[1].text) }
             }
         }
     }
-    prefix
+    out
+}
+
+priv fn chain_prefix_from(prefix: str, chain: [ChainCall]) -> str {
+    let out = prefix.clone()
+    for i in 0..chain.len() {
+        out = call_prefix(out, chain[i].name.clone(), chain[i].args.view_of())
+    }
+    out
+}
+
+priv fn chain_prefix(chain: [ChainCall]) -> str {
+    chain_prefix_from("", chain)
+}
+
+pub fn chain_prefix_full(method: str, args: [WalkExpr], chain: [ChainCall]) -> str {
+    chain_prefix_from(call_prefix("", method, args), chain)
 }
 
 priv fn route_scope_ok(rules: [grafel.rules.Rule], raw: str, full: str, decl: Decl) -> bool {

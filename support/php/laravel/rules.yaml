@@ -59,6 +59,7 @@
     handler: {arg: 2, take: name}
   emit:
     - {fact: http, value: "{path}"}
+- {id: laravel-route-any, on: call, type: "Illuminate\\Support\\Facades\\Route", method: any, vars: {verb: {default: ANY}, path: {arg: 0, take: string}, handler: {arg: 1, take: name}}, emit: [{fact: http, value: "{verb} {path}"}]}
 # Resource route calls expand into the standard controller actions with their paths and verbs.
 - id: laravel-route-resource
   on: call

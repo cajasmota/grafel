@@ -54,10 +54,17 @@ ContractController.destroy -CALLS-> VetResource.__construct  :41
 ContractController.destroy -CREATES-> VetResource  :41
 ContractController.destroy -IMPLEMENTS-> http:DELETE:/contracts/{id}  :66
 ContractController.index -CALLS-> UserResource.collection  :37
+ContractController.index -IMPLEMENTS-> http:ANY:/n  :99
+ContractController.index -IMPLEMENTS-> http:GET:/a/b  :95
+ContractController.index -IMPLEMENTS-> http:GET:/api  :94
 ContractController.index -IMPLEMENTS-> http:GET:/contracts  :62
 ContractController.index -IMPLEMENTS-> http:GET:/extra  :5
 ContractController.index -IMPLEMENTS-> http:GET:/extra2  :5
+ContractController.index -IMPLEMENTS-> http:GET:/guarded  :96
+ContractController.index -IMPLEMENTS-> http:GET:/m  :98
+ContractController.index -IMPLEMENTS-> http:GET:/manifest.json  :93
 ContractController.index -IMPLEMENTS-> http:GET:/ping  :5
+ContractController.index -IMPLEMENTS-> http:POST:/m  :98
 ContractController.php -IMPORTS-> PlainRules  :6
 ContractController.php -IMPORTS-> TwoRequest  :5
 ContractController.php -IMPORTS-> UserRequest  :4
@@ -75,6 +82,7 @@ ContractController.store -CALLS-> UserResource.__construct  :33
 ContractController.store -CALLS-> outside ?make  :30
 ContractController.store -CREATES-> UserResource  :33
 ContractController.store -IMPLEMENTS-> http:POST:/contracts  :63
+ContractController.store -IMPLEMENTS-> http:POST:/named  :97
 ContractController.update -CALLS-> UserResource.collection  :25
 ContractController.update -IMPLEMENTS-> http:PUT:/contracts  :64
 DeepChild -EXTENDS-> MidHolder  :38
@@ -366,12 +374,15 @@ UserWriter.updateTyped -WRITES-> app_users  :22
 UsesMissingTrait.run -CALLS-> outside ?helper  :68
 api.php -IMPORTS-> ContractController  :2
 api.php -IMPORTS-> outside ext:Illuminate\Support\Facades\Route  :3
+endpoint http:ANY:/n  routes/web.php:99  [laravel-route-any]
 endpoint http:DELETE:/admin/v1/users/{id}  routes/web.php:54  [laravel-route-delete]
 endpoint http:DELETE:/contracts/{id}  routes/web.php:66  [laravel-route-delete]
 endpoint http:DELETE:/missing/{missing}  routes/web.php:34  [laravel-route-resource]
 endpoint http:DELETE:/posts/{post}  routes/web.php:29  [laravel-route-resource]
 endpoint http:DELETE:/users/{id}  routes/web.php:17  [laravel-route-delete]
+endpoint http:GET:/a/b  routes/web.php:95  [laravel-route-get]
 endpoint http:GET:/acme  packages/acme/routes/web.php:5  [laravel-route-get]
+endpoint http:GET:/api  routes/web.php:94  [laravel-route-get]
 endpoint http:GET:/api/me  routes/web.php:43  [laravel-route-get]
 endpoint http:GET:/api/overview  routes/web.php:40  [laravel-route-get]
 endpoint http:GET:/api/profile  routes/web.php:44  [laravel-route-get]
@@ -390,10 +401,13 @@ endpoint http:GET:/external  routes/web.php:26  [laravel-route-get]
 endpoint http:GET:/extra  routes/extra.php:5  [laravel-route-get]
 endpoint http:GET:/extra2  routes/extra2.php:5  [laravel-route-get]
 endpoint http:GET:/from-variable  routes/web.php:50  [laravel-route-get]
+endpoint http:GET:/guarded  routes/web.php:96  [laravel-route-get]
 endpoint http:GET:/inherited  routes/web.php:24  [laravel-route-get]
 endpoint http:GET:/inline  routes/web.php:25  [laravel-route-get]
 endpoint http:GET:/logs  routes/web.php:68  [laravel-route-match]
 endpoint http:GET:/logs/{format?}  routes/web.php:74  [laravel-route-match]
+endpoint http:GET:/m  routes/web.php:98  [laravel-route-match]
+endpoint http:GET:/manifest.json  routes/web.php:93  [laravel-route-get]
 endpoint http:GET:/missing  routes/web.php:20  [laravel-route-get]
 endpoint http:GET:/missing/create  routes/web.php:34  [laravel-route-resource]
 endpoint http:GET:/missing/{missing}  routes/web.php:34  [laravel-route-resource]
@@ -418,7 +432,9 @@ endpoint http:PATCH:/posts/{post}  routes/web.php:29  [laravel-route-resource]
 endpoint http:PATCH:/users/{id}  routes/web.php:18  [laravel-route-patch]
 endpoint http:POST:/comments  routes/web.php:31  [laravel-route-api-resource]
 endpoint http:POST:/contracts  routes/web.php:63  [laravel-route-post]
+endpoint http:POST:/m  routes/web.php:98  [laravel-route-match]
 endpoint http:POST:/missing  routes/web.php:34  [laravel-route-resource]
+endpoint http:POST:/named  routes/web.php:97  [laravel-route-post]
 endpoint http:POST:/posts  routes/web.php:29  [laravel-route-resource]
 endpoint http:POST:/users  routes/web.php:15  [laravel-route-post]
 endpoint http:POST:/v1/orders  routes/web.php:47  [laravel-route-post]
@@ -756,12 +772,15 @@ fact externalProvider return-type = \Vendor\RepoProvider
 fact extra.php calls left out = 1
 fact extra2.php calls left out = 1
 fact holderProvider return-type = Holder
+fact http:ANY:/n guard = web, throttle:60,1
 fact http:DELETE:/admin/v1/users/{id} guard = web
 fact http:DELETE:/contracts/{id} guard = throttle:60,1
 fact http:DELETE:/missing/{missing} guard = web
 fact http:DELETE:/posts/{post} guard = web
 fact http:DELETE:/users/{id} guard = web
+fact http:GET:/a/b guard = web, throttle:60,1
 fact http:GET:/acme guard = acme
+fact http:GET:/api guard = web, throttle:60,1
 fact http:GET:/api/me guard = web, auth
 fact http:GET:/api/overview guard = web
 fact http:GET:/api/profile guard = web, auth
@@ -780,10 +799,13 @@ fact http:GET:/external guard = web
 fact http:GET:/extra guard = api, throttle:60,1
 fact http:GET:/extra2 guard = api, throttle:60,1
 fact http:GET:/from-variable guard = web
+fact http:GET:/guarded guard = web, auth, throttle:60,1
 fact http:GET:/inherited guard = web
 fact http:GET:/inline guard = web
 fact http:GET:/logs guard = web
 fact http:GET:/logs/{format?} guard = web
+fact http:GET:/m guard = web, throttle:60,1
+fact http:GET:/manifest.json guard = web, throttle:60,1
 fact http:GET:/missing guard = web
 fact http:GET:/missing/create guard = web
 fact http:GET:/missing/{missing} guard = web
@@ -808,7 +830,9 @@ fact http:PATCH:/posts/{post} guard = web
 fact http:PATCH:/users/{id} guard = web
 fact http:POST:/comments guard = web
 fact http:POST:/contracts guard = web, auth:sanctum, can:update,book, throttle:60,1
+fact http:POST:/m guard = web, throttle:60,1
 fact http:POST:/missing guard = web
+fact http:POST:/named guard = web, throttle:60,1
 fact http:POST:/posts guard = web
 fact http:POST:/users guard = web
 fact http:POST:/v1/orders guard = web, auth
@@ -828,7 +852,7 @@ fact repoProvider return-type = RepoService
 fact unionHolderProvider return-type = Holder|AltResultRepo
 fact unionProvider return-type = RepoService|AltService
 fact web.php calls left out = 2
-fact web.php calls left out = 64
+fact web.php calls left out = 77
 field BaseHolder.plain: -  :14
 field BaseHolder.repo: Repo  :13
 field BaseModel.table: -  :7
@@ -1185,7 +1209,13 @@ function unionHolderProvider  app/Services/FunctionPropCalls.php:61
 function unionProvider  app/Services/ReturnCalls.php:18
 function unknownProvider  app/Services/FunctionPropCalls.php:64
 function unknownProvider  app/Services/ReturnCalls.php:24
+http:ANY:/n -GIVES-> UserResource  :36
+http:ANY:/n -TAKES-> TwoRequest  :36
 http:DELETE:/contracts/{id} -GIVES-> VetResource  :41
+http:GET:/a/b -GIVES-> UserResource  :36
+http:GET:/a/b -TAKES-> TwoRequest  :36
+http:GET:/api -GIVES-> UserResource  :36
+http:GET:/api -TAKES-> TwoRequest  :36
 http:GET:/contracts -GIVES-> UserResource  :36
 http:GET:/contracts -TAKES-> TwoRequest  :36
 http:GET:/contracts/{id} -GIVES-> UserResource  :18
@@ -1196,10 +1226,19 @@ http:GET:/extra -GIVES-> UserResource  :36
 http:GET:/extra -TAKES-> TwoRequest  :36
 http:GET:/extra2 -GIVES-> UserResource  :36
 http:GET:/extra2 -TAKES-> TwoRequest  :36
+http:GET:/guarded -GIVES-> UserResource  :36
+http:GET:/guarded -TAKES-> TwoRequest  :36
+http:GET:/m -GIVES-> UserResource  :36
+http:GET:/m -TAKES-> TwoRequest  :36
+http:GET:/manifest.json -GIVES-> UserResource  :36
+http:GET:/manifest.json -TAKES-> TwoRequest  :36
 http:GET:/ping -GIVES-> UserResource  :36
 http:GET:/ping -TAKES-> TwoRequest  :36
 http:GET:/plain -GIVES-> UserResource  :44
 http:POST:/contracts -GIVES-> UserResource  :33
+http:POST:/m -GIVES-> UserResource  :36
+http:POST:/m -TAKES-> TwoRequest  :36
+http:POST:/named -GIVES-> UserResource  :33
 http:PUT:/contracts -GIVES-> UserResource  :25
 http:PUT:/contracts -TAKES-> UserRequest  :23
 table app_users  -:6  [laravel-model-table]

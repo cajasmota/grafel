@@ -554,10 +554,16 @@ priv fn join_piece(prefix: str, piece: str) -> str {
 }
 
 priv fn join_route(prefix: str, path: str) -> str {
-    if prefix == "" { return path.clone() }
-    if path == "" || path == "/" { return prefix.clone() }
-    if path.byte(0) == '/' { return "$prefix$path" }
-    "$prefix/$path"
+    let p = join_piece(prefix, path)
+    if p == "" { return "/" }
+    p
+}
+
+priv fn chain_args(chain: [ChainCall], name: str) -> Option<Vec<WalkExpr>> {
+    for c in chain {
+        if c.name == name { return .Some(c.args.clone()) }
+    }
+    .None
 }
 
 pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], decl: Decl,
@@ -584,22 +590,36 @@ pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], 
         let ginfo = group_info(groups.view_of(), x.s, x.e)
         let gprefix = ginfo.0
         let call = read_call(x.c.view_of())?
+        let local_prefix = chain_prefix_full(method.clone(), call.args.view_of(), call.chain.view_of())
+        let route_prefix = join_piece(gprefix.clone(), local_prefix)
         let ops = chain_mw(call.chain.view_of(), ct.cv.clone())
         let adds: Vec<str> = []
         for n in ginfo.1 { mw_push(mut adds, n) }
+        if method == ct.cv.middleware_method {
+            for n in mw_names(call.args.view_of()) { mw_push(mut adds, n) }
+        }
         for n in ops.0 { mw_push(mut adds, n) }
         let removes: Vec<str> = []
         for n in ginfo.2 { mw_push(mut removes, n) }
+        if method == ct.cv.without_method {
+            for n in mw_names(call.args.view_of()) { mw_push(mut removes, n) }
+        }
         for n in ops.1 { mw_push(mut removes, n) }
         for rule in rules {
-            if rule.call_method != method { continue }
+            let args_opt: Option<Vec<WalkExpr>> = if rule.call_method == method {
+                .Some(call.args.clone())
+            } else {
+                chain_args(call.chain.view_of(), rule.call_method.clone())
+            }
+            let .Some(cargs) = args_opt else { continue }
             if !scope_ok(rule, raw_scope.clone(), full.clone(), decl) { continue }
-            let call = read_call(x.c.view_of())?
             if rule_is_resource(rule) {
-                emit_resource(mut f, fid, x.clone(), rule.clone(), call.clone(), imports, ns.clone(), gprefix.clone(), decl,
+                let rc = CallExpr { args: cargs, chain: call.chain.clone() }
+                emit_resource(mut f, fid, x.clone(), rule.clone(), rc, imports, ns.clone(), route_prefix.clone(), decl,
                     mut seen, mut used, mut st, file_path.clone(), mut ct, adds.clone(), removes.clone())?
                 continue
             }
+            let one = CallExpr { args: cargs, chain: call.chain.clone() }
             let calls: Vec<CallExpr> = []
             let mut_li: Option<u64> = .None
             let mut_span: u32 = 4294967295
@@ -612,24 +632,22 @@ pub fn emit_routes(mut f: grafel.lean.Facts, fid: u32, rows: [grafel.wire.Row], 
             match mut_li {
                 .Some(k) => {
                     let lp = loops[k]
-                    for pr in lp.4 { calls.push(subst_call(call.clone(), lp.2.clone(), lp.3.clone(), pr.0.clone(), pr.1.clone())) }
+                    for pr in lp.4 { calls.push(subst_call(one.clone(), lp.2.clone(), lp.3.clone(), pr.0.clone(), pr.1.clone())) }
                 },
-                .None => calls.push(call.clone()),
+                .None => calls.push(move one),
             }
             for call in calls {
                 let args = call.args
                 let pi = arg_index(rule, "path", 0)
                 let path = match arg_of(args.view_of(), pi) {
-                    .Some(a) => if a.tag == 'S' { a.text.clone() } else { "" },
-                    .None => "",
+                    .Some(a) => if a.tag == 'S' { a.text.clone() } else { continue },
+                    .None => continue,
                 }
-                if path == "" { continue }
                 let verbs = match rule_verbs(rule.clone(), args.view_of()) {
                     .Some(v) => v,
                     .None => continue,
                 }
-                let raw_full = join_route(gprefix.clone(), path.clone())
-                let full_path = if raw_full.len() > 0 && raw_full.byte(0) == '/' { raw_full.clone() } else { "/$raw_full" }
+                let full_path = join_route(route_prefix.clone(), path.clone())
                 let hi = arg_index(rule, "handler", 1)
                 let handler: Option<Handler> = match arg_of(args.view_of(), hi) {
                     .Some(h) => handler_parts(h),

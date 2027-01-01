@@ -90,3 +90,12 @@ $ver = "v1";
 foreach ($versionedControllers as $resource => $controller) {
     Route::match(["GET"], "/{$ver}/{$resource}", $controller);
 }
+Route::get('manifest.json', [ContractController::class, 'index']);
+Route::prefix('api')->get('', [ContractController::class, 'index']);
+Route::prefix('/a/')->get('/b/', [ContractController::class, 'index']);
+Route::middleware('auth')->get('guarded', [ContractController::class, 'index']);
+Route::name('n')->post('named', [ContractController::class, 'store']);
+Route::match(['GET', 'POST'], 'm', [ContractController::class, 'index']);
+Route::any('n', [ContractController::class, 'index']);
+Route::view('v', 'page');
+Route::redirect('old', '/new');
