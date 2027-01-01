@@ -243,7 +243,7 @@ def ask(L, folder, text, minutes, session=None):
     session2, steps, say = numbers(p.stdout)
     # The provider cuts off when too many ask at once (20 for one account): the same session goes on after a pause.
     for n in range(6):
-        if L["kind"] != "opencode" or say.strip() or p.returncode == 142: break
+        if L["kind"] != "opencode" or (say.strip() and "returned an empty response" not in say) or p.returncode == 142: break
         time.sleep(45 * (n + 1)); go_on = f" --session {session2}" if session2 else (f" --session {session} --fork" if session else "")
         t = "You were cut off by a limit of the provider. Go on where you were, and end with your last message." if session2 else text
         sh(L.get("host"), f"cat > {name}", stdin=t, ok=True)
