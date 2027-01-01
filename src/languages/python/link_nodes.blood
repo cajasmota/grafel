@@ -378,14 +378,14 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     for rl in refs.links {
         let from = p.typ[rl.from.to_u64()]
         if from == grafel.linkout.NODE_NONE { continue }
-        let bound = grafel.lean.Facts.rule(mut f, rl.role.clone())?
         if rl.ext != "" {
+            let bound = grafel.lean.Facts.rule(mut f, rl.role.clone())?
             let sid = grafel.lean.Facts.str(mut f, rl.ext.clone())
             grafel.lean.Facts.link(mut f, from, 25, bound, sid.to_u64() * 2 + 1, rl.line)
         } else {
             let to = p.typ[rl.to.to_u64()]
             if to == grafel.linkout.NODE_NONE { continue }
-            grafel.lean.Facts.link(mut f, from, 25, bound, to.to_u64() * 2, rl.line)
+            grafel.linkref.add_ref(mut f, from, to, rl.line, rl.role.clone())?
         }
     }
     st.unresolved += refs.unresolved

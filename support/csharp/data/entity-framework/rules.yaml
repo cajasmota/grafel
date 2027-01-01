@@ -1,0 +1,16 @@
+# Names of EF Core's model relation configuration; the C# linker reads these values.
+- id: ef-relation-config
+  on: call
+  method: ef-relation-config
+  emit:
+    - {fact: ef-relation, value: "HasOne=to one"}
+    - {fact: ef-relation, value: "HasMany=to many"}
+    - {fact: ef-relation, value: "OwnsOne=to one"}
+    - {fact: ef-owned, value: OwnsOne}
+    - {fact: ef-builder, value: EntityTypeBuilder}
+    - {fact: ef-ignore-method, value: Ignore}
+    - {fact: ef-ignore-attribute, value: NotMapped}
+    - {fact: ef-collection, value: ICollection}
+    - {fact: ef-collection, value: List}
+    - {fact: ef-collection, value: IReadOnlyCollection}
+    - {fact: ef-collection, value: IEnumerable}

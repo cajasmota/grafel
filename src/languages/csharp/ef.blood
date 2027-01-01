@@ -13,7 +13,7 @@ struct EfNames {
 pub struct EfModel {
     rule: str, tables: Map<u32, EfTable>, names: EfNames, defaults: Vec<EfDefault>,
     state_writes: Map<u64, EfStateWrite>, var_entities: Map<u64, u32>,
-    lambda_params: Map<u64, Vec<str>>,
+    lambda_params: Map<u64, Vec<str>>, entities: Map<u32, bool>, rels: Vec<EfRel>,
 }
 
 fn ef_empty_names() -> EfNames {
@@ -95,6 +95,7 @@ fn ef_lib_names(r: R, cfg: grafel.linkrules.ModelTable) -> EfNames {
 struct EfScan {
     overrides: Map<u32, str>, state_writes: Map<u64, EfStateWrite>,
     var_candidates: Map<u64, str>, lambda_params: Map<u64, Vec<str>>,
+    entities: Map<u32, bool>, ignored: Map<u32, Vec<str>>, rel_calls: Vec<EfRelCall>,
 }
 pub struct EfOp {
     from: u32, kind: u8, entity: u32, line: u32,
@@ -373,7 +374,8 @@ fn ef_table_target(r: R, mut w: W, cfg: grafel.linkrules.ModelTable, fi: u32, ro
 }
 
 fn scan_ef_overrides(r: R, cfg: grafel.linkrules.ModelTable, dir: str) -> EfScan needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let scan = EfScan { overrides: [], state_writes: [], var_candidates: [], lambda_params: [] }
+    let scan = EfScan { overrides: [], state_writes: [], var_candidates: [], lambda_params: [],
+        entities: [], ignored: [], rel_calls: [] }
     if cfg.id == "" || cfg.table_method == "" { return scan }
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -400,6 +402,16 @@ fn scan_ef_overrides(r: R, cfg: grafel.linkrules.ModelTable, dir: str) -> EfScan
             let name = ef_call_arg0_str(rows[i].b.clone())?
             if name != "" { scan.overrides.insert(ent, name) }
         }
+        let rc = ef_rel_cfg(r)
+        for i in 0..rows.len() {
+            if rows[i].k != 'C' { continue }
+            ef_scan_entity_call(r, mut w, cfg, fi, rows[i].clone(), mut scan)?
+            let nm = text(rows[i].a)
+            let role = ef_rel_role(rc.clone(), nm.clone())
+            if role != "" || nm == rc.ignore_method {
+                ef_scan_rel_call(r, mut w, cfg, rc.clone(), fi, rows[i].clone(), mut scan)?
+            }
+        }
         for i in 0..rows.len() {
             if rows[i].k != 'O' || rows[i].b.len() == 0 { continue }
             let sub = rows[i].b[0]
@@ -423,7 +435,7 @@ fn scan_ef_overrides(r: R, cfg: grafel.linkrules.ModelTable, dir: str) -> EfScan
 
 /// The tables of the entities of every context, with attribute and `ToTable` names.
 pub fn build_ef_model(r: R, cfg: grafel.linkrules.ModelTable, dir: str, rules: [grafel.rules.Rule]) -> EfModel needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let model = EfModel { rule: cfg.id.clone(), tables: [], names: ef_empty_names(), defaults: [], state_writes: [], var_entities: [], lambda_params: [] }
+    let model = EfModel { rule: cfg.id.clone(), tables: [], names: ef_empty_names(), defaults: [], state_writes: [], var_entities: [], lambda_params: [], entities: [], rels: [] }
     if cfg.id == "" { return model }
     model.names = ef_lib_names(r, cfg)
     for t in 0..r.tys.len() {
@@ -511,6 +523,13 @@ pub fn build_ef_model(r: R, cfg: grafel.linkrules.ModelTable, dir: str, rules: [
         let t = parse_type(r, cand, fi, at)
         if t.p != EF_NONE && model.tables.contains(t.p) { model.var_entities.insert(key, t.p) }
     }
+    for k in model.tables.keys_view() { model.entities.insert(k.clone(), true) }
+    for t in 0..r.tys.len() {
+        let ent = ef_config_entity(r, cfg, t.to_u32())?
+        if ent != EF_NONE { model.entities.insert(ent, true) }
+    }
+    for k in scan.entities.keys_view() { model.entities.insert(k.clone(), true) }
+    model.rels = ef_build_relations(r, model.entities.clone(), scan.rel_calls.view_of(), scan.ignored.clone())?
     model
 }
 

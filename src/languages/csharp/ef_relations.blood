@@ -1,0 +1,357 @@
+/// EF Core model relations: REFERENCES links from an entity to the entity a navigation names.
+namespace grafel.resolve.csharp
+
+pub struct EfRel { from: u32, to: u32, line: u32, role: str }
+pub struct EfRelCall { from: u32, to: u32, line: u32, role: str, owned: bool }
+
+struct EfRelCfg {
+    methods: Vec<(str, str)>, owned: str, builder: str, ignore_method: str,
+    ignore_attrs: Vec<str>, collections: Vec<str>,
+}
+
+fn ef_cfg_first(r: R, key: str) -> str {
+    match r.cfg.get_cloned(key) {
+        .Some(vs) => if vs.len() > 0 { vs[0].clone() } else { "" },
+        .None => "",
+    }
+}
+
+fn ef_rel_cfg(r: R) -> EfRelCfg {
+    let c = EfRelCfg { methods: [], owned: ef_cfg_first(r, "ef-owned".clone()), builder: ef_cfg_first(r, "ef-builder".clone()),
+        ignore_method: ef_cfg_first(r, "ef-ignore-method".clone()), ignore_attrs: [], collections: [] }
+    match r.cfg.get_cloned("ef-relation".clone()) {
+        .Some(vs) => {
+            for i in 0..vs.len() {
+                let parts = vs[i].split("=")
+                if parts.len() >= 2 { c.methods.push((parts[0].trim().clone(), parts[1].trim().clone())) }
+            }
+        },
+        .None => {},
+    }
+    match r.cfg.get_cloned("ef-ignore-attribute".clone()) {
+        .Some(vs) => { for i in 0..vs.len() { c.ignore_attrs.push(vs[i].clone()) } },
+        .None => {},
+    }
+    match r.cfg.get_cloned("ef-collection".clone()) {
+        .Some(vs) => { for i in 0..vs.len() { c.collections.push(vs[i].clone()) } },
+        .None => {},
+    }
+    c
+}
+
+fn ef_rel_role(c: EfRelCfg, name: str) -> str {
+    for i in 0..c.methods.len() {
+        if c.methods[i].0 == name { return c.methods[i].1.clone() }
+    }
+    ""
+}
+
+fn ef_is_collection(c: EfRelCfg, t: grafel.types.Typ) -> bool {
+    if t.l == "" || t.a.len() == 0 { return false }
+    let simple = grafel.text.after_last(t.l.clone(), '.')
+    c.collections.contains(simple)
+}
+
+fn ef_prop_line(r: R, owner: u32, name: str) -> u32 {
+    let ms = r.tys[owner.to_u64()].members.len()
+    for i in 0..ms {
+        let m = r.tys[owner.to_u64()].members[i]
+        if m.form == "property" && m.name == name { return m.l }
+    }
+    let nf = r.tys[owner.to_u64()].fields.len()
+    for i in 0..nf {
+        let f = r.tys[owner.to_u64()].fields[i]
+        if f.name == name { return f.line }
+    }
+    0
+}
+
+fn ef_has_property(r: R, owner: u32, name: str) -> bool {
+    let ms = r.tys[owner.to_u64()].members.len()
+    for i in 0..ms {
+        let m = r.tys[owner.to_u64()].members[i]
+        if m.form == "property" && m.name == name { return true }
+    }
+    false
+}
+
+fn ef_backing_prop(field: str) -> str {
+    if field.len() < 2 || field.byte(0) != '_' { return "" }
+    let rest = field[1..field.len()].clone()
+    let b = std.bytes.of_str(rest)
+    let c = b[0]
+    let up = if c >= 'a' && c <= 'z' { c - 32 } else { c }
+    let out = std.bytes.Bytes.new()
+    out.push_byte(up)
+    out.push_bytes(b[1..b.len()])
+    out.into_str_lossy()
+}
+
+fn ef_lambda_prop(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 76 { return "" }
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return "" }
+    let b = p.at(1)
+    let body = e[b.from..b.to]
+    if body.len() == 0 || body[0] != 'f' { return "" }
+    let bp = grafel.wire.split(body)?
+    if bp.len() < 2 { return "" }
+    let n = bp.at(1)
+    text(body[n.from..n.to])
+}
+
+fn ef_arg_prop(call: [u8], p: grafel.wire.Parts) -> str fails { grafel.wire.Corrupt } {
+    if p.len() <= 2 { return "" }
+    let sp = arg_span(call, p.at(2))?
+    ef_lambda_prop(call[sp.from..sp.to])?
+}
+
+fn ef_arg_text(call: [u8], p: grafel.wire.Parts) -> str fails { grafel.wire.Corrupt } {
+    if p.len() <= 2 { return "" }
+    let sp = arg_span(call, p.at(2))?
+    let e = call[sp.from..sp.to]
+    if e.len() == 0 || e[0] != 'S' { return "" }
+    ef_const_str(e, 0)?
+}
+
+fn ef_builder_from_text(r: R, builder: str, raw: str, fi: u32, pos: u32) -> u32 {
+    if raw == "" || builder == "" || !raw.contains(builder) { return EF_NONE }
+    let inner = ef_angle_inner(raw)
+    if inner == "" { return EF_NONE }
+    let t = parse_type(r, inner, fi, type_at(r, fi, pos))
+    t.p
+}
+
+fn ef_builder_owner(r: R, mut w: W, cfg: grafel.linkrules.ModelTable, builder: str, fi: u32, pos: u32, e: [u8], d: u32)
+    -> u32 fails { grafel.wire.Corrupt }
+{
+    if d > 8 || e.len() == 0 { return EF_NONE }
+    if e[0] == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() >= 1 {
+            let a = p.at(0)
+            let name = text(e[a.from..a.to])
+            if grafel.extract.common.visible(w.locals, name, pos) is .Some(row) {
+                if row.k == 'H' {
+                    return ef_builder_owner(r, mut w, cfg, builder, fi, row.s, row.b.clone(), d + 1)?
+                }
+                if row.k == 'V' || row.k == 'W' {
+                    if row.c.len() > 0 {
+                        let got = ef_builder_owner(r, mut w, cfg, builder, fi, row.s, row.c.clone(), d + 1)?
+                        if got != EF_NONE { return got }
+                    }
+                    let from_text = ef_builder_from_text(r, builder.clone(), text(row.b), fi, row.s)
+                    if from_text != EF_NONE { return from_text }
+                }
+            }
+        }
+    }
+    let ent = ef_entity_from_call(r, mut w, fi, pos, e, cfg)?
+    if ent != EF_NONE { return ent }
+    let t = infer_expr(r, mut w, e, pos)?
+    if t.l != "" && builder != "" && ef_type_is(t.l.clone(), builder.clone()) {
+        if t.a.len() > 0 && t.a[0].p != EF_NONE { return t.a[0].p }
+    }
+    EF_NONE
+}
+
+fn ef_rel_target(c: EfRelCfg, role: str, owned: bool, t: grafel.types.Typ) -> u32 {
+    if owned {
+        if t.p != EF_NONE && t.dim == 0 { return t.p }
+        return EF_NONE
+    }
+    if role == "to many" {
+        if ef_is_collection(c, t.clone()) {
+            if t.a[0].p != EF_NONE && t.a[0].dim == 0 { return t.a[0].p }
+            return EF_NONE
+        }
+        if t.p != EF_NONE && t.dim == 0 { return t.p }
+        return EF_NONE
+    }
+    if t.p != EF_NONE && t.dim == 0 { return t.p }
+    EF_NONE
+}
+
+fn ef_scan_rel_call(r: R, mut w: W, cfg: grafel.linkrules.ModelTable, rc: EfRelCfg, fi: u32,
+    row: grafel.wire.Row, mut scan: EfScan) fails { grafel.wire.Corrupt }
+{
+    let (cs, targs) = unwrap_call(row.b.clone())?
+    let call = row.b[cs.from..cs.to]
+    if call.len() == 0 || call[0] != 'c' { return }
+    let p = grafel.wire.split(call)?
+    if p.len() < 2 { return }
+    let recv_span = p.at(0)
+    let recv = call[recv_span.from..recv_span.to]
+    let name = text(row.a)
+    let owner = ef_builder_owner(r, mut w, cfg.clone(), rc.builder.clone(), fi, row.s, recv, 0)?
+    if owner == EF_NONE {
+        let at = type_at(r, fi, row.s)
+        if at != EF_NONE {
+            let ent = ef_config_entity(r, cfg, at)?
+            if ent != EF_NONE { return ef_scan_rel_for(r, mut w, rc, fi, row, call, p, targs, ent, mut scan)? }
+        }
+        return
+    }
+    ef_scan_rel_for(r, mut w, rc, fi, row, call, p, targs, owner, mut scan)?
+}
+
+/// The line stands in the file of the entity: a relation that only the configuration in another file names is at its class.
+fn ef_own_line(r: R, owner: u32, fi: u32, line: u32) -> u32 {
+    let ty = r.tys[owner.to_u64()]
+    if ty.file == fi { line } else { ty.l }
+}
+
+fn ef_scan_rel_for(r: R, mut w: W, rc: EfRelCfg, fi: u32, row: grafel.wire.Row, call: [u8], p: grafel.wire.Parts,
+    targs: str, owner: u32, mut scan: EfScan) fails { grafel.wire.Corrupt }
+{
+    let name = text(row.a)
+    if name == rc.ignore_method {
+        let prop0 = ef_arg_prop(call, p)?
+        let prop = if prop0 != "" { prop0.clone() } else { ef_arg_text(call, p)? }
+        if prop != "" {
+            if !scan.ignored.contains(owner) { scan.ignored.insert(owner, [prop]) }
+            else { let _ = scan.ignored.modify(owner, { v => if !v.contains(prop.clone()) { v.push(prop.clone()) } }) }
+        }
+        return
+    }
+    let role = ef_rel_role(rc.clone(), name.clone())
+    if role == "" { return }
+    let owned = rc.owned != "" && rc.owned == name
+    let prop = ef_arg_prop(call, p)?
+    if prop != "" {
+        let line = ef_prop_line(r, owner, prop.clone())
+        let at = if line > 0 { line } else { ef_own_line(r, owner, fi, row.l) }
+        let .Some(tt) = field_typ(r, mut w, self_typ(r, owner), prop) else { return }
+        let to = ef_rel_target(rc.clone(), role.clone(), owned, tt)
+        if to != EF_NONE {
+            scan.rel_calls.push(EfRelCall { from: owner, to: to, line: at, role: role.clone(), owned: owned })
+        }
+        return
+    }
+    if targs != "" {
+        let args = grafel.types.split_top(targs, ',')
+        if args.len() == 0 { return }
+        let ty = parse_type(r, args[0].clone(), fi, type_at(r, fi, row.s))
+        let to = ef_rel_target(rc, role.clone(), owned, ty)
+        if to != EF_NONE {
+            scan.rel_calls.push(EfRelCall { from: owner, to: to, line: ef_own_line(r, owner, fi, row.l), role: role.clone(), owned: owned })
+        }
+    }
+}
+
+fn ef_scan_entity_call(r: R, mut w: W, cfg: grafel.linkrules.ModelTable, fi: u32, row: grafel.wire.Row, mut scan: EfScan)
+    fails { grafel.wire.Corrupt }
+{
+    if cfg.entity_method == "" || text(row.a) != cfg.entity_method { return }
+    let ent = ef_entity_from_call(r, mut w, fi, row.s, row.b.clone(), cfg)?
+    if ent != EF_NONE { scan.entities.insert(ent, true) }
+}
+
+fn ef_note_has(r: R, fi: u32, s: u32, e: u32, name: str) -> bool {
+    let notes = r.files[fi.to_u64()].notes
+    for i in 0..notes.len() {
+        let n = notes[i]
+        if n.name == name && n.s == s && n.e == e { return true }
+    }
+    false
+}
+
+fn ef_is_ignored(r: R, c: EfRelCfg, ignored: Map<u32, Vec<str>>, owner: u32, name: str, fi: u32, s: u32, e: u32) -> bool {
+    for i in 0..c.ignore_attrs.len() {
+        if ef_note_has(r, fi, s, e, c.ignore_attrs[i].clone()) { return true }
+    }
+    match ignored.get_cloned(owner) {
+        .Some(vs) => if vs.contains(name.clone()) { return true },
+        .None => {},
+    }
+    false
+}
+
+fn ef_rel_of_type(c: EfRelCfg, entities: Map<u32, bool>, from: u32, ty: grafel.types.Typ, line: u32) -> Option<EfRel> {
+    if ty.dim > 0 { return .None }
+    if ty.p != EF_NONE {
+        if entities.contains(ty.p) { return .Some(EfRel { from: from, to: ty.p, line: line, role: "to one".clone() }) }
+        return .None
+    }
+    if ef_is_collection(c, ty.clone()) {
+        let el = ty.a[0].clone()
+        if el.p != EF_NONE && el.dim == 0 && entities.contains(el.p) {
+            return .Some(EfRel { from: from, to: el.p, line: line, role: "to many".clone() })
+        }
+    }
+    .None
+}
+
+fn ef_owned_ok(r: R, t: u32) -> bool {
+    if t == EF_NONE || t >= r.tys.len().to_u32() { return false }
+    let k = r.tys[t.to_u64()].kind.clone()
+    k == "class" || k == "struct" || k == "record"
+}
+
+fn ef_build_relations(r: R, entities: Map<u32, bool>, calls: [EfRelCall], ignored: Map<u32, Vec<str>>)
+    -> Vec<EfRel> fails { grafel.wire.Corrupt }
+{
+    let c = ef_rel_cfg(r)
+    let rels: Vec<EfRel> = []
+    for ti in 0..r.tys.len() {
+        let t = ti.to_u32()
+        if !entities.contains(t) { continue }
+        let nm = r.tys[ti].members.len()
+        for mi in 0..nm {
+            let m = r.tys[ti].members[mi]
+            if m.form != "property" { continue }
+            if ef_is_ignored(r, c, ignored, t, m.name.clone(), m.file, m.s, m.e) { continue }
+            let ty = parse_type(r, m.ret.clone(), m.file, t)
+            if ef_rel_of_type(c, entities, t, ty, m.l) is .Some(rel) { rels.push(rel) }
+        }
+        let nf = r.tys[ti].fields.len()
+        for fi in 0..nf {
+            let f = r.tys[ti].fields[fi]
+            if ef_has_property(r, t, f.name.clone()) { continue }
+            let bp = ef_backing_prop(f.name.clone())
+            if bp != "" && ef_has_property(r, t, bp) { continue }
+            if ef_is_ignored(r, c, ignored, t, f.name.clone(), f.file, f.s, f.e) { continue }
+            let ty = parse_type(r, f.typ.clone(), f.file, t)
+            match ef_rel_of_type(c, entities, t, ty, f.line) {
+                .Some(rel) => rels.push(rel),
+                .None => {},
+            }
+        }
+    }
+    for i in 0..calls.len() {
+        let x = calls[i]
+        if x.to == EF_NONE || !entities.contains(x.from) { continue }
+        if x.owned {
+            if ef_owned_ok(r, x.to) {
+                rels.push(EfRel { from: x.from, to: x.to, line: x.line, role: x.role.clone() })
+            }
+        } else if entities.contains(x.to) {
+            rels.push(EfRel { from: x.from, to: x.to, line: x.line, role: x.role.clone() })
+        }
+    }
+    rels.sort_by { a, b => a.from.cmp(b.from).then(a.line.cmp(b.line)).then(a.to.cmp(b.to)).then(a.role.cmp(b.role)) }
+    let out: Vec<EfRel> = []
+    for i in 0..rels.len() {
+        let x = rels[i].clone()
+        let same = out.len() > 0
+        if same {
+            let last = out[out.len() - 1].clone()
+            if last.from != x.from || last.to != x.to || last.line != x.line || last.role != x.role { same = false }
+        }
+        if !same { out.push(x) }
+    }
+    out
+}
+
+pub fn emit_ef_relations(r: R, model: EfModel, mut f: grafel.lean.Facts)
+    fails { grafel.emit.BadEmit }
+{
+    for i in 0..model.rels.len() {
+        let rel = model.rels[i]
+        if rel.from >= r.tys.len().to_u32() || rel.to >= r.tys.len().to_u32() { continue }
+        let sn = r.tys[rel.from.to_u64()].node
+        let tn = r.tys[rel.to.to_u64()].node
+        if sn == EF_NONE || tn == EF_NONE { continue }
+        grafel.linkref.add_ref(mut f, sn, tn, rel.line, rel.role.clone())?
+    }
+}

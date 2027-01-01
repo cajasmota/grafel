@@ -778,6 +778,7 @@ priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, g
     let counts: Map<str, u64> = []
     let mguard = minimal_guards_new()
     emit_ef_tables(r, plan, cfg, model, mut f, mut seen, mut counts)?
+    emit_ef_relations(r, model, mut f)?
     emit_rows(dir, mut r, plan, rules, name_rules, cfg, model, event_cfgs, mut f, mut seen, mut gate, mut ef_seen, mut unk, mut counts, mut mguard)?
     finalize_minimal_guards(mut mguard, mut f)
     apply_conventional(r, plan, all_rules.view_of(), gate, mut f, mut seen, mut counts, mut mguard)?

@@ -4,7 +4,7 @@ priv const NONE: u32 = 4294967295
 
 struct ImportRow { target: str, flags: str, alias: str, line: u32 }
 struct BaseRow { text: str, line: u32, file: u32 }
-struct FieldRow { name: str, typ: str, line: u32, file: u32, init: Vec<u8>, s: u32, is_const: bool }
+struct FieldRow { name: str, typ: str, line: u32, file: u32, init: Vec<u8>, s: u32, e: u32, is_const: bool }
 struct MemberRow { form: str, name: str, ret: str, params: Vec<str>, pnames: Vec<str>, ps: Vec<u32>, pe: Vec<u32>, pl: Vec<u32>, defaults: Vec<bool>, variadic: Vec<bool>, vis: str, is_static: bool, file: u32, s: u32, e: u32, l: u32, el: u32, node: u32 = 4294967295 }
 struct TypePart { file: u32, s: u32, e: u32 }
 struct Ty {
@@ -264,7 +264,7 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
                 let ty = owner_local(locals, x.s, x.e)
                 if ty != NONE {
                     let t = ty.to_u64()
-                    r.tys[t].fields.push(FieldRow { name: text(x.a), typ: text(x.b), line: x.l, file: fi, init: x.c.clone(), s: x.s, is_const: false })
+                    r.tys[t].fields.push(FieldRow { name: text(x.a), typ: text(x.b), line: x.l, file: fi, init: x.c.clone(), s: x.s, e: x.e, is_const: false })
                 }
             } else if x.k == 'M' {
                 let ty = owner_local(locals, x.s, x.e)

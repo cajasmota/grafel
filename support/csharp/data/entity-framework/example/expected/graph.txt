@@ -1,6 +1,26 @@
+Author -MAPS_TO-> Authors  :21
+Author -REFERENCES-> Author  :23
+Author -REFERENCES-> Reviewer  :21
+AuthorConfiguration -IMPLEMENTS-> outside ext:IEntityTypeConfiguration  :6
+AuthorConfiguration.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :1
+AuthorConfiguration.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore.Metadata.Builders  :2
+Book -MAPS_TO-> books  :7
+Book -REFERENCES-> Address  :18
+Book -REFERENCES-> Author  :10
+Book -REFERENCES-> Author  :9
+Book -REFERENCES-> Book  :11
+Book -REFERENCES-> Chapter  :15
+Book -REFERENCES-> Note  :17
+Book -REFERENCES-> Reviewer  :60
+Book.Notes -CALLS-> outside ext:System.Collections.Generic.List.AsReadOnly  :17
+BookConfiguration -IMPLEMENTS-> outside ext:IEntityTypeConfiguration  :54
+Chapter -MAPS_TO-> Chapters  :26
 ClientRequest -MAPS_TO-> requests  :8
 FakeEntry.Collection -CREATES-> FakeCollection  :102
+LibraryContext -EXTENDS-> outside ext:DbContext  :46
+Note -MAPS_TO-> Notes  :30
 Order -MAPS_TO-> orders  :12
+Order -REFERENCES-> OrderItem  :14
 OrderItem -MAPS_TO-> orderItems  :17
 OrderRepository.Detach -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.Entry  :88
 OrderRepository.GetAsync -CALLS-> outside ext:Microsoft.EntityFrameworkCore.CollectionEntry.LoadAsync  :75
@@ -22,6 +42,9 @@ PlainUse.Load -CALLS-> FakeCollection.LoadAsync  :125
 PlainUse.Load -CALLS-> FakeEntry.Collection  :125
 PlainUse.Load -CALLS-> PlainContext.Entry  :125
 PlainUse.Update -CALLS-> PlainContext.Entry  :129
+Relations.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :3
+Relations.cs -IMPORTS-> outside ext:System.Collections.Generic  :1
+Relations.cs -IMPORTS-> outside ext:System.ComponentModel.DataAnnotations.Schema  :2
 RequestManager.AddUnknown -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.Add  :65
 RequestManager.CreateRequestForCommandAsync -CALLS-> RequestManager.ExistAsync  :48
 RequestManager.CreateRequestForCommandAsync -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.Add  :55
@@ -31,28 +54,76 @@ RequestManager.CreateRequestForCommandAsync -WRITES-> requests  :55
 RequestManager.ExistAsync -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.FindAsync  :43
 RequestManager.ExistAsync -READS-> requests  :43
 RequestManager.UnknownFind -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.FindAsync  :60
+Reviewer -MAPS_TO-> Reviewers  :38
 Shop.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :4
 Shop.cs -IMPORTS-> outside ext:System  :1
 Shop.cs -IMPORTS-> outside ext:System.Collections.Generic  :2
 Shop.cs -IMPORTS-> outside ext:System.Threading.Tasks  :3
 ShopContext -EXTENDS-> outside ext:DbContext  :25
+fact AuthorConfiguration.Configure calls left out = 2
+fact BookConfiguration.Configure calls left out = 7
 fact ShopContext.OnModelCreating calls left out = 6
+field Address.Street: string  :35
+field Author.Id: int  :22
+field Author.Mentor: Author  :23
+field Book.Address: Address  :18
+field Book.Author: Author  :9
+field Book.Chapters: List<Chapter>  :15
+field Book.DraftAuthor: Author  :12
+field Book.Editor: Author  :10
+field Book.HiddenAuthor: Author  :14
+field Book.Id: int  :8
+field Book.Notes: IReadOnlyCollection<Note>  :17
+field Book.Parent: Book  :11
+field Book._notes: List<Note>  :16
+field Chapter.Id: int  :27
 field ClientRequest.Id: Guid  :9
 field FakeEntry.State: FakeEntry  :101
+field LibraryContext.Authors: DbSet<Author>  :48
+field LibraryContext.Books: DbSet<Book>  :47
+field LibraryContext.Chapters: DbSet<Chapter>  :49
+field LibraryContext.Notes: DbSet<Note>  :50
+field LibraryContext.Reviewers: DbSet<Reviewer>  :51
+field Note.Id: int  :31
 field Order.Id: int  :13
 field Order.OrderItems: ICollection<OrderItem>  :14
 field OrderItem.Id: int  :18
 field OrderRepository._context: ShopContext  :70
+field PlainThing.NotAnEntityRelation: Author  :43
 field RequestManager._context: ShopContext  :38
+field Reviewer.Id: int  :39
 field ShopContext.OrderItems: DbSet<OrderItem>  :28
 field ShopContext.Orders: DbSet<Order>  :27
 field ShopContext.Requests: DbSet<ClientRequest>  :26
 field UnknownEntity.Id: int  :22
+file AuthorConfiguration.cs  -:0  [Shop.Data]
+file Relations.cs  -:0  [Shop.Data]
 file Shop.cs  -:0  [Shop.Data]
+function Address.Street  Relations.cs:35
+function Author.Id  Relations.cs:22
+function Author.Mentor  Relations.cs:23
+function AuthorConfiguration.Configure  AuthorConfiguration.cs:8  [EntityTypeBuilder<Author>]
+function Book.Address  Relations.cs:18
+function Book.Author  Relations.cs:9
+function Book.Chapters  Relations.cs:15
+function Book.DraftAuthor  Relations.cs:12
+function Book.Editor  Relations.cs:10
+function Book.HiddenAuthor  Relations.cs:14
+function Book.Id  Relations.cs:8
+function Book.Notes  Relations.cs:17
+function Book.Parent  Relations.cs:11
+function BookConfiguration.Configure  Relations.cs:55  [EntityTypeBuilder<Book>]
+function Chapter.Id  Relations.cs:27
 function ClientRequest.Id  Shop.cs:9
 function FakeCollection.LoadAsync  Shop.cs:106
 function FakeEntry.Collection  Shop.cs:102  [Func<Order, ICollection<OrderItem>>]
 function FakeEntry.State  Shop.cs:101
+function LibraryContext.Authors  Relations.cs:48
+function LibraryContext.Books  Relations.cs:47
+function LibraryContext.Chapters  Relations.cs:49
+function LibraryContext.Notes  Relations.cs:50
+function LibraryContext.Reviewers  Relations.cs:51
+function Note.Id  Relations.cs:31
 function Order.Id  Shop.cs:13
 function Order.OrderItems  Shop.cs:14
 function OrderItem.Id  Shop.cs:18
@@ -66,6 +137,7 @@ function OrderRepository.UpdateUnknown  Shop.cs:91  [UnknownEntity]
 function PlainContext.Add  Shop.cs:111  [object]
 function PlainContext.Entry  Shop.cs:112  [object]
 function PlainContext.FindAsync  Shop.cs:110  [Guid]
+function PlainThing.NotAnEntityRelation  Relations.cs:43
 function PlainUse.Add  Shop.cs:120  [PlainContext;Order]
 function PlainUse.AddBad  Shop.cs:131  [ShopContext;bool]
 function PlainUse.Find  Shop.cs:116  [PlainContext]
@@ -76,22 +148,38 @@ function RequestManager.CreateRequestForCommandAsync  Shop.cs:47  [Guid]
 function RequestManager.ExistAsync  Shop.cs:42  [Guid]
 function RequestManager.RequestManager  Shop.cs:40  [ShopContext]
 function RequestManager.UnknownFind  Shop.cs:59  [Guid]
+function Reviewer.Id  Relations.cs:39
 function ShopContext.OnModelCreating  Shop.cs:30  [ModelBuilder]
 function ShopContext.OrderItems  Shop.cs:28
 function ShopContext.Orders  Shop.cs:27
 function ShopContext.Requests  Shop.cs:26
 function UnknownEntity.Id  Shop.cs:22
+table Authors  -:21  [ef-core]
+table Chapters  -:26  [ef-core]
+table Notes  -:30  [ef-core]
+table Reviewers  -:38  [ef-core]
+table books  -:7  [ef-core]
 table orderItems  -:17  [ef-core]
 table orders  -:12  [ef-core]
 table requests  -:8  [ef-core]
+type Address  Relations.cs:34
+type Author  Relations.cs:21
+type AuthorConfiguration  AuthorConfiguration.cs:6
+type Book  Relations.cs:7
+type BookConfiguration  Relations.cs:54
+type Chapter  Relations.cs:26
 type ClientRequest  Shop.cs:8
 type FakeCollection  Shop.cs:105
 type FakeEntry  Shop.cs:100
+type LibraryContext  Relations.cs:46
+type Note  Relations.cs:30
 type Order  Shop.cs:12
 type OrderItem  Shop.cs:17
 type OrderRepository  Shop.cs:69
 type PlainContext  Shop.cs:109
+type PlainThing  Relations.cs:42
 type PlainUse  Shop.cs:115
 type RequestManager  Shop.cs:37
+type Reviewer  Relations.cs:38
 type ShopContext  Shop.cs:25
 type UnknownEntity  Shop.cs:21

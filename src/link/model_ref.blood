@@ -1,0 +1,7 @@
+/// REFERENCES links between model types: the link carries the relation's role as its rule.
+namespace grafel.linkref
+
+pub fn add_ref(mut f: grafel.lean.Facts, from: u32, to: u32, line: u32, role: str) fails { grafel.emit.BadEmit } {
+    let bound = grafel.lean.Facts.rule(mut f, role)?
+    grafel.lean.Facts.link(mut f, from, 25, bound, to.to_u64() * 2, line)
+}
