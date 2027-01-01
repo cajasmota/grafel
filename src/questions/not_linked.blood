@@ -1,0 +1,17 @@
+/// The languages of an index folder that are not linked, for the answers: a last line and a `not_linked` field.
+namespace grafel.questions
+
+/// The languages not linked in the index of `dir` (an index folder, or a folder of a repository); none when there is no index.
+priv fn gone_of(dir: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let out: Vec<str> = []
+    let (at, ok) = try { index_for(dir)? } catch { std.sys.IoError { .. } => ("".clone(), false) }
+    if !ok { return out }
+    try { not_linked_langs(at)? } catch { std.sys.IoError { .. } => out }
+}
+
+/// The languages of an index folder that are not linked (`unlinked.txt`), by name.
+pub fn not_linked_langs(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for row in grafel.steps.not_linked_read(dir)? { out.push(row.split("\t")[0].clone()) }
+    out
+}

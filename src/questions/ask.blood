@@ -691,10 +691,19 @@ priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.
         .None => {},
     }
     let note = extra_note(q.clone(), args.clone())
-    let t = ask_question(dir, q, args)?
+    let t = ask_question(dir.clone(), q, args)?
+    // A language that is not linked makes the answer incomplete: said on the last line.
+    let gone = not_linked_langs(dir)?
+    if gone.len() > 0 {
+        let one = gone.len() == 1
+        let names = std.text.join(gone.clone(), ", ")
+        let line = if one { "$names is not linked: answers about it are not complete" } else { "$names are not linked: answers about them are not complete" }
+        note = if note == "" { line } else { "$note\n$line" }
+    }
     t.note = note
     t
 }
+
 /// The index folder for `dir`: itself when it has graph.db, else the index of its repository root. The bool is false
 /// when that folder has no index yet, and the string is then the root to name.
 priv fn index_for(dir: str) -> (str, bool) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
@@ -759,7 +768,7 @@ pub fn ask_quiet(dir: str, question: str, given: Map<str, str>) -> grafel.answer
         }
         grafel.wire.Corrupt { at } => grafel.answers.Text { text: "grafel: corrupt data at byte $at", bad: true },
     }
-    if json { return question_json(t, t.note) }
+    if json { return question_json_of(t, t.note, gone_of(dir)) }
     if t.note != "" {
         if t.text == "" { t.text = t.note.clone() } else { t.text = "${t.text}\n${t.note}" }
     }

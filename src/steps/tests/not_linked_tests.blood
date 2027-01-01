@@ -1,0 +1,47 @@
+/// The list of the languages not linked: what an index prints and what a question reads back.
+namespace grafel.steps
+
+test "the list of languages not linked is written and read back" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("nl1")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = std.test.TempDir.path(tmp)
+        let rows: Vec<str> = ["java\tcorrupt data at byte 7"]
+        not_linked_write(dir.clone(), rows)?
+        let back = not_linked_read(dir.clone())?
+        assert back.len() == 1 && back[0] == "java\tcorrupt data at byte 7"
+        assert not_linked_line(back[0].clone()) == "java is not linked: corrupt data at byte 7; please report it"
+        not_linked_write(dir.clone(), [])?
+        assert not_linked_read(dir)?.len() == 0
+    }
+}
+
+test "a language that fails does not cost the others, and comes back with the next run" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("nl2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("nl2", tmp)?
+        lab.write("One.java", "package a;\n\npublic class One {\n    public int a() { return b(); }\n    int b() { return 1; }\n}\n")?
+        lab.write("two.py", "def f():\n    return g()\n\n\ndef g():\n    return 2\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("One.a -CALLS-> One.b")
+        // A folder in the place of a file that the run has to write: the stage of Java fails.
+        let blocked = "${lab.idx}/java/syntax.text"
+        std.sys.Fs.remove(blocked.clone())?
+        std.sys.Fs.make_dir_all(blocked.clone())?
+        lab.write("One.java", "package a;\n\npublic class One {\n    public int a() { return b(); }\n    int b() { return 11; }\n}\n")?
+        lab.save("an edit")?
+        let _ = lab.index()?
+        let rows = not_linked_read(lab.idx.clone())?
+        assert rows.len() == 1 && rows[0].starts_with("java\t")
+        let without = lab.dump()?
+        assert without.contains("f -CALLS-> g")
+        assert !without.contains("One.a")
+        std.sys.Fs.remove_tree(blocked)?
+        let _ = lab.index()?
+        assert not_linked_read(lab.idx.clone())?.len() == 0
+        assert lab.dump()?.contains("One.a -CALLS-> One.b")
+        lab.same_as_fresh()?
+    }
+}

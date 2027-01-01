@@ -1,0 +1,33 @@
+/// The languages of a run that could not be linked, kept in `unlinked.txt` of the index folder, one line each: the
+/// language, a tab, the reason. No file means every language of the run is linked.
+namespace grafel.steps
+
+/// Writes the list of the run, or removes the file when every language is linked.
+pub fn not_linked_write(dir: str, rows: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(dir, "unlinked.txt")
+    if rows.len() == 0 {
+        if std.sys.Fs.exists(path.clone())? { std.sys.Fs.remove(path)? }
+        return
+    }
+    let text = std.text.join(rows, "\n")
+    std.sys.Fs.write(path, std.bytes.of_str("$text\n"))?
+}
+
+/// The rows of the run's list, each "language<TAB>reason". Empty when there is no list.
+pub fn not_linked_read(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    let path = std.path.join(dir, "unlinked.txt")
+    if !std.sys.Fs.exists(path.clone())? { return out }
+    let raw = std.sys.Fs.read(path)?
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    for l in text.split("\n") {
+        if l != "" { out.push(l.clone()) }
+    }
+    out
+}
+
+/// The line that says a language is not linked, as the index prints it last; `row` is "language<TAB>reason".
+pub fn not_linked_line(row: str) -> str {
+    let parts = row.split("\t")
+    "${parts[0]} is not linked: ${parts[1]}; please report it"
+}

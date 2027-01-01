@@ -1,0 +1,30 @@
+/// A language whose link failed: what it leaves behind, and why it failed, as the stage said it.
+namespace grafel
+
+/// Removes the record and the graph of one language, so that the next run links it again, whole.
+/// Its syntax.facts stay: they are a fact of the source, not of the link.
+priv fn unlink_part(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for n in ["run.record", "lean.facts", "lean.names", "resolve.record", "resolve.said"] {
+        let path = std.path.join(dir, n)
+        if std.sys.Fs.exists(path.clone())? { std.sys.Fs.remove(path)? }
+    }
+}
+
+/// The reason of a failed stage: the last line since `from` that the stage wrote with "grafel: " in front
+/// (`grafel: corrupt data at byte 7` gives `corrupt data at byte 7`); else the error the run got.
+priv fn reason_of(log: str, from: u64, error: str) -> str needs { std.sys.Fs } {
+    let lines = log_tail(log, from, 40)
+    let i = lines.len()
+    while i > 0 {
+        i -= 1
+        if lines[i].starts_with("grafel: ") { return "${lines[i][8..lines[i].len()]}" }
+    }
+    error.clone()
+}
+
+/// Says each language that is not linked, on stdout, after the summary.
+priv fn say_not_linked(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    for row in grafel.steps.not_linked_read(dir)? {
+        std.sys.Stdio.write_out("${grafel.steps.not_linked_line(row)}\n")?
+    }
+}

@@ -3,6 +3,12 @@ namespace grafel.questions
 
 /// The JSON form of a question answer: `text` and its `lines`, or `error`, and an optional `note`.
 pub fn question_json(r: grafel.answers.Text, note: str) -> grafel.answers.Text {
+    let none: Vec<str> = []
+    question_json_of(r, note, none)
+}
+
+/// As `question_json`, and with `not_linked` the languages of the index that are not linked (a field only when there are some).
+pub fn question_json_of(r: grafel.answers.Text, note: str, not_linked: Vec<str>) -> grafel.answers.Text {
     let out = std.bytes.Bytes.new()
     if r.bad {
         out.push_str("{\"error\":")
@@ -33,6 +39,14 @@ pub fn question_json(r: grafel.answers.Text, note: str) -> grafel.answers.Text {
     if note != "" {
         out.push_str(",\"note\":")
         grafel.text.quote(mut out, note)
+    }
+    if not_linked.len() > 0 {
+        out.push_str(",\"not_linked\":[")
+        for i in 0..not_linked.len() {
+            if i > 0 { out.push_byte(',') }
+            grafel.text.quote(mut out, not_linked[i].clone())
+        }
+        out.push_byte(']')
     }
     out.push_byte('}')
     grafel.answers.Text { text: out.into_str_lossy(), bad: r.bad, soft: r.soft }

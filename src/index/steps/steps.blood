@@ -123,8 +123,9 @@ pub fn index_cmd(o: Opts, v: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.s
                     let changed = index_all(real_root.clone(), real_dir.clone(), o)?
                     let line = summary_line(real_root.clone(), real_dir.clone(), std.perf.now_ns() - t0, changed)?
                     std.sys.Stdio.write_out("$line\n")?
-                    let hint = details_hint(real_dir)?
+                    let hint = details_hint(real_dir.clone())?
                     if hint != "" { std.sys.Stdio.write_out("$hint\n")? }
+                    say_not_linked(real_dir)?
                 } else if v.len() == 1 || v.len() == 2 {
                     let t0 = std.perf.now_ns()
                     let folder = if v.len() == 2 { v[1].clone() } else { grafel.places.cwd()? }
@@ -138,8 +139,9 @@ pub fn index_cmd(o: Opts, v: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.s
                     grafel.places.mark(dir.clone(), root.clone())?
                     let line = summary_line(root.clone(), dir.clone(), std.perf.now_ns() - t0, changed)?
                     std.sys.Stdio.write_out("$line\n")?
-                    let hint = details_hint(dir)?
+                    let hint = details_hint(dir.clone())?
                     if hint != "" { std.sys.Stdio.write_out("$hint\n")? }
+                    say_not_linked(dir)?
                 } else {
                     fail Usage { why: help_text() }
                 }

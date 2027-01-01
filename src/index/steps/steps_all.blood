@@ -142,19 +142,54 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
     if metrics_on { with.measure = grafel.metrics.stage_path(dir.clone()) }
     let files = with.files.clone()
     defer { let _ = try std.sys.Fs.remove(files) }
+    // A language whose link fails is left out of the graph, and said so; the others are indexed as before.
     let langs: Vec<str> = []
+    let failed: Vec<str> = []
     for part in parts {
         let lang = part.lang.clone()
+        let lock_dir = part.lock.clone()
         log_text(dir.clone(), "$lang: ")?
         let t_part = std.perf.now_ns()
         let held = grafel.facts.lock(part.lock, !o.no_wait)?
         defer std.sys.Fs.close_quiet(move held)
-        no_stage(part.lock)?
-        grafel.facts.sweep(part.lock)?
-        drop_graph(part.lock)?
-        index_part(root, part, at, with, list, mut t)?
-        ptime("index_part $lang (its steps are above)", t_part)
-        langs.push(lang.clone())
+        no_stage(lock_dir.clone())?
+        grafel.facts.sweep(lock_dir.clone())?
+        drop_graph(lock_dir.clone())?
+        let log_at = grafel.places.size_or_zero(log_file(dir.clone()))
+        try {
+            index_part(root, part, at, with, list, mut t)?
+            ptime("index_part $lang (its steps are above)", t_part)
+            langs.push(lang.clone())
+        } catch {
+            StageFailed { error, .. } => {
+                unlink_part(lock_dir.clone())?
+                let why = reason_of(log_file(dir.clone()), log_at, error.clone())
+                log_text(dir.clone(), "grafel: $lang is not linked: $why\n")?
+                failed.push("$lang\t$why")
+            },
+            grafel.wire.Corrupt { at: bad } => {
+                unlink_part(lock_dir.clone())?
+                let why = "corrupt data at byte $bad"
+                log_text(dir.clone(), "grafel: $lang is not linked: $why\n")?
+                failed.push("$lang\t$why")
+            },
+            grafel.rules.BadRule { file, why } => {
+                unlink_part(lock_dir.clone())?
+                let text = if why.starts_with(file) { why.clone() } else { "$file: $why" }
+                log_text(dir.clone(), "grafel: $lang is not linked: $text\n")?
+                failed.push("$lang\t$text")
+            },
+            grafel.emit.BadEmit { why } => {
+                unlink_part(lock_dir.clone())?
+                log_text(dir.clone(), "grafel: $lang is not linked: $why\n")?
+                failed.push("$lang\t$why")
+            },
+            _ => ?,
+        }
+    }
+    grafel.steps.not_linked_write(dir.clone(), failed.clone())?
+    if failed.len() > 0 && langs.len() == 0 {
+        fail StageFailed { code: 1, error: "no language is linked: ${failed[0]}" }
     }
     let t_graph = std.perf.now_ns()
     let steps_before = t.steps
