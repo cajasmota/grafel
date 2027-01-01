@@ -309,6 +309,8 @@ def run(key, lane):
         if outside: raise Refused("changed outside of the ticket: " + ", ".join(outside[:5]))
         if s and sh(host, "git status --porcelain", os.path.dirname(os.path.dirname(wt)) + "/warm").stdout.strip():
             sh(host, "git clean -fdq", os.path.dirname(os.path.dirname(wt)) + "/warm"); raise Refused("worked in the folder of the shared session")
+        # An empty reply of the provider says nothing about the task: it does not count as a try.
+        if not changed and "empty response" in say: result = "no answer"
         if not changed: raise Refused(f"nothing changed. It said: {say[-300:]}")
         q = proof()
         if q.returncode: raise Refused(f"the proof fails: {(q.stdout + q.stderr).strip()[-400:]}")
