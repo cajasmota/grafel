@@ -460,7 +460,7 @@ priv fn emit_param(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut
     let pr = param_of(ids, t, src, n)
     let first = named_before(t, n) == 0
     if first && pr.typ.len() == 0 && (grafel.extract.common.bytes_eq(pr.name, b"self") || grafel.extract.common.bytes_eq(pr.name, b"cls")) { return }
-    let init: Vec<u8> = if pr.dflt != bloody.treesitter.NONE && pr.typ.len() == 0 { expr(ids, t, src, pr.dflt, 0) } else { b"?".to_vec() }
+    let init: Vec<u8> = if pr.dflt != bloody.treesitter.NONE { expr(ids, t, src, pr.dflt, 0) } else { b"?".to_vec() }
     out.push(row_local(t.start(fnode), t.end(fnode), t.start(fnode), t.line(n), pr.name, pr.typ, init))
 }
 
@@ -553,6 +553,8 @@ priv fn emit_annotation(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32
     if d == bloody.treesitter.NONE { return }
     let name = txt(t, src, d)
     let args = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut args, b"$decorator")
+    grafel.wire.put_str(mut args, grafel.wire.dec(t.start(n).to_u64()))
     if t.kind(d) == ids.call {
         let fnode = grafel.extract.common.field_child(t, d, ids.f_function)
         name = txt(t, src, fnode)

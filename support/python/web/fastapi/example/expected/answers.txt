@@ -1,0 +1,12 @@
+$ show http:POST:/items/create
+takes ItemCreate (body)  app/models.py:11
+  title
+  price
+gives ItemPublic  app/models.py:16
+  id
+  title
+create_item  app/routes.py:31
+called by none
+31  def create_item(*, session: SessionDep, current_user: CurrentUser, item_in: ItemCreate) -> Any:
+32      return None
+uses: none

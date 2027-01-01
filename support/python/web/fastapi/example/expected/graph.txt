@@ -1,3 +1,12 @@
+Filter -EXTENDS-> outside ext:SQLModel  :30
+Head -EXTENDS-> outside ext:SQLModel  :34
+Item -EXTENDS-> outside ext:SQLModel  :21
+ItemCreate -EXTENDS-> outside ext:SQLModel  :11
+ItemPage -EXTENDS-> outside ext:Page[Item]  :38
+ItemPublic -EXTENDS-> outside ext:BaseModel  :16
+User -EXTENDS-> outside ext:SQLModel  :6
+User -MAPS_TO-> user  :6
+Widget -EXTENDS-> outside ext:SQLModel  :26
 api.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
 api.py -IMPORTS-> __init__.py  :1
 api.py -IMPORTS-> outside ext:fastapi  :1
@@ -6,6 +15,7 @@ cb_two -IMPLEMENTS-> http:GET:/ca/b/cb/two  :9
 common.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
 common.py -IMPORTS-> outside ext:fastapi  :1
 config.py -CREATES-> Settings  :5
+create_item -IMPLEMENTS-> http:POST:/items/create  :31
 create_user -IMPLEMENTS-> http:POST:/api/v1/users  :14
 cycle_a.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
 cycle_a.py -IMPORTS-> __init__.py  :1
@@ -24,11 +34,31 @@ endpoint http:GET:/api/v1/users/x  app/api/routes/users.py:19  [fastapi-api-rout
 endpoint http:GET:/api/v1/v2/items/list  app/api/routes/items.py:7  [fastapi-route]
 endpoint http:GET:/ca/b/cb/two  app/api/routes/cycle_b.py:9  [fastapi-route]
 endpoint http:GET:/ca/one  app/api/routes/cycle_a.py:9  [fastapi-route]
+endpoint http:GET:/items/many  app/routes.py:71  [fastapi-route]
+endpoint http:GET:/items/none  app/routes.py:91  [fastapi-route]
+endpoint http:GET:/items/optional  app/routes.py:81  [fastapi-route]
+endpoint http:GET:/items/or-none  app/routes.py:86  [fastapi-route]
+endpoint http:GET:/items/page  app/routes.py:61  [fastapi-route]
+endpoint http:GET:/items/page-model  app/routes.py:66  [fastapi-route]
+endpoint http:GET:/items/path/{item_id}  app/routes.py:51  [fastapi-route]
+endpoint http:GET:/items/response-optional  app/routes.py:112  [fastapi-route]
+endpoint http:GET:/items/response-or-none  app/routes.py:107  [fastapi-route]
+endpoint http:GET:/items/sequence  app/routes.py:76  [fastapi-route]
+endpoint http:GET:/items/two  app/routes.py:97  [fastapi-route]
 endpoint http:GET:/loop/zero  app/api/routes/selfcycle.py:7  [fastapi-route]
 endpoint http:GET:/maybe  app/api/routes/unresolved.py:9  [fastapi-route]
 endpoint http:GET:/orphan/only  app/api/routes/orphan.py:7  [fastapi-route]
 endpoint http:POST:/api/v1/users  app/api/routes/users.py:14  [fastapi-route]
 endpoint http:POST:/api/v1/users/x  app/api/routes/users.py:19  [fastapi-api-route]
+endpoint http:POST:/items/alias-depends  app/routes.py:122  [fastapi-route]
+endpoint http:POST:/items/alias-form  app/routes.py:117  [fastapi-route]
+endpoint http:POST:/items/create  app/routes.py:31  [fastapi-route]
+endpoint http:POST:/items/depends  app/routes.py:102  [fastapi-route]
+endpoint http:POST:/items/dict  app/routes.py:56  [fastapi-route]
+endpoint http:POST:/items/form  app/routes.py:36  [fastapi-route]
+endpoint http:POST:/items/header  app/routes.py:46  [fastapi-route]
+endpoint http:POST:/items/query  app/routes.py:41  [fastapi-route]
+endpoint http:POST:/items/two  app/routes.py:97  [fastapi-route]
 extra.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
 extra.py -IMPORTS-> outside ext:fastapi  :1
 extra_one -IMPLEMENTS-> http:GET:/api/v1/extra/one  :7
@@ -36,6 +66,7 @@ extra_one -IMPLEMENTS-> http:GET:/api/v1/k/extra/one  :7
 fact api.py calls left out = 7
 fact ca_one calls left out = 1
 fact cb_two calls left out = 1
+fact create_item calls left out = 1
 fact create_user calls left out = 1
 fact cycle_a.py calls left out = 1
 fact cycle_b.py calls left out = 1
@@ -50,9 +81,38 @@ fact read_user_me calls left out = 1
 fact root calls left out = 1
 fact secure_user calls left out = 1
 fact selfcycle.py calls left out = 1
+fact two_ways calls left out = 2
+fact with_alias_depends calls left out = 1
+fact with_alias_form calls left out = 1
+fact with_depends calls left out = 1
+fact with_dict calls left out = 1
+fact with_form calls left out = 1
+fact with_header calls left out = 1
+fact with_list calls left out = 1
+fact with_none calls left out = 1
+fact with_optional calls left out = 1
+fact with_or_none calls left out = 1
+fact with_page calls left out = 1
+fact with_page_model calls left out = 1
+fact with_path calls left out = 1
+fact with_query calls left out = 1
+fact with_response_optional calls left out = 1
+fact with_response_or_none calls left out = 1
+fact with_sequence calls left out = 1
 fact x_route calls left out = 1
+field Filter.name: -  :30
+field Head.token: -  :34
+field Item.id: -  :21
+field Item.title: -  :21
+field ItemCreate.price: -  :11
+field ItemCreate.title: -  :11
+field ItemPublic.id: -  :16
+field ItemPublic.title: -  :16
 field Settings.API_V1_STR: -  :1
 field Settings.BROKEN_PREFIX: -  :1
+field User.id: -  :6
+field User.name: -  :6
+field Widget.size: -  :26
 field api.py.api_router: -  :0
 field api.py.public_router: -  :0
 field common.py.router: -  :0
@@ -63,6 +123,9 @@ field extra.py.router: -  :0
 field items.py.router: -  :0
 field main.py.app: -  :0
 field orphan.py.router: -  :0
+field routes.py.CurrentUser: -  :0
+field routes.py.SessionDep: -  :0
+field routes.py.router: -  :0
 field selfcycle.py.loop: -  :0
 field unresolved.py.router: -  :0
 field users.py.router: -  :0
@@ -79,15 +142,19 @@ file deps.py  -:0
 file extra.py  -:0
 file items.py  -:0
 file main.py  -:0
+file models.py  -:0
 file orphan.py  -:0
+file routes.py  -:0
 file selfcycle.py  -:0
 file unresolved.py  -:0
 file users.py  -:0
 function ca_one  app/api/routes/cycle_a.py:9
 function cb_two  app/api/routes/cycle_b.py:9
+function create_item  app/routes.py:31
 function create_user  app/api/routes/users.py:14
 function extra_one  app/api/routes/extra.py:7
 function get_db  app/api/deps.py:1
+function get_db  app/routes.py:22
 function list_items  app/api/routes/items.py:7
 function loop_zero  app/api/routes/selfcycle.py:7
 function maybe  app/api/routes/unresolved.py:9
@@ -96,7 +163,53 @@ function ping  app/api/routes/common.py:7
 function read_user_me  app/api/routes/users.py:9
 function root  app/main.py:11
 function secure_user  app/api/routes/users.py:24
+function two_ways  app/routes.py:97
+function with_alias_depends  app/routes.py:122
+function with_alias_form  app/routes.py:117
+function with_depends  app/routes.py:102
+function with_dict  app/routes.py:56
+function with_form  app/routes.py:36
+function with_header  app/routes.py:46
+function with_list  app/routes.py:71
+function with_none  app/routes.py:91
+function with_optional  app/routes.py:81
+function with_or_none  app/routes.py:86
+function with_page  app/routes.py:61
+function with_page_model  app/routes.py:66
+function with_path  app/routes.py:51
+function with_query  app/routes.py:41
+function with_response_optional  app/routes.py:112
+function with_response_or_none  app/routes.py:107
+function with_sequence  app/routes.py:76
 function x_route  app/api/routes/users.py:19
+http:GET:/items/many -GIVES-> ItemPublic  :71
+http:GET:/items/optional -GIVES-> ItemPublic  :81
+http:GET:/items/or-none -GIVES-> ItemPublic  :86
+http:GET:/items/page -GIVES-> Item  :61
+http:GET:/items/page-model -GIVES-> Item  :66
+http:GET:/items/path/{item_id} -GIVES-> ItemPublic  :51
+http:GET:/items/response-optional -GIVES-> ItemPublic  :112
+http:GET:/items/response-or-none -GIVES-> ItemPublic  :107
+http:GET:/items/sequence -GIVES-> ItemPublic  :76
+http:GET:/items/two -GIVES-> ItemPublic  :97
+http:GET:/items/two -TAKES-> ItemCreate  :97
+http:POST:/items/alias-depends -GIVES-> ItemPublic  :122
+http:POST:/items/alias-depends -TAKES-> ItemCreate  :122
+http:POST:/items/alias-form -GIVES-> ItemPublic  :117
+http:POST:/items/alias-form -TAKES-> Widget  :117
+http:POST:/items/create -GIVES-> ItemPublic  :31
+http:POST:/items/create -TAKES-> ItemCreate  :31
+http:POST:/items/depends -GIVES-> ItemPublic  :102
+http:POST:/items/depends -TAKES-> ItemCreate  :102
+http:POST:/items/dict -GIVES-> ItemPublic  :56
+http:POST:/items/form -GIVES-> ItemPublic  :36
+http:POST:/items/form -TAKES-> Widget  :36
+http:POST:/items/header -GIVES-> ItemPublic  :46
+http:POST:/items/header -TAKES-> Head  :46
+http:POST:/items/query -GIVES-> ItemPublic  :41
+http:POST:/items/query -TAKES-> Filter  :41
+http:POST:/items/two -GIVES-> Item  :97
+http:POST:/items/two -TAKES-> ItemCreate  :97
 items.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
 items.py -IMPORTS-> outside ext:fastapi  :1
 list_items -IMPLEMENTS-> http:GET:/api/v1/v2/items/list  :7
@@ -106,6 +219,9 @@ main.py -IMPORTS-> api.py  :1
 main.py -IMPORTS-> config.py  :1
 main.py -IMPORTS-> outside ext:fastapi  :1
 maybe -IMPLEMENTS-> http:GET:/maybe  :9
+models.py -IMPORTS-> outside ext:fastapi_pagination  :1
+models.py -IMPORTS-> outside ext:pydantic  :1
+models.py -IMPORTS-> outside ext:sqlmodel  :1
 only -IMPLEMENTS-> http:GET:/orphan/only  :7
 orphan.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
 orphan.py -IMPORTS-> outside ext:fastapi  :1
@@ -113,16 +229,58 @@ ping -IMPLEMENTS-> http:GET:/api/v1/a/common/ping  :7
 ping -IMPLEMENTS-> http:GET:/api/v1/b/common/ping  :7
 read_user_me -IMPLEMENTS-> http:GET:/api/v1/users/me  :9
 root -IMPLEMENTS-> http:GET:/  :11
+routes.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :19
+routes.py -CALLS-> outside ext:fastapi.Depends.Depends  :26
+routes.py -IMPORTS-> models.py  :1
+routes.py -IMPORTS-> outside ext:fastapi  :1
+routes.py -IMPORTS-> outside ext:fastapi_pagination  :1
+routes.py -IMPORTS-> outside ext:sqlmodel  :1
+routes.py -IMPORTS-> outside ext:typing  :1
+routes.py -IMPORTS-> outside ext:uuid  :1
 secure_user -CALLS-> outside ext:fastapi.Depends.Depends  :23
 secure_user -IMPLEMENTS-> http:GET:/api/v1/users/secure  :24
 selfcycle.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
 selfcycle.py -IMPORTS-> outside ext:fastapi  :1
+table user  -:6  [sqlmodel-model]
+two_ways -IMPLEMENTS-> http:GET:/items/two  :97
+two_ways -IMPLEMENTS-> http:POST:/items/two  :97
+type Filter  app/models.py:30
+type Head  app/models.py:34
+type Item  app/models.py:21
+type ItemCreate  app/models.py:11
+type ItemPage  app/models.py:38
+type ItemPublic  app/models.py:16
 type Settings  app/core/config.py:1
+type User  app/models.py:6
+type Widget  app/models.py:26
 unresolved.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
 unresolved.py -IMPORTS-> config.py  :1
 unresolved.py -IMPORTS-> outside ext:fastapi  :1
 users.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
 users.py -IMPORTS-> deps.py  :1
 users.py -IMPORTS-> outside ext:fastapi  :1
+with_alias_depends -CALLS-> outside ext:fastapi.Depends.Depends  :122
+with_alias_depends -IMPLEMENTS-> http:POST:/items/alias-depends  :122
+with_alias_form -CALLS-> outside ext:fastapi.Form.Form  :117
+with_alias_form -IMPLEMENTS-> http:POST:/items/alias-form  :117
+with_depends -CALLS-> outside ext:fastapi.Depends.Depends  :102
+with_depends -IMPLEMENTS-> http:POST:/items/depends  :102
+with_dict -IMPLEMENTS-> http:POST:/items/dict  :56
+with_form -CALLS-> outside ext:fastapi.Form.Form  :36
+with_form -IMPLEMENTS-> http:POST:/items/form  :36
+with_header -CALLS-> outside ext:fastapi.Header.Header  :46
+with_header -IMPLEMENTS-> http:POST:/items/header  :46
+with_list -IMPLEMENTS-> http:GET:/items/many  :71
+with_none -IMPLEMENTS-> http:GET:/items/none  :91
+with_optional -IMPLEMENTS-> http:GET:/items/optional  :81
+with_or_none -IMPLEMENTS-> http:GET:/items/or-none  :86
+with_page -IMPLEMENTS-> http:GET:/items/page  :61
+with_page_model -IMPLEMENTS-> http:GET:/items/page-model  :66
+with_path -IMPLEMENTS-> http:GET:/items/path/{item_id}  :51
+with_query -CALLS-> outside ext:fastapi.Query.Query  :41
+with_query -IMPLEMENTS-> http:POST:/items/query  :41
+with_response_optional -IMPLEMENTS-> http:GET:/items/response-optional  :112
+with_response_or_none -IMPLEMENTS-> http:GET:/items/response-or-none  :107
+with_sequence -IMPLEMENTS-> http:GET:/items/sequence  :76
 x_route -IMPLEMENTS-> http:GET:/api/v1/users/x  :19
 x_route -IMPLEMENTS-> http:POST:/api/v1/users/x  :19

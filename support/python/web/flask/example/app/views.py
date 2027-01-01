@@ -1,4 +1,5 @@
 from flask import Blueprint, Flask
+from pydantic import BaseModel
 
 blueprint = Blueprint("articles", __name__, url_prefix="/api")
 app = Flask(__name__)
@@ -23,6 +24,15 @@ def get_x(id):
 @app.post("/second")
 def both():
     return None
+
+
+class Widget(BaseModel):
+    size: int
+
+
+@app.get("/w")
+def w(item: Widget) -> Widget:
+    return item
 
 
 class Other:

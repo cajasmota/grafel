@@ -380,7 +380,7 @@ fn rc_decorator_value(mut r: R, fi: u32, note: grafel.emit.Note, cfg: RestCfg) -
         let parts: Vec<str> = []
         for i in 0..note.args.len() {
             let k = note.args[i].0.clone()
-            if k == "$$receiver" { continue }
+            if k == "$$receiver" || k == "$$decorator" { continue }
             let v = rc_expr_text(note.args[i].1.view_of(), 0)?
             if k == "value" { parts.push(v) } else { parts.push("$k=$v") }
         }

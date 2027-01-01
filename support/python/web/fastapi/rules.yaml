@@ -33,3 +33,45 @@
       target: {place: 0, name: router}
       prefix: {name: prefix}
       prefixes: join
+
+- id: fastapi-endpoint-routes
+  on: method
+  annotations:
+    endpoint-routes:
+      fastapi-route: endpoint
+      fastapi-api-route: endpoint
+  emit:
+    - {fact: endpoint-routes, value: "1"}
+
+- id: fastapi-endpoint-takes
+  on: method
+  annotations:
+    endpoint-takes:
+      Depends: never
+      Form: form
+      Query: query
+      Header: header
+  emit:
+    - {fact: endpoint-takes, value: "1"}
+
+- id: fastapi-endpoint-models
+  on: method
+  annotations:
+    endpoint-models:
+      BaseModel: body
+      SQLModel: body
+  emit:
+    - {fact: endpoint-models, value: "1"}
+
+- id: fastapi-endpoint-gives
+  on: method
+  annotations:
+    endpoint-gives:
+      response_model: response
+      list: wrapper
+      List: wrapper
+      Sequence: wrapper
+      Optional: wrapper
+      Page: wrapper
+  emit:
+    - {fact: endpoint-gives, value: "1"}

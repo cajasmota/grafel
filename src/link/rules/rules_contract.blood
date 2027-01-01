@@ -5,6 +5,8 @@ namespace grafel.linkrules
 pub const CONTRACT_TAKES: str = "endpoint-takes"
 pub const CONTRACT_GIVES: str = "endpoint-gives"
 pub const CONTRACT_RESPONSE: str = "response"
+pub const CONTRACT_MODELS: str = "endpoint-models"
+pub const CONTRACT_ROUTES: str = "endpoint-routes"
 
 pub struct Contract { pairs: Vec<(str, str)>, rules: Vec<str> }
 
@@ -59,7 +61,7 @@ pub fn contract_note_names(rules: [grafel.rules.Rule]) -> Map<str, bool> {
         let rule = rules[ri]
         for ti in 0..rule.triggers.len() {
             let tr = rule.triggers[ti]
-            if tr.annotation != CONTRACT_TAKES && tr.annotation != CONTRACT_GIVES { continue }
+            if tr.annotation != CONTRACT_TAKES && tr.annotation != CONTRACT_GIVES && tr.annotation != CONTRACT_MODELS { continue }
             for fi in 0..tr.fixed.len() { out.insert(tr.fixed[fi].0.clone(), true) }
         }
     }

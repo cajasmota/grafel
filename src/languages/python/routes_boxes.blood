@@ -2,7 +2,7 @@ namespace grafel.resolve.python
 
 // Python routes: route boxes, the candidates and the routes they emit.
 
-priv struct RtRoute { path: str, verb: str, handler: u32, line: u32, rule: str }
+priv struct RtRoute { path: str, verb: str, handler: u32, line: u32, rule: str, decor: str }
 
 priv struct RtInc { to: u64, has_prefix: bool, prefix: str, join: bool }
 
@@ -10,7 +10,7 @@ priv struct RtBox { fi: u32, name: str, group: bool, prefix: str, tag: str, rout
 
 priv struct RtLocal { name: str, s: u32, e: u32, l: u32, param: bool }
 
-priv struct RtDecor { fi: u32, recv: Vec<u8>, pos: u32, path_expr: Vec<u8>, methods_expr: Option<Vec<u8>>, dflt: str, handler: u32, line: u32, rule: str, tag: str }
+priv struct RtDecor { fi: u32, recv: Vec<u8>, pos: u32, path_expr: Vec<u8>, methods_expr: Option<Vec<u8>>, dflt: str, handler: u32, line: u32, rule: str, tag: str, decor: str }
 
 priv struct RCall { recv: Vec<u8>, name: str, pos: Vec<Vec<u8>>, kws: Vec<(str, Vec<u8>)> }
 
@@ -360,7 +360,11 @@ priv fn rt_collect_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, 
                         let handler = rt_note_method_handler(r, p, note.s, note.e)
                         let rid = rules[ri].id.clone()
                         let tag = rt_rule_tag(rid.clone())
-                        ctx.decorators.push(RtDecor { fi, recv: recv.clone(), pos: note.s, path_expr: pexpr, methods_expr, dflt, handler, line: note.line, rule: rid, tag })
+                        let decor = match grafel.linkrules.arg_of_note(note, "$$decorator") {
+                            .Some(d) => std.text.from_utf8_lossy(d),
+                            .None => "",
+                        }
+                        ctx.decorators.push(RtDecor { fi, recv: recv.clone(), pos: note.s, path_expr: pexpr, methods_expr, dflt, handler, line: note.line, rule: rid, tag, decor })
                         rt_add_candidate(r, note.s, mut ctx)
                     }
                 }
@@ -500,7 +504,7 @@ priv fn rt_push_route(mut boxes: Vec<RtBox>, bi: Option<u64>, mut direct: Vec<Ro
     path: str, verb: str, handler: u32, line: u32, rid: str)
 {
     if bi is .Some(x) {
-        boxes[x].routes.push(RtRoute { path: path.clone(), verb: verb.clone(), handler, line, rule: rid.clone() })
+        boxes[x].routes.push(RtRoute { path: path.clone(), verb: verb.clone(), handler, line, rule: rid.clone(), decor: "" })
         return
     }
     let name = "http:$verb:${rt_addr(path)}"
@@ -535,7 +539,7 @@ priv fn rt_walk_box(bi: u64, prefix: str, add_own: bool, boxes: [RtBox],
         let path_str = rt_join(full.clone(), boxes[bi].routes[j].path.clone())
         let name = "http:${boxes[bi].routes[j].verb}:${rt_addr(path_str)}"
         let line = boxes[bi].routes[j].line
-        let e = RouteEnt { fi: bfi, shared: false, name, rule: boxes[bi].routes[j].rule.clone(), line, handler: boxes[bi].routes[j].handler, link_line: line }
+        let e = RouteEnt { fi: bfi, shared: false, name, rule: boxes[bi].routes[j].rule.clone(), line, handler: boxes[bi].routes[j].handler, link_line: line, decor: boxes[bi].routes[j].decor.clone() }
         rt_out_add(mut out, mut seen, e)
     }
     for i in 0..boxes[bi].includes.len() {
@@ -599,6 +603,7 @@ priv fn rt_routes_emit(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut ctx: R
         let handler = ctx.decorators[di].handler
         let line = ctx.decorators[di].line
         let rid = ctx.decorators[di].rule.clone()
+        let decor = ctx.decorators[di].decor.clone()
         let old = enter(mut r, fi)?
         let ref_opt = rt_route_ref(mut r, ctx, fi, recv, pos)?
         let box_opt: Option<u64> = match ref_opt { .Some(k) => rt_box_of(mut ctx, k), .None => .None }
@@ -619,7 +624,7 @@ priv fn rt_routes_emit(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut ctx: R
                         }
                         if verbs.len() == 0 { verbs.push(dflt.clone()) }
                         for v in verbs {
-                            ctx.boxes[bi].routes.push(RtRoute { path: path.clone(), verb: v.clone(), handler, line, rule: rid.clone() })
+                            ctx.boxes[bi].routes.push(RtRoute { path: path.clone(), verb: v.clone(), handler, line, rule: rid.clone(), decor: decor.clone() })
                         }
                         grafel.linkrules.hit_rule(mut st.rules, rid)
                     },

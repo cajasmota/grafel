@@ -10,7 +10,7 @@ pub const PENDING: u32 = 2147483648
 @derive(Copy)
 pub struct LLink { from: u32, to: u32, line: u32, kind: u8, bound: u8, text: u32, route: u32 = NODE_NONE, rule: u32 = NODE_NONE }
 
-pub struct LEnt { kind: u8, shared: bool, name: str, rule: str, line: u32 }
+pub struct LEnt { kind: u8, shared: bool, name: str, rule: str, line: u32, note: str = "" }
 
 /// A field that a call rule asks for its source node (fact `page-fields`).
 pub struct LField { owner: u32, name: str, line: u32, route: str }
@@ -262,7 +262,7 @@ pub fn write_links_for(mut f: grafel.lean.Facts, mut unk: grafel.lean.Unknowns, 
                 if to == NODE_NONE { continue }
             }
             if bound >= 16 {
-                let rule = outs[fi].ents[at].rule.clone()
+                let rule = if l.rule != NODE_NONE { outs[fi].texts[l.rule.to_u64()].clone() } else { outs[fi].ents[at].rule.clone() }
                 bound = grafel.lean.Facts.rule(mut f, rule)?
             }
             if l.text == NODE_NONE && (from == NODE_NONE || to == NODE_NONE) { continue }
@@ -347,7 +347,7 @@ pub fn write_links(mut f: grafel.lean.Facts, mut unk: grafel.lean.Unknowns, outs
                     to = ent_nodes[fi][at2]
                     if !pick_from { at = at2 }
                 }
-                let rule = outs[fi].ents[at].rule.clone()
+                let rule = if l.rule != NODE_NONE { outs[fi].texts[l.rule.to_u64()].clone() } else { outs[fi].ents[at].rule.clone() }
                 bound = grafel.lean.Facts.rule(mut f, rule)?
             }
             let target: u64 = if l.text != NODE_NONE {

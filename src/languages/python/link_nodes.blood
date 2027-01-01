@@ -32,18 +32,18 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, c
         return
     }
     let c = call(mut r, e, parts, x.s)?
+    let written_name = std.text.from_utf8_lossy(x.a)
+    let call_name = if parts.at(0).from == parts.at(0).to { rt_imported_name(r, r.fi, written_name) } else { written_name }
     if c.hit is .Some(h) {
         st.project += 1
         grafel.linkout.out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 1, 2, x.l)
     } else if c.libs.len() > 0 {
         st.library += 1
-        let name = std.text.from_utf8_lossy(x.a)
-        let own = owning_library(r, c.libs, name.clone())
+        let own = owning_library(r, c.libs, call_name.clone())
         let l = if own != "" { own } else { c.libs[0].l.clone() }
-        grafel.linkout.out_text(mut o, from, 1, 4, x.l, "ext:$l.$name")
+        grafel.linkout.out_text(mut o, from, 1, 4, x.l, "ext:$l.$call_name")
     } else {
-        let name = std.text.from_utf8_lossy(x.a)
-        grafel.linkout.out_text(mut o, from, 1, 5, x.l, "?$name")
+        grafel.linkout.out_text(mut o, from, 1, 5, x.l, "?$call_name")
     }
     if c.hit is .Some(h) {
         coll_wrapper_links(mut r, coll, h.t, h.m, e, x.s, from, x.l, mut o, mut st)?
@@ -294,7 +294,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         let fi = e.fi.to_u64()
         let local = outs[fi].ents.len().to_u32()
         places.push((fi.to_u32(), local))
-        outs[fi].ents.push(grafel.linkout.LEnt { kind: 7, shared: e.shared, name: e.name.clone(), rule: e.rule.clone(), line: e.line })
+        outs[fi].ents.push(grafel.linkout.LEnt { kind: 7, shared: e.shared, name: e.name.clone(), rule: e.rule.clone(), line: e.line, note: e.decor.clone() })
         if e.handler != grafel.linkout.NODE_NONE {
             outs[fi].links.push(grafel.linkout.LLink { from: e.handler, to: grafel.linkout.PENDING + local, line: e.link_line, kind: 4, bound: 16, text: grafel.linkout.NODE_NONE })
         }
@@ -305,6 +305,17 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let contract_fields = build_serializer_fields(mut r, orm)?
     let contract = contract_endpoints(mut r, p, orm, routes, places)?
     ch_emit_messages(mut r, p, rules, mut outs, mut st)?
+    let erows: Vec<grafel.wire.Row> = []
+    let espare: Vec<grafel.wire.Row> = []
+    for fi in 0..r.p.files.len() {
+        let has_ep = false
+        for j in 0..outs[fi].ents.len() { if outs[fi].ents[j].kind == 7 { has_ep = true } }
+        if !has_ep { continue }
+        let rows2 = erows.clone()
+        let spare2 = espare.clone()
+        let _ = rows_at(r.src, r.p.files[fi].off, mut rows2, mut spare2)?
+        endpoint_contract(mut r, p, fi.to_u32(), rules, rows2, mut outs[fi], mut st)?
+    }
     let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)
     for gi in 0..contract.guards.len() {
         let g = contract.guards[gi]

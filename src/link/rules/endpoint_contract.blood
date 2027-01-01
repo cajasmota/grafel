@@ -1,0 +1,19 @@
+/// Pieces of the endpoint contract that read only the lean output and the shared type shape.
+namespace grafel.linkrules
+
+/// The project type of `t` once library wrappers named in `wrappers` are taken off, or NONE.
+pub fn contract_target(t: grafel.types.Typ, wrappers: [str]) -> u32 {
+    let cur = t.clone()
+    let depth: u32 = 0
+    while depth < 32 {
+        if cur.dim > 0 { return grafel.types.NONE }
+        if cur.p != grafel.types.NONE { return cur.p }
+        if cur.l == "" { return grafel.types.NONE }
+        if !grafel.text.in_list(wrappers, simple_type_name(cur.l.clone())) || cur.a.len() != 1 {
+            return grafel.types.NONE
+        }
+        cur = cur.a[0].clone()
+        depth += 1
+    }
+    grafel.types.NONE
+}

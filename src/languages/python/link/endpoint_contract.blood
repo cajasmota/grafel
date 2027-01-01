@@ -1,0 +1,310 @@
+/// The types an endpoint takes and gives, from the contract rules and the handler's annotations.
+namespace grafel.resolve.python
+
+/// The type text written in an expression such as a response_model value.
+fn expr_type_text(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return "" }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'v' {
+        if p.len() < 1 { return "" }
+        let a = p.at(0)
+        let s = std.text.from_utf8_lossy(e[a.from..a.to])
+        if s == "None" { return "" }
+        return s
+    }
+    if tag == 'S' || tag == 'T' {
+        if p.len() < 1 { return "" }
+        let a = p.at(0)
+        return std.text.from_utf8_lossy(e[a.from..a.to])
+    }
+    if tag == 'f' {
+        if p.len() < 2 { return "" }
+        let o = p.at(0)
+        let b = p.at(1)
+        let left = expr_type_text(e[o.from..o.to])?
+        return "$left.${std.text.from_utf8_lossy(e[b.from..b.to])}"
+    }
+    if tag == 'b' {
+        if p.len() < 2 { return "" }
+        let o = p.at(0)
+        let b = p.at(1)
+        let left = expr_type_text(e[o.from..o.to])?
+        return "$left[${std.text.from_utf8_lossy(e[b.from..b.to])}]"
+    }
+    if tag == '|' || tag == '+' {
+        if p.len() < 2 { return "" }
+        let o = p.at(0)
+        let b = p.at(1)
+        let left = expr_type_text(e[o.from..o.to])?
+        let right = expr_type_text(e[b.from..b.to])?
+        if tag == '|' {
+            if left == "" { return right }
+            if right == "" { return left }
+            return "$left | $right"
+        }
+        if left == "" || right == "" { return "" }
+        return "$left | $right"
+    }
+    ""
+}
+
+fn is_ident_char(c: u8) -> bool {
+    c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+/// Whether `s` calls the name `name` after its import is resolved: a call name, then an opening parenthesis.
+fn calls_name(r: R, fi: u32, s: str, name: str) -> bool {
+    if name == "" { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        if !is_ident_char(s.byte(i)) || (s.byte(i) >= '0' && s.byte(i) <= '9') { i += 1; continue }
+        let start = i
+        while i < s.len() && is_ident_char(s.byte(i)) { i += 1 }
+        let written = s[start..i].clone()
+        let k = i
+        while k < s.len() && (s.byte(k) == 32 || s.byte(k) == 9 || s.byte(k) == 10 || s.byte(k) == 13) { k += 1 }
+        if k < s.len() && s.byte(k) == '(' {
+            if written == name || rt_imported_name(r, fi, written.clone()) == name { return true }
+        }
+    }
+    false
+}
+
+fn expr_call_name(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return "" }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'w' {
+        if p.len() < 1 { return "" }
+        let a = p.at(0)
+        return expr_call_name(e[a.from..a.to])?
+    }
+    if tag == 'c' || tag == 'C' {
+        if p.len() < 2 { return "" }
+        let b = p.at(1)
+        return std.text.from_utf8_lossy(e[b.from..b.to])
+    }
+    ""
+}
+
+fn expr_has_never(r: R, fi: u32, e: [u8], takes: grafel.linkrules.Contract) -> bool fails { grafel.wire.Corrupt } {
+    let written = expr_call_name(e)?
+    if written == "" { return false }
+    let name = rt_imported_name(r, fi, written)
+    for i in 0..takes.pairs.len() {
+        if takes.pairs[i].1 == "never" && takes.pairs[i].0 == name { return true }
+    }
+    false
+}
+
+fn expr_source_word(r: R, fi: u32, e: [u8], takes: grafel.linkrules.Contract) -> str fails { grafel.wire.Corrupt } {
+    let written = expr_call_name(e)?
+    if written == "" { return "" }
+    let name = rt_imported_name(r, fi, written)
+    let word = ""
+    for i in 0..takes.pairs.len() {
+        let w = takes.pairs[i].1.clone()
+        if w == "never" || w == "" { continue }
+        if takes.pairs[i].0 == name { word = w }
+    }
+    word
+}
+
+fn has_never(r: R, fi: u32, s: str, takes: grafel.linkrules.Contract) -> bool {
+    for i in 0..takes.pairs.len() {
+        if takes.pairs[i].1 == "never" && calls_name(r, fi, s, takes.pairs[i].0.clone()) { return true }
+    }
+    false
+}
+
+fn source_word(r: R, fi: u32, s: str, takes: grafel.linkrules.Contract) -> str {
+    let word = ""
+    for i in 0..takes.pairs.len() {
+        let w = takes.pairs[i].1.clone()
+        if w == "never" || w == "" { continue }
+        if calls_name(r, fi, s, takes.pairs[i].0.clone()) { word = w }
+    }
+    word
+}
+
+fn field_alias_depends(mut r: R, fi: u32, raw: str, takes: grafel.linkrules.Contract, rows: [grafel.wire.Row], mut cache: Map<(u32, str), bool>) -> bool fails { grafel.wire.Corrupt } {
+    let s = raw.trim()
+    if s == "" { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if !is_ident_char(c) && c != '.' { return false }
+    }
+    let b = binding(r, fi, s.clone())
+    if b.lib != "" || b.f == grafel.types.NONE || b.name == "*" { return false }
+    let key = (b.f, b.name.clone())
+    if cache.get_cloned(key.clone()) is .Some(v) { return v }
+    let found = false
+    if b.f == fi {
+        for i in 0..rows.len() {
+            if rows[i].k == 'Q' && std.text.from_utf8_lossy(rows[i].a) == b.name && has_never(r, fi, std.text.from_utf8_lossy(rows[i].b), takes) { found = true }
+        }
+    } else {
+        let qrows: Vec<grafel.wire.Row> = []
+        let spare: Vec<grafel.wire.Row> = []
+        let _ = rows_at(r.src, r.p.files[b.f.to_u64()].off, mut qrows, mut spare)?
+        for i in 0..qrows.len() {
+            if qrows[i].k == 'Q' && std.text.from_utf8_lossy(qrows[i].a) == b.name && has_never(r, b.f, std.text.from_utf8_lossy(qrows[i].b), takes) { found = true }
+        }
+    }
+    cache.insert(key, found)
+    found
+}
+
+fn reaches_model(mut r: R, t: u32, bases: [str], seen: Vec<u32>) -> bool fails { grafel.wire.Corrupt } {
+    if seen.contains(t) || r.p.types[t.to_u64()].kind != "class" { return false }
+    let seen2 = seen.clone()
+    seen2.push(t)
+    super_of(mut r, t)?
+    let ups = r.p.types[t.to_u64()].supers.clone()
+    for i in 0..ups.len() {
+        let sp = ups[i]
+        if sp.p != grafel.types.NONE {
+            if reaches_model(mut r, sp.p, bases, seen2.clone())? { return true }
+        } else if sp.l != "" {
+            if grafel.text.in_list(bases, grafel.linkrules.simple_type_name(sp.l.clone())) { return true }
+        }
+    }
+    false
+}
+
+fn project_wrapper_target(mut r: R, p: u32, wrappers: [str], seen: Vec<u32>) -> u32 fails { grafel.wire.Corrupt } {
+    if seen.contains(p) { return grafel.types.NONE }
+    let seen2 = seen.clone()
+    seen2.push(p)
+    super_of(mut r, p)?
+    let ups = r.p.types[p.to_u64()].supers.clone()
+    for i in 0..ups.len() {
+        let sp = ups[i]
+        if sp.p != grafel.types.NONE {
+            let got = project_wrapper_target(mut r, sp.p, wrappers, seen2.clone())?
+            if got != grafel.types.NONE { return got }
+        } else if sp.l != "" && grafel.text.in_list(wrappers, grafel.linkrules.simple_type_name(sp.l.clone())) {
+            if sp.a.len() >= 1 {
+                let got = grafel.linkrules.contract_target(sp.a[0].clone(), wrappers)
+                if got != grafel.types.NONE { return got }
+            }
+        }
+    }
+    grafel.types.NONE
+}
+
+fn response_type(r: R, t: u32, m: u32, rows: [grafel.wire.Row], key: str, decor: str) -> str fails { grafel.wire.Corrupt } {
+    let ms = r.p.types[t.to_u64()].methods[m.to_u64()].s
+    let me = r.p.types[t.to_u64()].methods[m.to_u64()].e
+    let ret = r.p.types[t.to_u64()].methods[m.to_u64()].ret.clone()
+    if decor == "" { return ret }
+    let present = false
+    let written = ""
+    for i in 0..rows.len() {
+        if rows[i].k != 'A' || rows[i].s != ms || rows[i].e != me { continue }
+        let note = grafel.extract.common.note_of(rows[i])?
+        match grafel.linkrules.arg_of_note(note.clone(), "$$decorator".clone()) {
+            .Some(d) => if std.text.from_utf8_lossy(d) != decor { continue },
+            .None => continue,
+        }
+        if grafel.linkrules.arg_of_note(note, key.clone()) is .Some(e) {
+            present = true
+            written = expr_type_text(e)?
+        }
+    }
+    if present {
+        if written == "None" { return "" }
+        return written
+    }
+    ret
+}
+
+fn contract_one(mut r: R, p: Plan, fi: u32, t: u32, m: u32, ep_list: [u32], rows: [grafel.wire.Row],
+    takes: grafel.linkrules.Contract, models: [str], models_rules: [str], gives: grafel.linkrules.Contract, wrappers: [str], resp_key: str,
+    decor: str, mut aliases: Map<(u32, str), bool>, mut o: grafel.linkout.LOut, mut st: Stats) fails { grafel.wire.Corrupt }
+{
+    let fn_at = r.p.types[t.to_u64()].methods[m.to_u64()].fn_at
+    let ms = r.p.types[t.to_u64()].methods[m.to_u64()].s
+    let me = r.p.types[t.to_u64()].methods[m.to_u64()].e
+    let ml = r.p.types[t.to_u64()].methods[m.to_u64()].l
+    let used_takes = false
+    let used_models = false
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.k != 'V' || x.s != fn_at || x.l != fn_at || x.e != me { continue }
+        if x.c.len() == 1 && x.c[0] == 't' { continue }
+        let raw = std.text.from_utf8_lossy(x.b)
+        if has_never(r, fi, raw.clone(), takes) { continue }
+        if expr_has_never(r, fi, x.c.clone(), takes)? { continue }
+        if field_alias_depends(mut r, fi, raw.clone(), takes, rows, mut aliases)? { continue }
+        let src = source_word(r, fi, raw.clone(), takes)
+        let bind = if src == "" { expr_source_word(r, fi, x.c.clone(), takes)? } else { src }
+        let pt = typ(mut r, raw, fi, t)?
+        if pt.p == grafel.types.NONE { continue }
+        if !reaches_model(mut r, pt.p, models, [])? { continue }
+        used_models = true
+        let word = if bind == "" { "body".clone() } else { bind }
+        let line = if x.el > 0 { x.el } else { ml }
+        for k in 0..ep_list.len() {
+            grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], p.typ[pt.p.to_u64()], 23, 16, line, word.clone())
+        }
+        used_takes = true
+    }
+    if used_takes {
+        for i in 0..takes.rules.len() { grafel.linkrules.hit_rule(mut st.rules, takes.rules[i].clone()) }
+    }
+    if used_models { grafel.linkrules.hit_rules(models_rules, mut st.rules) }
+    let w2 = {
+        let written = response_type(r, t, m, rows, resp_key, decor.clone())?
+        std.text.join([written], "")
+    }
+    if w2 == "" { return }
+    let rt = typ(mut r, w2, fi, t)?
+    let target = grafel.linkrules.contract_target(rt, wrappers)
+    if target != grafel.types.NONE {
+        let from_base = project_wrapper_target(mut r, target, wrappers, [])?
+        if from_base != grafel.types.NONE { target = from_base }
+    }
+    if target == grafel.types.NONE { return }
+    for k in 0..ep_list.len() {
+        grafel.linkout.out_link_rule(mut o, grafel.linkout.PENDING + ep_list[k], p.typ[target.to_u64()], 24, 16, ml, "gives".clone())
+    }
+    for i in 0..gives.rules.len() { grafel.linkrules.hit_rule(mut st.rules, gives.rules[i].clone()) }
+}
+
+/// Adds the TAKES and GIVES links of the file's endpoints, which must already be in `o`.
+pub fn endpoint_contract(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], rows: [grafel.wire.Row],
+    mut o: grafel.linkout.LOut, mut st: Stats) fails { grafel.wire.Corrupt }
+{
+    let routes_c = grafel.linkrules.contract_of(rules, grafel.linkrules.CONTRACT_ROUTES)
+    let takes = grafel.linkrules.contract_of(rules, grafel.linkrules.CONTRACT_TAKES)
+    let gives = grafel.linkrules.contract_of(rules, grafel.linkrules.CONTRACT_GIVES)
+    let models_c = grafel.linkrules.contract_of(rules, grafel.linkrules.CONTRACT_MODELS)
+    if routes_c.pairs.len() == 0 { return }
+    if takes.pairs.len() == 0 && gives.pairs.len() == 0 && models_c.pairs.len() == 0 { return }
+    let wrappers = grafel.linkrules.contract_named(gives, "wrapper".clone())
+    let models = grafel.linkrules.contract_named(models_c, "body".clone())
+    let resp_keys = grafel.linkrules.contract_named(gives, "response".clone())
+    let resp_key = if resp_keys.len() > 0 { resp_keys[0].clone() } else { "" }
+    let aliases: Map<(u32, str), bool> = []
+    let handlers: Map<u32, (u32, u32)> = []
+    for k in 0..r.p.files[fi.to_u64()].types.len() {
+        let t = r.p.files[fi.to_u64()].types[k]
+        for m in 0..r.p.types[t.to_u64()].methods.len() {
+            let node = p.fun[t.to_u64()][m]
+            if node != grafel.linkout.NODE_NONE { handlers.insert(node, (t, m.to_u32())) }
+        }
+    }
+    for li in 0..o.links.len() {
+        let l = o.links[li]
+        if l.kind != 4 || l.to < grafel.linkout.PENDING { continue }
+        let k = (l.to - grafel.linkout.PENDING).to_u64()
+        if k >= o.ents.len() || o.ents[k].kind != 7 { continue }
+        if grafel.linkrules.contract_word(routes_c, o.ents[k].rule.clone()) == "" { continue }
+        grafel.linkrules.hit_rules(routes_c.rules.view_of(), mut st.rules)
+        let .Some(hm) = handlers.get_cloned(l.from) else { continue }
+        let ep_list: Vec<u32> = [k.to_u32()]
+        contract_one(mut r, p, fi, hm.0, hm.1, ep_list.view_of(), rows, takes, models.view_of(), models_c.rules.view_of(), gives, wrappers.view_of(), resp_key.clone(), o.ents[k].note.clone(), mut aliases, mut o, mut st)?
+    }
+}
