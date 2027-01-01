@@ -1,0 +1,19 @@
+modules: []
+apps: [Microsoft.AspNetCore.Builder.WebApplication]
+routers: [Microsoft.AspNetCore.Builder.RouteGroupBuilder]
+methods:
+  MapGet: GET
+  MapPost: POST
+  MapPut: PUT
+  MapDelete: DELETE
+  MapPatch: PATCH
+  MapHead: HEAD
+  MapOptions: OPTIONS
+  MapMethods: ANY
+handler_args: {MapMethods: 2}
+route: {path: 0, handler: 1, verbs: 1}
+group: {method: MapGroup, prefix: 0}
+params:
+  - Microsoft.AspNetCore.Builder.IEndpointRouteBuilder
+  - Microsoft.AspNetCore.Routing.IEndpointRouteBuilder
+  - Microsoft.AspNetCore.Builder.WebApplication

@@ -1,0 +1,23 @@
+endpoint http:GET:/orders/{id}  server.js:9
+endpoint http:POST:/admin/orders  server.js:10
+fact handler of GET /orders/{id} calls left out = 1
+fact listOrders calls left out = 1
+fact server.js calls left out = 2
+field server.js.admin: -  :0
+field server.js.app: -  :0
+field server.js.cache: -  :0
+field server.js.express: -  :0
+file server.js  -:0
+function cache.get  server.js:5
+function handler of GET /lookalike  server.js:12
+function handler of GET /orders/{id}  server.js:9
+function listOrders  server.js:7
+handler of GET /orders/{id} -IMPLEMENTS-> http:GET:/orders/{id}  :9
+listOrders -IMPLEMENTS-> http:POST:/admin/orders  :10
+server.js -CALLS-> cache.get  :12
+server.js -CALLS-> outside ?get  :9
+server.js -CALLS-> outside ext:express  :3
+server.js -CALLS-> outside ext:express.Router  :4
+server.js -IMPORTS-> outside ext:express  :1
+server.js -MAY_CALL-> listOrders  :10
+type cache  server.js:5

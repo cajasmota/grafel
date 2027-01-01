@@ -88,6 +88,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     let cfn: Vec<CfnEntry> = []
     let tf: Vec<TfEntry> = []
     let queues: Vec<QueueLib> = []
+    let offers: Vec<OfferEntry> = []
     let extra: Vec<Table> = []
     for p in places {
         let dir = std.path.join(base.clone(), p.rel.clone())
@@ -101,6 +102,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
         let has_routes = std.sys.Fs.exists(std.path.join(dir.clone(), "routes.yaml"))?
         let has_files = std.sys.Fs.exists(std.path.join(dir.clone(), "files.yaml"))?
         let has_queues = std.sys.Fs.exists(std.path.join(dir.clone(), "queues.yaml"))?
+        let has_offers = std.sys.Fs.exists(std.path.join(dir.clone(), "offers.yaml"))?
         if p.name == "" && has_about {
             fail BadSupport { why: "support/${p.rel}: a folder of a technology is below its first part, e.g. support/jvm/spring/data" }
         }
@@ -114,12 +116,16 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
             if has_routes { fail BadSupport { why: "support/${p.rel}: routes.yaml needs about.yaml beside it, which names the language" } }
             if has_files { fail BadSupport { why: "support/${p.rel}: files.yaml needs about.yaml beside it, which names the language" } }
             if has_queues { fail BadSupport { why: "support/${p.rel}: queues.yaml needs about.yaml beside it, which names the language" } }
+            if has_offers { fail BadSupport { why: "support/${p.rel}: offers.yaml needs about.yaml beside it, which names the language" } }
             continue
         }
         let about = std.sys.Fs.read(std.path.join(dir.clone(), "about.yaml"))?
         let rules = if has_rules { std.sys.Fs.read(std.path.join(dir.clone(), "rules.yaml"))? } else { std.bytes.of_str("") }
         let example = std.sys.Fs.exists(std.path.join(dir.clone(), "example/expected"))?
         let folder = folder_of(p.rel.clone(), p.name.clone(), about, has_rules, rules, example)?
+        if has_offers && !example {
+            fail BadSupport { why: "support/${p.rel}: offers.yaml has no example: an example/expected folder beside it holds each of its rules" }
+        }
         for n in lib_names {
             let file = "support/${p.rel}/$n"
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), n.clone()))?
@@ -141,6 +147,10 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
         if has_queues {
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "queues.yaml"))?
             queues.push(parse_queues(p.rel.clone(), bytes)?)
+        }
+        if has_offers {
+            let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "offers.yaml"))?
+            offers.push(parse_offers(p.rel.clone(), folder.language.clone(), bytes)?)
         }
         if has_model {
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "model.yaml"))?
@@ -165,6 +175,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     all.push(cfnt)
     all.push(tf_table(tf)?)
     all.push(queue_table(queues)?)
+    all.push(offers_table(offers)?)
     for t in extra { all.push(t.clone()) }
     let list_file = std.path.join(tables_dir.clone(), ".written")
     let before = read_written(list_file.clone())?

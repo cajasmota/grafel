@@ -1,0 +1,187 @@
+/// offers.yaml of a folder of support/: the calls one framework answers with routes, as the JSON that
+/// grafel.values reads. All of them make one table, rules/needs/offers.json, in reverse folder path order.
+namespace grafel.support
+
+/// One offers.yaml read: its folder, its modules with where each is written, and its JSON.
+pub struct OfferEntry { rel: str, modules: Vec<Seen>, json: str }
+
+fn offer_keys() -> Vec<str> {
+    let out: Vec<str> = []
+    for k in ["modules", "apps", "routers", "root", "on_module", "library", "methods", "handler_args", "route", "mount", "group", "groups", "params"] {
+        out.push(k.clone())
+    }
+    out
+}
+
+/// One offers.yaml. The language comes from about.yaml; an unknown key or a missing field is refused.
+pub fn parse_offers(rel: str, language: str, bytes: [u8]) -> OfferEntry fails { BadSupport } {
+    let file = "support/$rel/offers.yaml"
+    let t = read_doc(file.clone(), bytes)?
+    let top = top_map(file.clone(), t)?
+    known_keys(file.clone(), t, top, offer_keys())?
+    let modules: Vec<Seen> = []
+    let parts: Vec<str> = [pair("language".clone(), jstr(language))]
+    let mn = field(file.clone(), t, top, "modules")?
+    parts.push(pair("modules", texts_json(file.clone(), t, mn, "modules")?))
+    for c in grafel.documents.children(t, mn) {
+        let m = text_at(file.clone(), t, c, "modules")?
+        modules.push(Seen { key: m.clone(), place: "$file:${grafel.documents.line_at(t, c)}" })
+    }
+    let an = field(file.clone(), t, top, "apps")?
+    parts.push(pair("apps", texts_json(file.clone(), t, an, "apps")?))
+    let rn = field(file.clone(), t, top, "routers")?
+    parts.push(pair("routers", texts_json(file.clone(), t, rn, "routers")?))
+    let root = grafel.documents.get(t, top, "root")
+    if root != grafel.documents.NONE { parts.push(pair("root", jstr(text_at(file.clone(), t, root, "root")?))) }
+    let on_module = grafel.documents.get(t, top, "on_module")
+    if on_module != grafel.documents.NONE { parts.push(pair("on_module", yes_no_json(file.clone(), t, on_module, "on_module")?)) }
+    let library = grafel.documents.get(t, top, "library")
+    if library != grafel.documents.NONE { parts.push(pair("library", jstr(text_at(file.clone(), t, library, "library")?))) }
+    let methods = field(file.clone(), t, top, "methods")?
+    parts.push(pair("methods", text_map_json(file.clone(), t, methods, "methods")?))
+    let handler_args = grafel.documents.get(t, top, "handler_args")
+    if handler_args != grafel.documents.NONE { parts.push(pair("handler_args", int_map_json(file.clone(), t, handler_args, "handler_args")?)) }
+    let route = field(file.clone(), t, top, "route")?
+    parts.push(pair("route", route_json(file.clone(), t, route)?))
+    let mount = grafel.documents.get(t, top, "mount")
+    if mount != grafel.documents.NONE { parts.push(pair("mount", mount_json(file.clone(), t, mount)?)) }
+    let group = grafel.documents.get(t, top, "group")
+    if group != grafel.documents.NONE { parts.push(pair("group", group_json(file.clone(), t, group, "group")?)) }
+    let groups = grafel.documents.get(t, top, "groups")
+    if groups != grafel.documents.NONE { parts.push(pair("groups", groups_json(file.clone(), t, groups)?)) }
+    let params = grafel.documents.get(t, top, "params")
+    if params != grafel.documents.NONE { parts.push(pair("params", texts_json(file.clone(), t, params, "params")?)) }
+    let body = std.text.join(parts, ", ")
+    OfferEntry { rel: rel.clone(), modules, json: "{$body}" }
+}
+
+fn is_integer(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let i: u64 = 0
+    if s.byte(0) == '-' { i = 1 }
+    if i >= s.len() || (s.len() - i > 1 && s.byte(i) == '0') { return false }
+    while i < s.len() {
+        if s.byte(i) < '0' || s.byte(i) > '9' { return false }
+        i += 1
+    }
+    true
+}
+
+fn int_json(file: str, t: grafel.documents.Tree, n: u32, what: str) -> str fails { BadSupport } {
+    let s = grafel.documents.text(t, n)
+    if grafel.documents.kind_at(t, n) != grafel.documents.NUMBER || !is_integer(s.clone()) {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: $what must be a whole number" }
+    }
+    s
+}
+
+fn text_map_json(file: str, t: grafel.documents.Tree, n: u32, what: str) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: $what must be a map of texts" }
+    }
+    let parts: Vec<str> = []
+    for c in grafel.documents.children(t, n) {
+        let k = grafel.documents.child_key(t, c)
+        let v = text_at(file.clone(), t, c, "method '$k' of $what")?
+        parts.push(pair(k.clone(), jstr(v)))
+    }
+    "{${std.text.join(parts, ", ")}}"
+}
+
+fn int_map_json(file: str, t: grafel.documents.Tree, n: u32, what: str) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: $what must be a map of method to whole number" }
+    }
+    let parts: Vec<str> = []
+    for c in grafel.documents.children(t, n) {
+        let k = grafel.documents.child_key(t, c)
+        parts.push(pair(k.clone(), int_json(file.clone(), t, c, "$what '$k'")?))
+    }
+    "{${std.text.join(parts, ", ")}}"
+}
+
+fn route_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: route must be a map of keys: path, handler, verb_in_path, verbs" }
+    }
+    known_keys(file.clone(), t, n, ["path", "handler", "verb_in_path", "verbs"])?
+    let parts: Vec<str> = []
+    let p = field(file.clone(), t, n, "path")?
+    parts.push(pair("path", int_json(file.clone(), t, p, "path")?))
+    let h = field(file.clone(), t, n, "handler")?
+    parts.push(pair("handler", int_json(file.clone(), t, h, "handler")?))
+    let vp = grafel.documents.get(t, n, "verb_in_path")
+    if vp != grafel.documents.NONE { parts.push(pair("verb_in_path", yes_no_json(file.clone(), t, vp, "verb_in_path")?)) }
+    let vs = grafel.documents.get(t, n, "verbs")
+    if vs != grafel.documents.NONE { parts.push(pair("verbs", int_json(file.clone(), t, vs, "verbs")?)) }
+    "{${std.text.join(parts, ", ")}}"
+}
+
+fn mount_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: mount must be a map of keys: method, prefix, router" }
+    }
+    known_keys(file.clone(), t, n, ["method", "prefix", "router"])?
+    let parts: Vec<str> = []
+    let m = field(file.clone(), t, n, "method")?
+    parts.push(pair("method", jstr(text_at(file.clone(), t, m, "method")?)))
+    let p = field(file.clone(), t, n, "prefix")?
+    parts.push(pair("prefix", int_json(file.clone(), t, p, "prefix")?))
+    let r = field(file.clone(), t, n, "router")?
+    parts.push(pair("router", int_json(file.clone(), t, r, "router")?))
+    "{${std.text.join(parts, ", ")}}"
+}
+
+fn group_json(file: str, t: grafel.documents.Tree, n: u32, what: str) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: $what must be a map of keys: method, prefix, callback" }
+    }
+    known_keys(file.clone(), t, n, ["method", "prefix", "callback"])?
+    let parts: Vec<str> = []
+    let m = field(file.clone(), t, n, "method")?
+    parts.push(pair("method", jstr(text_at(file.clone(), t, m, "method")?)))
+    let p = grafel.documents.get(t, n, "prefix")
+    if p != grafel.documents.NONE { parts.push(pair("prefix", int_json(file.clone(), t, p, "prefix")?)) }
+    let cb = grafel.documents.get(t, n, "callback")
+    if cb != grafel.documents.NONE { parts.push(pair("callback", int_json(file.clone(), t, cb, "callback")?)) }
+    "{${std.text.join(parts, ", ")}}"
+}
+
+fn groups_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.LIST {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: groups must be a list of maps" }
+    }
+    let items: Vec<str> = []
+    for c in grafel.documents.children(t, n) {
+        items.push(group_json(file.clone(), t, c, "each group")?)
+    }
+    "[${std.text.join(items, ", ")}]"
+}
+
+/// The one table of the frameworks: modules, apps, routers, methods, route, mount, groups and params, the folders
+/// in reverse path order, as the hand-written table was. A module that two folders name is refused, with both places.
+pub fn offers_table(entries: Vec<OfferEntry>) -> Table fails { BadSupport } {
+    let checked = entries.clone()
+    checked.sort_by { a, b => a.rel.cmp(b.rel) }
+    let seen: Vec<Seen> = []
+    for e in checked.clone() {
+        for m in e.modules {
+            seen_once(mut seen, m.key.clone(), "module '${m.key}'", m.place.clone())?
+        }
+    }
+    let ordered = entries.clone()
+    ordered.sort_by { a, b => b.rel.cmp(a.rel) }
+    let items: Vec<str> = []
+    for e in ordered {
+        items.push(e.json.clone())
+    }
+    let body = std.text.join(items, ",\n ")
+    Table { language: "needs", name: "offers", file: "offers.json", text: "[\n $body\n]\n" }
+}

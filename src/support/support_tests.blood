@@ -304,3 +304,56 @@ test "an unknown section of terraform.yaml is refused, with its line and the kno
 test "a terraform.yaml outside cloud/<provider>/<service> is refused" {
     assert tf_parse_error("aws/sqs", "types: {}\n") == "support/aws/sqs: terraform.yaml goes in support/cloud/<provider>/<service>/"
 }
+
+fn offers_error(text: str) -> str {
+    try {
+        let _ = parse_offers("web/a", "lang-x", std.bytes.of_str(text))?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+fn offers_table_error(entries: Vec<OfferEntry>) -> str {
+    try {
+        let _ = offers_table(entries)?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+test "an offers.yaml reads as its JSON with the language from about.yaml" {
+    let text = "modules: [m]\napps: [a]\nrouters: [r]\nroot: unmounted\non_module: true\nlibrary: k\nmethods:\n  get: GET\n  post: POST\nhandler_args:\n  get: 2\nroute:\n  path: 0\n  handler: -1\n  verb_in_path: true\n  verbs: 1\nmount:\n  method: use\n  prefix: 0\n  router: 1\ngroup:\n  method: Group\n  prefix: 0\ngroups:\n  - method: With\n    callback: 0\nparams: [p, q]\n"
+    let e = parse_offers("web/a", "lang-x", std.bytes.of_str(text))?
+    assert e.json == "{\"language\": \"lang-x\", \"modules\": [\"m\"], \"apps\": [\"a\"], \"routers\": [\"r\"], \"root\": \"unmounted\", \"on_module\": true, \"library\": \"k\", \"methods\": {\"get\": \"GET\", \"post\": \"POST\"}, \"handler_args\": {\"get\": 2}, \"route\": {\"path\": 0, \"handler\": -1, \"verb_in_path\": true, \"verbs\": 1}, \"mount\": {\"method\": \"use\", \"prefix\": 0, \"router\": 1}, \"group\": {\"method\": \"Group\", \"prefix\": 0}, \"groups\": [{\"method\": \"With\", \"callback\": 0}], \"params\": [\"p\", \"q\"]}"
+}
+
+test "an unknown key in offers.yaml is refused, with its line and the known keys" {
+    let text = "modules: [m]\napps: []\nrouters: []\nmethods:\n  get: GET\nroute:\n  path: 0\n  handler: 1\nbogus: 1\n"
+    assert offers_error(text) == "support/web/a/offers.yaml:9: unknown key 'bogus'; the known keys are modules, apps, routers, root, on_module, library, methods, handler_args, route, mount, group, groups, params"
+    let nested = "modules: [m]\napps: []\nrouters: []\nmethods:\n  get: GET\nroute:\n  path: 0\n  handler: 1\n  bogus: 1\n"
+    assert offers_error(nested) == "support/web/a/offers.yaml:9: unknown key 'bogus'; the known keys are path, handler, verb_in_path, verbs"
+}
+
+test "an offers.yaml without a needed field is refused, with its line" {
+    assert offers_error("modules: [m]\napps: []\nrouters: []\nmethods:\n  get: GET\n") == "support/web/a/offers.yaml:1: the key 'route' is missing"
+}
+
+test "one module in two offers.yaml files is refused, with both places" {
+    let text = "modules: [acme]\napps: []\nrouters: []\nmethods:\n  get: GET\nroute: {path: 0, handler: 1}\n"
+    let es: Vec<OfferEntry> = []
+    es.push(parse_offers("b/web/b", "go", std.bytes.of_str(text))?)
+    es.push(parse_offers("a/web/a", "go", std.bytes.of_str(text))?)
+    assert offers_table_error(es) == "module 'acme' is in both support/a/web/a/offers.yaml:1 and support/b/web/b/offers.yaml:1"
+}
+
+test "two offers.yaml files are ordered by reverse folder path" {
+    let text = "modules: []\napps: []\nrouters: []\nmethods:\n  get: GET\nroute: {path: 0, handler: 1}\n"
+    let es: Vec<OfferEntry> = []
+    es.push(parse_offers("a/web/a", "go", std.bytes.of_str(text))?)
+    es.push(parse_offers("b/web/b", "csharp", std.bytes.of_str(text))?)
+    let t = offers_table(es)?
+    assert t.language == "needs" && t.file == "offers.json"
+    assert t.text == "[\n {\"language\": \"csharp\", \"modules\": [], \"apps\": [], \"routers\": [], \"methods\": {\"get\": \"GET\"}, \"route\": {\"path\": 0, \"handler\": 1}},\n {\"language\": \"go\", \"modules\": [], \"apps\": [], \"routers\": [], \"methods\": {\"get\": \"GET\"}, \"route\": {\"path\": 0, \"handler\": 1}}\n]\n"
+}

@@ -1,0 +1,32 @@
+modules:
+  - github.com/go-chi/chi/v5
+  - github.com/go-chi/chi
+apps: []
+routers:
+  - github.com/go-chi/chi/v5.NewRouter
+  - github.com/go-chi/chi.NewRouter
+root: unmounted
+methods:
+  Get: GET
+  Post: POST
+  Put: PUT
+  Patch: PATCH
+  Delete: DELETE
+  Head: HEAD
+  Options: OPTIONS
+  Connect: CONNECT
+  Trace: TRACE
+  Query: QUERY
+  Handle: ANY
+  HandleFunc: ANY
+route: {path: 0, handler: 1, verb_in_path: true}
+mount: {method: Mount, prefix: 0, router: 1}
+groups:
+  - {method: Route, prefix: 0, callback: 1}
+  - {method: Group, callback: 0}
+  - {method: With}
+params:
+  - github.com/go-chi/chi/v5.Router
+  - github.com/go-chi/chi/v5.Mux
+  - github.com/go-chi/chi.Router
+  - github.com/go-chi/chi.Mux

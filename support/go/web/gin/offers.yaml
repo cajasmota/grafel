@@ -1,0 +1,21 @@
+modules: [github.com/gin-gonic/gin]
+apps:
+  - github.com/gin-gonic/gin.Default
+  - github.com/gin-gonic/gin.New
+routers: []
+methods:
+  GET: GET
+  POST: POST
+  PUT: PUT
+  PATCH: PATCH
+  DELETE: DELETE
+  HEAD: HEAD
+  OPTIONS: OPTIONS
+  Any: ANY
+route: {path: 0, handler: -1}
+group: {method: Group, prefix: 0}
+params:
+  - github.com/gin-gonic/gin.RouterGroup
+  - github.com/gin-gonic/gin.IRouter
+  - github.com/gin-gonic/gin.IRoutes
+  - github.com/gin-gonic/gin.Engine

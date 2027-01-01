@@ -1,0 +1,11 @@
+modules: [net/http]
+apps: []
+routers: [net/http.NewServeMux]
+root: unmounted
+on_module: true
+library: gohttp
+methods:
+  HandleFunc: ANY
+  Handle: ANY
+route: {path: 0, handler: 1, verb_in_path: true}
+params: [net/http.ServeMux]
