@@ -170,7 +170,33 @@ priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base:
             let val = t.child(c, ids.f_value)
             let keep = is_str || is_var
             types.insert(name_s, keep)
-            if !keep { continue }
+            if keep {
+                let e = if val == bloody.treesitter.NONE {
+                    if is_builder_type(ty) { grafel.wire.op(83, [std.bytes.of_str("")]) } else { b"?".to_vec() }
+                } else {
+                    pexpr(ids, t, src, val, 0)
+                }
+                put_ev(mut out, EV_DECL, t.end(n) - base, nm, e)
+                count += 1
+            }
+            if val != bloody.treesitter.NONE {
+                sql_collect_args(ids, t, src, val, base, params, mut out, mut count)
+            }
+        }
+        return
+    }
+    if k == ids.resource {
+        // `try (c) {}` names a variable that exists: it declares nothing.
+        if t.child(n, ids.f_type) == bloody.treesitter.NONE { return }
+        let ty = type_of(t, src, t.child(n, ids.f_type))
+        let is_str = is_sql_string_type(ty)
+        let is_var = grafel.extract.common.bytes_eq(ty, b"var") || ty.len() == 0
+        let nm = t.text(t.child(n, ids.f_name), src)
+        let name_s = std.text.from_utf8_lossy(nm)
+        let val = t.child(n, ids.f_value)
+        let keep = is_str || is_var
+        types.insert(name_s, keep)
+        if keep {
             let e = if val == bloody.treesitter.NONE {
                 if is_builder_type(ty) { grafel.wire.op(83, [std.bytes.of_str("")]) } else { b"?".to_vec() }
             } else {
@@ -178,6 +204,9 @@ priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base:
             }
             put_ev(mut out, EV_DECL, t.end(n) - base, nm, e)
             count += 1
+        }
+        if val != bloody.treesitter.NONE {
+            sql_collect_args(ids, t, src, val, base, params, mut out, mut count)
         }
         return
     }
@@ -187,7 +216,7 @@ priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base:
             let ex = kids[0]
             let ek = t.kind(ex)
             if ek == ids.assignment {
-                sql_assign(ids, t, src, ex, n, base, mut types, mut out, mut count)
+                sql_assign(ids, t, src, ex, n, base, mut types, params, mut out, mut count)
             } else if ek == ids.method_invocation {
                 let args: Vec<Vec<u8>> = []
                 if append_args(ids, t, src, ex, mut args) is .Some(nm) {
@@ -201,18 +230,21 @@ priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base:
                 } else {
                     sql_collect_args(ids, t, src, ex, base, params, mut out, mut count)
                 }
+            } else {
+                sql_collect_args(ids, t, src, ex, base, params, mut out, mut count)
             }
         }
         return
     }
     if k == ids.assignment {
-        sql_assign(ids, t, src, n, n, base, mut types, mut out, mut count)
+        sql_assign(ids, t, src, n, n, base, mut types, params, mut out, mut count)
         return
     }
     if k == ids.return_stmt {
-        if ret_string {
-            let kids = named_all(t, n)
-            if kids.len() > 0 {
+        let kids = named_all(t, n)
+        if kids.len() > 0 {
+            sql_collect_args(ids, t, src, kids[0], base, params, mut out, mut count)
+            if ret_string {
                 put_ev(mut out, EV_RETURN, t.end(n) - base, b"", pexpr(ids, t, src, kids[0], 0).view_of())
                 count += 1
             }
@@ -227,16 +259,17 @@ priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base:
 }
 
 priv fn sql_assign(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], ex: u32, stmt: u32, base: u32,
-    mut types: Map<str, bool>, mut out: std.bytes.Bytes, mut count: u64)
+    mut types: Map<str, bool>, params: [str], mut out: std.bytes.Bytes, mut count: u64)
 {
+    let right = t.child(ex, ids.f_right)
+    if right == bloody.treesitter.NONE { return }
+    sql_collect_args(ids, t, src, right, base, params, mut out, mut count)
     let left = t.child(ex, ids.f_left)
     if left == bloody.treesitter.NONE || t.kind(left) != ids.identifier { return }
     let nm = t.text(left, src)
     let name = std.text.from_utf8_lossy(nm)
     if !(types.get_cloned(name) ?? false) { return }
     let op = t.text(t.child(ex, ids.f_operator), src)
-    let right = t.child(ex, ids.f_right)
-    if right == bloody.treesitter.NONE { return }
     let e = pexpr(ids, t, src, right, 0)
     if grafel.extract.common.bytes_eq(op, b"+=") {
         put_ev(mut out, EV_APPEND, t.end(stmt) - base, nm, e)

@@ -3,6 +3,7 @@ import jakarta.persistence.Query;
 
 public class BaseDao<T> {
     private EntityManager em;
+    private Query fieldQuery;
 
     public void insert(T row) {
         em.createNativeQuery("insert into " + row.getTableName() + " (id) values (?)").executeUpdate();
@@ -37,6 +38,45 @@ public class BaseDao<T> {
         em.createNativeQuery("insert into " + row.getTableName() + " (id) values (?)").executeUpdate();
         return "select * from secret_table";
     }
+
+    public int insertReturning(T row) {
+        return em.createNativeQuery("insert into " + row.getTableName() + " (id) values (?)").executeUpdate();
+    }
+
+    public void insertLocal(T row) {
+        int n = em.createNativeQuery("insert into " + row.getTableName() + " (id) values (?)").executeUpdate();
+    }
+
+    public void insertQueryVar(T row) {
+        Query q = em.createNativeQuery("insert into " + row.getTableName() + " (id) values (?)");
+        q.executeUpdate();
+    }
+
+    public void insertAssigned(T row) {
+        Query q;
+        q = em.createNativeQuery("insert into " + row.getTableName() + " (id) values (?)");
+        q.executeUpdate();
+    }
+
+    public void insertField(T row) {
+        this.fieldQuery = em.createNativeQuery("insert into " + row.getTableName() + " (id) values (?)");
+        this.fieldQuery.executeUpdate();
+    }
+
+    public void insertTry(T row) {
+        try (Query q = em.createNativeQuery("insert into " + row.getTableName() + " (id) values (?)")) {
+            q.executeUpdate();
+        }
+    }
+
+    public void insertLambda(T row) {
+        Runnable r = () -> em.createNativeQuery("insert into " + row.getTableName() + " (id) values (?)").executeUpdate();
+        r.run();
+    }
+
+    public String returnText(T row) {
+        return "select * from " + row.getTableName();
+    }
 }
 
 class SimpleDao {
@@ -60,6 +100,10 @@ class StorageDao<T> {
 
     public void fetch(T row) {
         em.createNativeQuery("select * from " + row.storageName()).getResultList();
+    }
+
+    public int storeReturning(T row) {
+        return em.createNativeQuery("insert into " + row.storageName() + " (id) values (?)").executeUpdate();
     }
 }
 

@@ -55,6 +55,7 @@ struct Kinds {
     constant_decl: u32
     enum_constant_decl: u32
     local_decl: u32
+    resource: u32
     assignment: u32
     expression_stmt: u32
     return_stmt: u32
@@ -145,7 +146,7 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         p.kind_id("switch_expression")?, p.kind_id("switch_block")?, p.kind_id("switch_block_statement_group")?,
         p.kind_id("switch_rule")?, p.kind_id("try_statement")?, p.kind_id("try_with_resources_statement")?,
         p.kind_id("catch_clause")?, p.kind_id("finally_clause")?, p.kind_id("synchronized_statement")?,
-        p.kind_id("labeled_statement")?,
+        p.kind_id("labeled_statement")?, p.kind_id("resource_specification")?,
     ]
     Kinds {
         identifier: p.kind_id("identifier")?,
@@ -201,6 +202,7 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         constant_decl: p.kind_id("constant_declaration")?,
         enum_constant_decl: p.kind_id("enum_constant")?,
         local_decl: p.kind_id("local_variable_declaration")?,
+        resource: p.kind_id("resource")?,
         assignment: p.kind_id("assignment_expression")?,
         expression_stmt: p.kind_id("expression_statement")?,
         return_stmt: p.kind_id("return_statement")?,

@@ -85,6 +85,42 @@ public class RowDaoService {
         concreteDao.insert(row);
     }
 
+    public void saveReturning(ShopOrderRow row) {
+        orderDao.insertReturning(row);
+    }
+
+    public void saveLocal(ShopOrderRow row) {
+        orderDao.insertLocal(row);
+    }
+
+    public void saveQueryVar(ShopOrderRow row) {
+        orderDao.insertQueryVar(row);
+    }
+
+    public void saveAssigned(ShopOrderRow row) {
+        orderDao.insertAssigned(row);
+    }
+
+    public void saveField(ShopOrderRow row) {
+        orderDao.insertField(row);
+    }
+
+    public void saveTry(ShopOrderRow row) {
+        orderDao.insertTry(row);
+    }
+
+    public void saveLambda(ShopOrderRow row) {
+        orderDao.insertLambda(row);
+    }
+
+    public void saveReturnText(ShopOrderRow row) {
+        orderDao.returnText(row);
+    }
+
+    public void saveStorageReturning(StorageRow row) {
+        storageDao.storeReturning(row);
+    }
+
     public String label(TableLabel label) {
         return label.getTableName();
     }
