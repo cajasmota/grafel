@@ -1,8 +1,14 @@
 $ show http:POST:/items/create
-takes ItemCreate (body)  app/models.py:11
-  title
-  price
-gives ItemPublic  app/models.py:16
+takes ItemCreate (body)  app/models.py:13
+  title  min_length=1, max_length=255
+  price  check_price()
+  email  max_length=255
+  quantity  gt=0
+  code  max_length=5
+  note
+  owner_id  gt=0
+  plain
+gives ItemPublic  app/models.py:29
   id
   title
 create_item  app/routes.py:31
@@ -10,3 +16,30 @@ called by none
 31  def create_item(*, session: SessionDep, current_user: CurrentUser, item_in: ItemCreate) -> Any:
 32      return None
 uses: none
+$ show ItemCreate
+ItemCreate  app/models.py:13
+fields:
+  title: -  app/models.py:14  min_length=1, max_length=255
+  price: -  app/models.py:15  check_price()
+  email: -  app/models.py:16  max_length=255
+  quantity: -  app/models.py:17  gt=0
+  code: -  app/models.py:18  max_length=5
+  note: -  app/models.py:19
+  owner_id: -  app/models.py:20  gt=0
+  plain: -  app/models.py:21
+taken by:
+  GET /items/two  app/routes.py:97
+  POST /items/alias-depends  app/routes.py:122
+  POST /items/create  app/routes.py:31
+  POST /items/depends  app/routes.py:102
+  POST /items/two  app/routes.py:97
+functions:
+ItemCreate.check_price  app/models.py:25
+25      def check_price(cls, value: int) -> int:
+... 1 of 2 lines not shown; read app/models.py:26-26 (sampled body)
+$ show Child
+Child  app/models.py:64
+fields:
+  vf: -  min_length=1, check_vf()
+functions:
+  none

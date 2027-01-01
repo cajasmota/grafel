@@ -12,7 +12,7 @@ struct RestCfg {
 pub struct SerField { name: str, typ: str, line: u32, check: str }
 
 struct MetaFields { all: bool, names: Vec<str> }
-struct FieldSrc { line: u32, raw: str }
+pub struct FieldSrc { line: u32, raw: str }
 
 fn rc_cfg(orm: OrmData) -> RestCfg {
     for i in 0..orm.cfgs.len() {
@@ -138,6 +138,26 @@ fn rc_field_type(r: R, t: u32, f: u64) -> str fails { grafel.wire.Corrupt } {
 }
 
 fn rc_raw_options(raw: str) -> str {
+    rc_call_options(raw, [])
+}
+
+fn rc_arg_skipped(ignore: [str], name: str) -> bool {
+    for i in 0..ignore.len() {
+        if ignore[i] == name { return true }
+    }
+    false
+}
+
+fn rc_arg_key(s: str) -> str {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == '=' { return s[0..i].trim().clone() }
+        i += 1
+    }
+    ""
+}
+
+pub fn rc_call_options(raw: str, ignore: [str]) -> str {
     if raw.len() == 0 { return "" }
     let b = std.bytes.of_str(raw)
     let open = b.len()
@@ -195,7 +215,7 @@ fn rc_raw_options(raw: str) -> str {
             let norm = rc_normal_arg(raw[start..i].clone())
             if norm != "" {
                 let eq = rc_has_eq(norm.clone())
-                if eq { out.push(norm) }
+                if eq && !rc_arg_skipped(ignore, rc_arg_key(norm.clone())) { out.push(norm) }
             }
             start = i + 1
         }
@@ -433,6 +453,29 @@ fn rc_meta_derived(mut r: R, t: u32, cfg: RestCfg, src: Map<(u32, u32, str), Fie
     }
 }
 
+pub fn rc_field_sources(mut r: R, needed: Map<u32, bool>) -> Map<(u32, u32, str), FieldSrc> fails { grafel.wire.Corrupt } {
+    let src: Map<(u32, u32, str), FieldSrc> = []
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    for fi in needed.keys_view() {
+        let fi = fi.clone()
+        let _ = rows_at(r.src, r.p.files[fi.to_u64()].off, mut rows, mut spare)?
+        for i in 0..rows.len() {
+            if rows[i].k != 'F' || rows[i].a.len() == 0 { continue }
+            let key = (fi, rows[i].s, std.text.from_utf8_lossy(rows[i].a))
+            if !src.contains(key.clone()) { src.insert(key, FieldSrc { line: rows[i].l, raw: "" }) }
+        }
+        for i in 0..rows.len() {
+            if rows[i].k != 'Q' || rows[i].a.len() == 0 { continue }
+            let key = (fi, rows[i].s, std.text.from_utf8_lossy(rows[i].a))
+            if src.get_cloned(key.clone()) is .Some(old) {
+                src.insert(key, FieldSrc { line: old.line, raw: std.text.from_utf8_lossy(rows[i].b) })
+            }
+        }
+    }
+    src
+}
+
 pub fn build_serializer_fields(mut r: R, orm: OrmData) -> Map<u32, Vec<SerField>> fails { grafel.wire.Corrupt } {
     let cfg = rc_cfg(orm)
     let out: Map<u32, Vec<SerField>> = []
@@ -455,25 +498,7 @@ pub fn build_serializer_fields(mut r: R, orm: OrmData) -> Map<u32, Vec<SerField>
             }
         }
     }
-    let src: Map<(u32, u32, str), FieldSrc> = []
-    for fi in needed.keys_view() {
-        let fi = fi.clone()
-        let rows: Vec<grafel.wire.Row> = []
-        let spare: Vec<grafel.wire.Row> = []
-        let _ = rows_at(r.src, r.p.files[fi.to_u64()].off, mut rows, mut spare)?
-        for i in 0..rows.len() {
-            if rows[i].k != 'F' || rows[i].a.len() == 0 { continue }
-            let key = (fi, rows[i].s, std.text.from_utf8_lossy(rows[i].a))
-            if !src.contains(key.clone()) { src.insert(key, FieldSrc { line: rows[i].l, raw: "" }) }
-        }
-        for i in 0..rows.len() {
-            if rows[i].k != 'Q' || rows[i].a.len() == 0 { continue }
-            let key = (fi, rows[i].s, std.text.from_utf8_lossy(rows[i].a))
-            if src.get_cloned(key.clone()) is .Some(old) {
-                src.insert(key, FieldSrc { line: old.line, raw: std.text.from_utf8_lossy(rows[i].b) })
-            }
-        }
-    }
+    let src = rc_field_sources(mut r, needed)?
     for fi in 0..r.p.files.len() {
         let has = false
         for k in 0..r.p.files[fi].types.len() {

@@ -1,0 +1,283 @@
+/// Field rules of schema models read from a rule table: validation options and validator names.
+namespace grafel.resolve.python
+
+struct FieldRuleCfg {
+    model_base: str, field_calls: Vec<str>, validators: Vec<str>, skip: Vec<str>,
+}
+
+fn fr_lib_value(r: R, key: str, field: str) -> str {
+    match r.p.lib.get_view(key) {
+        .Some(l) => match l.methods.get_view(field) { .Some(v) => v.to_owned(), .None => "" },
+        .None => "",
+    }
+}
+
+fn field_rule_cfg(r: R) -> Option<FieldRuleCfg> {
+    for k in r.p.lib.keys_view() {
+        let kk = k.clone()
+        let calls = fr_lib_value(r, kk.clone(), "@field_calls")
+        if calls == "" { continue }
+        let base = fr_lib_value(r, kk.clone(), "@model_base")
+        if base == "" { continue }
+        let skip: Vec<str> = []
+        for x in grafel.extract.common.split_list(fr_lib_value(r, kk.clone(), "@ignore_fields")) { skip.push(x.clone()) }
+        for x in grafel.extract.common.split_list(fr_lib_value(r, kk.clone(), "@db_fields")) { skip.push(x.clone()) }
+        return .Some(FieldRuleCfg {
+            model_base: base,
+            field_calls: grafel.extract.common.split_list(calls),
+            validators: grafel.extract.common.split_list(fr_lib_value(r, kk.clone(), "@validator_decorators")),
+            skip: skip,
+        })
+    }
+    .None
+}
+
+fn fr_ident_start(c: u8) -> bool {
+    c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+fn fr_ident_char(c: u8) -> bool {
+    fr_ident_start(c) || (c >= '0' && c <= '9')
+}
+
+fn fr_in(xs: [str], s: str) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == s { return true }
+    }
+    false
+}
+
+fn fr_call_end(b: [u8], open: u64) -> u64 {
+    let depth: u32 = 0
+    let quote: u8 = 0
+    let i = open
+    while i < b.len() {
+        let c = b[i]
+        if quote != 0 {
+            if c == '\\' && i + 1 < b.len() { i += 2; continue }
+            if c == quote { quote = 0 }
+            i += 1
+            continue
+        }
+        if c == '"' || c == '\'' { quote = c; i += 1; continue }
+        if c == '(' { depth += 1 }
+        else if c == ')' {
+            if depth > 0 { depth -= 1 }
+            if depth == 0 { return i }
+        }
+        i += 1
+    }
+    b.len()
+}
+
+/// The slices of calls of the named functions in a piece of source text.
+fn fr_calls(text: str, names: [str]) -> Vec<str> {
+    let b = std.bytes.of_str(text)
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == '"' || c == '\'' {
+            let q = c
+            i += 1
+            while i < b.len() {
+                if b[i] == '\\' && i + 1 < b.len() { i += 2; continue }
+                if b[i] == q { i += 1; break }
+                i += 1
+            }
+            continue
+        }
+        if c == '#' {
+            while i < b.len() && b[i] != '\n' { i += 1 }
+            continue
+        }
+        if !fr_ident_start(c) { i += 1; continue }
+        let start = i
+        while i < b.len() && fr_ident_char(b[i]) { i += 1 }
+        let ident = std.text.from_utf8_lossy(b[start..i])
+        if !fr_in(names, ident) { continue }
+        let mut_end = i
+        while mut_end < b.len() && (b[mut_end] == ' ' || b[mut_end] == '\t' || b[mut_end] == '\n' || b[mut_end] == '\r') { mut_end += 1 }
+        if mut_end >= b.len() || b[mut_end] != '(' { continue }
+        let end = fr_call_end(b, mut_end)
+        if end >= b.len() { continue }
+        out.push(std.text.from_utf8_lossy(b[start..end + 1]))
+        i = end + 1
+    }
+    out
+}
+
+fn fr_field_rules(typ: str, raw: str, cfg: FieldRuleCfg) -> str {
+    let parts: Vec<str> = []
+    for c in fr_calls(typ, cfg.field_calls.view_of()) {
+        let r = rc_call_options(c, cfg.skip.view_of())
+        if r != "" { parts.push(r) }
+    }
+    for c in fr_calls(raw, cfg.field_calls.view_of()) {
+        let r = rc_call_options(c, cfg.skip.view_of())
+        if r != "" { parts.push(r) }
+    }
+    std.text.join(parts, ", ")
+}
+
+fn fr_literal(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'S' { return "" }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return "" }
+    let a = p.at(0)
+    std.text.from_utf8_lossy(e[a.from..a.to])
+}
+
+fn fr_add_validator(mut m: Map<u32, Vec<(str, str)>>, t: u32, fname: str, mname: str) {
+    if !m.contains(t) { m.insert(t, []) }
+    let _ = m.modify(t, { v => v.push((fname.clone(), mname.clone())) })
+}
+
+pub fn check_value(name: str, rules: str) -> str {
+    if name == "" || rules == "" { return "" }
+    "$name: $rules"
+}
+
+/// The packages that can bring in the model base: its own and those of library types that extend it.
+fn fr_model_modules(r: R, base: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let (head, _, _) = cut_dot(base.clone())
+    if head != "" { out.push(head) }
+    for k in r.p.lib.keys_view() {
+        let kk = k.clone()
+        let t = grafel.types.library(kk.clone(), [])
+        if !lib_extends(r, t, base.clone(), 0) { continue }
+        let (h, _, _) = cut_dot(kk)
+        if h != "" && !fr_in(out.view_of(), h.clone()) { out.push(h) }
+    }
+    out
+}
+
+fn fr_mod_imported(r: R, mods: [str]) -> bool {
+    for fi in 0..r.p.files.len() {
+        for name in r.p.files[fi].imports.keys_view() {
+            if r.p.files[fi].imports.get_view(name) is .Some(x) {
+                if x.module != "" && lit_mod_present(mods, x.module) { return true }
+            }
+        }
+        for s in r.p.files[fi].stars {
+            if lit_mod_present(mods, s.clone()) { return true }
+        }
+    }
+    false
+}
+
+/// The `check` facts of the schema models, by type node, in source order.
+pub fn build_field_checks(mut r: R) -> Map<u32, Vec<str>> fails { grafel.wire.Corrupt } {
+    let out: Map<u32, Vec<str>> = []
+    let cfg = match field_rule_cfg(r) {
+        .Some(c) => c,
+        .None => return out,
+    }
+    let mods = fr_model_modules(r, cfg.model_base.clone())
+    if !fr_mod_imported(r, mods.view_of()) { return out }
+    let models: Vec<u32> = []
+    for fi in 0..r.p.files.len() {
+        for k in 0..r.p.files[fi].types.len() {
+            let t = r.p.files[fi].types[k]
+            if r.p.types[t.to_u64()].kind != "class" { continue }
+            if orm_is_model(mut r, t, cfg.model_base.clone())? { models.push(t) }
+        }
+    }
+    if models.len() == 0 { return out }
+    let needed: Map<u32, bool> = []
+    let by_file: Map<u32, Vec<u32>> = []
+    for mi in 0..models.len() {
+        let t = models[mi]
+        let fi = r.p.types[t.to_u64()].file
+        if !by_file.contains(fi) { by_file.insert(fi, []) }
+        let _ = by_file.modify(fi, { v => v.push(t) })
+        needed.insert(fi, true)
+        let c = chain(mut r, grafel.types.project(t, []))?
+        for li in 0..c.levels.len() {
+            let bf = r.p.types[c.levels[li].t.to_u64()].file
+            needed.insert(bf, true)
+        }
+    }
+    let src = rc_field_sources(mut r, needed)?
+    let vmap: Map<u32, Vec<(str, str)>> = []
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    for fi in needed.keys_view() {
+        let fi = fi.clone()
+        let _ = rows_at(r.src, r.p.files[fi.to_u64()].off, mut rows, mut spare)?
+        let ann: Map<u64, Vec<grafel.emit.Note>> = []
+        for ri in 0..rows.len() {
+            if rows[ri].k != 'A' { continue }
+            let note = grafel.extract.common.note_of(rows[ri].clone())?
+            ann.push_entry(range_key(rows[ri].s, rows[ri].e), move note)
+        }
+        for ti in 0..r.p.files[fi.to_u64()].types.len() {
+            let t = r.p.files[fi.to_u64()].types[ti]
+            if r.p.types[t.to_u64()].kind != "class" { continue }
+            let nmeth = r.p.types[t.to_u64()].methods.len()
+            for m in 0..nmeth {
+                let ms = r.p.types[t.to_u64()].methods[m].s
+                let me = r.p.types[t.to_u64()].methods[m].e
+                let mname = r.p.types[t.to_u64()].methods[m].name.clone()
+                let ns = ann.get_cloned(range_key(ms, me)) ?? []
+                for ni in 0..ns.len() {
+                    let note = ns[ni]
+                    let nm = rt_imported_name(r, fi, note.name.clone())
+                    if !fr_in(cfg.validators.view_of(), nm) { continue }
+                    for ai in 0..note.args.len() {
+                        if note.args[ai].0 != "value" { continue }
+                        let fname = fr_literal(note.args[ai].1.view_of())?
+                        if fname != "" { fr_add_validator(mut vmap, t, fname, mname.clone()) }
+                    }
+                }
+            }
+        }
+    }
+    for mi in 0..models.len() {
+        let t = models[mi]
+        let c = chain(mut r, grafel.types.project(t, []))?
+        let fixed: Map<str, str> = []
+        let star: Vec<str> = []
+        for li in 0..c.levels.len() {
+            let lt = c.levels[li].t
+            let vs = vmap.get_cloned(lt) ?? []
+            for vi in 0..vs.len() {
+                let fname = vs[vi].0.clone()
+                let call = "${vs[vi].1}()"
+                if fname == "*" {
+                    star.push(call)
+                } else if fixed.get_cloned(fname.clone()) is .Some(old) {
+                    fixed.insert(fname, "$old, $call")
+                } else {
+                    fixed.insert(fname, call)
+                }
+            }
+        }
+        let vals: Vec<str> = []
+        let seen: Map<str, bool> = []
+        for li in 0..c.levels.len() {
+            let lt = c.levels[li].t
+            let lf = r.p.types[lt.to_u64()].file
+            let nf = r.p.types[lt.to_u64()].fields.len()
+            for f in 0..nf {
+                let fname = r.p.types[lt.to_u64()].fields[f].name.clone()
+                if seen.contains(fname.clone()) { continue }
+                seen.insert(fname.clone(), true)
+                let typ = r.p.types[lt.to_u64()].fields[f].typ.clone()
+                let raw = rc_field_src(r, src, lf, lt, f).raw
+                let check = fr_field_rules(typ, raw, cfg)
+                let calls = fixed.get_cloned(fname.clone()) ?? ""
+                for sj in 0..star.len() {
+                    let call = star[sj].clone()
+                    if calls == "" { calls = call } else { calls = "$calls, $call" }
+                }
+                let value = ""
+                if check == "" { value = calls } else if calls == "" { value = check } else { value = "$check, $calls" }
+                if value != "" { vals.push(check_value(fname, value)) }
+            }
+        }
+        if vals.len() > 0 { out.insert(t, vals) }
+    }
+    out
+}

@@ -1,0 +1,13 @@
+"pydantic_settings.BaseSettings":
+  extends:
+    - "pydantic.BaseModel"
+"pydantic.BaseSettings":
+  extends:
+    - "pydantic.BaseModel"
+"pydantic.field_rules":
+  methods:
+    "@model_base": "pydantic.BaseModel"
+    "@field_calls": "Field, constr, conint, confloat, condecimal, conbytes, condate, StringConstraints"
+    "@validator_decorators": "field_validator, validator"
+    "@ignore_fields": "default, default_factory, description, title, alias, examples"
+    "@db_fields": "sa_column, sa_column_args, sa_column_kwargs, primary_key, foreign_key, unique, index, nullable, ondelete, schema"

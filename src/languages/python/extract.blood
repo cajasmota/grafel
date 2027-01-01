@@ -569,7 +569,7 @@ priv fn emit_annotation(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32
             if t.kind(a) == ids.keyword_arg {
                 grafel.wire.put_str(mut args, txt(t, src, grafel.extract.common.field_child(t, a, ids.f_name)))
                 grafel.wire.put_str(mut args, expr(ids, t, src, grafel.extract.common.field_child(t, a, ids.f_value), 0))
-            } else if i == 0 {
+            } else {
                 grafel.wire.put_str(mut args, b"value")
                 grafel.wire.put_str(mut args, expr(ids, t, src, a, 0))
             }

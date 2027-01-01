@@ -303,6 +303,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         }
     }
     let contract_fields = build_serializer_fields(mut r, orm)?
+    let field_checks = build_field_checks(mut r)?
     let contract = contract_endpoints(mut r, p, orm, routes, places)?
     let fguards = fastapi_guards(mut r, p, rules, routes.view_of(), places.view_of(), mut st)?
     ch_emit_messages(mut r, p, rules, mut outs, mut st)?
@@ -343,6 +344,22 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         if from == grafel.linkout.NODE_NONE || to == grafel.linkout.NODE_NONE { continue }
         grafel.lean.Facts.link(mut f, from, el.kind, 2, to.to_u64() * 2, el.line)
     }
+    let checks: Map<u32, Vec<str>> = []
+    for t in contract_fields.keys_view() {
+        let t = t.clone()
+        let vals: Vec<str> = []
+        let sl = contract_fields.get_cloned(t.clone()) ?? []
+        for si in 0..sl.len() {
+            let sf = sl[si]
+            let v = check_value(sf.name.clone(), sf.check.clone())
+            if v != "" { vals.push(v) }
+        }
+        if vals.len() > 0 { checks.insert(t, vals) }
+    }
+    for t in field_checks.keys_view() {
+        let t = t.clone()
+        if !checks.contains(t.clone()) { checks.insert(t, field_checks.get_cloned(t.clone()) ?? []) }
+    }
     let empty = grafel.lean.Facts.str(mut f, "")
     let fields: Map<u64, bool> = []
     for fi in 0..r.p.files.len() {
@@ -365,21 +382,24 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
                     let name = grafel.lean.Facts.str(mut f, sf.name.clone())
                     let typ = grafel.lean.Facts.str(mut f, sf.typ.clone())
                     grafel.lean.Facts.field(mut f, owner, name, typ, sf.line)
-                    if sf.check != "" {
-                        grafel.lean.Facts.node_fact(mut f, owner, "check", "${sf.name}: ${sf.check}")
-                    }
                 }
-                continue
+            } else {
+                for j in 0..r.p.types[t].fields.len() {
+                    let fname = r.p.types[t].fields[j].name.clone()
+                    let full = if is_mod { fname.clone() } else { "$tn.$fname" }
+                    let key = grafel.extract.common.ent_key("SCOPE.Schema", full, path.clone(), "")
+                    if fields.contains(key) { continue }
+                    fields.insert(key, true)
+                    let owner = if is_mod { file } else { p.typ[t] }
+                    let name = grafel.lean.Facts.str(mut f, fname)
+                    grafel.lean.Facts.field(mut f, owner, name, empty, line)
+                }
             }
-            for j in 0..r.p.types[t].fields.len() {
-                let fname = r.p.types[t].fields[j].name.clone()
-                let full = if is_mod { fname.clone() } else { "$tn.$fname" }
-                let key = grafel.extract.common.ent_key("SCOPE.Schema", full, path.clone(), "")
-                if fields.contains(key) { continue }
-                fields.insert(key, true)
-                let owner = if is_mod { file } else { p.typ[t] }
-                let name = grafel.lean.Facts.str(mut f, fname)
-                grafel.lean.Facts.field(mut f, owner, name, empty, line)
+            if !is_mod && checks.contains(t.to_u32()) {
+                let vals = checks.get_cloned(t.to_u32()) ?? []
+                for ci in 0..vals.len() {
+                    grafel.lean.Facts.node_fact(mut f, p.typ[t], "check", vals[ci].clone())
+                }
             }
         }
     }

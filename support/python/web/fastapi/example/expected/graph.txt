@@ -1,12 +1,20 @@
-Filter -EXTENDS-> outside ext:SQLModel  :30
-Head -EXTENDS-> outside ext:SQLModel  :34
-Item -EXTENDS-> outside ext:SQLModel  :21
-ItemCreate -EXTENDS-> outside ext:SQLModel  :11
-ItemPage -EXTENDS-> outside ext:Page[Item]  :38
-ItemPublic -EXTENDS-> outside ext:BaseModel  :16
-User -EXTENDS-> outside ext:SQLModel  :6
-User -MAPS_TO-> user  :6
-Widget -EXTENDS-> outside ext:SQLModel  :26
+Base -EXTENDS-> outside ext:BaseModel  :55
+Base.check_vf -CALLS-> outside ext:pydantic.field_validator.field_validator  :58
+Child -EXTENDS-> Base  :64
+Filter -EXTENDS-> outside ext:SQLModel  :43
+Head -EXTENDS-> outside ext:SQLModel  :47
+Item -EXTENDS-> outside ext:SQLModel  :34
+ItemCreate -EXTENDS-> outside ext:SQLModel  :13
+ItemCreate.check_price -CALLS-> outside ext:pydantic.field_validator.field_validator  :23
+ItemPage -EXTENDS-> outside ext:Page[Item]  :51
+ItemPublic -EXTENDS-> outside ext:BaseModel  :29
+Multi -EXTENDS-> outside ext:SQLModel  :68
+Multi.check_yz -CALLS-> outside ext:pydantic.field_validator.field_validator  :73
+Star -EXTENDS-> outside ext:SQLModel  :79
+Star.check_all -CALLS-> outside ext:pydantic.field_validator.field_validator  :83
+User -EXTENDS-> outside ext:SQLModel  :8
+User -MAPS_TO-> user  :8
+Widget -EXTENDS-> outside ext:SQLModel  :39
 api.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
 api.py -IMPORTS-> __init__.py  :1
 api.py -IMPORTS-> outside ext:fastapi  :1
@@ -63,6 +71,18 @@ extra.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
 extra.py -IMPORTS-> outside ext:fastapi  :1
 extra_one -IMPLEMENTS-> http:GET:/api/v1/extra/one  :7
 extra_one -IMPLEMENTS-> http:GET:/api/v1/k/extra/one  :7
+fact Base check = vf: min_length=1, check_vf()
+fact Child check = vf: min_length=1, check_vf()
+fact ItemCreate check = code: max_length=5
+fact ItemCreate check = email: max_length=255
+fact ItemCreate check = owner_id: gt=0
+fact ItemCreate check = price: check_price()
+fact ItemCreate check = quantity: gt=0
+fact ItemCreate check = title: min_length=1, max_length=255
+fact Multi check = y: min_length=1, check_yz()
+fact Multi check = z: max_length=3, check_yz()
+fact Star check = a: check_all()
+fact Star check = b: check_all()
 fact api.py calls left out = 7
 fact ca_one calls left out = 1
 fact cb_two calls left out = 1
@@ -100,19 +120,31 @@ fact with_response_optional calls left out = 1
 fact with_response_or_none calls left out = 1
 fact with_sequence calls left out = 1
 fact x_route calls left out = 1
-field Filter.name: -  :30
-field Head.token: -  :34
-field Item.id: -  :21
-field Item.title: -  :21
-field ItemCreate.price: -  :11
-field ItemCreate.title: -  :11
-field ItemPublic.id: -  :16
-field ItemPublic.title: -  :16
+field Base.vf: -  :55
+field Filter.name: -  :43
+field Head.token: -  :47
+field Item.id: -  :34
+field Item.title: -  :34
+field ItemCreate.code: -  :13
+field ItemCreate.email: -  :13
+field ItemCreate.note: -  :13
+field ItemCreate.owner_id: -  :13
+field ItemCreate.plain: -  :13
+field ItemCreate.price: -  :13
+field ItemCreate.quantity: -  :13
+field ItemCreate.title: -  :13
+field ItemPublic.id: -  :29
+field ItemPublic.title: -  :29
+field Multi.other: -  :68
+field Multi.y: -  :68
+field Multi.z: -  :68
 field Settings.API_V1_STR: -  :1
 field Settings.BROKEN_PREFIX: -  :1
-field User.id: -  :6
-field User.name: -  :6
-field Widget.size: -  :26
+field Star.a: -  :79
+field Star.b: -  :79
+field User.id: -  :8
+field User.name: -  :8
+field Widget.size: -  :39
 field api.py.api_router: -  :0
 field api.py.public_router: -  :0
 field common.py.router: -  :0
@@ -148,6 +180,10 @@ file routes.py  -:0
 file selfcycle.py  -:0
 file unresolved.py  -:0
 file users.py  -:0
+function Base.check_vf  app/models.py:60
+function ItemCreate.check_price  app/models.py:25
+function Multi.check_yz  app/models.py:75
+function Star.check_all  app/models.py:85
 function ca_one  app/api/routes/cycle_a.py:9
 function cb_two  app/api/routes/cycle_b.py:9
 function create_item  app/routes.py:31
@@ -219,9 +255,12 @@ main.py -IMPORTS-> api.py  :1
 main.py -IMPORTS-> config.py  :1
 main.py -IMPORTS-> outside ext:fastapi  :1
 maybe -IMPLEMENTS-> http:GET:/maybe  :9
+models.py -CALLS-> outside ext:pydantic.Field.Field  :14
+models.py -CALLS-> outside ext:pydantic.constr.constr  :18
 models.py -IMPORTS-> outside ext:fastapi_pagination  :1
 models.py -IMPORTS-> outside ext:pydantic  :1
 models.py -IMPORTS-> outside ext:sqlmodel  :1
+models.py -IMPORTS-> outside ext:typing  :1
 only -IMPLEMENTS-> http:GET:/orphan/only  :7
 orphan.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
 orphan.py -IMPORTS-> outside ext:fastapi  :1
@@ -241,18 +280,22 @@ secure_user -CALLS-> outside ext:fastapi.Depends.Depends  :23
 secure_user -IMPLEMENTS-> http:GET:/api/v1/users/secure  :24
 selfcycle.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
 selfcycle.py -IMPORTS-> outside ext:fastapi  :1
-table user  -:6  [sqlmodel-model]
+table user  -:8  [sqlmodel-model]
 two_ways -IMPLEMENTS-> http:GET:/items/two  :97
 two_ways -IMPLEMENTS-> http:POST:/items/two  :97
-type Filter  app/models.py:30
-type Head  app/models.py:34
-type Item  app/models.py:21
-type ItemCreate  app/models.py:11
-type ItemPage  app/models.py:38
-type ItemPublic  app/models.py:16
+type Base  app/models.py:55
+type Child  app/models.py:64
+type Filter  app/models.py:43
+type Head  app/models.py:47
+type Item  app/models.py:34
+type ItemCreate  app/models.py:13
+type ItemPage  app/models.py:51
+type ItemPublic  app/models.py:29
+type Multi  app/models.py:68
 type Settings  app/core/config.py:1
-type User  app/models.py:6
-type Widget  app/models.py:26
+type Star  app/models.py:79
+type User  app/models.py:8
+type Widget  app/models.py:39
 unresolved.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
 unresolved.py -IMPORTS-> config.py  :1
 unresolved.py -IMPORTS-> outside ext:fastapi  :1

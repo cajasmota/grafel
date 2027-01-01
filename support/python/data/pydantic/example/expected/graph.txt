@@ -1,0 +1,11 @@
+Widget -EXTENDS-> outside ext:BaseModel  :4
+fact Widget check = name: max_length=20
+field Plain.name: -  :9
+field Widget.name: -  :4
+field Widget.note: -  :4
+file __init__.py  -:0
+file models.py  -:0
+models.py -CALLS-> outside ext:pydantic.Field.Field  :5
+models.py -IMPORTS-> outside ext:pydantic  :1
+type Plain  app/models.py:9
+type Widget  app/models.py:4

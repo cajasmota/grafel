@@ -1,0 +1,5 @@
+name: Pydantic
+language: python
+type: data
+packages: [pydantic, pydantic_settings]
+uses: []
