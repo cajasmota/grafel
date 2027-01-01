@@ -119,12 +119,15 @@ struct Eval {
     outs_busy: Map<str, bool>,
     collecting: bool,
     bind: Vec<Map<str, u32>>,
+    res_base: u64,
+    inst_offset: u64,
 }
 
 fn Eval.new() -> Eval {
     Eval {
         files: [], folders: [], folder_of: [], insts: [], res: [], roots: [], vals: [],
         vars: [], vars_busy: [], locals: [], locals_busy: [], outs: [], outs_busy: [], collecting: true, bind: [],
+        res_base: 0, inst_offset: 0,
     }
 }
 

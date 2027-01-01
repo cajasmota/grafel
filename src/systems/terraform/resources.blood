@@ -62,7 +62,7 @@ fn tf_expand_meta(mut e: Eval, inst: u32, fi: u32, body: u32, env: Env, depth: u
 fn tf_expand_resource(mut e: Eval, inst: u32, rd: ResDef, depth: u32) {
     let metas = tf_expand_meta(mut e, inst, rd.fi, rd.body, empty_env(), depth + 1)
     for m in metas {
-        if e.res.len() >= MAX_RESOURCES { break }
+        if e.res.len() + e.res_base >= MAX_RESOURCES { break }
         let env = Env { has_each: m.has_each, each_key: m.each_key, each_val: m.each_val, has_count: m.has_count, count_idx: m.count_idx }
         let idx = e.res.len().to_u32()
         let root = e.insts[inst.to_u64()].root.clone()
@@ -102,7 +102,7 @@ fn tf_expand_module(mut e: Eval, inst: u32, md: ModDef, depth: u32) {
     let parent_path = e.insts[inst.to_u64()].path.clone()
     let base = if parent_path == "" { "module.${md.mname}" } else { "$parent_path.module.${md.mname}" }
     for m in metas {
-        if e.insts.len() >= MAX_RESOURCES { break }
+        if e.insts.len() + e.inst_offset >= MAX_RESOURCES { break }
         let suffix = if m.has_count {
             "[${m.count_idx}]".clone()
         } else if m.has_each {
@@ -139,7 +139,7 @@ fn tf_collect(mut e: Eval, inst: u32, depth: u32) {
     let resources = e.folders[fid.to_u64()].resources.clone()
     let modules = e.folders[fid.to_u64()].modules.clone()
     for i in 0..resources.len() {
-        if e.res.len() >= MAX_RESOURCES { break }
+        if e.res.len() + e.res_base >= MAX_RESOURCES { break }
         tf_expand_resource(mut e, inst, resources[i].clone(), depth + 1)
     }
     for i in 0..modules.len() {
@@ -234,16 +234,7 @@ fn tf_resource_attrs(mut e: Eval, idx: u32) -> grafel.documents.Tree {
     tf_attrs_tree(mut e, attrs)
 }
 
-/// Every resource of the Terraform root modules with its computed attributes.
-pub fn tf_resources(files: Map<str, Vec<u8>>) -> Vec<TfResource> {
-    let e = Eval.new()
-    tf_parse_files(mut e, files)
-    tf_find_roots(mut e)
-    let nr = e.roots.len()
-    for i in 0..nr {
-        let rid = e.roots[i]
-        tf_collect(mut e, rid, 0)
-    }
+fn tf_collect_outputs(mut e: Eval) -> Vec<TfResource> {
     clear_caches(mut e)
     e.collecting = false
     let out: Vec<TfResource> = []
@@ -260,4 +251,46 @@ pub fn tf_resources(files: Map<str, Vec<u8>>) -> Vec<TfResource> {
         out.push(TfResource { root: root, module: module, type: rtype, name: rname, attrs: tree, file: file, line: line })
     }
     out
+}
+
+/// Every resource of the Terraform root modules with its computed attributes.
+pub fn tf_resources(files: Map<str, Vec<u8>>) -> Vec<TfResource> {
+    let e = Eval.new()
+    tf_parse_files(mut e, files)
+    tf_find_roots(mut e)
+    let nr = e.roots.len()
+    for i in 0..nr {
+        let rid = e.roots[i]
+        tf_collect(mut e, rid, 0)
+    }
+    tf_collect_outputs(mut e)
+}
+
+/// Resources of one root from its own files and those of the modules it reaches.
+pub fn tf_root_resources(files: Map<str, Vec<u8>>, root_dir: str, res_base: u64, inst_offset: u64) -> (Vec<TfResource>, u64) {
+    let e = Eval.new()
+    e.res_base = res_base
+    e.inst_offset = inst_offset
+    tf_parse_files(mut e, files)
+    let rid: Option<u32> = if e.folder_of.contains(root_dir.clone()) {
+        let fid = e.folder_of.get_cloned(root_dir.clone()) ?? 0
+        if !e.folders[fid.to_u64()].has_tf {
+            .None
+        } else {
+            let id = e.insts.len().to_u32()
+            e.insts.push(Inst {
+                root: root_dir.clone(), path: "".clone(), folder: .Some(fid), depth: 0, parent: NONE_NODE,
+                is_root: true, call_fi: 0, call_body: 0, call_env: empty_env(), res: Map.new(), children: Map.new(),
+            })
+            .Some(id)
+        }
+    } else {
+        .None
+    }
+    match rid {
+        .Some(id) => tf_collect(mut e, id, 0),
+        .None => (),
+    }
+    let extra = if e.insts.len() > 0 { e.insts.len() - 1 } else { 0 }
+    (tf_collect_outputs(mut e), extra)
 }

@@ -1,0 +1,411 @@
+/// Terraform roots one at a time: read a root and its modules, write its nodes and links, release it.
+namespace grafel.documents
+
+struct TfFolderScan {
+    rels: Vec<str>,
+    has_tf: bool,
+    named_targets: Vec<str>,
+    edges: Vec<str>,
+    dynamic: bool,
+}
+
+struct TfLayout { folders: Map<str, TfFolderScan> }
+
+struct TfBlock {
+    entity: [u8; 16],
+    gk: str,
+    node_name: str,
+    file: str,
+    qname: str,
+    kind: str,
+    line: u32,
+    root: str,
+    path: str,
+    vars: Option<str>,
+    names: Vec<str>,
+}
+
+@derive(Copy)
+struct TfEvent { local: bool, idx: u32 }
+
+@derive(Copy)
+struct TfSlot { offset: u64, shared: u32 }
+
+struct TfStream {
+    rules: TfRules,
+    shared_index: Map<str, u32>,
+    shared_blocks: Vec<TfBlock>,
+    pending: std.bytes.Bytes,
+    slots: Vec<TfSlot>,
+    seen_links: Map<str, bool>,
+    n_links: u64,
+    n_res: u64,
+}
+
+fn tf_layout_new() -> TfLayout {
+    TfLayout { folders: Map.new() }
+}
+
+fn tf_layout_add(mut layout: TfLayout, orig: str, move tree: grafel.documents.Tree) {
+    let path = grafel.terraform.tf_norm_path(orig.clone())
+    let is_tf = path.ends_with(".tf")
+    let name = grafel.terraform.tf_file_name(path.clone())
+    let is_tfvars = name == "terraform.tfvars" || name.ends_with(".auto.tfvars")
+    if !is_tf && !is_tfvars { return }
+    let dir = grafel.terraform.tf_dir(path)
+    if !layout.folders.contains(dir.clone()) {
+        layout.folders.insert(dir.clone(), TfFolderScan {
+            rels: [], has_tf: false, named_targets: [], edges: [], dynamic: false,
+        })
+    }
+    let _ = layout.folders.modify(dir.clone(), { f => f.rels.push(orig.clone()) })
+    if !is_tf { return }
+    let _ = layout.folders.modify(dir.clone(), { f => f.has_tf = true })
+    let root = grafel.documents.root(tree)
+    if root == grafel.documents.NONE { return }
+    for ch in grafel.documents.children(tree, root) {
+        if grafel.documents.child_key(tree, ch) != "block" { continue }
+        let btype = grafel.documents.text(tree, grafel.documents.get(tree, ch, "type"))
+        if btype != "module" { continue }
+        let body = grafel.documents.get(tree, ch, "body")
+        let src = grafel.documents.get(tree, body, "source")
+        if src == grafel.documents.NONE { continue }
+        if grafel.documents.kind_at(tree, src) == grafel.documents.TEXT && grafel.documents.tag_of(tree, src) == "" {
+            let text = grafel.documents.text(tree, src)
+            let target = grafel.terraform.tf_join_rel(dir.clone(), text.clone())
+            let named = text != ""
+            let _ = layout.folders.modify(dir.clone(), { f => f.edges.push(target.clone()) })
+            if named {
+                let _ = layout.folders.modify(dir.clone(), { f => f.named_targets.push(target.clone()) })
+            }
+        } else {
+            let _ = layout.folders.modify(dir.clone(), { f => f.dynamic = true })
+        }
+    }
+}
+
+fn tf_layout_has_tf(layout: TfLayout, dir: str) -> bool {
+    match layout.folders.get_view(dir) {
+        .Some(f) => f.has_tf,
+        .None => false,
+    }
+}
+
+fn tf_layout_roots(layout: TfLayout) -> Vec<str> {
+    let named: Map<str, bool> = Map.new()
+    for dir in layout.folders.keys_view() {
+        let f = match layout.folders.get_view(dir) { .Some(x) => x, .None => continue }
+        for target in f.named_targets {
+            if tf_layout_has_tf(layout, target.clone()) { named.insert(target.clone(), true) }
+        }
+    }
+    let roots: Vec<str> = []
+    for dir in layout.folders.keys_view() {
+        if !tf_layout_has_tf(layout, dir.clone()) { continue }
+        if !named.contains(dir.clone()) { roots.push(dir.clone()) }
+    }
+    roots.sort_by { a, b => a.cmp(b) }
+    roots
+}
+
+fn tf_layout_closure(layout: TfLayout, root_dir: str) -> Vec<str> {
+    let visited: Map<str, bool> = Map.new()
+    let queue: Vec<str> = [root_dir.clone()]
+    let mut_all = false
+    let qi = 0
+    while qi < queue.len() {
+        let dir = queue[qi].clone()
+        qi += 1
+        if visited.contains(dir.clone()) { continue }
+        visited.insert(dir.clone(), true)
+        let f = match layout.folders.get_view(dir) { .Some(x) => x, .None => continue }
+        if f.dynamic { mut_all = true }
+        for target in f.edges {
+            if visited.contains(target.clone()) { continue }
+            if tf_layout_has_tf(layout, target.clone()) { queue.push(target.clone()) }
+        }
+    }
+    let out: Vec<str> = []
+    if mut_all {
+        for dir in layout.folders.keys_view() { out.push(dir.clone()) }
+    } else {
+        for dir in visited.keys_view() { out.push(dir.clone()) }
+    }
+    out
+}
+
+fn tf_layout_files(root: str, layout: TfLayout, dirs: Vec<str>) -> Map<str, Vec<u8>> needs { std.sys.Fs } {
+    let files: Map<str, Vec<u8>> = Map.new()
+    for dir in dirs {
+        let f = match layout.folders.get_view(dir.clone()) { .Some(x) => x, .None => continue }
+        for rel in f.rels {
+            let abs = std.path.join(root.clone(), rel.clone())
+            let got: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(abs)?) } catch { std.sys.IoError { .. } => .None }
+            match got {
+                .Some(bytes) => files.insert(rel.clone(), move bytes),
+                .None => (),
+            }
+        }
+    }
+    files
+}
+
+fn tf_block_key(r: grafel.terraform.TfResource) -> str {
+    "${r.file}\t${r.line}\t${r.type}\t${r.name}"
+}
+
+fn tf_block_name(recs: [TfRec], i: u32) -> Option<str> {
+    let r = recs[i.to_u64()]
+    tf_physical(r.res.attrs, grafel.documents.root(r.res.attrs), r.name_prop.clone())
+}
+
+fn tf_make_block(recs: [TfRec], i: u32) -> TfBlock {
+    let r = recs[i.to_u64()]
+    let vars: Option<str> = if r.kind == "function" || r.kind == "task" {
+        let vars_text: Vec<str> = []
+        let root = grafel.documents.root(r.res.attrs)
+        for ep in tf_env_pairs(r.res.attrs, root, r.kind.clone()) {
+            if ep.0 == "" { continue }
+            let vt = tf_scalar_text(r.res.attrs, ep.1, recs)
+            vars_text.push(if tf_ref_index(r.res.attrs, ep.1).is_some() {
+                "${ep.0}=$vt"
+            } else {
+                grafel.text.setting_line(ep.0.clone(), vt)
+            })
+        }
+        if vars_text.len() > 0 { .Some(std.text.join(vars_text, "\n")) } else { .None }
+    } else {
+        .None
+    }
+    let names: Vec<str> = []
+    match tf_block_name(recs, i) {
+        .Some(phy) => names.push(phy),
+        .None => (),
+    }
+    TfBlock {
+        entity: r.entity,
+        gk: grafel.emit.graph_kind(r.kind.clone()),
+        node_name: r.node_name.clone(),
+        file: r.res.file.clone(),
+        qname: r.qname.clone(),
+        kind: r.kind.clone(),
+        line: r.res.line,
+        root: r.res.root.clone(),
+        path: r.path.clone(),
+        vars: vars,
+        names: names,
+    }
+}
+
+fn tf_local_add_name(mut blocks: Vec<TfBlock>, bi: u32, recs: [TfRec], i: u32) {
+    match tf_block_name(recs, i) {
+        .Some(phy) => {
+            if !blocks[bi.to_u64()].names.contains(phy.clone()) {
+                blocks[bi.to_u64()].names.push(phy)
+            }
+        },
+        .None => (),
+    }
+}
+
+fn tf_shared_add_name(mut st: TfStream, bi: u32, recs: [TfRec], i: u32) {
+    match tf_block_name(recs, i) {
+        .Some(phy) => {
+            if !st.shared_blocks[bi.to_u64()].names.contains(phy.clone()) {
+                st.shared_blocks[bi.to_u64()].names.push(phy)
+            }
+        },
+        .None => (),
+    }
+}
+
+fn tf_stream_links(mut st: TfStream, recs: [TfRec], mut links: std.bytes.Bytes) {
+    for i in 0..recs.len() {
+        let rec = recs[i]
+        if !rec.known { continue }
+        let root = grafel.documents.root(rec.res.attrs)
+        for ln in rec.links.clone() {
+            let srcs: Vec<u32> = if ln.from == "" || ln.from == "self" {
+                if rec.emit { [i.to_u32()] } else { [] }
+            } else {
+                tf_link_refs(rec.res.attrs, root, ln.from.clone())
+            }
+            let dsts = tf_link_refs(rec.res.attrs, root, ln.to.clone())
+            for s in srcs {
+                if s.to_u64() >= recs.len() { continue }
+                let src = recs[s.to_u64()]
+                if !src.emit { continue }
+                for d in dsts.clone() {
+                    if d.to_u64() >= recs.len() { continue }
+                    let dst = recs[d.to_u64()]
+                    if !dst.emit { continue }
+                    let kind = if ln.link == "auto" { cfn_link_to_kind(dst.kind.clone()) } else { ln.link.clone() }
+                    if kind == "none" { continue }
+                    let extra: Vec<(str, str)> = if ln.note == "" { [] } else { [("note", ln.note.clone())] }
+                    let lk = tf_link_key(src.entity, dst.entity, kind.clone(), rec.res.file.clone(), rec.res.line, extra.clone())
+                    if st.seen_links.contains(lk.clone()) { continue }
+                    st.seen_links.insert(lk, true)
+                    cfn_link(mut links, src.entity, dst.entity, "", kind, rec.res.file.clone(), rec.res.line, move extra)
+                    st.n_links += 1
+                }
+            }
+        }
+        if rec.emit && (rec.kind == "function" || rec.kind == "task") {
+            for ep in tf_env_pairs(rec.res.attrs, root, rec.kind.clone()) {
+                if ep.0 == "" { continue }
+                let refs: Vec<u32> = []
+                tf_collect_refs(rec.res.attrs, ep.1, mut refs)
+                for s in refs {
+                    if s.to_u64() >= recs.len() { continue }
+                    let src = recs[s.to_u64()]
+                    if !src.emit { continue }
+                    let extra: Vec<(str, str)> = [("env", ep.0.clone())]
+                    let lk = tf_link_key(src.entity, rec.entity, "PASSES_NAME".clone(), rec.res.file.clone(), rec.res.line, extra.clone())
+                    if st.seen_links.contains(lk.clone()) { continue }
+                    st.seen_links.insert(lk, true)
+                    cfn_link(mut links, src.entity, rec.entity, "", "PASSES_NAME", rec.res.file.clone(), rec.res.line, move extra)
+                    st.n_links += 1
+                }
+            }
+        }
+    }
+}
+
+fn tf_put_block(blocks: [TfBlock], bi: u32, mut out: std.bytes.Bytes) {
+    let props: Vec<(str, str)> = [
+        ("app", blocks[bi.to_u64()].root.clone()), ("origin", "created".clone()), ("when", "always".clone()),
+        ("stages", "-".clone()), ("app_stages", "?".clone()), ("path", blocks[bi.to_u64()].path.clone()),
+    ]
+    if blocks[bi.to_u64()].vars is .Some(_) {
+        let vt = match blocks[bi.to_u64()].vars { .Some(s) => s.clone(), .None => "".clone() }
+        if vt != "" { props.push(("vars", vt)) }
+    }
+    let nn = blocks[bi.to_u64()].names.len()
+    if nn == 1 {
+        props.push(("physical", blocks[bi.to_u64()].names[0].clone()))
+    } else if nn > 1 {
+        let names: Vec<str> = []
+        for n in blocks[bi.to_u64()].names { names.push(n.clone()) }
+        names.sort_by { a, b => a.cmp(b) }
+        let joined = std.text.join(names, ",")
+        props.push(("physicals", joined))
+    }
+    grafel.facts.put_entity(mut out, blocks[bi.to_u64()].gk.clone(), blocks[bi.to_u64()].node_name.clone(),
+        blocks[bi.to_u64()].file.clone(), blocks[bi.to_u64()].qname.clone(), blocks[bi.to_u64()].kind.clone(),
+        grafel.languages.docs_slot_lang(), blocks[bi.to_u64()].line, move props)
+}
+
+fn tf_stream_root(mut st: TfStream, shared_dirs: Map<str, bool>, move resources: Vec<grafel.terraform.TfResource>,
+    mut links: std.bytes.Bytes, mut unknown: Map<str, u64>)
+{
+    let recs: Vec<TfRec> = []
+    for r in move resources { recs.push(tf_rec_of(move r, st.rules, mut unknown)) }
+    let local_index: Map<str, u32> = Map.new()
+    let local_blocks: Vec<TfBlock> = []
+    let events: Vec<TfEvent> = []
+    for i in 0..recs.len() {
+        let key = tf_block_key(recs[i].res)
+        let fdir = grafel.terraform.tf_dir(grafel.terraform.tf_norm_path(recs[i].res.file.clone()))
+        if shared_dirs.contains(fdir) {
+            if !st.shared_index.contains(key.clone()) {
+                if recs[i].emit {
+                    let bi = st.shared_blocks.len().to_u32()
+                    st.shared_blocks.push(tf_make_block(recs.view_of(), i.to_u32()))
+                    st.shared_index.insert(key, bi)
+                    events.push(TfEvent { local: false, idx: bi })
+                }
+            } else {
+                let bi = st.shared_index.get_cloned(key) ?? 0
+                recs[i].entity = st.shared_blocks[bi.to_u64()].entity
+                recs[i].qname = st.shared_blocks[bi.to_u64()].qname.clone()
+                tf_shared_add_name(mut st, bi, recs.view_of(), i.to_u32())
+            }
+        } else if !local_index.contains(key.clone()) {
+            if recs[i].emit {
+                let bi = local_blocks.len().to_u32()
+                local_blocks.push(tf_make_block(recs.view_of(), i.to_u32()))
+                local_index.insert(key, bi)
+                events.push(TfEvent { local: true, idx: bi })
+            }
+        } else {
+            let bi = local_index.get_cloned(key) ?? 0
+            recs[i].entity = local_blocks[bi.to_u64()].entity
+            recs[i].qname = local_blocks[bi.to_u64()].qname.clone()
+            tf_local_add_name(mut local_blocks, bi, recs.view_of(), i.to_u32())
+        }
+    }
+    let seen_local: Map<str, bool> = Map.new()
+    for ev in events {
+        if ev.local {
+            let ekey = grafel.wire.hex(local_blocks[ev.idx.to_u64()].entity)
+            if !seen_local.contains(ekey.clone()) {
+                seen_local.insert(ekey, true)
+                tf_put_block(local_blocks.view_of(), ev.idx, mut st.pending)
+                st.n_res += 1
+            }
+        } else {
+            st.slots.push(TfSlot { offset: st.pending.len(), shared: ev.idx })
+        }
+    }
+    tf_stream_links(mut st, recs.view_of(), mut links)
+}
+
+fn tf_flush_entities(mut st: TfStream, mut ents: std.bytes.Bytes) -> u64 {
+    let seen: Map<str, bool> = Map.new()
+    let n_shared: u64 = 0
+    let cursor: u64 = 0
+    for sl in st.slots {
+        if sl.offset > cursor {
+            ents.push_bytes(st.pending.view_of()[cursor..sl.offset])
+        }
+        let ekey = grafel.wire.hex(st.shared_blocks[sl.shared.to_u64()].entity)
+        if !seen.contains(ekey.clone()) {
+            seen.insert(ekey, true)
+            tf_put_block(st.shared_blocks.view_of(), sl.shared, mut ents)
+            n_shared += 1
+        }
+        cursor = sl.offset
+    }
+    let plen = st.pending.len()
+    if cursor < plen {
+        ents.push_bytes(st.pending.view_of()[cursor..plen])
+    }
+    n_shared
+}
+
+fn tf_stream_write(root: str, layout: TfLayout, move rules: TfRules, mut ents: std.bytes.Bytes,
+    mut links: std.bytes.Bytes, mut unknown: Map<str, u64>) -> (u64, u64)
+    needs { std.sys.Fs }
+{
+    let roots = tf_layout_roots(layout)
+    let reach: Map<str, u32> = Map.new()
+    for rd in roots {
+        for dir in tf_layout_closure(layout, rd.clone()) {
+            let n = reach.get_cloned(dir.clone()) ?? 0
+            reach.insert(dir.clone(), n + 1)
+        }
+    }
+    let shared_dirs: Map<str, bool> = Map.new()
+    for dir in reach.keys_view() {
+        let n = reach.get_cloned(dir.clone()) ?? 0
+        if n > 1 { shared_dirs.insert(dir.clone(), true) }
+    }
+    let used_res: u64 = 0
+    let used_inst: u64 = roots.len()
+    let st = TfStream {
+        rules: rules, shared_index: Map.new(), shared_blocks: [], pending: std.bytes.Bytes.new(),
+        slots: [], seen_links: Map.new(), n_links: 0, n_res: 0,
+    }
+    for rd in roots {
+        let dirs = tf_layout_closure(layout, rd.clone())
+        let files = tf_layout_files(root.clone(), layout, dirs)
+        let offset = if used_inst > 0 { used_inst - 1 } else { 0 }
+        let got = grafel.terraform.tf_root_resources(files, rd.clone(), used_res, offset)
+        let resources = got.0
+        used_res += resources.len()
+        used_inst += got.1
+        tf_stream_root(mut st, shared_dirs, move resources, mut links, mut unknown)
+    }
+    st.n_res += tf_flush_entities(mut st, mut ents)
+    (st.n_res, st.n_links)
+}

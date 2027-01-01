@@ -1,0 +1,56 @@
+namespace grafel.documents
+
+fn tf_test_add(mut layout: TfLayout, rel: str, text: str) fails { grafel.documents.Bad } {
+    let t = grafel.documents.read_hcl(std.bytes.of_str(text))?
+    tf_layout_add(mut layout, rel, move t)
+}
+
+fn tf_test_put(root: str, rel: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let abs = std.path.join(root.clone(), rel.clone())
+    let parent = try { std.path.parent(abs.clone())? } catch { std.NotFound { .. } => "".clone() }
+    if parent != "" { std.sys.Fs.make_dir_all(parent)? }
+    std.sys.Fs.write(abs, std.bytes.of_str(text))?
+}
+
+test "three roots share one module and give one node per block" {
+    provide { std.sys.MemFs } {
+        let root = "/repo"
+        let module = r#"
+variable "name" {}
+resource "aws_sqs_queue" "main" {
+  name = "${var.name}-main"
+  redrive_policy = jsonencode({ deadLetterTargetArn = aws_sqs_queue.dlq.arn })
+}
+resource "aws_sqs_queue" "dlq" { name = "${var.name}-dlq" }
+"#
+        let layout = tf_layout_new()
+        for n in ["a", "b", "c"] {
+            let rel = "roots/$n/main.tf"
+            let text = "module \"m\" {\n  source = \"../../modules/m\"\n  name = \"$n\"\n}\nresource \"aws_sqs_queue\" \"root\" { name = \"$n-root\" }\n"
+            tf_test_put(root, rel.clone(), text.clone())?
+            tf_test_add(mut layout, rel, text)?
+        }
+        tf_test_put(root, "modules/m/main.tf", module.clone())?
+        tf_test_add(mut layout, "modules/m/main.tf", module)?
+        let types: Map<str, TfType> = Map.new()
+        types.insert("aws_sqs_queue", TfType {
+            kind: "queue".clone(), name: "name".clone(),
+            links: [TfLink {
+                from: "".clone(), to: "redrive_policy.deadLetterTargetArn".clone(),
+                link: "SENDS_TO".clone(), note: "redrive".clone(),
+            }],
+        })
+        let rules = TfRules { types: types }
+        let ents = std.bytes.Bytes.new()
+        let links = std.bytes.Bytes.new()
+        let unknown: Map<str, u64> = Map.new()
+        let got = tf_stream_write(root, layout, move rules, mut ents, mut links, mut unknown)
+        assert got.0 == 5
+        assert got.1 == 1
+        let et = std.text.from_utf8_lossy(ents.view_of())
+        assert et.contains("a-dlq,b-dlq,c-dlq")
+        assert et.contains("a-main,b-main,c-main")
+        assert et.split("a-main,b-main,c-main").len() == 2
+        assert std.text.from_utf8_lossy(links.view_of()).contains("SENDS_TO")
+    }
+}
