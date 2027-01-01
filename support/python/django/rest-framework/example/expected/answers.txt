@@ -10,3 +10,11 @@ functions:
 ChoiceViewSet.get_serializer_class  notes/guards.py:92
 92      def get_serializer_class(self):
 ... 3 of 4 lines not shown; read notes/guards.py:93-95 (sampled body)
+$ show ChildSerializer
+ChildSerializer  notes/serializers.py:65
+fields:
+  common: CharField  notes/serializers.py:58  max_length=10
+  closed: BooleanField  default=False
+  text: CharField  notes/serializers.py:66
+functions:
+  none

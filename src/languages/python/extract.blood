@@ -200,7 +200,7 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
             })
         }
     }
-    for r in branch_rows(ids, t) { out.push(r.clone()) }
+    for r in branch_rows(ids, t, src) { out.push(r.clone()) }
     let loops: Vec<u32> = [p.kind_id("for_statement")?, p.kind_id("while_statement")?]
     grafel.extract.common.add_loops(loops, t, mut out)
     out

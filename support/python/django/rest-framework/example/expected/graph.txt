@@ -1,9 +1,24 @@
 ActiveManager -EXTENDS-> outside ext:models.Manager  :9
+AndNeverViewSet -EXTENDS-> outside ext:viewsets.ReadOnlyModelViewSet  :205
+AndNeverViewSet -IMPLEMENTS-> http:GET:/guard/andnever  :29
+AndNeverViewSet -IMPLEMENTS-> http:GET:/guard/andnever/{pk}  :29
+AndNeverViewSet -READS-> notes_note  :205
+AndNeverViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.IsAdminUser.IsAdminUser  :211
+AndNeverViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.IsAuthenticated.IsAuthenticated  :212
+AndOtherViewSet -EXTENDS-> outside ext:viewsets.ReadOnlyModelViewSet  :215
+AndOtherViewSet -IMPLEMENTS-> http:GET:/guard/andother  :30
+AndOtherViewSet -IMPLEMENTS-> http:GET:/guard/andother/{pk}  :30
+AndOtherViewSet -READS-> notes_note  :215
+AndOtherViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.IsAdminUser.IsAdminUser  :221
+AndOtherViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.IsAuthenticated.IsAuthenticated  :222
 AuditSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :11
 AuditSerializer.create -CALLS-> outside ext:django.db.models.QuerySet.create  :16
 AuditSerializer.create -WRITES-> notes_note  :16
 BaseItemsViewSet -EXTENDS-> outside ext:ModelViewSet  :58
+BaseSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :57
 ChildItems -EXTENDS-> OwnBaseItems  :18
+ChildSerializer -EXTENDS-> BaseSerializer  :65
+ChildSerializer.Meta -EXTENDS-> BaseSerializer.Meta  :68
 ChoiceViewSet -EXTENDS-> outside ext:viewsets.ModelViewSet  :89
 ChoiceViewSet -IMPLEMENTS-> http:DELETE:/guard/choice/{pk}  :10
 ChoiceViewSet -IMPLEMENTS-> http:GET:/guard/choice  :10
@@ -66,6 +81,7 @@ Items -EXTENDS-> outside ext:generics.ListCreateAPIView  :9
 Items -IMPLEMENTS-> http:GET:/items  :7
 Items -IMPLEMENTS-> http:POST:/items  :7
 Items -READS-> notes_note  :9
+LeftSerializer -EXTENDS-> outside ext:serializers.Serializer  :81
 ListCompareViewSet -EXTENDS-> outside ext:viewsets.ReadOnlyModelViewSet  :163
 ListCompareViewSet -IMPLEMENTS-> http:GET:/guard/listcmp  :19
 ListCompareViewSet -IMPLEMENTS-> http:GET:/guard/listcmp/{pk}  :19
@@ -97,6 +113,7 @@ MixedViewSet.save_any -CALLS-> outside ext:rest_framework.serializers.ModelSeria
 MixedViewSet.save_any -CALLS-> outside ext:rest_framework.viewsets.ModelViewSet.get_serializer  :84
 MixedViewSet.save_any -WRITES-> notes_note  :85
 MixedViewSet.save_any -WRITES-> notes_tag  :85
+NoMetaChildSerializer -EXTENDS-> BaseSerializer  :72
 Note -EXTENDS-> outside ext:models.Model  :4
 Note -MAPS_TO-> notes_note  :4
 NoteSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :6
@@ -202,6 +219,7 @@ ProfileSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :28
 ReadOnlyItems -EXTENDS-> outside ext:generics.ListCreateAPIView  :31
 ReadOnlyItems -IMPLEMENTS-> http:GET:/read-items  :10
 ReadOnlyItems -READS-> notes_note  :31
+RemovedFieldSerializer -EXTENDS-> BaseSerializer  :76
 ReportViewSet -EXTENDS-> outside ext:ReadOnlyModelViewSet  :33
 ReportViewSet -IMPLEMENTS-> http:GET:/api/reports  :7
 ReportViewSet -IMPLEMENTS-> http:GET:/api/reports/{uuid}  :7
@@ -216,6 +234,7 @@ RetrievePermissionViewSet -READS-> notes_note  :63
 RetrievePermissionViewSet -WRITES-> notes_note  :63
 RetrievePermissionViewSet.get_permissions -CALLS-> outside ext:rest_framework.permissions.IsAuthenticated.IsAuthenticated  :70
 RetrievePermissionViewSet.get_permissions -CALLS-> outside ext:rest_framework.viewsets.ModelViewSet.get_permissions  :69
+RightSerializer -EXTENDS-> outside ext:serializers.Serializer  :85
 SecretCreateView -EXTENDS-> outside ext:ListView  :191
 SecretCreateView -EXTENDS-> outside ext:PermissionRequiredMixin  :191
 SecretCreateView -IMPLEMENTS-> http:GET:/guard/secret-create  :25
@@ -251,6 +270,8 @@ TagViewSet -IMPLEMENTS-> http:GET:/api/v1/tags  :11
 TagViewSet -IMPLEMENTS-> http:GET:/api/v1/tags/{pk}  :11
 TagViewSet -IMPLEMENTS-> http:GET:/api/v2/tags  :11
 TagViewSet -IMPLEMENTS-> http:GET:/api/v2/tags/{pk}  :11
+TwoBaseSerializer -EXTENDS-> LeftSerializer  :89
+TwoBaseSerializer -EXTENDS-> RightSerializer  :89
 UnknownConstantViewSet -EXTENDS-> outside ext:viewsets.ReadOnlyModelViewSet  :133
 UnknownConstantViewSet -IMPLEMENTS-> http:GET:/guard/unknown  :17
 UnknownConstantViewSet -IMPLEMENTS-> http:GET:/guard/unknown/{pk}  :17
@@ -307,6 +328,10 @@ endpoint http:GET:/companies/{company_pk}/notes/nested/{token}/count  notes/view
 endpoint http:GET:/companies/{company_pk}/notes/{pk}  notes/routers.py:7  [django-router]
 endpoint http:GET:/dynamic-items  notes/items_urls.py:11  [django-url]
 endpoint http:GET:/form  notes/items_urls.py:15  [django-url]
+endpoint http:GET:/guard/andnever  notes/guard_urls.py:29  [django-router]
+endpoint http:GET:/guard/andnever/{pk}  notes/guard_urls.py:29  [django-router]
+endpoint http:GET:/guard/andother  notes/guard_urls.py:30  [django-router]
+endpoint http:GET:/guard/andother/{pk}  notes/guard_urls.py:30  [django-router]
 endpoint http:GET:/guard/choice  notes/guard_urls.py:10  [django-router]
 endpoint http:GET:/guard/choice/{pk}  notes/guard_urls.py:10  [django-router]
 endpoint http:GET:/guard/conditional  notes/guard_urls.py:8  [django-router]
@@ -387,15 +412,22 @@ endpoint http:PUT:/guard/retrieve/{pk}  notes/guard_urls.py:14  [django-router]
 endpoint http:PUT:/guard/super/{pk}  notes/guard_urls.py:11  [django-router]
 endpoint http:PUT:/notes/{pk}  notes/routers.py:6  [django-router]
 fact AuditSerializer.update calls left out = 1
+fact BaseSerializer check = closed: default=False
+fact BaseSerializer check = common: max_length=10
+fact ChildSerializer check = closed: default=False
+fact ChildSerializer check = common: max_length=10
 fact ConstantViewSet.get_permissions calls left out = 2
 fact ListFieldsSerializer check = text: max_length=200
+fact NoMetaChildSerializer check = closed: default=False
+fact NoMetaChildSerializer check = common: max_length=10
 fact OrderedViewSet.get_permissions calls left out = 2
 fact PlainSerializer check = name: max_length=30, required=False, read_only=True
 fact PlainSerializer check = profile: read_only=True
 fact ProfileSerializer check = name: max_length=50
+fact RemovedFieldSerializer check = closed: default=False
 fact StandardPermissionViewSet.get_permissions calls left out = 1
 fact UnknownConstantViewSet.get_permissions calls left out = 2
-fact guard_urls.py calls left out = 13
+fact guard_urls.py calls left out = 15
 fact http:ANY:/guard/guarded-fn guard = login_required
 fact http:ANY:/guard/perm-fn guard = permission_required('notes.view_note')
 fact http:DELETE:/api/orders/{pk} guard = IsAuthenticated
@@ -428,6 +460,10 @@ fact http:GET:/companies/{company_pk}/notes/entity/{entity}/{entity_id}/count gu
 fact http:GET:/companies/{company_pk}/notes/nested/{token}/count guard = IsAuthenticated
 fact http:GET:/companies/{company_pk}/notes/{pk} guard = IsAuthenticated
 fact http:GET:/dynamic-items guard = IsAuthenticated
+fact http:GET:/guard/andnever guard = IsAuthenticated
+fact http:GET:/guard/andnever/{pk} guard = IsAuthenticated
+fact http:GET:/guard/andother guard = not known
+fact http:GET:/guard/andother/{pk} guard = not known
 fact http:GET:/guard/choice guard = IsAuthenticated
 fact http:GET:/guard/choice/{pk} guard = IsAuthenticated
 fact http:GET:/guard/conditional guard = IsAdminUser
@@ -502,8 +538,20 @@ fact routers.py calls left out = 2
 fact routers.py calls left out = 2
 fact routers.py calls left out = 5
 fact urls.py calls left out = 1
+field AndNeverViewSet.queryset: -  :205
+field AndNeverViewSet.serializer_class: -  :205
+field AndOtherViewSet.queryset: -  :215
+field AndOtherViewSet.serializer_class: -  :215
 field AuditSerializer.Meta.model: -  :12
 field BaseItemsViewSet.http_method_names: -  :58
+field BaseSerializer.Meta.fields: -  :60
+field BaseSerializer.Meta.model: -  :60
+field BaseSerializer.closed: BooleanField  :57
+field BaseSerializer.common: CharField  :58
+field ChildSerializer.Meta.fields: -  :68
+field ChildSerializer.closed: BooleanField  :65
+field ChildSerializer.common: CharField  :58
+field ChildSerializer.text: CharField  :66
 field ChoiceViewSet.queryset: -  :89
 field ConditionalViewSet.queryset: -  :39
 field ConditionalViewSet.serializer_class: -  :39
@@ -521,6 +569,7 @@ field GuardedViewSet.permission_classes: -  :26
 field GuardedViewSet.queryset: -  :26
 field GuardedViewSet.serializer_class: -  :26
 field Items.queryset: -  :9
+field LeftSerializer.shared: IntegerField  :82
 field ListCompareViewSet.queryset: -  :163
 field ListCompareViewSet.serializer_class: -  :163
 field ListFieldsSerializer.Meta.fields: -  :35
@@ -530,6 +579,9 @@ field MisleadingViewSet.queryset: -  :102
 field MisleadingViewSet.serializer_class: -  :102
 field MixedItems.queryset: -  :27
 field MixedViewSet.queryset: -  :75
+field NoMetaChildSerializer.closed: BooleanField  :72
+field NoMetaChildSerializer.common: CharField  :58
+field NoMetaChildSerializer.extra: CharField  :73
 field Note.closed: -  :4
 field Note.text: -  :4
 field NoteSerializer.Meta.model: -  :7
@@ -547,9 +599,12 @@ field ProfileSerializer.Meta.model: -  :29
 field ProfileSerializer.name: CharField  :28
 field ReadOnlyItems.http_method_names: -  :31
 field ReadOnlyItems.queryset: -  :31
+field RemovedFieldSerializer.closed: BooleanField  :76
+field RemovedFieldSerializer.text: CharField  :78
 field ReportViewSet.lookup_field: -  :33
 field RetrievePermissionViewSet.queryset: -  :63
 field RetrievePermissionViewSet.serializer_class: -  :63
+field RightSerializer.shared: CharField  :86
 field SecretCreateView.permission_required: -  :191
 field StandardPermissionViewSet.queryset: -  :49
 field StandardPermissionViewSet.serializer_class: -  :49
@@ -560,6 +615,7 @@ field Tag.active: -  :13
 field Tag.name: -  :13
 field Tag.objects: -  :13
 field TagSerializer.Meta.model: -  :24
+field TwoBaseSerializer.shared: IntegerField  :82
 field UnknownConstantViewSet.queryset: -  :133
 field UnknownConstantViewSet.serializer_class: -  :133
 field guard_urls.py.router: -  :0
@@ -606,6 +662,8 @@ file urls.py  -:0
 file views.py  -:0
 file views.py  -:0
 files -IMPLEMENTS-> http:ANY:/files/{path}  :9
+function AndNeverViewSet.get_permissions  notes/guards.py:209
+function AndOtherViewSet.get_permissions  notes/guards.py:219
 function AuditSerializer.create  notes/serializers.py:15
 function AuditSerializer.update  notes/serializers.py:18
 function ChoiceViewSet.get_serializer_class  notes/guards.py:92
@@ -696,6 +754,10 @@ http:GET:/companies/{company_pk}/notes -GIVES-> NoteSerializer  :7
 http:GET:/companies/{company_pk}/notes/entity/{entity}/{entity_id}/count -GIVES-> NoteSerializer  :51
 http:GET:/companies/{company_pk}/notes/nested/{token}/count -GIVES-> NoteSerializer  :59
 http:GET:/companies/{company_pk}/notes/{pk} -GIVES-> NoteSerializer  :7
+http:GET:/guard/andnever -GIVES-> NoteSerializer  :29
+http:GET:/guard/andnever/{pk} -GIVES-> NoteSerializer  :29
+http:GET:/guard/andother -GIVES-> NoteSerializer  :30
+http:GET:/guard/andother/{pk} -GIVES-> NoteSerializer  :30
 http:GET:/guard/choice -GIVES-> NoteSerializer  :10
 http:GET:/guard/choice -GIVES-> TagSerializer  :10
 http:GET:/guard/choice/{pk} -GIVES-> NoteSerializer  :10
@@ -829,6 +891,7 @@ routers.py -IMPORTS-> outside ext:rest_framework.routers  :1
 routers.py -IMPORTS-> outside ext:rest_framework.routers  :1
 routers.py -IMPORTS-> outside ext:rest_framework.routers  :1
 serializers.py -CALLS-> outside ext:rest_framework.serializers.CharField  :47
+serializers.py -CALLS-> outside ext:rest_framework.serializers.IntegerField  :82
 serializers.py -CREATES-> ProfileSerializer  :48
 serializers.py -IMPORTS-> models.py  :1
 serializers.py -IMPORTS-> outside ext:rest_framework  :1
@@ -837,10 +900,16 @@ table notes_tag  -:13  [django-model]
 trigger_test_notification -IMPLEMENTS-> http:ANY:/api/v1/notifications/test  :23
 type ActionPermission  notes/guards.py:22
 type ActiveManager  notes/models.py:9
+type AndNeverViewSet  notes/guards.py:205
+type AndOtherViewSet  notes/guards.py:215
 type AuditSerializer  notes/serializers.py:11
 type AuditSerializer.Meta  notes/serializers.py:12
 type BaseItemsViewSet  orders/views.py:58
+type BaseSerializer  notes/serializers.py:57
+type BaseSerializer.Meta  notes/serializers.py:60
 type ChildItems  notes/items.py:18
+type ChildSerializer  notes/serializers.py:65
+type ChildSerializer.Meta  notes/serializers.py:68
 type ChoiceViewSet  notes/guards.py:89
 type ConditionalViewSet  notes/guards.py:39
 type ConstantViewSet  notes/guards.py:114
@@ -853,6 +922,7 @@ type GetMixin  notes/items.py:22
 type GuardedViewSet  notes/guards.py:26
 type ItemViewSet  orders/views.py:62
 type Items  notes/items.py:9
+type LeftSerializer  notes/serializers.py:81
 type ListCompareViewSet  notes/guards.py:163
 type ListFieldsSerializer  notes/serializers.py:34
 type ListFieldsSerializer.Meta  notes/serializers.py:35
@@ -860,6 +930,7 @@ type LoginViewSet  core/views/auth.py:4
 type MisleadingViewSet  notes/guards.py:102
 type MixedItems  notes/items.py:27
 type MixedViewSet  notes/views.py:75
+type NoMetaChildSerializer  notes/serializers.py:72
 type Note  notes/models.py:4
 type NoteSerializer  notes/serializers.py:6
 type NoteSerializer.Meta  notes/serializers.py:7
@@ -879,8 +950,10 @@ type PlainSerializer  notes/serializers.py:46
 type ProfileSerializer  notes/serializers.py:28
 type ProfileSerializer.Meta  notes/serializers.py:29
 type ReadOnlyItems  notes/items.py:31
+type RemovedFieldSerializer  notes/serializers.py:76
 type ReportViewSet  orders/views.py:33
 type RetrievePermissionViewSet  notes/guards.py:63
+type RightSerializer  notes/serializers.py:85
 type SecretCreateView  notes/guards.py:191
 type SecretListView  notes/guards.py:187
 type StandardPermissionViewSet  notes/guards.py:49
@@ -889,6 +962,7 @@ type Tag  notes/models.py:13
 type TagSerializer  notes/serializers.py:23
 type TagSerializer.Meta  notes/serializers.py:24
 type TagViewSet  orders/views.py:37
+type TwoBaseSerializer  notes/serializers.py:89
 type UnknownConstantViewSet  notes/guards.py:133
 type UpdatePasswordViewSet  core/views/auth.py:9
 urls.py -CALLS-> outside ext:django.conf.urls.static.static.static  :16

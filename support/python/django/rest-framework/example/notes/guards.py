@@ -200,3 +200,23 @@ def guarded_fn(request):
 @permission_required("notes.view_note")
 def perm_fn(request):
     return None
+
+
+class AndNeverViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = Note.objects.all()
+    serializer_class = NoteSerializer
+
+    def get_permissions(self):
+        if self.action == "list" and self.action == "retrieve":
+            return [IsAdminUser()]
+        return [IsAuthenticated()]
+
+
+class AndOtherViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = Note.objects.all()
+    serializer_class = NoteSerializer
+
+    def get_permissions(self):
+        if self.action == "list" and self.is_staff:
+            return [IsAdminUser()]
+        return [IsAuthenticated()]

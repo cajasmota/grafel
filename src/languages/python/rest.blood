@@ -24,11 +24,22 @@ fn rest_is_serializer_any(mut r: R, t: u32, orm: OrmData) -> bool fails { grafel
 
 fn rest_serializer_model(mut r: R, t: u32, cfg: OrmCfg, orm: OrmData) -> u32 fails { grafel.wire.Corrupt } {
     if cfg.model_key == "" { return grafel.types.NONE }
-    let holder = if cfg.meta_class != "" { nested_type(r, t, cfg.meta_class.clone()) } else { t }
+    if cfg.meta_class == "" {
+        let .Some(f) = grafel.extract.common.field_index(r.p, t, cfg.model_key.clone()) else { return grafel.types.NONE }
+        let mt = declared(mut r, t, f)?
+        if mt.p != grafel.types.NONE && orm.models.contains(mt.p) { return mt.p }
+        return grafel.types.NONE
+    }
+    let holder = rc_meta_type(mut r, t, cfg.meta_class.clone())?
     if holder == grafel.types.NONE { return grafel.types.NONE }
-    let .Some(f) = grafel.extract.common.field_index(r.p, holder, cfg.model_key.clone()) else { return grafel.types.NONE }
-    let mt = declared(mut r, holder, f)?
-    if mt.p != grafel.types.NONE && orm.models.contains(mt.p) { return mt.p }
+    let c = chain(mut r, grafel.types.project(holder, []))?
+    for i in 0..c.levels.len() {
+        let lt = c.levels[i].t
+        let .Some(f) = grafel.extract.common.field_index(r.p, lt, cfg.model_key.clone()) else { continue }
+        let mt = declared(mut r, lt, f)?
+        if mt.p != grafel.types.NONE && orm.models.contains(mt.p) { return mt.p }
+        return grafel.types.NONE
+    }
     grafel.types.NONE
 }
 
@@ -347,19 +358,10 @@ fn rc_perms_text(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
     .Some(std.text.join(vals, ", "))
 }
 
-fn rc_perms_any(e: [u8], d: u32) -> Option<str> fails { grafel.wire.Corrupt } {
-    let _ = d
+fn rc_perms_any(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
     if e.len() == 0 { return .None }
     if e[0] == '[' || e[0] == 'u' { return rc_perms_text(e)? }
     rc_perm_item(e, 0)?
-}
-
-fn rc_field_guard_value(e: [u8], cfg: RestCfg) -> str fails { grafel.wire.Corrupt } {
-    let _ = cfg
-    match rc_perms_any(e, 0)? {
-        .Some(v) => v,
-        .None => "not known".clone(),
-    }
 }
 
 fn rc_decorator_value(mut r: R, fi: u32, note: grafel.emit.Note, cfg: RestCfg) -> Option<str> fails { grafel.wire.Corrupt } {
@@ -368,7 +370,7 @@ fn rc_decorator_value(mut r: R, fi: u32, note: grafel.emit.Note, cfg: RestCfg) -
         let val = "not known".clone()
         for i in 0..note.args.len() {
             if note.args[i].0 == "value" {
-                val = rc_field_guard_value(note.args[i].1.view_of(), cfg.clone())?
+                val = rc_perm_value(note.args[i].1.view_of())?
                 break
             }
         }
@@ -451,8 +453,69 @@ fn rc_actions_of(mut r: R, e: [u8], pos: u32, eq: bool) -> CondEval fails { graf
     }
 }
 
+fn rc_cond_eval(mut r: R, e: [u8], pos: u32, cfg: RestCfg, d: u32) -> CondEval fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 20 { return CondEval { kind: RC_UNKNOWN, actions: [] } }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == '&' || tag == '|' {
+        if p.len() < 2 { return CondEval { kind: RC_UNKNOWN, actions: [] } }
+        let a = p.at(0)
+        let b = p.at(1)
+        let x = rc_cond_eval(mut r, e[a.from..a.to], pos, cfg.clone(), d + 1)?
+        let y = rc_cond_eval(mut r, e[b.from..b.to], pos, cfg, d + 1)?
+        if tag == '&' {
+            if x.kind == RC_NEVER || y.kind == RC_NEVER { return CondEval { kind: RC_NEVER, actions: [] } }
+            if x.kind == RC_UNKNOWN || y.kind == RC_UNKNOWN { return CondEval { kind: RC_UNKNOWN, actions: [] } }
+            if x.kind == RC_MATCH && y.kind == RC_MATCH {
+                let both = rc_cond_and(x.actions, y.actions)
+                if both.len() == 0 { return CondEval { kind: RC_NEVER, actions: [] } }
+                return CondEval { kind: RC_MATCH, actions: both }
+            }
+            return CondEval { kind: RC_UNKNOWN, actions: [] }
+        }
+        if x.kind == RC_UNKNOWN || y.kind == RC_UNKNOWN { return CondEval { kind: RC_UNKNOWN, actions: [] } }
+        if x.kind == RC_NEVER { return y }
+        if y.kind == RC_NEVER { return x }
+        if x.kind == RC_MATCH && y.kind == RC_MATCH {
+            let both = x.actions.clone()
+            for i in 0..y.actions.len() {
+                if !both.contains(y.actions[i].clone()) { both.push(y.actions[i].clone()) }
+            }
+            return CondEval { kind: RC_MATCH, actions: both }
+        }
+        return CondEval { kind: RC_UNKNOWN, actions: [] }
+    }
+    if tag == '=' {
+        if p.len() < 3 { return CondEval { kind: RC_UNKNOWN, actions: [] } }
+        let o = p.at(0)
+        let l = p.at(1)
+        let rr = p.at(2)
+        let op = std.text.from_utf8_lossy(e[o.from..o.to])
+        if op == "==" {
+            if rc_self_action(e[l.from..l.to], cfg.action.clone())? {
+                return rc_actions_of(mut r, e[rr.from..rr.to], pos, true)?
+            }
+            if rc_self_action(e[rr.from..rr.to], cfg.action.clone())? {
+                return rc_actions_of(mut r, e[l.from..l.to], pos, true)?
+            }
+        } else if op == "in" {
+            if rc_self_action(e[l.from..l.to], cfg.action.clone())? {
+                return rc_actions_of(mut r, e[rr.from..rr.to], pos, false)?
+            }
+        }
+        return CondEval { kind: RC_UNKNOWN, actions: [] }
+    }
+    CondEval { kind: RC_UNKNOWN, actions: [] }
+}
+
 fn rc_branch_cond(mut r: R, pos: u32, body_s: u32, is_else: bool, rows: [grafel.wire.Row], cfg: RestCfg) -> CondEval fails { grafel.wire.Corrupt } {
     if is_else { return CondEval { kind: RC_ELSE, actions: [] } }
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.k == 'W' && x.s == pos {
+            return rc_cond_eval(mut r, x.b.clone().view_of(), pos, cfg, 0)?
+        }
+    }
     let acts: Vec<str> = []
     let any_row = false
     let unknown = false
@@ -554,7 +617,7 @@ fn rc_is_local_return(e: [u8], name: str) -> bool fails { grafel.wire.Corrupt } 
 }
 
 fn rc_perm_value(e: [u8]) -> str fails { grafel.wire.Corrupt } {
-    match rc_perms_any(e, 0)? {
+    match rc_perms_any(e)? {
         .Some(v) => v,
         .None => "not known".clone(),
     }
@@ -635,17 +698,15 @@ fn rc_eval_block(chains: [RcChain], locals: [GpLocal], rets: [GpRet], cfg: RestC
         } else {
             let ci = it.a.to_u64()
             let chain = chains[ci]
-            let found = false
             let unknown = false
             let chosen: Option<RcBranch> = .None
             for bi in 0..chain.branches.len() {
                 let b = chain.branches[bi].clone()
-                if b.kind == RC_ELSE { chosen = .Some(b); found = true; break }
+                if b.kind == RC_ELSE { chosen = .Some(b); break }
                 if b.kind == RC_NEVER { continue }
                 if b.kind == RC_UNKNOWN { unknown = true; break }
-                if b.actions.contains(action.clone()) { chosen = .Some(b); found = true; break }
+                if b.actions.contains(action.clone()) { chosen = .Some(b); break }
             }
-            let _ = found
             if unknown {
                 if !st.decided {
                     st.value = "not known".clone()
@@ -685,7 +746,7 @@ fn rc_settings_guard(mut r: R, cfg: RestCfg, orm: OrmData) -> str fails { grafel
         for f in 0..n {
             if r.p.types[md].fields[f].name != cfg.default_permissions { continue }
             let e = r.p.types[md].fields[f].init.clone()
-            let .Some(v) = rc_perms_any(e, 0)? else {
+            let .Some(v) = rc_perms_any(e)? else {
                 if out == "" { out = "not known".clone() }
                 continue
             }
@@ -712,11 +773,11 @@ fn rc_class_guard(mut r: R, t: u32, action: str, cfg: RestCfg, default_guard: st
         let gp = rc_get_permissions_guard(mut r, t, action, cfg.clone(), gd)?
         if gp != "" { return gp }
         if cfg.permission_classes != "" {
-            match rc_find_field_in_chain(mut r, t, cfg.permission_classes.clone())? {
+            match rc_model_field(mut r, t, cfg.permission_classes.clone())? {
                 .Some(x) => {
                     let e = r.p.types[x.0.to_u64()].fields[x.1].init.clone()
                     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return "not known".clone() }
-                    return rc_field_guard_value(e.view_of(), cfg.clone())?
+                    return rc_perm_value(e.view_of())?
                 },
                 .None => {},
             }

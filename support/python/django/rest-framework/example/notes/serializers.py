@@ -52,3 +52,39 @@ class PlainSerializer(serializers.Serializer):
 
     def update(self, instance, validated_data):
         return instance
+
+
+class BaseSerializer(serializers.ModelSerializer):
+    common = serializers.CharField(max_length=10)
+
+    class Meta:
+        model = Note
+        fields = ["closed"]
+
+
+class ChildSerializer(BaseSerializer):
+    text = serializers.CharField()
+
+    class Meta(BaseSerializer.Meta):
+        fields = ["closed"]
+
+
+class NoMetaChildSerializer(BaseSerializer):
+    extra = serializers.CharField()
+
+
+class RemovedFieldSerializer(BaseSerializer):
+    common = None
+    text = serializers.CharField()
+
+
+class LeftSerializer(serializers.Serializer):
+    shared = serializers.IntegerField()
+
+
+class RightSerializer(serializers.Serializer):
+    shared = serializers.CharField()
+
+
+class TwoBaseSerializer(LeftSerializer, RightSerializer):
+    pass

@@ -357,9 +357,39 @@ fn rc_add_ser_field(mut fields: Vec<SerField>, name: str, typ: str, line: u32, c
     fields.push(SerField { name: name.clone(), typ: typ.clone(), line, check: check.clone() })
 }
 
-fn rc_meta_derived(mut r: R, t: u32, cfg: RestCfg, src: Map<(u32, u32, str), FieldSrc>, model_list: [u32], meta: u32, mut fields: Vec<SerField>) fails { grafel.wire.Corrupt } {
-    let .Some(mf) = grafel.extract.common.field_index(r.p, meta, cfg.meta_fields.clone()) else { return }
-    let init = r.p.types[meta.to_u64()].fields[mf].init.clone()
+fn rc_has_ser_field(fields: [SerField], name: str) -> bool {
+    for i in 0..fields.len() {
+        if fields[i].name == name { return true }
+    }
+    false
+}
+
+fn rc_cond_and(a: Vec<str>, b: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..a.len() {
+        if b.contains(a[i].clone()) { out.push(a[i].clone()) }
+    }
+    out
+}
+
+fn rc_has_str(xs: [str], name: str) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == name { return true }
+    }
+    false
+}
+
+fn rc_is_none(e: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'v' { return false }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return false }
+    let a = p.at(0)
+    std.text.from_utf8_lossy(e[a.from..a.to]) == "None"
+}
+
+fn rc_meta_derived(mut r: R, t: u32, cfg: RestCfg, src: Map<(u32, u32, str), FieldSrc>, model_list: [u32], meta: u32, mut fields: Vec<SerField>, removed: [str]) fails { grafel.wire.Corrupt } {
+    let .Some(mf) = rc_model_field(mut r, meta, cfg.meta_fields.clone())? else { return }
+    let init = r.p.types[mf.0.to_u64()].fields[mf.1].init.clone()
     let .Some(ms) = rc_meta_list(init, cfg.meta_all.clone())? else { return }
     let class_line = r.p.types[t.to_u64()].l
     if ms.all {
@@ -371,11 +401,7 @@ fn rc_meta_derived(mut r: R, t: u32, cfg: RestCfg, src: Map<(u32, u32, str), Fie
                 for f in 0..n {
                     if !rc_is_model_field(mut r, cfg.clone(), lt, f)? { continue }
                     let fname = r.p.types[lt.to_u64()].fields[f].name.clone()
-                    if fields.len() > 0 {
-                        let seen = false
-                        for k in 0..fields.len() { if fields[k].name == fname { seen = true } }
-                        if seen { continue }
-                    }
+                    if rc_has_ser_field(fields.view_of(), fname.clone()) || rc_has_str(removed, fname.clone()) { continue }
                     let typ = rc_field_type(r, lt, f)?
                     let raw = rc_field_src(r, src, r.p.types[lt.to_u64()].file, lt, f).raw
                     let check = rc_raw_options(raw)
@@ -386,6 +412,7 @@ fn rc_meta_derived(mut r: R, t: u32, cfg: RestCfg, src: Map<(u32, u32, str), Fie
     } else {
         for ni in 0..ms.names.len() {
             let name = ms.names[ni].clone()
+            if rc_has_str(removed, name.clone()) { continue }
             let found = false
             for mi in 0..model_list.len() {
                 if found { continue }
@@ -414,6 +441,11 @@ pub fn build_serializer_fields(mut r: R, orm: OrmData) -> Map<u32, Vec<SerField>
     for t in r.serializers.keys_view() {
         let file = r.p.types[t.to_u64()].file
         needed.insert(file, true)
+        let bases = chain(mut r, grafel.types.project(t.clone(), []))?
+        for li in 0..bases.levels.len() {
+            let bf = r.p.types[bases.levels[li].t.to_u64()].file
+            needed.insert(bf, true)
+        }
         let models = r.serializer_models.get_cloned(t.clone()) ?? []
         for mi in 0..models.len() {
             let c = chain(mut r, grafel.types.project(models[mi], []))?
@@ -454,17 +486,28 @@ pub fn build_serializer_fields(mut r: R, orm: OrmData) -> Map<u32, Vec<SerField>
             if !r.serializers.contains(t) || r.p.types[t.to_u64()].kind != "class" { continue }
             if out.contains(t) { continue }
             let fields: Vec<SerField> = []
-            for j in 0..r.p.types[t.to_u64()].fields.len() {
-                let fname = r.p.types[t.to_u64()].fields[j].name.clone()
-                let typ = rc_field_type(r, t, j)?
-                let fs = rc_field_src(r, src, fi.to_u32(), t, j)
-                let check = rc_raw_options(fs.raw)
-                rc_add_ser_field(mut fields, fname, typ, fs.line, check)
+            let removed: Vec<str> = []
+            let bases = chain(mut r, grafel.types.project(t, []))?
+            for li in 0..bases.levels.len() {
+                let lt = bases.levels[li].t
+                let lf = r.p.types[lt.to_u64()].file
+                for j in 0..r.p.types[lt.to_u64()].fields.len() {
+                    let fname = r.p.types[lt.to_u64()].fields[j].name.clone()
+                    if rc_has_ser_field(fields.view_of(), fname.clone()) || rc_has_str(removed, fname.clone()) { continue }
+                    if rc_is_none(r.p.types[lt.to_u64()].fields[j].init.clone())? {
+                        removed.push(fname)
+                        continue
+                    }
+                    let typ = rc_field_type(r, lt, j)?
+                    let fs = rc_field_src(r, src, lf, lt, j)
+                    let check = rc_raw_options(fs.raw)
+                    rc_add_ser_field(mut fields, fname, typ, fs.line, check)
+                }
             }
             let meta = rc_meta_type(mut r, t, cfg.meta_class.clone())?
             if meta != grafel.types.NONE {
                 let models = r.serializer_models.get_cloned(t) ?? []
-                rc_meta_derived(mut r, t, cfg.clone(), src, models.view_of(), meta, mut fields)?
+                rc_meta_derived(mut r, t, cfg.clone(), src, models.view_of(), meta, mut fields, removed.view_of())?
             }
             out.insert(t, fields)
         }

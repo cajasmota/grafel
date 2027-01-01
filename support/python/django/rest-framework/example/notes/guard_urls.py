@@ -26,3 +26,5 @@ urlpatterns = [
     path("guarded-fn/", guards.guarded_fn),
     path("perm-fn/", guards.perm_fn),
 ]
+router.register("andnever", guards.AndNeverViewSet, basename="andnever")
+router.register("andother", guards.AndOtherViewSet, basename="andother")

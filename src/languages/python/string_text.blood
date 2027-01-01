@@ -63,26 +63,65 @@ priv fn percent_expr(text: [u8], values: Vec<Vec<u8>>) -> Vec<u8> {
     grafel.wire.op('T', parts)
 }
 
+/// The condition tree of a branch, with comparisons and `and`/`or` kept for guard evaluation.
+priv fn cond_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+    if n == bloody.treesitter.NONE || d > 24 { return b"?".to_vec() }
+    let k = t.kind(n)
+    if k == ids.boolean_op {
+        let op = txt(t, src, grafel.extract.common.field_child(t, n, ids.f_operator))
+        let tag: u8 = if grafel.extract.common.bytes_eq(op, b"or") { '|' } else if grafel.extract.common.bytes_eq(op, b"and") { '&' } else { 0 }
+        if tag != 0 {
+            let l = grafel.extract.common.field_child(t, n, ids.f_left)
+            let r = grafel.extract.common.field_child(t, n, ids.f_right)
+            return grafel.wire.op(tag, [cond_expr(ids, t, src, l, d + 1), cond_expr(ids, t, src, r, d + 1)])
+        }
+        return b"?".to_vec()
+    }
+    if k == ids.parenthesized {
+        let cs = named_of(t, n)
+        if cs.len() > 0 { return cond_expr(ids, t, src, cs[0], d + 1) }
+        return b"?".to_vec()
+    }
+    if k == ids.comparison_op {
+        let vals: Vec<u32> = []
+        for c in named_of(t, n) { vals.push(c) }
+        if vals.len() < 2 { return b"?".to_vec() }
+        let out: Vec<u8> = b"?".to_vec()
+        let built = false
+        for i in 0..vals.len() - 1 {
+            let a = t.end(vals[i])
+            let b = t.start(vals[i + 1])
+            if b < a { continue }
+            let op = grafel.extract.common.trim_ws(src[a..b])
+            if op.len() == 0 { continue }
+            let one = grafel.wire.op('=', [op.clone(), expr(ids, t, src, vals[i], d + 1), expr(ids, t, src, vals[i + 1], d + 1)])
+            if !built { out = one; built = true } else { out = grafel.wire.op('&', [out, one]) }
+        }
+        return out
+    }
+    expr(ids, t, src, n, d)
+}
+
 /// Branch rows for if, elif and else, with each condition's span and body.
-pub fn branch_rows(ids: Kinds, t: bloody.treesitter.Tree) -> Vec<grafel.wire.Row> {
+pub fn branch_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> {
     let out: Vec<grafel.wire.Row> = []
     for n in 0..t.count() {
         if t.kind(n) != ids.if_stmt { continue }
         let chain = grafel.wire.dec(t.start(n).to_u64())
-        push_branch(ids, t, n, ids.if_stmt, ids.f_condition, ids.f_consequence, chain.view_of(), mut out)
+        push_branch(ids, t, src, n, ids.if_stmt, ids.f_condition, ids.f_consequence, chain.view_of(), mut out)
         for c in named_of(t, n) {
             let k = t.kind(c)
             if k == ids.elif_clause {
-                push_branch(ids, t, c, k, ids.f_condition, ids.f_consequence, chain.view_of(), mut out)
+                push_branch(ids, t, src, c, k, ids.f_condition, ids.f_consequence, chain.view_of(), mut out)
             } else if k == ids.else_clause {
-                push_branch(ids, t, c, k, ids.f_condition, ids.f_body, chain.view_of(), mut out)
+                push_branch(ids, t, src, c, k, ids.f_condition, ids.f_body, chain.view_of(), mut out)
             }
         }
     }
     out
 }
 
-priv fn push_branch(ids: Kinds, t: bloody.treesitter.Tree, n: u32, k: u32, cond_field: u32, body_field: u32, chain: [u8], mut out: Vec<grafel.wire.Row>) {
+priv fn push_branch(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, k: u32, cond_field: u32, body_field: u32, chain: [u8], mut out: Vec<grafel.wire.Row>) {
     let is_else = k == ids.else_clause
     let cond = if is_else { bloody.treesitter.NONE } else { grafel.extract.common.field_child(t, n, cond_field) }
     let body = grafel.extract.common.field_child(t, n, body_field)
@@ -94,6 +133,12 @@ priv fn push_branch(ids: Kinds, t: bloody.treesitter.Tree, n: u32, k: u32, cond_
         k: 'L', s: start, e: t.end(body), l: line, el: t.end_line(body),
         a: word.to_vec(), b: grafel.wire.dec(t.start(body).to_u64()), c: chain.to_vec(),
     })
+    if cond != bloody.treesitter.NONE {
+        out.push(grafel.wire.Row {
+            k: 'W', s: start, e: t.end(cond), l: line, el: t.end_line(cond),
+            a: word.to_vec(), b: cond_expr(ids, t, src, cond, 0), c: chain.to_vec(),
+        })
+    }
 }
 
 priv fn par(t: bloody.treesitter.Tree, n: u32) -> u32 {

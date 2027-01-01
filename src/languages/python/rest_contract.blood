@@ -8,17 +8,6 @@ pub struct ContractResult { links: Vec<EpLink>, guards: Vec<EpGuard> }
 struct DataSer { takes: Vec<u32>, gives: Vec<u32> }
 struct RouteInfo { fi: u32, local: u32, view: u32, ht: u32, hm: u32, verb: str, action: str, line: u32 }
 
-fn rc_find_field_in_chain(mut r: R, t: u32, name: str) -> Option<(u32, u64)> fails { grafel.wire.Corrupt } {
-    let c = chain(mut r, grafel.types.project(t, []))?
-    for i in 0..c.levels.len() {
-        let lt = c.levels[i].t.to_u64()
-        for f in 0..r.p.types[lt].fields.len() {
-            if r.p.types[lt].fields[f].name == name { return .Some((c.levels[i].t, f)) }
-        }
-    }
-    .None
-}
-
 fn rc_verb(name: str) -> str {
     if !name.starts_with("http:") { return "" }
     let from: u64 = 5
@@ -34,7 +23,7 @@ fn rc_is_serializer(mut r: R, t: u32, cfg: RestCfg) -> bool fails { grafel.wire.
 
 fn rc_view_field_serializer(mut r: R, t: u32, cfg: RestCfg, mut takes: Vec<u32>, mut gives: Vec<u32>) fails { grafel.wire.Corrupt } {
     if cfg.serializer_key == "" { return }
-    if rc_find_field_in_chain(mut r, t, cfg.serializer_key.clone())? is .Some(x) {
+    if rc_model_field(mut r, t, cfg.serializer_key.clone())? is .Some(x) {
         let mt = declared(mut r, x.0, x.1)?
         if mt.p != grafel.types.NONE && rc_is_serializer(mut r, mt.p, cfg.clone())? {
             rest_add_unique(mut gives, mt.p)
@@ -257,7 +246,7 @@ pub fn contract_endpoints(mut r: R, p: Plan, orm: OrmData, routes: Vec<RouteEnt>
             let x = rows[i]
             if x.k == 'A' { notes.push(x.clone()) }
             else if x.k == 'C' || x.k == 'R' { crs.push(x.clone()) }
-            else if x.k == 'S' { conds.push(x.clone()) }
+            else if x.k == 'S' || x.k == 'W' { conds.push(x.clone()) }
             else if x.k == 'L' { branch_rows.push(x.clone()) }
             else if x.k == 'V' { ctx_locals.push(x.clone()) }
         }
