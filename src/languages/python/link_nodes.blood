@@ -304,6 +304,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     }
     let contract_fields = build_serializer_fields(mut r, orm)?
     let contract = contract_endpoints(mut r, p, orm, routes, places)?
+    let fguards = fastapi_guards(mut r, p, rules, routes.view_of(), places.view_of(), mut st)?
     ch_emit_messages(mut r, p, rules, mut outs, mut st)?
     let erows: Vec<grafel.wire.Row> = []
     let espare: Vec<grafel.wire.Row> = []
@@ -319,6 +320,14 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)
     for gi in 0..contract.guards.len() {
         let g = contract.guards[gi]
+        let fi = g.fi.to_u64()
+        if fi < ent_nodes.len() && g.local.to_u64() < ent_nodes[fi].len() {
+            let node = ent_nodes[fi][g.local.to_u64()]
+            if node != grafel.linkout.NODE_NONE { grafel.lean.Facts.node_fact(mut f, node, "guard", g.value.clone()) }
+        }
+    }
+    for gi in 0..fguards.len() {
+        let g = fguards[gi]
         let fi = g.fi.to_u64()
         if fi < ent_nodes.len() && g.local.to_u64() < ent_nodes[fi].len() {
             let node = ent_nodes[fi][g.local.to_u64()]

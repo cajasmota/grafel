@@ -1,0 +1,74 @@
+deps.py -CALLS-> outside ext:fastapi.Depends.Depends  :30
+deps.py -CALLS-> outside ext:fastapi.security.HTTPBearer.HTTPBearer  :7
+deps.py -CALLS-> outside ext:fastapi.security.OAuth2PasswordBearer.OAuth2PasswordBearer  :6
+deps.py -IMPORTS-> outside ext:fastapi  :1
+deps.py -IMPORTS-> outside ext:fastapi.security  :1
+deps.py -IMPORTS-> outside ext:typing  :1
+endpoint http:GET:/api/plain/one  app/secure.py:9  [fastapi-route]
+endpoint http:GET:/api/protected/one  app/routes.py:32  [fastapi-route]
+endpoint http:GET:/items/admin  app/routes.py:19  [fastapi-route]
+endpoint http:GET:/items/me  app/routes.py:14  [fastapi-route]
+endpoint http:GET:/items/open  app/routes.py:9  [fastapi-route]
+endpoint http:GET:/items/scoped  app/routes.py:24  [fastapi-route]
+fact http:GET:/api/plain/one guard = get_admin, get_superuser
+fact http:GET:/api/protected/one guard = get_current_user
+fact http:GET:/items/admin guard = get_superuser
+fact http:GET:/items/me guard = get_current_user
+fact http:GET:/items/scoped guard = get_scoped(items)
+fact main.py calls left out = 2
+fact open_item calls left out = 1
+fact plain_one calls left out = 1
+fact protected_one calls left out = 1
+fact read_admin calls left out = 1
+fact read_me calls left out = 1
+fact read_scoped calls left out = 1
+fact secure.py calls left out = 1
+field deps.py.CurrentUser: -  :0
+field deps.py.bearer: -  :0
+field deps.py.reusable: -  :0
+field main.py.app: -  :0
+field routes.py.protected: -  :0
+field routes.py.router: -  :0
+field secure.py.app: -  :0
+field secure.py.plain: -  :0
+file __init__.py  -:0
+file deps.py  -:0
+file main.py  -:0
+file routes.py  -:0
+file secure.py  -:0
+function get_admin  app/deps.py:22
+function get_current_user  app/deps.py:14
+function get_db  app/deps.py:10
+function get_scoped  app/deps.py:26
+function get_superuser  app/deps.py:18
+function open_item  app/routes.py:9
+function plain_one  app/secure.py:9
+function protected_one  app/routes.py:32
+function read_admin  app/routes.py:19
+function read_me  app/routes.py:14
+function read_scoped  app/routes.py:24
+get_admin -CALLS-> outside ext:fastapi.Depends.Depends  :22
+get_current_user -CALLS-> outside ext:fastapi.Depends.Depends  :14
+get_scoped -CALLS-> outside ext:fastapi.Depends.Depends  :26
+get_superuser -CALLS-> outside ext:fastapi.Depends.Depends  :18
+main.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :5
+main.py -IMPORTS-> outside ext:fastapi  :1
+main.py -IMPORTS-> routes.py  :1
+open_item -CALLS-> outside ext:fastapi.Depends.Depends  :9
+open_item -IMPLEMENTS-> http:GET:/items/open  :9
+plain_one -IMPLEMENTS-> http:GET:/api/plain/one  :9
+protected_one -IMPLEMENTS-> http:GET:/api/protected/one  :32
+read_admin -CALLS-> outside ext:fastapi.Depends.Depends  :18
+read_admin -IMPLEMENTS-> http:GET:/items/admin  :19
+read_me -IMPLEMENTS-> http:GET:/items/me  :14
+read_scoped -CALLS-> outside ext:fastapi.Security.Security  :23
+read_scoped -IMPLEMENTS-> http:GET:/items/scoped  :24
+routes.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
+routes.py -CALLS-> outside ext:fastapi.Depends.Depends  :28
+routes.py -IMPORTS-> deps.py  :1
+routes.py -IMPORTS-> outside ext:fastapi  :1
+secure.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
+secure.py -CALLS-> outside ext:fastapi.Depends.Depends  :13
+secure.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :13
+secure.py -IMPORTS-> deps.py  :1
+secure.py -IMPORTS-> outside ext:fastapi  :1

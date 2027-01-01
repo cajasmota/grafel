@@ -1,0 +1,614 @@
+/// Dependency guards of FastAPI endpoints: which caller check stands before an endpoint.
+namespace grafel.resolve.python
+
+struct FgCfg { sec: Vec<str>, dep: Vec<str>, scoped: Vec<str>, annotation: str, keyword: str, scopes: str }
+
+struct FgDep {
+    fi: u32,
+    pos: u32,
+    name: str,
+    e: Vec<u8>,
+    scopes: Vec<str>,
+    has_scopes: bool,
+    dyn_scopes: bool,
+    scoped_call: bool,
+}
+
+const FG_MARKER: str = "fastapi-guard"
+
+fn fg_first(xs: [str]) -> str {
+    if xs.len() > 0 { return xs[0].clone() }
+    ""
+}
+
+fn fg_cfg(rules: [grafel.rules.Rule]) -> FgCfg {
+    let c = grafel.linkrules.contract_of(rules, FG_MARKER)
+    FgCfg {
+        sec: grafel.linkrules.contract_named(c, "security".clone()),
+        dep: grafel.linkrules.contract_named(c, "dependency".clone()),
+        scoped: grafel.linkrules.contract_named(c, "scoped".clone()),
+        annotation: fg_first(grafel.linkrules.contract_named(c, "annotation".clone()).view_of()),
+        keyword: fg_first(grafel.linkrules.contract_named(c, "keyword".clone()).view_of()),
+        scopes: fg_first(grafel.linkrules.contract_named(c, "scopes".clone()).view_of()),
+    }
+}
+
+pub fn fg_dep_keyword(rules: [grafel.rules.Rule]) -> str {
+    fg_cfg(rules).keyword
+}
+
+fn fg_is_dep(name: str, cfg: FgCfg) -> bool {
+    grafel.text.in_list(cfg.dep.view_of(), name.clone()) || grafel.text.in_list(cfg.scoped.view_of(), name.clone())
+}
+
+fn fg_is_scoped(name: str, cfg: FgCfg) -> bool {
+    grafel.text.in_list(cfg.scoped.view_of(), name.clone())
+}
+
+fn fg_ident_start(c: u8) -> bool {
+    c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+fn fg_ident_char(c: u8) -> bool {
+    fg_ident_start(c) || (c >= '0' && c <= '9')
+}
+
+fn fg_is_path(s: str) -> bool {
+    if s == "" { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if !fg_ident_char(c) && c != '.' { return false }
+        i += 1
+    }
+    true
+}
+
+fn fg_expr_text(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return "" }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'w' {
+        if p.len() < 1 { return "" }
+        let a = p.at(0)
+        return fg_expr_text(e[a.from..a.to])?
+    }
+    if tag == 'v' {
+        if p.len() < 1 { return "" }
+        let a = p.at(0)
+        return std.text.from_utf8_lossy(e[a.from..a.to]).trim().clone()
+    }
+    if tag == 'f' {
+        if p.len() < 2 { return "" }
+        let a = p.at(0)
+        let b = p.at(1)
+        let left = fg_expr_text(e[a.from..a.to])?
+        let right = std.text.from_utf8_lossy(e[b.from..b.to])
+        if left == "" { return right.clone() }
+        return "$left.$right"
+    }
+    if tag == 'S' {
+        if p.len() < 1 { return "" }
+        let a = p.at(0)
+        return std.text.from_utf8_lossy(e[a.from..a.to])
+    }
+    if tag == 'c' || tag == 'C' {
+        if p.len() < 2 { return "" }
+        let b = p.at(1)
+        return std.text.from_utf8_lossy(e[b.from..b.to])
+    }
+    ""
+}
+
+fn fg_match_paren(s: str, open: u64) -> Option<u64> {
+    let depth: u64 = 0
+    let quote: u8 = 0
+    let i = open
+    while i < s.len() {
+        let c = s.byte(i)
+        if quote != 0 {
+            if c == '\\' { i += 2; continue }
+            if c == quote { quote = 0 }
+            i += 1
+            continue
+        }
+        if c == '\'' || c == '"' { quote = c; i += 1; continue }
+        if c == '(' || c == '[' || c == '{' { depth += 1 }
+        else if c == ')' || c == ']' || c == '}' {
+            if depth > 0 { depth -= 1 }
+            if depth == 0 && c == ')' { return .Some(i) }
+        }
+        i += 1
+    }
+    .None
+}
+
+fn fg_split_top(s: str, sep: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    let depth: i64 = 0
+    let quote: u8 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if quote != 0 {
+            if c == '\\' { i += 2; continue }
+            if c == quote { quote = 0 }
+            i += 1
+            continue
+        }
+        if c == '\'' || c == '"' { quote = c; i += 1; continue }
+        if c == '(' || c == '[' || c == '{' { depth += 1 }
+        else if c == ')' || c == ']' || c == '}' {
+            if depth > 0 { depth -= 1 }
+        } else if c == sep && depth == 0 {
+            out.push(s[from..i].trim().clone())
+            from = i + 1
+        }
+        i += 1
+    }
+    out.push(s[from..s.len()].trim().clone())
+    out
+}
+
+fn fg_kw_split(arg: str) -> Option<(str, str)> {
+    let depth: i64 = 0
+    let quote: u8 = 0
+    let i: u64 = 0
+    while i < arg.len() {
+        let c = arg.byte(i)
+        if quote != 0 {
+            if c == '\\' { i += 2; continue }
+            if c == quote { quote = 0 }
+            i += 1
+            continue
+        }
+        if c == '\'' || c == '"' { quote = c; i += 1; continue }
+        if c == '(' || c == '[' || c == '{' { depth += 1 }
+        else if c == ')' || c == ']' || c == '}' {
+            if depth > 0 { depth -= 1 }
+        } else if c == '=' && depth == 0 {
+            if i + 1 < arg.len() && arg.byte(i + 1) == '=' { i += 2; continue }
+            if i > 0 && (arg.byte(i - 1) == '!' || arg.byte(i - 1) == '<' || arg.byte(i - 1) == '>' || arg.byte(i - 1) == '=') { i += 1; continue }
+            return .Some((arg[0..i].trim().clone(), arg[i + 1..arg.len()].trim().clone()))
+        }
+        i += 1
+    }
+    .None
+}
+
+fn fg_unquote(s: str) -> Option<str> {
+    let x = s.trim()
+    if x.len() < 2 { return .None }
+    let q = x.byte(0)
+    if (q == '\'' || q == '"') && x.byte(x.len() - 1) == q {
+        return .Some(x[1..x.len() - 1].clone())
+    }
+    .None
+}
+
+fn fg_parse_scopes_raw(val: str, mut scopes: Vec<str>, mut dyn: bool) {
+    let v = val.trim()
+    let list = v.len() >= 2 && ((v.byte(0) == '[' && v.byte(v.len() - 1) == ']') || (v.byte(0) == '(' && v.byte(v.len() - 1) == ')') || (v.byte(0) == '{' && v.byte(v.len() - 1) == '}'))
+    if list {
+        let inner = v[1..v.len() - 1].clone()
+        let parts = fg_split_top(inner, ',')
+        for i in 0..parts.len() {
+            let s = parts[i].trim()
+            if s == "" { continue }
+            match fg_unquote(s) {
+                .Some(x) => scopes.push(x),
+                .None => dyn = true,
+            }
+        }
+        return
+    }
+    match fg_unquote(v) {
+        .Some(x) => scopes.push(x),
+        .None => dyn = true,
+    }
+}
+
+fn fg_dep_from_raw_args(fi: u32, pos: u32, inside: str, scoped_call: bool, cfg: FgCfg) -> FgDep {
+    let target = ""
+    let scopes: Vec<str> = []
+    let has_scopes = false
+    let dyn_scopes = false
+    let args = fg_split_top(inside, ',')
+    for i in 0..args.len() {
+        let s = args[i].trim()
+        if s == "" { continue }
+        match fg_kw_split(s) {
+            .Some(kv) => {
+                if cfg.scopes != "" && kv.0 == cfg.scopes {
+                    has_scopes = true
+                    fg_parse_scopes_raw(kv.1.clone(), mut scopes, mut dyn_scopes)
+                } else if kv.0 == "dependency" && target == "" {
+                    target = kv.1.clone()
+                }
+            },
+            .None => if target == "" { target = s.clone() },
+        }
+    }
+    FgDep { fi, pos, name: target, e: [], scopes, has_scopes, dyn_scopes, scoped_call }
+}
+
+fn fg_scan_raw(mut r: R, fi: u32, pos: u32, text: str, cfg: FgCfg) -> Vec<FgDep> fails { grafel.wire.Corrupt } {
+    let out: Vec<FgDep> = []
+    let i: u64 = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        if !fg_ident_start(c) { i += 1; continue }
+        let start = i
+        while i < text.len() && fg_ident_char(text.byte(i)) { i += 1 }
+        let word = text[start..i].clone()
+        let k = i
+        while k < text.len() && (text.byte(k) == 32 || text.byte(k) == 9 || text.byte(k) == 10 || text.byte(k) == 13) { k += 1 }
+        if k >= text.len() || text.byte(k) != '(' { continue }
+        let callee = rt_imported_name(r, fi, word)
+        if !fg_is_dep(callee.clone(), cfg.clone()) { continue }
+        let .Some(end) = fg_match_paren(text, k) else { continue }
+        let inside = text[k + 1..end].clone()
+        out.push(fg_dep_from_raw_args(fi, pos, inside, fg_is_scoped(callee, cfg.clone()), cfg.clone()))
+        i = end + 1
+    }
+    out
+}
+
+fn fg_consts_at(mut r: R, fi: u32, pos: u32, e: [u8]) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    let old = enter(mut r, fi)?
+    let got = consts(mut r, e, pos, false, 0)?
+    leave(mut r, old)
+    got
+}
+
+fn fg_resolve_spot(r: R, fi: u32, name: str) -> Option<(u32, str)> {
+    let text = name.trim().clone()
+    if text == "" { return .None }
+    let parts = fg_split_top(text.clone(), '.')
+    if parts.len() == 1 {
+        let b = binding(r, fi, parts[0].clone())
+        if b.lib != "" || b.f == grafel.types.NONE || b.name == "*" { return .None }
+        return .Some((b.f, b.name))
+    }
+    let first = parts[0].clone()
+    let .Some(i) = import_of(r, fi, first) else { return .None }
+    let modpath = i.module.clone()
+    let last = parts.len() - 1
+    if i.name == "*" {
+        let k: u64 = 1
+        while k < last {
+            modpath = "$modpath.${parts[k]}"
+            k += 1
+        }
+    } else {
+        modpath = "$modpath.${i.name}"
+        let k: u64 = 2
+        while k < last {
+            modpath = "$modpath.${parts[k]}"
+            k += 1
+        }
+    }
+    let mf = module_file(r, fi, modpath)
+    if mf == grafel.types.NONE { return .None }
+    let tail = parts[last].clone()
+    if export(r, mf, tail.clone(), 0) is .Some(x) { return .Some((x.f, x.name)) }
+    .Some((mf, tail))
+}
+
+fn fg_alias_specs(mut r: R, fi: u32, pos: u32, name: str, cfg: FgCfg, d: u32) -> Vec<FgDep> fails { grafel.wire.Corrupt } {
+    let out: Vec<FgDep> = []
+    if d > 8 || name == "" { return out }
+    let .Some(sp) = fg_resolve_spot(r, fi, name) else { return out }
+    let md = module_of(r, sp.0).to_u64()
+    for i in 0..r.p.types[md].fields.len() {
+        if r.p.types[md].fields[i].name != sp.1 { continue }
+        let init = r.p.types[md].fields[i].init.clone()
+        let s = r.p.types[md].fields[i].s
+        let rows: Vec<grafel.wire.Row> = []
+        let spare: Vec<grafel.wire.Row> = []
+        let _ = rows_at(r.src, r.p.files[sp.0.to_u64()].off, mut rows, mut spare)?
+        for j in 0..rows.len() {
+            if rows[j].k != 'Q' || rows[j].s != s { continue }
+            if std.text.from_utf8_lossy(rows[j].a) != sp.1 { continue }
+            let raw = std.text.from_utf8_lossy(rows[j].b)
+            return fg_raw_specs(mut r, sp.0, s, raw, cfg, d + 1)?
+        }
+        if init.len() == 0 { return out }
+        return fg_specs_expr(mut r, sp.0, s, init.view_of(), cfg, d + 1)?
+    }
+    out
+}
+
+fn fg_raw_specs(mut r: R, fi: u32, pos: u32, raw: str, cfg: FgCfg, d: u32) -> Vec<FgDep> fails { grafel.wire.Corrupt } {
+    let out = fg_scan_raw(mut r, fi, pos, raw.clone(), cfg.clone())?
+    if out.len() > 0 || d > 8 { return out }
+    let t = raw.trim()
+    if t == "" { return out }
+    if fg_is_path(t.clone()) {
+        return fg_alias_specs(mut r, fi, pos, t.clone(), cfg, d + 1)?
+    }
+    let unions = fg_split_top(t.clone(), '|')
+    if unions.len() > 1 {
+        for i in 0..unions.len() {
+            let item = unions[i].trim()
+            if item != "" && fg_is_path(item.clone()) {
+                let more = fg_alias_specs(mut r, fi, pos, item.clone(), cfg.clone(), d + 1)?
+                for xi in 0..more.len() { out.push(more[xi].clone()) }
+            }
+        }
+        return out
+    }
+    let open = t.len()
+    let close: i64 = -1
+    for i in 0..t.len() {
+        if open == t.len() && t.byte(i) == '[' { open = i }
+    }
+    if open >= t.len() { return out }
+    let j = t.len()
+    while j > 0 {
+        j -= 1
+        if t.byte(j) == ']' { close = j.to_i64(); break }
+    }
+    if close <= open.to_i64() { return out }
+    let inner = t[open + 1..close.to_u64()].clone()
+    let parts = fg_split_top(inner, ',')
+    for i in 0..parts.len() {
+        let item = parts[i].trim()
+        if item != "" && fg_is_path(item.clone()) {
+            let more = fg_alias_specs(mut r, fi, pos, item.clone(), cfg.clone(), d + 1)?
+            for xi in 0..more.len() { out.push(more[xi].clone()) }
+        }
+    }
+    out
+}
+
+fn fg_specs_expr(mut r: R, fi: u32, pos: u32, e: [u8], cfg: FgCfg, d: u32) -> Vec<FgDep> fails { grafel.wire.Corrupt } {
+    let out: Vec<FgDep> = []
+    if d > 8 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return out }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'w' {
+        if p.len() < 1 { return out }
+        let a = p.at(0)
+        return fg_specs_expr(mut r, fi, pos, e[a.from..a.to], cfg, d + 1)?
+    }
+    if tag == 'c' || tag == 'C' {
+        let .Some(call) = rt_parse_call(e.to_vec())? else { return out }
+        let callee = rt_imported_name(r, fi, call.name.clone())
+        if fg_is_dep(callee.clone(), cfg.clone()) {
+            let target: Vec<u8> = []
+            if call.pos.len() > 0 { target = call.pos[0].clone() }
+            let scopes: Vec<str> = []
+            let has_scopes = false
+            let dyn_scopes = false
+            for k in 0..call.kws.len() {
+                let kn = call.kws[k].0.clone()
+                let kv = call.kws[k].1.clone()
+                if cfg.scopes != "" && kn == cfg.scopes {
+                    has_scopes = true
+                    match fg_consts_at(mut r, fi, pos, kv.view_of())? {
+                        .Some(xs) => for xi in 0..xs.len() { scopes.push(xs[xi].clone()) },
+                        .None => dyn_scopes = true,
+                    }
+                } else if kn == "dependency" && target.len() == 0 {
+                    target = kv
+                }
+            }
+            let name = if target.len() > 0 { fg_expr_text(target.view_of())? } else { "" }
+            out.push(FgDep { fi, pos, name, e: target, scopes, has_scopes, dyn_scopes, scoped_call: fg_is_scoped(callee, cfg.clone()) })
+            return out
+        }
+        return out
+    }
+    if tag == 'b' {
+        if p.len() < 2 { return out }
+        let idx = p.at(1)
+        let raw = std.text.from_utf8_lossy(e[idx.from..idx.to])
+        return fg_raw_specs(mut r, fi, pos, raw, cfg, d + 1)?
+    }
+    if tag == 'v' || tag == 'f' {
+        let name = fg_expr_text(e)?
+        if name != "" { return fg_alias_specs(mut r, fi, pos, name, cfg, d + 1)? }
+        return out
+    }
+    if tag == '|' || tag == '+' {
+        for i in 0..p.len() {
+            let a = p.at(i)
+            let more = fg_specs_expr(mut r, fi, pos, e[a.from..a.to], cfg.clone(), d + 1)?
+            for xi in 0..more.len() { out.push(more[xi].clone()) }
+        }
+        return out
+    }
+    out
+}
+
+fn fg_list_deps(mut r: R, fi: u32, pos: u32, e: [u8], cfg: FgCfg, d: u32) -> Vec<FgDep> fails { grafel.wire.Corrupt } {
+    let out: Vec<FgDep> = []
+    if d > 8 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return out }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'w' {
+        if p.len() < 1 { return out }
+        let a = p.at(0)
+        return fg_list_deps(mut r, fi, pos, e[a.from..a.to], cfg, d + 1)?
+    }
+    if tag == '[' || tag == 'u' {
+        for i in 0..p.len() {
+            let a = p.at(i)
+            let more = fg_specs_expr(mut r, fi, pos, e[a.from..a.to], cfg.clone(), 0)?
+            for xi in 0..more.len() { out.push(more[xi].clone()) }
+        }
+        return out
+    }
+    if tag == '+' {
+        for i in 0..p.len() {
+            let a = p.at(i)
+            let more = fg_list_deps(mut r, fi, pos, e[a.from..a.to], cfg.clone(), d + 1)?
+            for xi in 0..more.len() { out.push(more[xi].clone()) }
+        }
+        return out
+    }
+    if tag == 'v' || tag == 'f' {
+        let name = fg_expr_text(e)?
+        if name != "" {
+            let .Some(sp) = fg_resolve_spot(r, fi, name) else { return out }
+            let md = module_of(r, sp.0).to_u64()
+            for j in 0..r.p.types[md].fields.len() {
+                if r.p.types[md].fields[j].name == sp.1 {
+                    let init = r.p.types[md].fields[j].init.clone()
+                    let s = r.p.types[md].fields[j].s
+                    if init.len() == 0 { return out }
+                    return fg_list_deps(mut r, sp.0, s, init.view_of(), cfg, d + 1)?
+                }
+            }
+        }
+        return out
+    }
+    return fg_specs_expr(mut r, fi, pos, e, cfg, 0)?
+}
+
+fn fg_function_deps(mut r: R, t: u32, m: u32, cfg: FgCfg) -> Vec<FgDep> fails { grafel.wire.Corrupt } {
+    let out: Vec<FgDep> = []
+    let file = r.p.types[t.to_u64()].file
+    let fn_at = r.p.types[t.to_u64()].methods[m.to_u64()].fn_at
+    let me = r.p.types[t.to_u64()].methods[m.to_u64()].e
+    let old = enter(mut r, file)?
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let _ = rows_at(r.src, r.p.files[file.to_u64()].off, mut rows, mut spare)?
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.k != 'V' || x.s != fn_at || x.l != fn_at || x.e != me { continue }
+        let raw = std.text.from_utf8_lossy(x.b.clone())
+        let raw_specs = fg_raw_specs(mut r, file, fn_at, raw, cfg.clone(), 0)?
+        for xi in 0..raw_specs.len() { out.push(raw_specs[xi].clone()) }
+        let dspecs = fg_specs_expr(mut r, file, fn_at, x.c.clone().view_of(), cfg.clone(), 0)?
+        for xi in 0..dspecs.len() { out.push(dspecs[xi].clone()) }
+    }
+    leave(mut r, old)
+    out
+}
+
+fn fg_function_text(mut r: R, fi: u32, pos: u32, name: str) -> Option<(u32, u32)> fails { grafel.wire.Corrupt } {
+    let text = name.trim().clone()
+    if text == "" { return .None }
+    let .Some(sp) = fg_resolve_spot(r, fi, text) else { return .None }
+    let md = module_of(r, sp.0)
+    let (hit, _) = find(mut r, grafel.types.project(md, []), sp.1)?
+    if hit is .Some(h) { return .Some((h.t, h.m)) }
+    .None
+}
+
+fn fg_init_security(mut r: R, fi: u32, pos: u32, init: [u8], cfg: FgCfg, depth: u32) -> bool fails { grafel.wire.Corrupt } {
+    if init.len() == 0 || (init.len() == 1 && init[0] == '?') { return false }
+    let e = init
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'w' {
+        if p.len() < 1 { return false }
+        let a = p.at(0)
+        return fg_init_security(mut r, fi, pos, e[a.from..a.to], cfg, depth)?
+    }
+    if tag == 'c' || tag == 'C' {
+        let .Some(call) = rt_parse_call(e.to_vec())? else { return false }
+        let callee = rt_imported_name(r, fi, call.name.clone())
+        return grafel.text.in_list(cfg.sec.view_of(), callee)
+    }
+    if tag == 'v' || tag == 'f' {
+        if depth >= 4 { return false }
+        let name = fg_expr_text(e)?
+        if name == "" { return false }
+        return fg_reaches(mut r, FgDep { fi, pos, name, e: e.to_vec(), scopes: [], has_scopes: false, dyn_scopes: false, scoped_call: false }, cfg, depth + 1)?
+    }
+    false
+}
+
+fn fg_reaches(mut r: R, dep: FgDep, cfg: FgCfg, depth: u32) -> bool fails { grafel.wire.Corrupt } {
+    if depth > 4 { return false }
+    if dep.e.len() > 0 && (dep.e[0] == 'c' || dep.e[0] == 'C') {
+        let .Some(call) = rt_parse_call(dep.e.clone())? else { return false }
+        let callee = rt_imported_name(r, dep.fi, call.name.clone())
+        if grafel.text.in_list(cfg.sec.view_of(), callee) { return true }
+    }
+    let name = dep.name.trim().clone()
+    if name == "" { return false }
+    let fh = if dep.e.len() > 0 { rt_resolve_function(mut r, dep.fi, dep.e, dep.pos)? } else { fg_function_text(mut r, dep.fi, dep.pos, name.clone())? }
+    if fh is .Some(h) {
+        let deps = fg_function_deps(mut r, h.0, h.1, cfg.clone())?
+        for i in 0..deps.len() {
+            if fg_reaches(mut r, deps[i].clone(), cfg.clone(), depth + 1)? { return true }
+        }
+        return false
+    }
+    let sp_opt = fg_resolve_spot(r, dep.fi, name.clone())
+    if sp_opt is .Some(sp) {
+        let md = module_of(r, sp.0).to_u64()
+        for j in 0..r.p.types[md].fields.len() {
+            if r.p.types[md].fields[j].name != sp.1 { continue }
+            let init = r.p.types[md].fields[j].init.clone()
+            let s = r.p.types[md].fields[j].s
+            if fg_init_security(mut r, sp.0, s, init.view_of(), cfg.clone(), depth)? { return true }
+            return false
+        }
+    }
+    if grafel.text.in_list(cfg.sec.view_of(), name) { return true }
+    false
+}
+
+fn fg_guard_value(dep: FgDep) -> str {
+    let name = dep.name.trim().clone()
+    if dep.scoped_call && dep.has_scopes {
+        if dep.dyn_scopes { return "$name(not known)" }
+        let out = std.bytes.Bytes.new()
+        out.push_str(name)
+        out.push_byte('(')
+        for i in 0..dep.scopes.len() {
+            if i > 0 { out.push_str(", ") }
+            out.push_str(dep.scopes[i].clone())
+        }
+        out.push_byte(')')
+        return out.into_str_lossy()
+    }
+    name
+}
+
+pub fn fastapi_guards(mut r: R, p: Plan, rules: [grafel.rules.Rule], routes: [RouteEnt], places: [(u32, u32)], mut st: Stats) -> Vec<EpGuard> fails { grafel.wire.Corrupt } {
+    let out: Vec<EpGuard> = []
+    let contract = grafel.linkrules.contract_of(rules, FG_MARKER)
+    let cfg = fg_cfg(rules)
+    if cfg.sec.len() == 0 || cfg.keyword == "" { return out }
+    let handlers: Map<u32, (u32, u32)> = []
+    for ti in 0..r.p.types.len() {
+        for m in 0..r.p.types[ti].methods.len() {
+            let n = p.fun[ti][m]
+            if n != grafel.linkout.NODE_NONE && !handlers.contains(n) { handlers.insert(n, (ti.to_u32(), m.to_u32())) }
+        }
+    }
+    for ri in 0..routes.len() {
+        if ri >= places.len() { continue }
+        let e = routes[ri]
+        let fi = places[ri].0
+        let local = places[ri].1
+        let values: Vec<str> = []
+        for di in 0..e.deps.len() {
+            let deps = fg_list_deps(mut r, e.deps[di].fi, e.deps[di].pos, e.deps[di].e.view_of(), cfg.clone(), 0)?
+            for j in 0..deps.len() {
+                if fg_reaches(mut r, deps[j].clone(), cfg.clone(), 0)? { values.push(fg_guard_value(deps[j].clone())) }
+            }
+        }
+        if e.handler != grafel.linkout.NODE_NONE {
+            if handlers.get_cloned(e.handler) is .Some(h) {
+                let deps = fg_function_deps(mut r, h.0, h.1, cfg.clone())?
+                for j in 0..deps.len() {
+                    if fg_reaches(mut r, deps[j].clone(), cfg.clone(), 0)? { values.push(fg_guard_value(deps[j].clone())) }
+                }
+            }
+        }
+        if values.len() > 0 {
+            grafel.linkrules.hit_rules(contract.rules.view_of(), mut st.rules)
+            out.push(EpGuard { fi, local, value: std.text.join(values.clone(), ", ") })
+        }
+    }
+    out
+}

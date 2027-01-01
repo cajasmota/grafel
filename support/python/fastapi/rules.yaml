@@ -1,0 +1,18 @@
+- id: fastapi-guard
+  on: method
+  annotations:
+    fastapi-guard:
+      OAuth2PasswordBearer: security
+      OAuth2AuthorizationCodeBearer: security
+      HTTPBearer: security
+      HTTPBasic: security
+      APIKeyHeader: security
+      APIKeyQuery: security
+      APIKeyCookie: security
+      Depends: dependency
+      Security: scoped
+      Annotated: annotation
+      dependencies: keyword
+      scopes: scopes
+  emit:
+    - {fact: fastapi-guard, value: "1"}

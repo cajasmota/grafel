@@ -2,19 +2,37 @@ namespace grafel.resolve.python
 
 // Python routes: route boxes, the candidates and the routes they emit.
 
-priv struct RtRoute { path: str, verb: str, handler: u32, line: u32, rule: str, decor: str }
+priv struct RtRoute { path: str, verb: str, handler: u32, line: u32, rule: str, decor: str, deps: Vec<RtDep> }
 
-priv struct RtInc { to: u64, has_prefix: bool, prefix: str, join: bool }
+priv struct RtInc { to: u64, has_prefix: bool, prefix: str, join: bool, deps: Vec<RtDep> }
 
-priv struct RtBox { fi: u32, name: str, group: bool, prefix: str, tag: str, routes: Vec<RtRoute>, includes: Vec<RtInc> }
+priv struct RtBox { fi: u32, name: str, group: bool, prefix: str, tag: str, routes: Vec<RtRoute>, includes: Vec<RtInc>, deps: Vec<RtDep> }
 
 priv struct RtLocal { name: str, s: u32, e: u32, l: u32, param: bool }
 
-priv struct RtDecor { fi: u32, recv: Vec<u8>, pos: u32, path_expr: Vec<u8>, methods_expr: Option<Vec<u8>>, dflt: str, handler: u32, line: u32, rule: str, tag: str, decor: str }
+priv struct RtDecor { fi: u32, recv: Vec<u8>, pos: u32, path_expr: Vec<u8>, methods_expr: Option<Vec<u8>>, dflt: str, handler: u32, line: u32, rule: str, tag: str, decor: str, deps: Vec<RtDep> }
 
 priv struct RCall { recv: Vec<u8>, name: str, pos: Vec<Vec<u8>>, kws: Vec<(str, Vec<u8>)> }
 
-priv struct RtRawCall { fi: u32, pos: u32, line: u32, call: RCall, val: str, rule: str }
+priv struct RtRawCall { fi: u32, pos: u32, line: u32, call: RCall, val: str, rule: str, deps: Vec<RtDep> }
+
+priv fn rt_call_deps(fi: u32, pos: u32, call: RCall, kw: str) -> Vec<RtDep> {
+    let out: Vec<RtDep> = []
+    if kw == "" { return out }
+    for i in 0..call.kws.len() {
+        if call.kws[i].0 == kw { out.push(RtDep { fi, e: call.kws[i].1.clone(), pos }) }
+    }
+    out
+}
+
+priv fn rt_note_deps(fi: u32, pos: u32, note: grafel.emit.Note, kw: str) -> Vec<RtDep> {
+    let out: Vec<RtDep> = []
+    if kw == "" { return out }
+    for i in 0..note.args.len() {
+        if note.args[i].0 == kw { out.push(RtDep { fi, e: note.args[i].1.clone(), pos }) }
+    }
+    out
+}
 
 priv struct RtEdge { sfi: u32, spos: u32, sexpr: Vec<u8>, target: (u32, str, u32) }
 
@@ -176,10 +194,10 @@ priv fn rt_arg_or_empty(call: RCall, meta: str, key: str, dflt: str) -> Vec<u8> 
     }
 }
 
-priv fn rt_add_box(mut ctx: RtCtx, fi: u32, name: str, key: (u32, str, u32), group: bool, prefix: str, tag: str) {
+priv fn rt_add_box(mut ctx: RtCtx, fi: u32, name: str, key: (u32, str, u32), group: bool, prefix: str, tag: str, move deps: Vec<RtDep>) {
     if ctx.box_at.contains(key.clone()) { return }
     let at = ctx.boxes.len()
-    ctx.boxes.push(RtBox { fi, name: name.clone(), group, prefix: prefix.clone(), tag: tag.clone(), routes: [], includes: [] })
+    ctx.boxes.push(RtBox { fi, name: name.clone(), group, prefix: prefix.clone(), tag: tag.clone(), routes: [], includes: [], deps })
     ctx.box_at.insert(key.clone(), at)
 }
 
@@ -289,6 +307,7 @@ priv fn rt_collect_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, 
     mut ctx: RtCtx, mut st: Stats) fails { grafel.wire.Corrupt }
 {
     let md = module_of(r, fi).to_u64()
+    let dep_kw = fg_dep_keyword(rules)
     let nf = r.p.types[md].fields.len()
     for j in 0..nf {
         let name = r.p.types[md].fields[j].name.clone()
@@ -307,7 +326,8 @@ priv fn rt_collect_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, 
                         else { st.unresolved += 1 }
                     }
                 }
-                rt_add_box(mut ctx, fi, name.clone(), (fi, name.clone(), 0), group, prefix, info.1)
+                let deps = rt_call_deps(fi, s, call, dep_kw.clone())
+                rt_add_box(mut ctx, fi, name.clone(), (fi, name.clone(), 0), group, prefix, info.1, move deps)
             }
         }
     }
@@ -336,7 +356,8 @@ priv fn rt_collect_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, 
                             else { st.unresolved += 1 }
                         }
                     }
-                    rt_add_box(mut ctx, fi, name.clone(), (fi, name.clone(), l), group, prefix, info.1)
+                    let deps = rt_call_deps(fi, l, call, dep_kw.clone())
+                    rt_add_box(mut ctx, fi, name.clone(), (fi, name.clone(), l), group, prefix, info.1, move deps)
                 }
             }
         } else if k == 'A' {
@@ -364,7 +385,8 @@ priv fn rt_collect_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, 
                             .Some(d) => std.text.from_utf8_lossy(d),
                             .None => "",
                         }
-                        ctx.decorators.push(RtDecor { fi, recv: recv.clone(), pos: note.s, path_expr: pexpr, methods_expr, dflt, handler, line: note.line, rule: rid, tag, decor })
+                        let deps = rt_note_deps(fi, note.s, note, dep_kw.clone())
+                        ctx.decorators.push(RtDecor { fi, recv: recv.clone(), pos: note.s, path_expr: pexpr, methods_expr, dflt, handler, line: note.line, rule: rid, tag, decor, deps })
                         rt_add_candidate(r, note.s, mut ctx)
                     }
                 }
@@ -384,7 +406,8 @@ priv fn rt_collect_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, 
                     let val = info.0
                     let rid = info.1
                     rt_add_candidate(r, rows[i].s, mut ctx)
-                    ctx.calls.push(RtRawCall { fi, pos: rows[i].s, line: rows[i].l, call, val, rule: rid })
+                    let deps = rt_call_deps(fi, rows[i].s, call, dep_kw.clone())
+                    ctx.calls.push(RtRawCall { fi, pos: rows[i].s, line: rows[i].l, call, val, rule: rid, deps })
                 }
             }
         }
@@ -504,7 +527,7 @@ priv fn rt_push_route(mut boxes: Vec<RtBox>, bi: Option<u64>, mut direct: Vec<Ro
     path: str, verb: str, handler: u32, line: u32, rid: str)
 {
     if bi is .Some(x) {
-        boxes[x].routes.push(RtRoute { path: path.clone(), verb: verb.clone(), handler, line, rule: rid.clone(), decor: "" })
+        boxes[x].routes.push(RtRoute { path: path.clone(), verb: verb.clone(), handler, line, rule: rid.clone(), decor: "", deps: [] })
         return
     }
     let name = "http:$verb:${rt_addr(path)}"
@@ -519,7 +542,7 @@ priv fn rt_out_add(mut out: Vec<RouteEnt>, mut seen: Map<(u32, str, u32, str), b
     }
 }
 
-priv fn rt_walk_box(bi: u64, prefix: str, add_own: bool, boxes: [RtBox],
+priv fn rt_walk_box(bi: u64, prefix: str, add_own: bool, boxes: [RtBox], outer_deps: Vec<RtDep>,
     mut path: Vec<u64>, mut visited: Vec<bool>, mut out: Vec<RouteEnt>,
     mut seen: Map<(u32, str, u32, str), bool>, mut st: Stats)
 {
@@ -534,25 +557,28 @@ priv fn rt_walk_box(bi: u64, prefix: str, add_own: bool, boxes: [RtBox],
     path.push(bi)
     visited[bi] = true
     let full = if add_own { rt_join(prefix, boxes[bi].prefix.clone()) } else { rt_trim(prefix) }
+    let full_deps = rt_deps_join(outer_deps.view_of(), boxes[bi].deps.view_of())
     let bfi = boxes[bi].fi
     for j in 0..boxes[bi].routes.len() {
         let path_str = rt_join(full.clone(), boxes[bi].routes[j].path.clone())
         let name = "http:${boxes[bi].routes[j].verb}:${rt_addr(path_str)}"
         let line = boxes[bi].routes[j].line
-        let e = RouteEnt { fi: bfi, shared: false, name, rule: boxes[bi].routes[j].rule.clone(), line, handler: boxes[bi].routes[j].handler, link_line: line, decor: boxes[bi].routes[j].decor.clone() }
+        let deps = rt_deps_join(full_deps.view_of(), boxes[bi].routes[j].deps.view_of())
+        let e = RouteEnt { fi: bfi, shared: false, name, rule: boxes[bi].routes[j].rule.clone(), line, handler: boxes[bi].routes[j].handler, link_line: line, decor: boxes[bi].routes[j].decor.clone(), deps }
         rt_out_add(mut out, mut seen, e)
     }
     for i in 0..boxes[bi].includes.len() {
         let inc = boxes[bi].includes[i]
         let to = inc.to
+        let inc_deps = rt_deps_join(full_deps.view_of(), boxes[bi].includes[i].deps.view_of())
         if inc.join {
             let sub = rt_join(full.clone(), inc.prefix.clone())
-            rt_walk_box(to, sub, true, boxes, mut path, mut visited, mut out, mut seen, mut st)
+            rt_walk_box(to, sub, true, boxes, inc_deps, mut path, mut visited, mut out, mut seen, mut st)
         } else if inc.has_prefix {
             let sub = rt_join(full.clone(), inc.prefix.clone())
-            rt_walk_box(to, sub, false, boxes, mut path, mut visited, mut out, mut seen, mut st)
+            rt_walk_box(to, sub, false, boxes, inc_deps, mut path, mut visited, mut out, mut seen, mut st)
         } else {
-            rt_walk_box(to, full.clone(), true, boxes, mut path, mut visited, mut out, mut seen, mut st)
+            rt_walk_box(to, full.clone(), true, boxes, inc_deps, mut path, mut visited, mut out, mut seen, mut st)
         }
     }
     path.truncate(path.len() - 1)
@@ -572,12 +598,12 @@ priv fn rt_emit_boxes(mut ctx: RtCtx, mut out: Vec<RouteEnt>, mut seen: Map<(u32
     let path: Vec<u64> = []
     for i in 0..n {
         if incoming[i] == 0 {
-            rt_walk_box(i, "", true, ctx.boxes, mut path, mut visited, mut out, mut seen, mut st)
+            rt_walk_box(i, "", true, ctx.boxes, [], mut path, mut visited, mut out, mut seen, mut st)
         }
     }
     for i in 0..n {
         if !visited[i] {
-            rt_walk_box(i, "", true, ctx.boxes, mut path, mut visited, mut out, mut seen, mut st)
+            rt_walk_box(i, "", true, ctx.boxes, [], mut path, mut visited, mut out, mut seen, mut st)
         }
     }
 }
@@ -624,7 +650,7 @@ priv fn rt_routes_emit(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut ctx: R
                         }
                         if verbs.len() == 0 { verbs.push(dflt.clone()) }
                         for v in verbs {
-                            ctx.boxes[bi].routes.push(RtRoute { path: path.clone(), verb: v.clone(), handler, line, rule: rid.clone(), decor: decor.clone() })
+                            ctx.boxes[bi].routes.push(RtRoute { path: path.clone(), verb: v.clone(), handler, line, rule: rid.clone(), decor: decor.clone(), deps: ctx.decorators[di].deps.clone() })
                         }
                         grafel.linkrules.hit_rule(mut st.rules, rid)
                     },
@@ -670,7 +696,8 @@ priv fn rt_routes_emit(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut ctx: R
                             .Some(mode) => mode == "join",
                             .None => false,
                         }
-                        ctx.boxes[recv_bi].includes.push(RtInc { to: bi, has_prefix, prefix, join })
+                        let inc_deps = ctx.calls[ci].deps.clone()
+                        ctx.boxes[recv_bi].includes.push(RtInc { to: bi, has_prefix, prefix, join, deps: inc_deps })
                         grafel.linkrules.hit_rule(mut st.rules, rid.clone())
                     } else {
                         st.unresolved += 1
