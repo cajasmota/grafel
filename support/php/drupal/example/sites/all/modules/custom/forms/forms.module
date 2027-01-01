@@ -1,0 +1,63 @@
+<?php
+function forms_menu() {
+  $items = array();
+  $items['forms/order'] = array(
+    'title' => 'Order form',
+    'page callback' => 'drupal_get_form',
+    'page arguments' => array('forms_order_form', 1),
+  );
+  $items['forms/dynamic'] = array(
+    'page callback' => 'drupal_get_form',
+    'page arguments' => array($form_name),
+  );
+  return $items;
+}
+
+function forms_order_form($form, &$form_state) {
+  $form['#validate'] = array('forms_order_validate');
+  $form['#submit'] = array('forms_order_submit');
+  $form['item'] = array(
+    '#ajax' => array('callback' => 'forms_order_ajax'),
+    '#element_validate' => array('forms_order_element_validate'),
+  );
+  $form['dynamic']['#submit'] = array($handler);
+  return $form;
+}
+
+function forms_order_validate($form, &$form_state) {}
+function forms_order_submit($form, &$form_state) {
+  forms_save_order();
+}
+function forms_save_order() {}
+function forms_order_ajax() {}
+function forms_order_element_validate() {}
+
+function forms_page() {
+  return drupal_get_form('forms_code_form');
+}
+function forms_code_form($form, &$form_state) {}
+function forms_code_form_submit($form, &$form_state) {}
+function forms_code_form_validate($form, &$form_state) {}
+
+function forms_unused_form($form, &$form_state) {}
+function forms_unused_form_submit($form, &$form_state) {}
+
+function forms_missing_call() {
+  return drupal_get_form('forms_not_here');
+}
+function forms_missing_handler() {
+  $form['#submit'] = array('forms_missing_submit');
+}
+
+// A plain text under #ajax, a name that two modules declare and a name in a variable: no link.
+function forms_edge_page($name) {
+  $form['plain'] = array('#ajax' => 'forms_edge_target');
+  $form['two']['#submit'][] = 'forms_declared_twice';
+  return drupal_get_form($name);
+}
+
+function forms_edge_target() {
+}
+
+function forms_declared_twice() {
+}

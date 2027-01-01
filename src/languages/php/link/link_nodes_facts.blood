@@ -17,3 +17,13 @@ priv fn add_hook_fn(mut hook_fns: Map<str, Vec<(str, u32)>>, simple: str, hook: 
         hook_fns.insert(hook.clone(), [(module, node)])
     }
 }
+
+priv fn form_of(kind: str) -> u8 {
+    match kind {
+        "class" => 1,
+        "interface" => 2,
+        "enum" => 3,
+        "trait" => 15,
+        _ => 1,
+    }
+}

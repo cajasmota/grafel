@@ -2,7 +2,7 @@
 namespace grafel.resolve.php
 
 priv struct MenuOpt {
-    has_page: bool, page: str, page_dyn: bool,
+    has_page: bool, page: str, page_dyn: bool, page_arg: str,
     has_access: bool, access: str, access_dyn: bool,
     args: Vec<str>, args_dyn: bool,
 }
@@ -107,9 +107,28 @@ priv fn menu_string_list(toks: [PhpTok], lo: u64, hi: u64) -> Option<Vec<str>> {
     }
 }
 
+/// The first literal string of an arguments value: a string, or the first entry of an array.
+priv fn first_string_arg(toks: [PhpTok], lo: u64, hi: u64) -> Option<str> {
+    if lo >= hi { return .None }
+    if lo + 1 == hi {
+        if toks[lo].k == 's' { return .Some(toks[lo].s.clone()) }
+        return .None
+    }
+    match array_expr(toks, lo, hi) {
+        .Some(ac) => {
+            let entries = array_ranges(toks, ac.0, ac.1)
+            if entries.len() > 0 && entries[0].1 == entries[0].0 + 1 && toks[entries[0].0].k == 's' {
+                return .Some(toks[entries[0].0].s.clone())
+            }
+            .None
+        },
+        .None => .None,
+    }
+}
+
 /// Parses the options array of one menu entry.
 priv fn parse_options(toks: [PhpTok], lo: u64, hi: u64) -> MenuOpt {
-    let opt = MenuOpt { has_page: false, page: "", page_dyn: false,
+    let opt = MenuOpt { has_page: false, page: "", page_dyn: false, page_arg: "",
         has_access: false, access: "", access_dyn: false, args: [], args_dyn: false }
     match array_expr(toks, lo, hi) {
         .Some(ac) => {
@@ -124,6 +143,11 @@ priv fn parse_options(toks: [PhpTok], lo: u64, hi: u64) -> MenuOpt {
                     opt.has_page = true
                     if r.1 == vs + 1 && toks[vs].k == 's' { opt.page = toks[vs].s.clone() }
                     else { opt.page_dyn = true }
+                } else if key == "page arguments" {
+                    match first_string_arg(toks, vs, r.1) {
+                        .Some(v) => opt.page_arg = v,
+                        .None => {},
+                    }
                 } else if key == "access callback" {
                     opt.has_access = true
                     if r.1 == vs + 1 && toks[vs].k == 's' { opt.access = toks[vs].s.clone() }
@@ -184,15 +208,36 @@ priv fn menu_endpoint(mut f: grafel.lean.Facts, fid: u32, rule: str, path: str, 
 }
 
 priv fn emit_menu_entry(mut f: grafel.lean.Facts, fid: u32, raw_path: str, opt: MenuOpt, line: u32,
-    decl: Decl, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str,
+    decl: Decl, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, menu_fn: u32,
+    mut forms: FormsState, mut unk: grafel.lean.Unknowns,
     mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut counts: Map<str, u64>)
     fails { grafel.emit.BadEmit } {
     let path = menu_path(raw_path)
     if path == "" { return }
     if !opt.has_page || opt.page_dyn || opt.page == "" { return }
-    let page = match callable_function(opt.page.clone(), decl, imports, fn_imports, ns.clone()) {
-        .Some(n) => n,
-        .None => return,
+    let raw_page = opt.page.trim().clone()
+    let bare_page = if raw_page.len() > 0 && raw_page.byte(0) == '\\' { raw_page[1..raw_page.len()].clone() } else { raw_page.clone() }
+    let page: u32 = 0
+    if grafel.syntax.ascii_lower(bare_page) == "drupal_get_form" {
+        if opt.page_arg == "" { return }
+        let cnt = form_fn_count(decl, opt.page_arg.clone())
+        if cnt == 0 {
+            count_open(mut unk, menu_fn)
+            return
+        }
+        if cnt != 1 { return }
+        match unique_form_fn(decl, opt.page_arg.clone()) {
+            .Some(n) => {
+                page = n
+                forms.used_forms.insert(n, true)
+            },
+            .None => return,
+        }
+    } else {
+        match callable_function(opt.page.clone(), decl, imports, fn_imports, ns.clone()) {
+            .Some(n) => page = n,
+            .None => return,
+        }
     }
     let ep = menu_endpoint(mut f, fid, "drupal-menu", path, line, mut seen)?
     grafel.linkrules.hit_rule(mut counts, "drupal-menu")
@@ -221,8 +266,9 @@ priv fn emit_menu_entry(mut f: grafel.lean.Facts, fid: u32, raw_path: str, opt: 
 
 /// Reads one parsed file's menu hook function bodies and emits literal entries.
 pub fn hook_menu_file(mut f: grafel.lean.Facts, root: str, path: str, fid: u32, rows: [grafel.wire.Row],
-    decl: Decl, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, spans: [Ty],
-    mods: Map<str, str>, hooks: Map<str, (str, str)>, mut counts: Map<str, u64>)
+    fns: [FnSpan], decl: Decl, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, spans: [Ty],
+    mods: Map<str, str>, hooks: Map<str, (str, str)>, mut forms: FormsState, mut unk: grafel.lean.Unknowns,
+    mut counts: Map<str, u64>)
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.emit.BadEmit } {
     if !path.ends_with(".module") && !path.ends_with(".inc") { return }
     let seen: Map<(u32, u32), u32> = []
@@ -243,13 +289,15 @@ pub fn hook_menu_file(mut f: grafel.lean.Facts, root: str, path: str, fid: u32, 
         if x.s >= raw.len().to_u32() || x.e > raw.len().to_u32() || x.e <= x.s { continue }
         let src = raw[x.s.to_u64()..x.e.to_u64()].to_vec()
         let toks = php_tokens(src.view_of(), x.l, false)
-        scan_menu(mut f, fid, toks.view_of(), decl, imports, fn_imports, ns.clone(),
-            mut seen, mut used, mut counts)?
+        let menu_fn = fn_at_pos(fns, x.s, fid)
+        scan_menu(mut f, fid, toks.view_of(), decl, imports, fn_imports, ns.clone(), menu_fn,
+            mut forms, mut unk, mut seen, mut used, mut counts)?
     }
 }
 
 priv fn scan_menu(mut f: grafel.lean.Facts, fid: u32, toks: [PhpTok], decl: Decl,
-    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str,
+    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, menu_fn: u32,
+    mut forms: FormsState, mut unk: grafel.lean.Unknowns,
     mut seen: Map<(u32, u32), u32>, mut used: Map<(u32, u32), bool>, mut counts: Map<str, u64>)
     fails { grafel.emit.BadEmit } {
     let i: u64 = 0
@@ -262,8 +310,8 @@ priv fn scan_menu(mut f: grafel.lean.Facts, fid: u32, toks: [PhpTok], decl: Decl
             let line = toks[j + 1].line
             let end = expr_end(toks, j + 4)
             let opt = parse_options(toks, j + 4, end)
-            emit_menu_entry(mut f, fid, p, opt, line, decl, imports, fn_imports, ns.clone(),
-                mut seen, mut used, mut counts)?
+            emit_menu_entry(mut f, fid, p, opt, line, decl, imports, fn_imports, ns.clone(), menu_fn,
+                mut forms, mut unk, mut seen, mut used, mut counts)?
             i = if end > i { end } else { i + 1 }
             continue
         }
@@ -278,8 +326,8 @@ priv fn scan_menu(mut f: grafel.lean.Facts, fid: u32, toks: [PhpTok], decl: Decl
                         let p = toks[r.0].s.clone()
                         let line = toks[r.0].line
                         let opt = parse_options(toks, a + 1, r.1)
-                        emit_menu_entry(mut f, fid, p, opt, line, decl, imports, fn_imports, ns.clone(),
-                            mut seen, mut used, mut counts)?
+                        emit_menu_entry(mut f, fid, p, opt, line, decl, imports, fn_imports, ns.clone(), menu_fn,
+                            mut forms, mut unk, mut seen, mut used, mut counts)?
                     }
                 },
                 .None => {},

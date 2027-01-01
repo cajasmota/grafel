@@ -1,0 +1,3 @@
+<?php
+function forms_declared_twice() {
+}

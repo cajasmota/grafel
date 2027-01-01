@@ -1,0 +1,251 @@
+/// Drupal 7 forms: drupal_get_form, menu form pages and literal Form API handlers.
+namespace grafel.resolve.php
+
+pub struct FormsState {
+    used_forms: Map<u32, bool>,
+}
+
+pub fn forms_new() -> FormsState {
+    FormsState { used_forms: [] }
+}
+
+pub fn form_fn_count(decl: Decl, raw: str) -> u32 {
+    let name = call_bare(raw)
+    if name == "" { return 0 }
+    decl.fn_counts.get_cloned(grafel.syntax.ascii_lower(name)) ?? 0
+}
+
+/// A project function of exactly this global name, only when one declaration has it.
+pub fn unique_form_fn(decl: Decl, raw: str) -> Option<u32> {
+    let name = call_bare(raw)
+    if name == "" { return .None }
+    let low = grafel.syntax.ascii_lower(name)
+    if (decl.fn_counts.get_cloned(low.clone()) ?? 0) != 1 { return .None }
+    decl.fns.get_cloned(low)
+}
+
+priv fn class_method(raw: str, decl: Decl, imports: Map<str, str>, ns: str) -> Option<u32> {
+    let s = raw.trim().clone()
+    let cut: u64 = s.len()
+    let i: u64 = 0
+    while i + 1 < s.len() {
+        if s.byte(i) == ':' && s.byte(i + 1) == ':' { cut = i; break }
+        i += 1
+    }
+    if cut >= s.len() { return .None }
+    let cls = s[0..cut].trim().clone()
+    let method = s[cut + 2..s.len()].trim().clone()
+    if cls == "" || method == "" { return .None }
+    let full = resolve_name(cls, imports, ns)
+    let cid = match decl.by_full.get_cloned(full) { .Some(c) => c, .None => return .None }
+    match find_method(decl, cid, method) {
+        .One(t) => .Some(t),
+        _ => .None,
+    }
+}
+
+priv fn emit_handler(mut f: grafel.lean.Facts, from: u32, raw: str, line: u32, decl: Decl,
+    imports: Map<str, str>, ns: str, mut unk: grafel.lean.Unknowns) {
+    let name = raw.trim().clone()
+    if name == "" { return }
+    if name.contains("::") {
+        match class_method(name, decl, imports, ns) {
+            .Some(t) => grafel.extract.common.link_node(mut f, from, t, 10, 2, line),
+            .None => count_open(mut unk, from),
+        }
+        return
+    }
+    let cnt = form_fn_count(decl, name.clone())
+    if cnt == 1 {
+        match unique_form_fn(decl, name) {
+            .Some(t) => grafel.extract.common.link_node(mut f, from, t, 10, 2, line),
+            .None => {},
+        }
+    } else if cnt == 0 {
+        count_open(mut unk, from)
+    }
+}
+
+priv fn emit_form_list(mut f: grafel.lean.Facts, toks: [PhpTok], lo: u64, hi: u64, from: u32,
+    decl: Decl, imports: Map<str, str>, ns: str, mut unk: grafel.lean.Unknowns) {
+    if lo >= hi { return }
+    if hi == lo + 1 {
+        if toks[lo].k == 's' {
+            emit_handler(mut f, from, toks[lo].s.clone(), toks[lo].line, decl, imports, ns, mut unk)
+        }
+        return
+    }
+    match array_expr(toks, lo, hi) {
+        .Some(ac) => {
+            for r in array_ranges(toks, ac.0, ac.1) {
+                let a = arrow_in(toks, r.0, r.1)
+                if a >= r.1 {
+                    if r.1 == r.0 + 1 && toks[r.0].k == 's' {
+                        emit_handler(mut f, from, toks[r.0].s.clone(), toks[r.0].line, decl, imports, ns.clone(), mut unk)
+                    }
+                } else {
+                    let vs = a + 1
+                    if vs < r.1 && r.1 == vs + 1 && toks[vs].k == 's' {
+                        emit_handler(mut f, from, toks[vs].s.clone(), toks[vs].line, decl, imports, ns.clone(), mut unk)
+                    }
+                }
+            }
+        },
+        .None => {},
+    }
+}
+
+priv fn emit_ajax_value(mut f: grafel.lean.Facts, toks: [PhpTok], lo: u64, hi: u64, from: u32,
+    decl: Decl, imports: Map<str, str>, ns: str, allow_string: bool, mut unk: grafel.lean.Unknowns) {
+    if lo >= hi { return }
+    if hi == lo + 1 {
+        if allow_string && toks[lo].k == 's' {
+            emit_handler(mut f, from, toks[lo].s.clone(), toks[lo].line, decl, imports, ns, mut unk)
+        }
+        return
+    }
+    match array_expr(toks, lo, hi) {
+        .Some(ac) => {
+            for r in array_ranges(toks, ac.0, ac.1) {
+                let a = arrow_in(toks, r.0, r.1)
+                if a >= r.1 || a != r.0 + 1 || toks[r.0].k != 's' { continue }
+                if toks[r.0].s != "callback" { continue }
+                let vs = a + 1
+                if vs < r.1 && r.1 == vs + 1 && toks[vs].k == 's' {
+                    emit_handler(mut f, from, toks[vs].s.clone(), toks[vs].line, decl, imports, ns.clone(), mut unk)
+                }
+            }
+        },
+        .None => {},
+    }
+}
+
+priv fn emit_ajax_callback(mut f: grafel.lean.Facts, toks: [PhpTok], key_at: u64, from: u32,
+    decl: Decl, imports: Map<str, str>, ns: str, mut unk: grafel.lean.Unknowns) {
+    if key_at + 1 >= toks.len() { return }
+    if toks[key_at + 1].s == "=>" {
+        let end = expr_end(toks, key_at + 2)
+        emit_ajax_value(mut f, toks, key_at + 2, end, from, decl, imports, ns, false, mut unk)
+        return
+    }
+    if toks[key_at + 1].s != "]" || key_at == 0 || toks[key_at - 1].s != "[" { return }
+    if key_at + 2 < toks.len() && toks[key_at + 2].s == "=" {
+        let end = expr_end(toks, key_at + 3)
+        emit_ajax_value(mut f, toks, key_at + 3, end, from, decl, imports, ns, false, mut unk)
+        return
+    }
+    if key_at + 4 < toks.len() && toks[key_at + 2].s == "[" && toks[key_at + 3].s == "]" && toks[key_at + 4].s == "=" {
+        let end = expr_end(toks, key_at + 5)
+        emit_ajax_value(mut f, toks, key_at + 5, end, from, decl, imports, ns, false, mut unk)
+        return
+    }
+    if key_at + 6 < toks.len() && toks[key_at + 2].s == "[" && toks[key_at + 3].k == 's' &&
+        toks[key_at + 3].s == "callback" && toks[key_at + 4].s == "]" && toks[key_at + 5].s == "=" {
+        let end = expr_end(toks, key_at + 6)
+        emit_ajax_value(mut f, toks, key_at + 6, end, from, decl, imports, ns, true, mut unk)
+    }
+}
+
+/// Literal Form API handler arrays in one .module or .inc file.
+pub fn forms_file(mut f: grafel.lean.Facts, root: str, path: str, fid: u32, fns: [FnSpan], decl: Decl,
+    imports: Map<str, str>, ns: str, mut unk: grafel.lean.Unknowns)
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    if !path.ends_with(".module") && !path.ends_with(".inc") { return }
+    let raw = try { std.sys.Fs.read("$root/$path")? } catch { std.sys.IoError { .. } => return }
+    let toks = php_tokens(raw.view_of(), 1, true)
+    let i: u64 = 0
+    while i < toks.len() {
+        if toks[i].k != 's' { i += 1; continue }
+        let key = toks[i].s.clone()
+        let is_cb = key == "#submit" || key == "#validate" || key == "#element_validate"
+        let is_ajax = key == "#ajax"
+        if !is_cb && !is_ajax { i += 1; continue }
+        let from = fn_at_pos(fns, toks[i].at.to_u32(), fid)
+        if i + 1 < toks.len() && toks[i + 1].s == "=>" {
+            let end = expr_end(toks.view_of(), i + 2)
+            if is_cb {
+                emit_form_list(mut f, toks.view_of(), i + 2, end, from, decl, imports, ns.clone(), mut unk)
+            } else {
+                emit_ajax_value(mut f, toks.view_of(), i + 2, end, from, decl, imports, ns.clone(), false, mut unk)
+            }
+            i += 1
+            continue
+        }
+        if !is_ajax && i + 1 < toks.len() && toks[i + 1].s == "]" && i > 0 && toks[i - 1].s == "[" {
+            if i + 2 < toks.len() && toks[i + 2].s == "=" {
+                let end = expr_end(toks.view_of(), i + 3)
+                emit_form_list(mut f, toks.view_of(), i + 3, end, from, decl, imports, ns.clone(), mut unk)
+            } else if i + 4 < toks.len() && toks[i + 2].s == "[" && toks[i + 3].s == "]" && toks[i + 4].s == "=" {
+                let end = expr_end(toks.view_of(), i + 5)
+                emit_form_list(mut f, toks.view_of(), i + 5, end, from, decl, imports, ns.clone(), mut unk)
+            }
+        }
+        if is_ajax {
+            emit_ajax_callback(mut f, toks.view_of(), i, from, decl, imports, ns.clone(), mut unk)
+        }
+        i += 1
+    }
+}
+
+/// Calls of drupal_get_form with a literal form name; true when the call is consumed.
+pub fn forms_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
+    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, mut forms: FormsState,
+    mut unk: grafel.lean.Unknowns, mut st: Stats) -> bool fails { grafel.wire.Corrupt } {
+    if x.k != 'C' { return false }
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 2 { return false }
+    let r0 = p.at(0)
+    if x.b[r0.from..r0.to].len() != 0 { return false }
+    let raw = std.text.from_utf8_lossy(x.a.clone())
+    let bare = if raw.len() > 0 && raw.byte(0) == '\\' { raw[1..raw.len()].clone() } else { raw.clone() }
+    if grafel.syntax.ascii_lower(bare) != "drupal_get_form" { return false }
+    if raw.len() > 0 && raw.byte(0) != '\\' && imported_function(raw.clone(), fn_imports, ns) { return false }
+    let own = decl.fns.contains("drupal_get_form")
+    let call = read_call(x.c.clone())?
+    let linked = false
+    let open = false
+    if call.args.len() >= 1 && call.args[0].tag == 'S' {
+        let name = call.args[0].text.trim().clone()
+        if name != "" {
+            let cnt = form_fn_count(decl, name.clone())
+            if cnt == 1 {
+                match unique_form_fn(decl, name) {
+                    .Some(t) => {
+                        grafel.extract.common.link_node(mut f, from, t, 1, 2, x.l)
+                        forms.used_forms.insert(t, true)
+                        linked = true
+                    },
+                    .None => {},
+                }
+            } else if cnt == 0 {
+                open = true
+            }
+        }
+    }
+    if open { count_open(mut unk, from) }
+    if own { return false }
+    st.calls += 1
+    if linked { st.project += 1 }
+    true
+}
+
+/// Implicit X_validate and X_submit handlers of each form function used as a form.
+pub fn forms_auto(mut f: grafel.lean.Facts, decl: Decl, forms: FormsState) {
+    let nodes: Vec<u32> = []
+    for k in forms.used_forms.keys_view() { nodes.push(k.clone()) }
+    nodes.sort_by { a, b => a.cmp(b) }
+    for node in nodes {
+        let base = decl.names.get_cloned(node) ?? ""
+        if base == "" { continue }
+        let line = decl.lines.get_cloned(node) ?? 0
+        let names = ["${base}_validate", "${base}_submit"]
+        for name in names {
+            let cnt = form_fn_count(decl, name.clone())
+            if cnt != 1 { continue }
+            match unique_form_fn(decl, name) {
+                .Some(t) => if t != node { grafel.extract.common.link_node(mut f, node, t, 10, 2, line) },
+                .None => {},
+            }
+        }
+    }
+}

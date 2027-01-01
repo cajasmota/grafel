@@ -183,6 +183,7 @@ create_inherited_ctors -CALLS-> ParentCtor.__construct  :19
 create_inherited_ctors -CREATES-> ChildWithParentCtor  :19
 create_inherited_ctors -CREATES-> OutsideCtor  :21
 create_inherited_ctors -CREATES-> OverridingCtor  :20
+endpoint http:GET:/forms/order  sites/all/modules/custom/forms/forms.module:4  [drupal-menu]
 endpoint http:GET:/node/{}  sites/all/modules/custom/shop/shop.module:24  [drupal-menu]
 endpoint http:GET:/shop/after  sites/all/modules/custom/shop/shop.module:33  [drupal-menu]
 endpoint http:GET:/shop/missing  -:16  [drupal-route]
@@ -291,6 +292,13 @@ fact commented_help hook = help
 fact empty.module module = Empty
 fact externalProvider return-type = \DateTimeInterface
 fact format_text return-type = string
+fact forms.module module = Forms
+fact forms.module module-core = 7.x
+fact forms_menu hook = menu
+fact forms_missing_call calls left out = 1
+fact forms_missing_handler calls left out = 1
+fact forms_two.module module = Forms two
+fact forms_two.module module-core = 7.x
 fact ghostinfo.inc module-dir = sites/all/modules/custom/ghostinfo
 fact ghostinfo.inc module-machine = ghostinfo
 fact ghostinfo_optional calls left out = 1
@@ -382,6 +390,8 @@ file eighth.module  -:0
 file empty.module  -:0
 file extra.features.inc  -:0
 file features_lookalike.inc  -:0
+file forms.module  -:0
+file forms_two.module  -:0
 file ghostinfo.inc  -:0
 file gnu.module  -:0
 file helpers.inc  -:0
@@ -392,6 +402,15 @@ file shop.install  -:0
 file shop.module  -:0
 file shop.php  -:0
 file vendor_query.inc  -:0
+forms_code_form -MAY_CALL-> forms_code_form_submit  :38
+forms_code_form -MAY_CALL-> forms_code_form_validate  :38
+forms_order_form -IMPLEMENTS-> http:GET:/forms/order  :4
+forms_order_form -MAY_CALL-> forms_order_ajax  :20
+forms_order_form -MAY_CALL-> forms_order_element_validate  :21
+forms_order_form -MAY_CALL-> forms_order_submit  :18
+forms_order_form -MAY_CALL-> forms_order_validate  :17
+forms_order_submit -CALLS-> forms_save_order  :29
+forms_page -CALLS-> forms_code_form  :36
 function AltRepo.save  sites/all/modules/custom/shop/CoalescePropCalls.php:9
 function AltRepo.save  sites/all/modules/custom/shop/CoalesceReturnCalls.php:9
 function AltRepo.save  sites/all/modules/custom/shop/MatchCalls.php:9
@@ -536,6 +555,25 @@ function empty_debug  sites/all/modules/custom/empty/empty.module:2
 function externalProvider  sites/all/modules/custom/shop/CoalesceReturnCalls.php:93
 function extra_features_config  sites/all/modules/custom/shop/extra.features.inc:3
 function format_text  sites/all/modules/custom/shop/src/Helper/Functions.php:4
+function forms_code_form  sites/all/modules/custom/forms/forms.module:38  [;]
+function forms_code_form_submit  sites/all/modules/custom/forms/forms.module:39  [;]
+function forms_code_form_validate  sites/all/modules/custom/forms/forms.module:40  [;]
+function forms_declared_twice  sites/all/modules/custom/forms/forms.module:62
+function forms_declared_twice  sites/all/modules/custom/forms_two/forms_two.module:2
+function forms_edge_page  sites/all/modules/custom/forms/forms.module:53
+function forms_edge_target  sites/all/modules/custom/forms/forms.module:59
+function forms_menu  sites/all/modules/custom/forms/forms.module:2
+function forms_missing_call  sites/all/modules/custom/forms/forms.module:45
+function forms_missing_handler  sites/all/modules/custom/forms/forms.module:48
+function forms_order_ajax  sites/all/modules/custom/forms/forms.module:32
+function forms_order_element_validate  sites/all/modules/custom/forms/forms.module:33
+function forms_order_form  sites/all/modules/custom/forms/forms.module:16  [;]
+function forms_order_submit  sites/all/modules/custom/forms/forms.module:28  [;]
+function forms_order_validate  sites/all/modules/custom/forms/forms.module:27  [;]
+function forms_page  sites/all/modules/custom/forms/forms.module:35
+function forms_save_order  sites/all/modules/custom/forms/forms.module:31
+function forms_unused_form  sites/all/modules/custom/forms/forms.module:42  [;]
+function forms_unused_form_submit  sites/all/modules/custom/forms/forms.module:43  [;]
 function ghostinfo_optional  sites/all/modules/custom/ghostinfo/includes/ghostinfo.inc:2
 function gnu_lookalike  sites/all/modules/custom/gnu/gnu.module:2
 function make_alt  sites/all/modules/custom/shop/CoalescePropCalls.php:84
