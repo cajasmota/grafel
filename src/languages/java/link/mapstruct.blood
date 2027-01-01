@@ -1,0 +1,377 @@
+/// Mappers without code: the types a mapper method takes and gives, its mappings, and the helper mappers it uses.
+namespace grafel.resolve.jlean
+
+struct MapperCfg {
+    packages: Vec<str>, mapper_ann: str, mapping_ann: str, target_ann: str, context_ann: str,
+    target_key: str, source_key: str, uses_key: str, rule: str,
+}
+
+struct MapperMethod { node: u32, line: u32, takes: Vec<u32>, gives: Vec<u32> }
+
+struct MapperInfo { t: u32, fi: u32, line: u32, uses: Vec<u32>, methods: Vec<MapperMethod> }
+
+priv fn mapper_one(rules: [grafel.rules.Rule], key: str) -> str {
+    let vals = grafel.linkrules.emit_values(rules, key)
+    if vals.len() > 0 { vals[0].clone() } else { "" }
+}
+
+fn mapper_cfg(rules: [grafel.rules.Rule]) -> MapperCfg {
+    MapperCfg {
+        packages: grafel.linkrules.emit_values(rules, "mapper-package"),
+        mapper_ann: mapper_one(rules, "mapper-annotation"),
+        mapping_ann: mapper_one(rules, "mapper-mapping"),
+        target_ann: mapper_one(rules, "mapper-target"),
+        context_ann: mapper_one(rules, "mapper-context"),
+        target_key: mapper_one(rules, "mapper-target-key"),
+        source_key: mapper_one(rules, "mapper-source-key"),
+        uses_key: mapper_one(rules, "mapper-uses-key"),
+        rule: mapper_one(rules, "mapper-rule"),
+    }
+}
+
+priv fn mapper_type_add(t: grafel.types.Typ, mut out: Vec<u32>, depth: u32) {
+    if depth > 16 { return }
+    if t.p != grafel.types.NONE && !out.contains(t.p) { out.push(t.p) }
+    for i in 0..t.a.len() { mapper_type_add(t.a[i].clone(), mut out, depth + 1) }
+}
+
+priv fn mapper_note_ok(r: R, fi: u32, note: grafel.emit.Note, cfg: MapperCfg, ann: str) -> bool {
+    if note.name != ann { return false }
+    ann_in_package(r, fi, note.clone(), ann, cfg.packages.view_of())
+}
+
+priv fn mapper_param_notes(r: R, fi: u32, x: MRow, vs: u32) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {
+    if vs == 0 { return [] }
+    param_notes(r, fi, x, vs)?
+}
+
+priv fn mapper_fact_add(mut facts: Map<u32, Vec<(str, str)>>, node: u32, value: str) {
+    if node == NONE || value == "" { return }
+    let list = facts.get_cloned(node) ?? []
+    for i in 0..list.len() {
+        if list[i].0 == "mapping" && list[i].1 == value { return }
+    }
+    list.push(("mapping".clone(), value.clone()))
+    facts.insert(node, move list)
+}
+
+priv fn mapper_mapping_facts(r: R, mut w: W, fi: u32, mx: MRow, node: u32, cfg: MapperCfg,
+    mut facts: Map<u32, Vec<(str, str)>>) fails { grafel.wire.Corrupt }
+{
+    let notes = notes_at(r, fi, mx.s, mx.e)?
+    w.fi = fi
+    for ni in 0..notes.len() {
+        let note = notes[ni]
+        if !mapper_note_ok(r, fi, note.clone(), cfg.clone(), cfg.mapping_ann.clone()) { continue }
+        let .Some(te) = note_arg(note.clone(), cfg.target_key.clone()) else { continue }
+        let .Some(se) = note_arg(note.clone(), cfg.source_key.clone()) else { continue }
+        let tv = consts(r, mut w, te, mx.s, false, 0)?
+        let sv = consts(r, mut w, se, mx.s, false, 0)?
+        let .Some(targets) = tv else { continue }
+        let .Some(sources) = sv else { continue }
+        if targets.len() == 0 || sources.len() == 0 { continue }
+        if targets.len() == sources.len() {
+            for i in 0..targets.len() {
+                mapper_fact_add(mut facts, node, "${targets[i]} = ${sources[i]}")
+            }
+        } else if targets.len() == 1 {
+            for s in sources { mapper_fact_add(mut facts, node, "${targets[0]} = $s") }
+        } else if sources.len() == 1 {
+            for t in targets { mapper_fact_add(mut facts, node, "$t = ${sources[0]}") }
+        }
+    }
+}
+
+priv fn mapper_uses(r: R, mut w: W, fi: u32, t: u32, note: grafel.emit.Note, cfg: MapperCfg) -> Vec<u32> fails { grafel.wire.Corrupt } {
+    let out: Vec<u32> = []
+    let .Some(e) = note_arg(note, cfg.uses_key.clone()) else { return out }
+    w.fi = fi
+    let vals = consts(r, mut w, e, t_at(r, t).s, false, 0)?
+    let .Some(names) = vals else { return out }
+    for name in names {
+        if name == "" { continue }
+        let rt = typ(r, mut w, name, fi, t, [])
+        if rt.p != grafel.types.NONE && !out.contains(rt.p) { out.push(rt.p) }
+    }
+    out
+}
+
+priv fn mapper_method(r: R, mut w: W, fi: u32, t: u32, m: u32, x: MRow, node: u32, bodies: Map<u64, bool>, cfg: MapperCfg,
+    mut facts: Map<u32, Vec<(str, str)>>) -> Option<MapperMethod> fails { grafel.wire.Corrupt }
+{
+    if x.ret == 0 { return .None }
+    if bodies.contains(grafel.resolve.java.range_key(x.s, x.e)) { return .None }
+    let takes: Vec<u32> = []
+    let gives: Vec<u32> = []
+    let npar = x.npar.to_u64()
+    let avail = m_par_count(r, t.to_u64(), m.to_u64())
+    w.fi = fi
+    for j in 0..npar {
+        let pt = param_type(r, mut w, t, m, j)
+        let ids: Vec<u32> = []
+        mapper_type_add(pt, mut ids, 0)
+        let target = false
+        let context = false
+        if j < avail {
+            let vs = m_par_s(r, t.to_u64(), m.to_u64(), j)
+            let pnotes = mapper_param_notes(r, fi, x, vs)?
+            for ni in 0..pnotes.len() {
+                if mapper_note_ok(r, fi, pnotes[ni].clone(), cfg.clone(), cfg.target_ann.clone()) { target = true }
+                if cfg.context_ann != "" && mapper_note_ok(r, fi, pnotes[ni].clone(), cfg.clone(), cfg.context_ann.clone()) { context = true }
+            }
+        }
+        // What is only passed along is no source of the mapping.
+        if context { continue }
+        for id in ids {
+            if target {
+                if !gives.contains(id) { gives.push(id) }
+            } else if !takes.contains(id) {
+                takes.push(id)
+            }
+        }
+    }
+    let rt = get(r.texts, x.ret)
+    if rt != "" && rt != "void" {
+        let ret = returned_type(r, mut w, t, m)
+        let ids: Vec<u32> = []
+        mapper_type_add(ret, mut ids, 0)
+        for id in ids { if !gives.contains(id) { gives.push(id) } }
+    }
+    mapper_mapping_facts(r, mut w, fi, x, node, cfg, mut facts)?
+    .Some(MapperMethod { node, line: x.l, takes, gives })
+}
+
+priv fn mapper_infos(r: R, mut w: W, plan: LPlan, cfg: MapperCfg, mut facts: Map<u32, Vec<(str, str)>>)
+    -> Vec<MapperInfo> fails { grafel.wire.Corrupt }
+{
+    let out: Vec<MapperInfo> = []
+    for fi in 0..r.files.len() {
+        let f = r.files[fi]
+        let bodies: Map<u64, bool> = []
+        for ni in 0..r.notes[fi].len() {
+            let row = r.notes[fi][ni]
+            if is_str(r.texts, row.name, "$$body") {
+                bodies.insert(grafel.resolve.java.range_key(row.s, row.e), true)
+            }
+        }
+        let first = f.ty.to_u64()
+        for ti in first..first + f.nty.to_u64() {
+            let t = ti.to_u32()
+            if r.types[ti].simple == 0 { continue }
+            if !t_kind_is(r, t, "interface") && !t_kind_is(r, t, "abstract") { continue }
+            let x = r.types[ti]
+            let tnotes = notes_at(r, fi.to_u32(), x.s, x.e)?
+            let map_note: Option<grafel.emit.Note> = .None
+            for ni in 0..tnotes.len() {
+                let n = tnotes[ni].clone()
+                if mapper_note_ok(r, fi.to_u32(), n.clone(), cfg.clone(), cfg.mapper_ann.clone()) { map_note = .Some(n) }
+            }
+            let .Some(mn) = map_note else { continue }
+            let uses = mapper_uses(r, mut w, fi.to_u32(), t, mn, cfg.clone())?
+            let methods: Vec<MapperMethod> = []
+            for m in 0..m_count(r, t.to_u64()) {
+                let mx = m_row(r, t.to_u64(), m)
+                let node = plan.method[t.to_u64()][m]
+                if node == NONE { continue }
+                if mapper_method(r, mut w, fi.to_u32(), t, m.to_u32(), mx, node, bodies.clone(), cfg.clone(), mut facts)? is .Some(mm) {
+                    methods.push(mm)
+                }
+            }
+            out.push(MapperInfo { t, fi: fi.to_u32(), line: x.l, uses, methods })
+        }
+    }
+    out
+}
+
+priv fn mapper_field_names(r: R, t: u32, depth: u32, mut seen: Vec<u32>, mut out: Vec<str>) {
+    if depth > 32 || t == NONE || seen.contains(t) { return }
+    seen.push(t)
+    for f in 0..f_count(r, t.to_u64()) {
+        let name = get(r.texts, f_row(r, t.to_u64(), f).name)
+        if name != "" && !out.contains(name.clone()) { out.push(name) }
+    }
+    let row = r.types[t.to_u64()]
+    for k in 0..row.next_all.to_u64() {
+        let p = r.sup[row.sup.to_u64() + k].p
+        if p != grafel.types.NONE { mapper_field_names(r, p, depth + 1, mut seen, mut out) }
+    }
+}
+
+priv fn mapper_fit(hm: MapperMethod, src: u32, dst: u32) -> bool {
+    hm.takes.len() == 1 && hm.takes[0] == src && hm.gives.contains(dst)
+}
+
+priv fn mapper_field_pair(r: R, mut w: W, src: u32, dst: u32, helper: [MapperMethod]) -> bool {
+    let snames: Vec<str> = []
+    let seen: Vec<u32> = []
+    mapper_field_names(r, src, 0, mut seen, mut snames)
+    let dnames: Vec<str> = []
+    let seen2: Vec<u32> = []
+    mapper_field_names(r, dst, 0, mut seen2, mut dnames)
+    for name in snames {
+        if !dnames.contains(name.clone()) { continue }
+        let s = field(r, mut w, grafel.types.project(src, []), name.clone())
+        let d = field(r, mut w, grafel.types.project(dst, []), name)
+        let .Some(sf) = s else { continue }
+        let .Some(df) = d else { continue }
+        let sids: Vec<u32> = []
+        let dids: Vec<u32> = []
+        mapper_type_add(sf.typ, mut sids, 0)
+        mapper_type_add(df.typ, mut dids, 0)
+        for i in 0..sids.len() {
+            for j in 0..dids.len() {
+                for k in 0..helper.len() {
+                    if mapper_fit(helper[k], sids[i], dids[j]) { return true }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The methods a plain class (not a mapper) offers a mapper: public or default, with one parameter.
+priv fn plain_helper_methods(r: R, mut w: W, plan: LPlan, t: u32) -> Vec<MapperMethod> fails { grafel.wire.Corrupt } {
+    let out: Vec<MapperMethod> = []
+    let fi = r.types[t.to_u64()].file
+    let hidden = hidden_ranges(r, fi)
+    w.fi = fi
+    for m in 0..m_count(r, t.to_u64()) {
+        let x = m_row(r, t.to_u64(), m)
+        if x.ret == 0 || x.npar.to_u64() != 1 { continue }
+        if hidden.contains(grafel.resolve.java.range_key(x.s, x.e)) { continue }
+        let node = plan.method[t.to_u64()][m]
+        if node == NONE { continue }
+        let takes: Vec<u32> = []
+        let gives: Vec<u32> = []
+        mapper_type_add(param_type(r, mut w, t, m.to_u32(), 0), mut takes, 0)
+        if get(r.texts, x.ret) != "void" { mapper_type_add(returned_type(r, mut w, t, m.to_u32()), mut gives, 0) }
+        out.push(MapperMethod { node, line: x.l, takes, gives })
+    }
+    out
+}
+
+/// The ranges of the methods of one file that are private or protected.
+priv fn hidden_ranges(r: R, fi: u32) -> Map<u64, bool> {
+    let out: Map<u64, bool> = []
+    for ni in 0..r.notes[fi.to_u64()].len() {
+        let row = r.notes[fi.to_u64()][ni]
+        if is_str(r.texts, row.name, "$$hidden") { out.insert(grafel.resolve.java.range_key(row.s, row.e), true) }
+    }
+    out
+}
+
+/// A plain helper method fits when its one parameter and its answer are the two types; no name or field is needed.
+priv fn plain_candidates(helper: [MapperMethod], src: u32, dst: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for hm in helper {
+        if mapper_fit(hm, src, dst) && !out.contains(hm.node) { out.push(hm.node) }
+    }
+    out
+}
+
+priv fn mapper_candidates(r: R, mut w: W, helper: [MapperMethod], src: u32, dst: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for hm in helper {
+        if mapper_fit(hm, src, dst) && !out.contains(hm.node) { out.push(hm.node) }
+    }
+    if mapper_field_pair(r, mut w, src, dst, helper) {
+
+        for hm in helper {
+            if mapper_fit(hm, src, dst) { continue }
+            let snames: Vec<str> = []
+            let seen: Vec<u32> = []
+            mapper_field_names(r, src, 0, mut seen, mut snames)
+            let dnames: Vec<str> = []
+            let seen2: Vec<u32> = []
+            mapper_field_names(r, dst, 0, mut seen2, mut dnames)
+            let fits = false
+            for name in snames {
+                if !dnames.contains(name.clone()) { continue }
+                let s = field(r, mut w, grafel.types.project(src, []), name.clone())
+                let d = field(r, mut w, grafel.types.project(dst, []), name)
+                let .Some(sf) = s else { continue }
+                let .Some(df) = d else { continue }
+                let sids: Vec<u32> = []
+                let dids: Vec<u32> = []
+                mapper_type_add(sf.typ, mut sids, 0)
+                mapper_type_add(df.typ, mut dids, 0)
+                for i in 0..sids.len() {
+                    for j in 0..dids.len() {
+                        if mapper_fit(hm, sids[i], dids[j]) { fits = true }
+                    }
+                }
+            }
+            if fits && !out.contains(hm.node) { out.push(hm.node) }
+        }
+    }
+    out
+}
+
+priv fn mapper_link_add(mut t: Texts, mut w: LW, from: u32, to: u32, kind: u8, line: u32, rule: str,
+    mut seen: Map<(u64, u64), bool>) fails { grafel.emit.BadEmit }
+{
+    if from == NONE || to == NONE { return }
+    let key = (from.to_u64() * 4294967296 + kind.to_u64(), to.to_u64())
+    if seen.contains(key.clone()) { return }
+    seen.insert(key, true)
+    let bound: u64 = if rule == "" { 2 } else { 16 + lw_rule(mut t, mut w, rule.clone())?.to_u64() }
+    w.buf.push_byte('L')
+    grafel.wire.put_uvarint(mut w.buf, from.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, kind.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, bound)
+    grafel.wire.put_uvarint(mut w.buf, to.to_u64() * 2)
+    grafel.wire.put_uvarint(mut w.buf, line.to_u64())
+}
+
+/// Adds the TAKES and GIVES links, the CALLS links to helper mappers, and the mapping facts.
+pub fn mapper_links(mut r: R, mut w: LW, plan: LPlan, rules: [grafel.rules.Rule])
+    -> Map<u32, Vec<(str, str)>> fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let facts: Map<u32, Vec<(str, str)>> = []
+    let cfg = mapper_cfg(rules)
+    if cfg.packages.len() == 0 || cfg.mapper_ann == "" { return facts }
+    let mw = empty_w()
+    let infos = mapper_infos(r, mut mw, plan, cfg.clone(), mut facts)?
+    let by_t: Map<u32, u64> = []
+    for i in 0..infos.len() { by_t.insert(infos[i].t, i) }
+    let seen: Map<(u64, u64), bool> = []
+    for info in infos.view_of() {
+        let from_type = plan.typ[info.t.to_u64()]
+        for mi in 0..info.methods.len() {
+            let m = info.methods[mi]
+            for id in m.takes {
+                let to = plan.typ[id.to_u64()]
+                mapper_link_add(mut r.texts, mut w, m.node, to, 23, m.line, cfg.rule.clone(), mut seen)?
+            }
+            for id in m.gives {
+                let to = plan.typ[id.to_u64()]
+                mapper_link_add(mut r.texts, mut w, m.node, to, 24, m.line, cfg.rule.clone(), mut seen)?
+            }
+        }
+        for hi in 0..info.uses.len() {
+            let ut = info.uses[hi]
+            let is_mapper = by_t.contains(ut)
+            let helper: Vec<MapperMethod> = if is_mapper {
+                infos[by_t.get_cloned(ut) ?? 0].methods.clone()
+            } else {
+                plain_helper_methods(r, mut mw, plan, ut)?
+            }
+            for mi in 0..info.methods.len() {
+                let m = info.methods[mi]
+                for ti in 0..m.takes.len() {
+                    for gi in 0..m.gives.len() {
+                        let cand = if is_mapper {
+                            mapper_candidates(r, mut mw, helper.view_of(), m.takes[ti], m.gives[gi])
+                        } else {
+                            plain_candidates(helper.view_of(), m.takes[ti], m.gives[gi])
+                        }
+                        if cand.len() == 1 {
+                            mapper_link_add(mut r.texts, mut w, from_type, cand[0], 1, info.line, cfg.rule.clone(), mut seen)?
+                        }
+                    }
+                }
+            }
+        }
+    }
+    facts
+}

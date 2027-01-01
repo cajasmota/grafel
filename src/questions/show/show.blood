@@ -413,6 +413,7 @@ priv fn show_function(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.En
     }
     let cs = grafel.db_read.callers(db, e.id)?
     let _ = show_put(mut c, show_callers_line(cs))
+    show_method_contract(mut c, db, e.id)?
     let cals = show_callees(db, e.id)?
     let half = c.budget / 2
     let reserve: u64 = if cals.len() > 0 { 2 } else { 0 }

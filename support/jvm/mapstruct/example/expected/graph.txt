@@ -1,0 +1,93 @@
+AddressMapper.java -IMPORTS-> outside ext:org.mapstruct.Mapper  :1
+AddressMapper.toDto -GIVES-> AddressDto  :7
+AddressMapper.toDto -TAKES-> Address  :7
+AmbiguousMapper.convert -GIVES-> AddressDto  :9
+AmbiguousMapper.convert -TAKES-> Address  :9
+AmbiguousMapper.java -IMPORTS-> outside ext:org.mapstruct.Mapper  :1
+AmbiguousMapper.toDto -GIVES-> AddressDto  :7
+AmbiguousMapper.toDto -TAKES-> Address  :7
+AmbiguousOrderMapper.java -IMPORTS-> outside ext:org.mapstruct.Mapper  :1
+AmbiguousOrderMapper.toDto -GIVES-> OrderDto  :7
+AmbiguousOrderMapper.toDto -TAKES-> Order  :7
+ContextMapper.java -IMPORTS-> outside ext:org.mapstruct.Context  :1
+ContextMapper.java -IMPORTS-> outside ext:org.mapstruct.Mapper  :1
+ContextMapper.withContext -GIVES-> OrderDto  :9
+ContextMapper.withContext -TAKES-> Order  :9
+LegacyMapper.java -IMPORTS-> outside ext:org.apache.ibatis.annotations.Mapper  :1
+OrderMapper -CALLS-> AddressMapper.toDto  :9
+OrderMapper.fallback -CALLS-> OrderMapper.toDto  :19
+OrderMapper.java -IMPORTS-> outside ext:java.util.List  :1
+OrderMapper.java -IMPORTS-> outside ext:org.mapstruct.Mapper  :1
+OrderMapper.java -IMPORTS-> outside ext:org.mapstruct.Mapping  :1
+OrderMapper.java -IMPORTS-> outside ext:org.mapstruct.MappingTarget  :1
+OrderMapper.toDto -GIVES-> OrderDto  :11
+OrderMapper.toDto -TAKES-> Order  :11
+OrderMapper.toDtos -GIVES-> OrderDto  :14
+OrderMapper.toDtos -TAKES-> Order  :14
+OrderMapper.update -GIVES-> Order  :16
+OrderMapper.update -TAKES-> OrderDto  :16
+PairHelper.both -CREATES-> AddressDto  :5
+PlainMapper -CALLS-> PlainHelper.wrap  :5
+PlainMapper.convert -GIVES-> OrderDto  :7
+PlainMapper.convert -TAKES-> Order  :7
+PlainMapper.java -IMPORTS-> outside ext:org.mapstruct.Mapper  :1
+TwinMapper.convert -GIVES-> OrderDto  :7
+TwinMapper.convert -TAKES-> Order  :7
+TwinMapper.java -IMPORTS-> outside ext:org.mapstruct.Mapper  :1
+fact OrderMapper.toDto mapping = customerName = customer.name
+field Address.city: String  :3
+field AddressDto.city: String  :3
+field Customer.name: String  :3
+field Order.address: Address  :3
+field Order.customer: Customer  :3
+field OrderDto.address: AddressDto  :3
+field OrderDto.customerName: String  :3
+file Address.java  -:0  [com.example.mapping]
+file AddressDto.java  -:0  [com.example.mapping]
+file AddressMapper.java  -:0  [com.example.mapping]
+file AmbiguousMapper.java  -:0  [com.example.mapping]
+file AmbiguousOrderMapper.java  -:0  [com.example.mapping]
+file ContextMapper.java  -:0  [com.example.mapping]
+file Customer.java  -:0  [com.example.mapping]
+file LegacyMapper.java  -:0  [com.example.mapping]
+file Order.java  -:0  [com.example.mapping]
+file OrderDto.java  -:0  [com.example.mapping]
+file OrderMapper.java  -:0  [com.example.mapping]
+file PairHelper.java  -:0  [com.example.mapping]
+file PlainHelper.java  -:0  [com.example.mapping]
+file PlainMapper.java  -:0  [com.example.mapping]
+file TwinHelper.java  -:0  [com.example.mapping]
+file TwinMapper.java  -:0  [com.example.mapping]
+function AddressMapper.toDto  com/example/mapping/AddressMapper.java:7  [Address]
+function AmbiguousMapper.convert  com/example/mapping/AmbiguousMapper.java:9  [Address]
+function AmbiguousMapper.toDto  com/example/mapping/AmbiguousMapper.java:7  [Address]
+function AmbiguousOrderMapper.toDto  com/example/mapping/AmbiguousOrderMapper.java:7  [Order]
+function ContextMapper.withContext  com/example/mapping/ContextMapper.java:9  [Order;Customer]
+function LegacyMapper.toDto  com/example/mapping/LegacyMapper.java:7  [Order]
+function OrderMapper.fallback  com/example/mapping/OrderMapper.java:18  [Order]
+function OrderMapper.toDto  com/example/mapping/OrderMapper.java:11  [Order]
+function OrderMapper.toDtos  com/example/mapping/OrderMapper.java:14  [List<Order>]
+function OrderMapper.update  com/example/mapping/OrderMapper.java:16  [OrderDto;Order]
+function PairHelper.both  com/example/mapping/PairHelper.java:4  [Order;Address]
+function PlainHelper.secret  com/example/mapping/PlainHelper.java:8  [Order]
+function PlainHelper.wrap  com/example/mapping/PlainHelper.java:4  [Order]
+function PlainMapper.convert  com/example/mapping/PlainMapper.java:7  [Order]
+function TwinHelper.first  com/example/mapping/TwinHelper.java:4  [Order]
+function TwinHelper.second  com/example/mapping/TwinHelper.java:8  [Order]
+function TwinMapper.convert  com/example/mapping/TwinMapper.java:7  [Order]
+type Address  com/example/mapping/Address.java:3
+type AddressDto  com/example/mapping/AddressDto.java:3
+type AddressMapper  com/example/mapping/AddressMapper.java:5
+type AmbiguousMapper  com/example/mapping/AmbiguousMapper.java:5
+type AmbiguousOrderMapper  com/example/mapping/AmbiguousOrderMapper.java:5
+type ContextMapper  com/example/mapping/ContextMapper.java:7
+type Customer  com/example/mapping/Customer.java:3
+type LegacyMapper  com/example/mapping/LegacyMapper.java:5
+type Order  com/example/mapping/Order.java:3
+type OrderDto  com/example/mapping/OrderDto.java:3
+type OrderMapper  com/example/mapping/OrderMapper.java:9
+type PairHelper  com/example/mapping/PairHelper.java:3
+type PlainHelper  com/example/mapping/PlainHelper.java:3
+type PlainMapper  com/example/mapping/PlainMapper.java:5
+type TwinHelper  com/example/mapping/TwinHelper.java:3
+type TwinMapper  com/example/mapping/TwinMapper.java:5

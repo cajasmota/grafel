@@ -1,0 +1,66 @@
+$ show OrderMapper.toDto
+OrderMapper.toDto  com/example/mapping/OrderMapper.java:11
+called by OrderMapper.fallback (com/example/mapping/OrderMapper.java:18)
+takes Order  com/example/mapping/Order.java:3
+gives OrderDto  com/example/mapping/OrderDto.java:3
+facts:
+  mapping = customerName = customer.name
+11      @Mapping(target = "customerName", source = "customer.name")
+12      OrderDto toDto(Order o);
+uses: none
+$ show OrderDto
+OrderDto  com/example/mapping/OrderDto.java:3
+fields:
+  customerName: String  com/example/mapping/OrderDto.java:4
+  address: AddressDto  com/example/mapping/OrderDto.java:5
+taken by:
+  OrderMapper.update  com/example/mapping/OrderMapper.java:16
+given by:
+  AmbiguousOrderMapper.toDto  com/example/mapping/AmbiguousOrderMapper.java:7
+  ContextMapper.withContext  com/example/mapping/ContextMapper.java:9
+  OrderMapper.toDto  com/example/mapping/OrderMapper.java:11
+  OrderMapper.toDtos  com/example/mapping/OrderMapper.java:14
+  PlainMapper.convert  com/example/mapping/PlainMapper.java:7
+  TwinMapper.convert  com/example/mapping/TwinMapper.java:7
+functions:
+  none
+$ show Order
+Order  com/example/mapping/Order.java:3
+fields:
+  customer: Customer  com/example/mapping/Order.java:4
+  address: Address  com/example/mapping/Order.java:5
+taken by:
+  AmbiguousOrderMapper.toDto  com/example/mapping/AmbiguousOrderMapper.java:7
+  ContextMapper.withContext  com/example/mapping/ContextMapper.java:9
+  OrderMapper.toDto  com/example/mapping/OrderMapper.java:11
+  OrderMapper.toDtos  com/example/mapping/OrderMapper.java:14
+  PlainMapper.convert  com/example/mapping/PlainMapper.java:7
+  TwinMapper.convert  com/example/mapping/TwinMapper.java:7
+given by:
+  OrderMapper.update  com/example/mapping/OrderMapper.java:16
+functions:
+  none
+$ impact Order
+Order  com/example/mapping/Order.java:3
+  mapped by AmbiguousOrderMapper.toDto  com/example/mapping/AmbiguousOrderMapper.java:7
+    made from it OrderDto  com/example/mapping/OrderDto.java:3
+  mapped by ContextMapper.withContext  com/example/mapping/ContextMapper.java:9
+    made from it OrderDto  com/example/mapping/OrderDto.java:3
+  mapped by OrderMapper.toDto  com/example/mapping/OrderMapper.java:11
+    called by OrderMapper.fallback  com/example/mapping/OrderMapper.java:18
+    made from it OrderDto  com/example/mapping/OrderDto.java:3
+  mapped by OrderMapper.toDtos  com/example/mapping/OrderMapper.java:14
+    made from it OrderDto  com/example/mapping/OrderDto.java:3
+  mapped by OrderMapper.update  com/example/mapping/OrderMapper.java:16
+  mapped by PlainMapper.convert  com/example/mapping/PlainMapper.java:7
+    made from it OrderDto  com/example/mapping/OrderDto.java:3
+  mapped by TwinMapper.convert  com/example/mapping/TwinMapper.java:7
+    made from it OrderDto  com/example/mapping/OrderDto.java:3
+reached from: 0 endpoints, 0 queues, 0 schedules; 5 files; 0 tests
+$ show ContextMapper.withContext
+ContextMapper.withContext  com/example/mapping/ContextMapper.java:9
+called by none
+takes Order  com/example/mapping/Order.java:3
+gives OrderDto  com/example/mapping/OrderDto.java:3
+9      OrderDto withContext(Order o, @Context Customer customer);
+uses: none

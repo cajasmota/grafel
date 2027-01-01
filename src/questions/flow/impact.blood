@@ -361,6 +361,8 @@ priv fn impact_prefix(kind: u8) -> str {
         5 => "created by ",
         3 => "extended by ",
         4 => "implemented by ",
+        23 => "mapped by ",
+        24 => "mapped by ",
         11 => "run by ",
         14 => "read by ",
         15 => "written by ",
@@ -480,6 +482,15 @@ priv fn impact_kids_function(db: bloody.sqlite.Db, mut st: ImpactState, mut kids
         kb.push_byte(2)
         kids.push(ImpactKid { key: kb.into_vec(), id: 0, prefix: "", custom: "${more} more callers", expand: 0, seen_id: 0 })
     }
+    for e in impact_out(db, id, "24")? {
+        if e.dst <= 0 || e.dst == st.root { continue }
+        let tr = impact_row(db, mut st, e.dst)?
+        if tr.kind != 3 { continue }
+        let kb = std.bytes.Bytes.new()
+        kb.push_byte(3)
+        let line = "made from it ${impact_base(db, mut st, e.dst)?}"
+        kids.push(ImpactKid { key: kb.into_vec(), id: 0, prefix: "", custom: line, expand: 0, seen_id: 0 })
+    }
     let other: Map<i64, u8> = []
     for e in impact_in(db, id, "11")? {
         if e.dst > 0 {
@@ -542,6 +553,12 @@ priv fn impact_kids_type(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Ve
         if e.dst > 0 {
             let sr = impact_row(db, mut st, e.dst)?
             if sr.kind == 3 { impact_note_dep(mut deps, e.dst, 4) }
+        }
+    }
+    for e in impact_in(db, id, "23,24")? {
+        if e.dst > 0 {
+            let sr = impact_row(db, mut st, e.dst)?
+            if sr.kind == 4 { impact_note_dep(mut deps, e.dst, e.kind) }
         }
     }
     impact_kid_deps(db, mut st, mut kids, deps)?

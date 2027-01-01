@@ -60,6 +60,7 @@ fn note_names(rules: [grafel.rules.Rule]) -> Map<str, bool> {
     let more = grafel.linkrules.contract_note_names(rules)
     for n in ["Qualifier", "Value", "Bean", "$$sql"] { names.insert(n.clone(), true) }
     for n in more.keys_view() { names.insert(n.clone(), true) }
+    for n in grafel.linkrules.emit_values(rules, "note-name") { names.insert(n.clone(), true) }
     names
 }
 

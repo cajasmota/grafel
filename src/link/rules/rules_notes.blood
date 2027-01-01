@@ -221,6 +221,18 @@ fn emit_rule_link(emit: grafel.rules.Emit, rule_id: str, name: str, self_node: u
     }
 }
 
+/// The non-empty values of the emit facts with key `key`, once each, in rule order.
+pub fn emit_values(rules: [grafel.rules.Rule], key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for ri in 0..rules.len() {
+        for ei in 0..rules[ri].emit.len() {
+            let em = rules[ri].emit[ei]
+            if em.fact == key && em.value != "" && !out.contains(em.value.clone()) { out.push(em.value.clone()) }
+        }
+    }
+    out
+}
+
 /// The `name` and `text` a query rule reads from its annotation.
 pub fn query_def(rule: grafel.rules.Rule, note: grafel.emit.Note,
     const_of: ([u8], bool, str) -> Option<Vec<str>>) -> Option<(str, str)> fails { grafel.wire.Corrupt }

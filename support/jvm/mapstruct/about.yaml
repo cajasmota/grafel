@@ -1,0 +1,5 @@
+name: MapStruct
+language: java
+type: framework
+packages: [org.mapstruct]
+uses: []

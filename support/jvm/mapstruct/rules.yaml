@@ -1,0 +1,18 @@
+# MapStruct mapper declarations and mapping annotations; the Java linker reads these values.
+- id: mapstruct-config
+  on: call
+  method: mapstruct-config
+  emit:
+    - {fact: note-name, value: Mapper}
+    - {fact: note-name, value: Mapping}
+    - {fact: note-name, value: MappingTarget}
+    - {fact: note-name, value: Context}
+    - {fact: mapper-package, value: org.mapstruct}
+    - {fact: mapper-annotation, value: Mapper}
+    - {fact: mapper-mapping, value: Mapping}
+    - {fact: mapper-target, value: MappingTarget}
+    - {fact: mapper-context, value: Context}
+    - {fact: mapper-target-key, value: target}
+    - {fact: mapper-source-key, value: source}
+    - {fact: mapper-uses-key, value: uses}
+    - {fact: mapper-rule, value: mapstruct-mapping}

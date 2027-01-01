@@ -279,6 +279,13 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         out_pos = lw_insert_records(out, out_pos, tmp.clone(), mut w, new_strs, blocks)?
     }
     let spring_facts = spring_beans(mut r, mut w, plan, beans.view_of(), qfiles, configs.view_of(), ds_cfg)?
+    let mapper_facts = mapper_links(mut r, mut w, plan, use_rules.view_of())?
+    for node in mapper_facts.keys_view() {
+        let vals = mapper_facts.get_cloned(node) ?? []
+        let list = spring_facts.get_cloned(node) ?? []
+        for kv in vals { list.push(kv.clone()) }
+        spring_facts.insert(node, move list)
+    }
     let vfacts = validation_facts(r, plan, use_rules.view_of())?
     for node in vfacts.keys_view() {
         let vals = vfacts.get_cloned(node) ?? []

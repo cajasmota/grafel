@@ -337,6 +337,12 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         }
         let ret_ty = type_of(t, src, nd(slot, caps.c_returns))
         out.push(grafel.extract.common.mk('M', t, n, tx(t, src, slot, caps.c_method_name), ret_ty.clone(), grafel.extract.common.join_semi(types)))
+        if body_mark_needed(ids, t, src, n) {
+            out.push(grafel.extract.common.mk('A', t, n, b"$body", b"", b""))
+        }
+        if access_hidden(ids, t, src, n) {
+            out.push(grafel.extract.common.mk('A', t, n, b"$hidden", b"", b""))
+        }
         let ev = sql_events(ids, t, src, n, ret_ty)
         if ev.len() > 0 {
             out.push(grafel.wire.Row { k: 'A', s: t.start(n), e: t.end(n), l: t.line(n), el: 0, a: b"$sql".to_vec(), b: ev, c: [] })
@@ -525,6 +531,31 @@ priv fn type_abstract(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) 
         if t.kind(c) != ids.modifiers { continue }
         for f in grafel.extract.common.fields(t.text(c, src)) {
             if grafel.extract.common.bytes_eq(f, b"abstract") { return true }
+        }
+    }
+    false
+}
+
+/// A method with a body in an interface or abstract class is code, not a declaration a mapper implements.
+priv fn body_mark_needed(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
+    if t.child(n, ids.f_body) == bloody.treesitter.NONE { return false }
+    let p = t.parent(n)
+    while p != bloody.treesitter.NONE {
+        let k = t.kind(p)
+        if k == ids.interface_decl { return true }
+        if k == ids.class_decl { return type_abstract(ids, t, src, p) }
+        if k == ids.enum_decl || k == ids.record_decl || k == ids.annotation_type_decl { return false }
+        p = t.parent(p)
+    }
+    false
+}
+
+/// A private or protected method: a class that helps a mapper only counts its public or default methods.
+priv fn access_hidden(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
+    for c in named_all(t, n) {
+        if t.kind(c) != ids.modifiers { continue }
+        for f in grafel.extract.common.fields(t.text(c, src)) {
+            if grafel.extract.common.bytes_eq(f, b"private") || grafel.extract.common.bytes_eq(f, b"protected") { return true }
         }
     }
     false
