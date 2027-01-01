@@ -1,4 +1,0 @@
-collect -CALLS-> metrics  :6
-file app.py  -:0
-function collect  app.py:5
-function metrics  app.py:1

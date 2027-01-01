@@ -84,7 +84,7 @@ The graph has 28 file-level `datasource-key` facts on `application.properties` f
 
 | Form | True (main) | Found in graph | Missing / wrong | Current support |
 |---|---:|---|---|---|
-| `@Inject` field/constructor | 143 uses, 112 files, 67 modules | calls through declared field/constructor types resolve; no annotation fact | 0 call links / no fact | Java linker; example `examples/java/cdi-injected-fields/`; no support folder |
+| `@Inject` field/constructor | 143 uses, 112 files, 67 modules | calls through declared field/constructor types resolve; no annotation fact | 0 call links / no fact | Java linker; example `examples/java/small/a/`; no support folder |
 | `@ApplicationScoped` | 97 uses, 97 files, 58 modules | 0 scope facts | 97 / 0 | none |
 | `@RequestScoped` | 4 uses, 4 modules | 0 scope facts | 4 / 0 | none |
 | `@Singleton` | 3 uses, 3 modules | 0 scope facts | 3 / 0 | none |
@@ -97,7 +97,7 @@ The graph has 28 file-level `datasource-key` facts on `application.properties` f
 | `@QuarkusMain` | 1 use, 1 module | 0 facts | 1 / 0 | none |
 | `@BuildStep` / `@Recorder` / `BuildItem` classes / `SyntheticBeanBuildItem` / `AdditionalBeanBuildItem` | 0 | 0 | — | none; no extension deployment modules in this corpus (`quarkus-extension-maven-plugin` in 0 POMs) |
 
-The existing CDI field-call coverage is real: calls on `@Inject` fields resolve by declared type, as in `examples/java/cdi-injected-fields/`. There is no framework support folder for CDI annotations themselves. Build-step and build-item forms are absent from `quarkus-quickstarts`, so no build-item gap is ranked.
+The existing CDI field-call coverage is real: calls on `@Inject` fields resolve by declared type, as in `examples/java/small/a/`. There is no framework support folder for CDI annotations themselves. Build-step and build-item forms are absent from `quarkus-quickstarts`, so no build-item gap is ranked.
 
 ## Ranked gaps
 

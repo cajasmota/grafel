@@ -12,7 +12,7 @@ local corpus has a Celery/Channels project was not tried. The two general
 examples are used as regression evidence:
 `support/python/messaging/celery/example/src` (Celery),
 `support/python/django/channels/example/notes` (Channels),
-`examples/python/celery-delay-calls`, and `examples/websocket`.
+`examples/python/small/f`, and `examples/websocket`.
 
 ## Counts
 
@@ -36,7 +36,7 @@ Support folder: `support/python/messaging/celery/` (rules `celery-task`,
 
 Eight task call expressions produce 4 distinct function-to-topic
 `PUBLISHES_TO` links because repeated calls in one function collapse to one
-link per topic. `examples/python/celery-delay-calls` confirms `.delay` and
+link per topic. `examples/python/small/f` confirms `.delay` and
 `.apply_async` from class methods, with one direct call left out.
 
 ### Channels consumers

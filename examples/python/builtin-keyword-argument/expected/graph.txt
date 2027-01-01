@@ -1,4 +1,0 @@
-fact pairs calls left out = 1
-file a.py  -:0
-function pairs  a.py:5
-function strict  a.py:1

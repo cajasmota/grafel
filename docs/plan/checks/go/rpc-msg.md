@@ -13,7 +13,7 @@ gRPC, Kafka, RabbitMQ or NATS; the gin project has only an indirect
 gRPC or messaging applications is **not known**. Counts below report:
 
 1. occurrences in the two available public Go repositories (first number);
-2. positive sites in the existing real-form fixture `examples/go-queues`
+2. positive sites in the existing real-form fixture `examples/go/small/d`
    (second number), which is not a real project.
 
 ## Counts
@@ -26,14 +26,14 @@ gRPC or messaging applications is **not known**. Counts below report:
 | `.go` files importing gRPC, Kafka, RabbitMQ or NATS in those repositories | 0 |
 | `.proto` files in those repositories | 0 |
 | Indirect protobuf module entries in those repositories | 1 (`go.mod` only) |
-| Go functions in `examples/go-queues` | 11 (9 top-level, 2 methods) |
-| Existing message links in `examples/go-queues` | 5 (3 `SENDS_TO`, 2 `RECEIVES_FROM`) |
-| Negative controls in `examples/go-queues` | 4 (dynamic topic, missing topic, same method name on project type, unrelated queue-like method) |
+| Go functions in `examples/go/small/d` | 11 (9 top-level, 2 methods) |
+| Existing message links in `examples/go/small/d` | 5 (3 `SENDS_TO`, 2 `RECEIVES_FROM`) |
+| Negative controls in `examples/go/small/d` | 4 (dynamic topic, missing topic, same method name on project type, unrelated queue-like method) |
 
 ### gRPC/protobuf services
 
 All forms have frequency `0 / 0`: not seen in either available public Go
-repository, and not present in `examples/go-queues`. No RPC service or RPC link
+repository, and not present in `examples/go/small/d`. No RPC service or RPC link
 is currently produced.
 
 | Form | Frequency | Current coverage | Support folder |
@@ -51,7 +51,7 @@ frequency not known until a representative public project is indexed.
 
 ### Kafka, RabbitMQ and NATS clients
 
-Frequency is `available public Go repositories / examples/go-queues positive
+Frequency is `available public Go repositories / examples/go/small/d positive
 sites`.
 
 | Client and form | Frequency | Current coverage | Support folder |

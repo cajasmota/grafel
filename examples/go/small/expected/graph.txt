@@ -1,0 +1,207 @@
+Config -CREATES-> Settings  :5
+Dao.Aliased -CALLS-> outside ext:database/sql.DB.QueryContext  :10
+Dao.Aliased -READS-> mails  :10
+Dao.Count -CALLS-> outside ext:?.Scan  :16
+Dao.Count -CALLS-> outside ext:database/sql.DB.QueryRowContext  :16
+Dao.Count -READS-> recipients  :16
+Dao.List -CALLS-> outside ext:database/sql.DB.QueryContext  :21
+Dao.List -READS-> mails  :21
+Dao.Lookup -CALLS-> outside ext:database/sql.DB.QueryContext  :16
+Dao.Lookup -READS-> lookups  :16
+Dao.Render -CALLS-> outside ext:database/sql.DB.QueryContext  :12
+Dao.Render -CALLS-> outside ext:text/template.HTMLEscapeString  :11
+Dao.Sent -CALLS-> outside ext:database/sql.DB.QueryContext  :25
+Dao.Sent -READS-> sent_mails  :25
+Dao.Set -CALLS-> outside ext:database/sql.DB.QueryContext  :29
+Dao.Tpl -CALLS-> outside ext:database/sql.DB.QueryContext  :10
+Dao.Tpl -READS-> templates  :10
+Dao.Unknown -CALLS-> outside ext:database/sql.DB.QueryContext  :14
+Handler -CALLS-> save  :17
+Search -CALLS-> find  :24
+Server.Handle -CALLS-> Store.Save  :4
+Server.serve -IMPLEMENTS-> http:ANY:/x  :28
+alias.go -IMPORTS-> outside ext:context  :1
+convert -CALLS-> outside ext:net/http.Handle  :46
+convert -CALLS-> outside ext:net/http.HandlerFunc  :46
+convert -MAY_CALL-> servePlain  :46
+endpoint http:ANY:/x  a/main.go:28
+endpoint http:ANY:/y  a/main.go:46
+endpoint http:GET:/samepkg  e/routes.go:4
+fact Search calls left out = 1
+fact audit qname = cdk:name:queue:audit
+fact orders qname = cdk:name:queue:orders
+fetchMessage -CALLS-> outside ext:?.FetchMessage  :31
+fetchMessage -CALLS-> outside ext:kafka.NewReader  :30
+fetchMessage -RECEIVES_FROM-> orders  :29
+field Dao.DB: *sql.DB  :11
+field Server.db: *store.Store  :6
+field Step.Name: string  :32
+field Step.Run: func()  :33
+file alias.go  -:0  [alerts/lib/data]
+file handle.go  -:0  [example.com/app2/server]
+file handlers.go  -:0  [example.com/samepkg]
+file lookup.go  -:0  [alerts/lib/data/lookup]
+file main.go  -:0  [example.com/app/wrapped]
+file main.go  -:0  [example.com/app]
+file main.go  -:0  [example.com/queues]
+file main.go  -:0  [example.com/samepkg]
+file names.go  -:0  [alerts/lib/template]
+file render.go  -:0  [alerts/lib/data]
+file repo.go  -:0  [alerts/lib/data]
+file routes.go  -:0  [example.com/samepkg]
+file server.go  -:0  [example.com/app2/server]
+file sql_queries.go  -:0  [alerts/lib/queries]
+file store.go  -:0  [example.com/app2/store]
+file tpl.go  -:0  [alerts/lib/data]
+file util.go  -:0  [example.com/app/util]
+function Config  a/util/util.go:5
+function Dao.Aliased  c/lib/data/alias.go:9
+function Dao.Count  c/lib/data/repo.go:14
+function Dao.List  c/lib/data/repo.go:20
+function Dao.Lookup  c/lib/data/render.go:15
+function Dao.Render  c/lib/data/render.go:10
+function Dao.Sent  c/lib/data/repo.go:24
+function Dao.Set  c/lib/data/repo.go:28
+function Dao.Tpl  c/lib/data/tpl.go:9
+function Dao.Unknown  c/lib/data/alias.go:13
+function Handler  a/main.go:17
+function Handler  a/util/util.go:7
+function Other  a/wrapped/main.go:31
+function PgBoss.send  d/main.go:47
+function Process  a/wrapped/main.go:29
+function ProjectWriter.WriteMessages  d/main.go:36
+function Search  a/wrapped/main.go:22
+function Server.Handle  b/server/handle.go:3
+function Server.serve  a/main.go:25
+function Store.Save  b/store/store.go:5
+function convert  a/main.go:45
+function fetchMessage  d/main.go:29
+function find  a/wrapped/main.go:33
+function handleX  e/handlers.go:5
+function immediate  a/main.go:69
+function init  a/wrapped/main.go:18
+function init  c/lib/queries/sql_queries.go:11
+function library  a/main.go:73
+function localKnown  a/main.go:55
+function localList  a/main.go:81
+function localShadow  a/main.go:60
+function main  a/main.go:19
+function main  a/wrapped/main.go:35
+function main  e/main.go:7
+function messageTopic  d/main.go:19
+function missingTopic  d/main.go:59
+function newDate  a/wrapped/main.go:55
+function newHandler  a/main.go:65
+function other  a/main.go:41
+function ownBoss  d/main.go:49
+function projectWriter  d/main.go:40
+function readMessage  d/main.go:24
+function register  a/main.go:27
+function registerRoutes  e/routes.go:3
+function runA  a/main.go:36
+function runB  a/main.go:37
+function save  a/main.go:15
+function servePlain  a/main.go:49
+function shadow  a/main.go:51
+function twice  a/main.go:77
+function unknownTopic  d/main.go:54
+function viaAlias  a/wrapped/main.go:39
+function viaData  a/wrapped/main.go:58
+function viaEmpty  a/wrapped/main.go:43
+function viaLate  a/wrapped/main.go:47
+function viaLibrary  a/wrapped/main.go:51
+function writerConfig  d/main.go:14
+function writerLiteral  d/main.go:9
+handleX -IMPLEMENTS-> http:GET:/samepkg  :4
+handlers.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
+immediate -CALLS-> newHandler  :70
+immediate -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :70
+init -CALLS-> Search  :19
+init -MAY_CALL-> Other  :19
+library -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :74
+localKnown -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :57
+localKnown -MAY_CALL-> Handler  :57
+localList -MAY_CALL-> runB  :82
+localShadow -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :62
+main -CALLS-> Config  :20
+main -CALLS-> Config  :36
+main -CALLS-> outside ext:?.Run  :9
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/ddlambda.WrapFunction  :20
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/ddlambda.WrapFunction  :36
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :20
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :36
+main -CALLS-> registerRoutes  :8
+main -MAY_CALL-> Handler  :20
+main -MAY_CALL-> Process  :36
+main -MAY_CALL-> Search  :36
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:github.com/acme/wrap  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/ddlambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/ddlambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
+main.go -IMPORTS-> outside ext:github.com/segmentio/kafka-go  :1
+main.go -IMPORTS-> outside ext:net/http  :1
+main.go -IMPORTS-> outside ext:strings  :1
+main.go -MAY_CALL-> Process  :11
+main.go -MAY_CALL-> runA  :39
+messageTopic -CALLS-> outside ext:kafka.TCP  :20
+messageTopic -CALLS-> outside ext:kafka.Writer.WriteMessages  :21
+messageTopic -SENDS_TO-> audit  :19
+missingTopic -CALLS-> outside ext:kafka.TCP  :60
+missingTopic -CALLS-> outside ext:kafka.Writer.WriteMessages  :61
+other -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :42
+other -MAY_CALL-> Handler  :42
+ownBoss -CALLS-> PgBoss.send  :51
+ownBoss -CREATES-> PgBoss  :50
+projectWriter -CALLS-> ProjectWriter.WriteMessages  :42
+readMessage -CALLS-> outside ext:?.ReadMessage  :26
+readMessage -CALLS-> outside ext:kafka.NewReader  :25
+readMessage -RECEIVES_FROM-> orders  :24
+register -CALLS-> outside ext:net/http.HandleFunc  :28
+register -MAY_CALL-> Server.serve  :28
+registerRoutes -CALLS-> outside ext:?.GET  :4
+registerRoutes -MAY_CALL-> handleX  :4
+render.go -IMPORTS-> outside ext:context  :1
+render.go -IMPORTS-> outside ext:text/template  :1
+repo.go -IMPORTS-> outside ext:context  :1
+repo.go -IMPORTS-> outside ext:database/sql  :1
+servePlain -IMPLEMENTS-> http:ANY:/y  :46
+shadow -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :52
+table lookups  -:16  [go-sql-reads]
+table mails  -:10  [go-sql-reads]
+table recipients  -:16  [go-sql-reads]
+table sent_mails  -:25  [go-sql-reads]
+table templates  -:10  [go-sql-reads]
+topic audit  -:0
+topic orders  -:0
+tpl.go -IMPORTS-> outside ext:context  :1
+twice -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :78
+twice -MAY_CALL-> Handler  :78
+type Dao  c/lib/data/repo.go:10
+type Event  a/main.go:13
+type PgBoss  d/main.go:45
+type ProjectWriter  d/main.go:34
+type Server  a/main.go:23
+type Server  b/server/server.go:5
+type Settings  a/util/util.go:3
+type Step  a/main.go:31
+type Store  b/store/store.go:3
+unknownTopic -CALLS-> outside ext:kafka.TCP  :55
+unknownTopic -CALLS-> outside ext:kafka.Writer.WriteMessages  :56
+viaAlias -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :40
+viaAlias -MAY_CALL-> Handler  :40
+viaData -CALLS-> outside ext:github.com/acme/wrap.Do  :59
+viaEmpty -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :44
+viaLate -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :48
+viaLibrary -CALLS-> outside ext:github.com/acme/wrap.Do  :52
+viaLibrary -MAY_CALL-> Process  :52
+writerConfig -CALLS-> outside ext:?.WriteMessages  :16
+writerConfig -CALLS-> outside ext:kafka.NewWriter  :15
+writerConfig -CALLS-> outside ext:kafka.TCP  :15
+writerConfig -SENDS_TO-> orders  :14
+writerLiteral -CALLS-> outside ext:kafka.TCP  :10
+writerLiteral -CALLS-> outside ext:kafka.Writer.WriteMessages  :11
+writerLiteral -SENDS_TO-> orders  :9

@@ -1,9 +1,0 @@
-file __init__.py  -:0
-file __init__.py  -:0
-file models.py  -:0
-file views.py  -:0
-function User.name_of  app/models.py:2
-function show  app/User/views.py:3
-show -CALLS-> User.name_of  :4
-type User  app/models.py:1
-views.py -IMPORTS-> models.py  :1

@@ -1,0 +1,133 @@
+NotFound -EXTENDS-> outside ext:Exception  :1
+PlaceOrderSaga.run -CALLS-> charge  :7
+PlaceOrderSaga.run -CALLS-> reserve  :6
+Service.show -CALLS-> outside ext:os.environ.get  :16
+Service.show -CALLS-> outside ext:str.format  :15
+UserViewSet -EXTENDS-> ListMixin  :3
+UserViewSet.extra -CALLS-> ListMixin.list  :5
+View.later -PUBLISHES_TO-> task tasks.refresh_building  :8
+View.update -PUBLISHES_TO-> task tasks.refresh_building  :5
+a.py -IMPORTS-> b.py  :1
+alone -CALLS-> f  :9
+app.py -CALLS-> Bag.__init__  :11
+app.py -CALLS-> Box.fill  :5
+app.py -CALLS-> boot  :3
+app.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :3
+app.py -CREATES-> Bag  :11
+app.py -CREATES-> Box  :4
+app.py -IMPORTS-> outside ext:fastapi  :1
+app.py -IMPORTS-> tools.py  :1
+b.py -IMPORTS-> a.py  :1
+collect -CALLS-> metrics  :6
+endpoint http:GET:/api/v1/items/{item_id}  i/app/routes.py:5  [fastapi-route]
+endpoint http:GET:/items  -:0
+endpoint http:GET:/orders  -:0
+f -CALLS-> g  :5
+fact Service.show calls left out = 7
+fact View.later calls left out = 1
+fact View.update calls left out = 1
+fact main.py calls left out = 1
+fact pairs calls left out = 1
+fact read_item calls left out = 1
+fetch_items -CALLS-> outside ext:requests.get  :23
+fetch_items -REQUESTS-> http:GET:/items  :22
+fetch_path -CALLS-> outside ext:requests.get  :27
+field Service.base: -  :7
+field Service.root: -  :7
+field app.py.app: -  :0
+field app.py.bag: -  :0
+field app.py.box: -  :0
+field consts.py.BASE: -  :0
+field main.py.app: -  :0
+field routes.py.router: -  :0
+file __init__.py  -:0
+file __init__.py  -:0
+file __init__.py  -:0
+file __init__.py  -:0
+file __init__.py  -:0
+file a.py  -:0
+file a.py  -:0
+file app.py  -:0
+file app.py  -:0
+file app.py  -:0
+file b.py  -:0
+file consts.py  -:0
+file errs.py  -:0
+file handler.py  -:0
+file inventory.py  -:0
+file main.py  -:0
+file mixins.py  -:0
+file models.py  -:0
+file payment.py  -:0
+file place_order.py  -:0
+file routes.py  -:0
+file service.py  -:0
+file tasks.py  -:0
+file tools.py  -:0
+file views.py  -:0
+file views.py  -:0
+file views.py  -:0
+function Bag.__init__  b/tools.py:9
+function Box.fill  b/tools.py:5
+function ListMixin.list  j/mixins.py:2
+function PlaceOrderSaga.run  k/saga/place_order.py:5
+function Service.__init__  c/src/service.py:8
+function Service.show  c/src/service.py:12
+function User.name_of  l/app/models.py:2
+function UserViewSet.extra  j/views.py:4
+function View.later  f/views.py:7
+function View.update  f/views.py:4
+function alone  a/a.py:8
+function boot  b/tools.py:1
+function charge  k/saga/steps/payment.py:1
+function collect  d/app.py:5
+function doc  g/app.py:6
+function f  a/a.py:4
+function fetch_items  c/src/service.py:22
+function fetch_path  c/src/service.py:26
+function g  a/b.py:4
+function go  j/views.py:7
+function handle  h/handler.py:3
+function metrics  d/app.py:1
+function pairs  e/a.py:5
+function read_item  i/app/routes.py:5
+function refresh_building  f/tasks.py:4
+function reserve  k/saga/steps/inventory.py:1
+function show  l/app/User/views.py:3
+function strict  e/a.py:1
+function use_fetch  c/src/service.py:30
+function work  h/handler.py:9
+g -CALLS-> f  :5
+go -CALLS-> ListMixin.list  :9
+go -CREATES-> UserViewSet  :8
+handle -CALLS-> work  :5
+handler.py -IMPORTS-> errs.py  :1
+main.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :4
+main.py -IMPORTS-> outside ext:fastapi  :1
+main.py -IMPORTS-> routes.py  :1
+place_order.py -IMPORTS-> __init__.py  :1
+place_order.py -IMPORTS-> __init__.py  :1
+read_item -IMPLEMENTS-> http:GET:/api/v1/items/{item_id}  :5
+refresh_building -SUBSCRIBES_TO-> task tasks.refresh_building  :4
+routes.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :2
+routes.py -IMPORTS-> outside ext:fastapi  :1
+service.py -IMPORTS-> consts.py  :1
+service.py -IMPORTS-> outside ext:os  :1
+service.py -IMPORTS-> outside ext:requests  :1
+show -CALLS-> User.name_of  :4
+tasks.py -IMPORTS-> outside ext:celery  :1
+topic task tasks.refresh_building  -:4  [celery-task]
+type Bag  b/tools.py:8
+type Box  b/tools.py:4
+type ListMixin  j/mixins.py:1
+type NotFound  h/errs.py:1
+type PlaceOrderSaga  k/saga/place_order.py:4
+type Service  c/src/service.py:7
+type User  l/app/models.py:1
+type UserViewSet  j/views.py:3
+type View  f/views.py:3
+use_fetch -CALLS-> fetch_path  :31
+use_fetch -REQUESTS-> http:GET:/orders  :30
+views.py -IMPORTS-> mixins.py  :1
+views.py -IMPORTS-> models.py  :1
+views.py -IMPORTS-> tasks.py  :1

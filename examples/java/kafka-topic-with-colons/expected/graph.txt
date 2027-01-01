@@ -1,6 +1,0 @@
-C.java -IMPORTS-> outside ext:org.springframework.kafka.annotation.KafkaListener  :1
-C.on -SUBSCRIBES_TO-> cache:orders:v1  :4
-file C.java  -:0
-function C.on  C.java:4  [String]
-topic cache:orders:v1  -:4  [spring-kafka-listener]
-type C  C.java:3

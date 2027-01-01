@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tools/measure/values_scale.py DIR N
 
-Write a project of N copies of the files of examples/values-go, -java, -python and -ts.
+Write a project of N copies of the files of examples/values-go, -java, -ts and examples/python/small/c.
 Each copy is in a folder of its own, with its own package names. In each 20th copy a call
 reaches into the copy before it. Used to measure the time and memory of `grafel values`."""
 import os
@@ -10,8 +10,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-EXAMPLES = ["values-go", "values-java", "values-python", "values-ts"]
-LANG = {"values-go": "go", "values-java": "java", "values-python": "python", "values-ts": "ts"}
+EXAMPLES = ["values-go", "values-java", "python/small/c", "values-ts"]
+LANG = {"values-go": "go", "values-java": "java", "python/small/c": "python", "values-ts": "ts"}
 
 
 def copy_example(example, dest):

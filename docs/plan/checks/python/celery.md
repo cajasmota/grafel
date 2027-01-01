@@ -3,7 +3,7 @@
 Checked 2026-12-31. No public Celery-using repository is present in the local
 corpora and this run used no network. The counted Celery sources are therefore the
 two maintained fixtures: `support/python/messaging/celery/example/src` (9 Python
-files) and `examples/python/celery-delay-calls` (2 Python files), 11 files in total.
+files) and `examples/python/small/f` (2 Python files), 11 files in total.
 The frequency column is the number of written occurrences in those fixtures. It is
 not a real-repository frequency; real-project frequency is not known and is marked
 `not measured` wherever a form is absent from the fixtures.
@@ -11,11 +11,11 @@ not a real-repository frequency; real-project frequency is not known and is mark
 Current support folder: `support/python/messaging/celery/` (`about.yaml`,
 `rules.yaml`, `example/`), generated into `rules/python/messaging-celery.json`.
 Its `about.yaml` has `packages: [celery]` and `uses: []`. The one behaviour example
-is `examples/python/celery-delay-calls/`.
+is `examples/python/small/f/`.
 
 ## Commands used
 ```sh
-FILES="support/python/messaging/celery/example/src/*/*.py examples/python/celery-delay-calls/*.py"
+FILES="support/python/messaging/celery/example/src/*/*.py examples/python/small/f/*.py"
 grep -nE '^\s*@(.*\.)?(shared_task|task)\b' $FILES | wc -l                   # 7 task decorators
 grep -nE '\.(delay|apply_async|s|si)\(' $FILES | wc -l                        # 6 call sites
 grep -nE '\.send_task\(' $FILES | wc -l                                       # 4 call sites

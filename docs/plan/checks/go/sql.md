@@ -7,7 +7,7 @@ Evidence is read-only:
 - local public Go projects: `chi`, `golang-echo-realworld-example-app` and
   `golang-gin-realworld-example-app`;
 - existing Go fixtures: `support/go/std/sql/example/`, `support/go/data/pgx/example/` and
-  `examples/go-sql-package/`;
+  `examples/go/small/c/`;
 - three temporary Go probe modules (not committed) for forms absent from the fixtures.
 
 None of the three local Go projects imports `database/sql`, `pgx` or `sqlx`, so repository
@@ -27,14 +27,14 @@ done                                                                  # 0, 0, 0
 grep -rhoE '\.(Query|QueryRow|Exec|Prepare)(Context)?\(' \
   support/go/std/sql/example/store.go | sort | uniq -c               # 19 hits, 3 decoys
 grep -rhoE '\.(Query|QueryRow|Exec|Prepare)(Context)?\(' \
-  examples/go-sql-package/lib/data/*.go | sort | uniq -c             # 9
+  examples/go/small/c/lib/data/*.go | sort | uniq -c             # 9
 grep -rhoE '\.(Query|QueryRow|Exec)(Context)?\(' \
   support/go/data/pgx/example/store.go | sort | uniq -c              # 17 hits, 3 decoys
 
 # table links from indexed fixtures
 ./grafel index support/go/std/sql/example "$T/sql"
 ./grafel index support/go/data/pgx/example "$T/pgx"
-./grafel index examples/go-sql-package "$T/gosqlpkg"
+./grafel index examples/go/small/c "$T/gosqlpkg"
 sqlite3 "$T/sql/graph.db" "select kind,count(*) from link where kind in (14,15) group by kind;"
 sqlite3 "$T/pgx/graph.db" "select kind,count(*) from link where kind in (14,15) group by kind;"
 sqlite3 "$T/gosqlpkg/graph.db" "select kind,count(*) from link where kind in (14,15) group by kind;"

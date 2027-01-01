@@ -1,5 +1,0 @@
-app.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :3
-app.py -IMPORTS-> outside ext:fastapi  :1
-field app.py.app: -  :0
-file app.py  -:0
-function doc  app.py:6

@@ -1,7 +1,0 @@
-ArrController.multi -IMPLEMENTS-> http:GET:/api/a  :6
-ArrController.multi -IMPLEMENTS-> http:GET:/api/b  :6
-endpoint http:GET:/api/a  ArrController.java:6  [spring-mvc-endpoint]
-endpoint http:GET:/api/b  ArrController.java:6  [spring-mvc-endpoint]
-file ArrController.java  -:0
-function ArrController.multi  ArrController.java:6
-type ArrController  ArrController.java:3

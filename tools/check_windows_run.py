@@ -8,7 +8,6 @@ to understand it: the command, its exit code, the end of index.log and the first
 import difflib, os, re, shutil, subprocess, sys, tempfile, threading, time, traceback
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.join(ROOT, "tools")
-EXAMPLES = os.path.join(ROOT, "examples")
 PROGRAM = os.path.join(ROOT, "grafel.exe")
 sys.path.insert(0, TOOLS)
 import examples as ex
@@ -101,12 +100,12 @@ def remove_tree(path):
 
 
 def expected_graph(name):
-    with open(os.path.join(EXAMPLES, name, "expected", "graph.txt"), encoding="utf-8", newline="") as f:
+    with open(os.path.join(ex.project(name), "expected", "graph.txt"), encoding="utf-8", newline="") as f:
         return f.read()
 
 
 def expected_answer(name, question):
-    with open(os.path.join(EXAMPLES, name, "expected", "answers.txt"), encoding="utf-8", newline="") as f:
+    with open(os.path.join(ex.project(name), "expected", "answers.txt"), encoding="utf-8", newline="") as f:
         lines = f.read().splitlines()
     marker = "$ " + question
     i = lines.index(marker) + 1
@@ -167,14 +166,14 @@ def check_concurrent(work):
     project = os.path.join(work, "concurrent", "project")
     out = os.path.join(work, "concurrent", "index")
     env = base_env(os.path.join(work, "concurrent", "home"), os.path.join(work, "tmp"))
-    fs_copy(os.path.join(EXAMPLES, "java-spring"), project, skip_expected=True)
+    fs_copy(ex.project("jvm/spring/mvc"), project, skip_expected=True)
     git_init(project, env)
     # One index makes graph.db so every one of the three measured runs has an answer to read beside it.
     r0, detail0 = index_result("setup", [PROGRAM, "index", project, out], env, out)
     if r0.returncode:
         return "failed", "3 index with callers beside", "setup index failed\n" + detail0
     question = "callers User.setName"
-    want_answer = expected_answer("java-spring", question).replace("\r\n", "\n")
+    want_answer = expected_answer("jvm/spring/mvc", question).replace("\r\n", "\n")
     stop = threading.Event()
     failures = []
     count = [0]
@@ -224,7 +223,7 @@ def check_concurrent(work):
         got = ex.dump(os.path.join(out, "graph.db"))
     except Exception:
         return "failed", "3 index with callers beside", traceback.format_exc()
-    want = expected_graph("java-spring")
+    want = expected_graph("jvm/spring/mvc")
     if got != want:
         detail = ("first 20 differing lines:\n" + first_diff(want, got) + "\n" +
                   "index.log (end):\n" + tail_lines(os.path.join(out, "index.log")))
@@ -236,7 +235,7 @@ def line_end_checks(work):
     lines = []
     for label, crlf in (("lf", False), ("crlf", True)):
         project = os.path.join(work, "endings-" + label)
-        fs_copy(os.path.join(EXAMPLES, "java-method-ref"), project, skip_expected=True)
+        fs_copy(ex.project("java-shapes"), project, skip_expected=True)
         for d, ds, fs in os.walk(project):
             for name in fs:
                 path = os.path.join(d, name)
@@ -265,21 +264,21 @@ def line_end_checks(work):
     if graphs.get("crlf") != graphs.get("lf"):
         return "differ", "CRLF and LF", ("first 20 differing lines:\n" + first_diff(graphs.get("lf", ""), graphs.get("crlf", "")) +
                                          "\nindex.log (end):\n" + tail_lines(os.path.join(work, "index-endings-crlf", "index.log")))
-    want = expected_graph("java-method-ref")
+    want = expected_graph("java-shapes")
     if graphs.get("lf") != want:
         return "differ", "CRLF and LF", ("first 20 differing lines:\n" + first_diff(want, graphs.get("lf", "")))
     return "as expected", "CRLF and LF graphs same, lines included", ""
 
 
 def one_path_check(work, label, project, env):
-    fs_copy(os.path.join(EXAMPLES, "java-method-ref"), project, skip_expected=True)
+    fs_copy(ex.project("java-shapes"), project, skip_expected=True)
     git_init(project, env)
     out = os.path.join(work, "index-" + label)
     args = [PROGRAM, "index", project, out]
     r, detail = index_result(label, args, env, out)
     if r.returncode:
         return "failed", detail
-    want = expected_graph("java-method-ref")
+    want = expected_graph("java-shapes")
     got = ex.dump(os.path.join(out, "graph.db"))
     if got != want:
         return "differ", ("first 20 differing lines:\n" + first_diff(want, got) +
@@ -304,13 +303,13 @@ def check_unicode(work):
     project = os.path.join(base, "project")
     out = os.path.join(base, "index")
     # Index folder also has the spaces and the umlaut in its path.
-    fs_copy(os.path.join(EXAMPLES, "java-method-ref"), project, skip_expected=True)
+    fs_copy(ex.project("java-shapes"), project, skip_expected=True)
     git_init(project, env)
     args = [PROGRAM, "index", project, out]
     r, detail = index_result("unicode", args, env, out)
     if r.returncode:
         return "failed", "spaces and umlaut", detail
-    want = expected_graph("java-method-ref")
+    want = expected_graph("java-shapes")
     got = ex.dump(os.path.join(out, "graph.db"))
     if got != want:
         return "differ", "spaces and umlaut", ("first 20 differing lines:\n" + first_diff(want, got) +

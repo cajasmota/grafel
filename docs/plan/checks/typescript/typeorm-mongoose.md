@@ -8,7 +8,7 @@ in `rules/typescript/library.json`.
 No representative public TypeORM or Mongoose project is present in the offline corpora. Public-repository
 frequency is therefore **not known**; the frequency columns below are occurrence counts in the in-repo
 fixtures (`support/typescript/data/typeorm/example`, `support/typescript/data/mongoose/example`,
-`examples/ts-model-helper`) plus a bounded temporary probe of documented framework forms. They show what
+`examples/typescript/small/c`) plus a bounded temporary probe of documented framework forms. They show what
 works and the size of each gap on the checked sample, not prevalence in real repositories. Ranking uses
 blast radius (wrong or missing table links) and coverage of the framework's common API; refresh the counts
 on a public project before treating them as popularity numbers.
@@ -21,7 +21,7 @@ Checked in-repo fixtures with the current binary:
 . tools/env.sh
 ./grafel index support/typescript/data/typeorm/example   /tmp/check-tm/typeorm
 ./grafel index support/typescript/data/mongoose/example  /tmp/check-tm/mongoose
-./grafel index examples/ts-model-helper                  /tmp/check-tm/helper
+./grafel index examples/typescript/small/c                  /tmp/check-tm/helper
 sqlite3 /tmp/check-tm/typeorm/graph.db  "select name,extra from node where kind=9 order by name;"
 sqlite3 /tmp/check-tm/mongoose/graph.db "select name,extra from node where kind=9 order by name;"
 ```
@@ -29,7 +29,7 @@ sqlite3 /tmp/check-tm/mongoose/graph.db "select name,extra from node where kind=
 Fixture totals: TypeORM example has 5 entity tables (`orders`, `invoice`, `roles`, `templates`,
 `versions`), 5 raw-SQL tables and 31 entity + 6 raw-SQL table links; it also contains 1 Mongoose
 collection (`collection:customers`) with 11 links. Mongoose example has 1 collection (`collection:cats`)
-with 3 links; `ts-model-helper` has 1 collection (`collection:notes`) with 6 links. The bounded probe
+with 3 links; `examples/typescript/small/c` has 1 collection (`collection:notes`) with 6 links. The bounded probe
 exercised the missing forms listed below against the same binary.
 
 | Area | Form | Frequency (fixtures; probe) | Current coverage and result | Support folder |
@@ -42,7 +42,7 @@ exercised the missing forms listed below against the same binary.
 | TypeORM query builder, write | Repository `.createQueryBuilder().delete()`, `DataSource.createQueryBuilder().update(Entity)/.delete().from(Entity)/.insert().into(Entity)`, manager builder update/delete | 1 (DataSource delete, no link); 4 write sites (1 wrong READ, 3 no link) | **Wrong/missing:** repository createQueryBuilder defaults to `READS`; `UpdateQueryBuilder`/`DeleteQueryBuilder`/`InsertQueryBuilder` do not emit `WRITES`; `DataSource.createQueryBuilder` has no library entry; manager builder loses entity type | `support/typescript/data/typeorm/` |
 | TypeORM entities | `@ViewEntity`, `@ChildEntity`, `EntitySchema({ name, tableName })` | 0; 1 each | Missing: no table node (`@ChildEntity` currently becomes no node) | `support/typescript/data/typeorm/` |
 | TypeORM entities | Active Record: `class Author extends BaseEntity`, `Author.find()`, `Author.create(...).save()`, `new Author().save()` | 0; 4 calls | Missing: no table links; `BaseEntity` is not in the library table and active-record calls are not mapped | `support/typescript/data/typeorm/` |
-| Mongoose schemas | `@Schema({ collection: 'cats' })` + `SchemaFactory.createForClass` + typed `Model<X>`/`HydratedDocument<X>`/`@InjectModel` | 3 schemas, 20 links; 2 schemas direct | Covered: `mongoose-collection`, `collection:<arg>`; helper propagation from `Model<...>` covered by `ts-model-helper` | `support/typescript/data/mongoose/` |
+| Mongoose schemas | `@Schema({ collection: 'cats' })` + `SchemaFactory.createForClass` + typed `Model<X>`/`HydratedDocument<X>`/`@InjectModel` | 3 schemas, 20 links; 2 schemas direct | Covered: `mongoose-collection`, `collection:<arg>`; helper propagation from `Model<...>` covered by `examples/typescript/small/c` | `support/typescript/data/mongoose/` |
 | Mongoose schemas | `@Schema()` with no `collection` option | 0; 1 | **Wrong guess:** maps class `NoCollection` to `collection:no_collection` (snake_case class), not Mongoose's model/collection default | `support/typescript/data/mongoose/` |
 | Mongoose schemas | `import { Schema as NestSchema } from '@nestjs/mongoose'` (aliased decorator) | 0; 2 files | Missing: no collection node when the decorator import is aliased | `support/typescript/data/mongoose/` |
 | Mongoose schemas | Plain `new Schema(..., { collection: 'users' })`, `new mongoose.Schema(...)` | 0; 2 schema files | Missing: no collection node for constructor schemas | `support/typescript/data/mongoose/` |

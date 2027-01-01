@@ -9,7 +9,7 @@ Sources counted are the checked-in representative sources for this area:
 - React Router: `support/typescript/web/react-router/example/`
 - Redux Toolkit: `support/typescript/web/redux-toolkit/example/`
 - TanStack Query: `support/typescript/web/tanstack-query/example/`
-- Zustand and Redux in a React app: `examples/ts-react/`
+- Zustand and Redux in a React app: `examples/typescript/small/f/`
 
 Only tracked `.ts`, `.tsx`, `.js`, `.jsx` and `.vue` files under those folders were read;
 `expected/`, tests that are not source, and `node_modules/` were left out. The counts are

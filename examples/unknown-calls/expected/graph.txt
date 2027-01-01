@@ -1,9 +1,0 @@
-fact run calls left out = 3
-file a.ts  -:0
-file b.ts  -:0
-function Other.Reject  b.ts:5
-function Visit.Reject  b.ts:2
-function run  a.ts:1
-run -CALLS-> outside ?Reject  :4
-type Other  b.ts:4
-type Visit  b.ts:1

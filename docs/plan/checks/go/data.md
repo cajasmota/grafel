@@ -7,7 +7,7 @@ Go data clients: database/sql, pgx, sqlx, GORM and ent.
 
 The sample is:
 - the support examples for database/sql (`support/go/std/sql/example` and
-  `examples/go-sql-package`), pgx (`support/go/data/pgx/example`) and GORM
+  `examples/go/small/c`), pgx (`support/go/data/pgx/example`) and GORM
   (`support/go/data/gorm/example`);
 - the two Go applications in the supplied corpus that use GORM (all indexed files,
   including tests).
@@ -27,7 +27,7 @@ support folders are named relative to `support/`; "none" means no folder exists.
 ### database/sql
 
 Support folder: `go/std/sql` (about.yaml, library.yaml, rules.yaml, example);
-cross-package SQL constants are also shown by `examples/go-sql-package`.
+cross-package SQL constants are also shown by `examples/go/small/c`.
 
 | Form | Frequency | Current coverage | Support folder |
 |---|---:|---|---|
@@ -36,7 +36,7 @@ cross-package SQL constants are also shown by `examples/go-sql-package`.
 | `DB.Exec` / `DB.ExecContext` / `Conn.ExecContext` | 3 | Covered; SQL text gives READS/WRITES | `go/std/sql` |
 | `DB.Prepare` / `DB.PrepareContext` | 2 | Covered; SQL text gives READS/WRITES and returns `database/sql.Stmt` | `go/std/sql` |
 | `Tx.Query` | 1 | Covered; `Tx` is a known receiver and library type | `go/std/sql` |
-| SQL text in another package: constant, alias, `init`-assigned var, or unknown field | 9 calls | Package constants/aliases resolve; an `init`-assigned var and an unknown field give no link | `go/std/sql` + `examples/go-sql-package` |
+| SQL text in another package: constant, alias, `init`-assigned var, or unknown field | 9 calls | Package constants/aliases resolve; an `init`-assigned var and an unknown field give no link | `go/std/sql` + `examples/go/small/c` |
 | Methods on values returned by `Begin`/`BeginTx` (`Tx`), `Conn` (`Conn`), `Prepare`/`PrepareContext` (`Stmt`) | 0 calls | Constructor return types are in the library; receiver methods and rules exist | `go/std/sql` |
 | `Tx.Stmt` / `Tx.StmtContext` returning `*sql.Stmt` | 0 calls | Missing from `library.yaml`; a later query on the returned statement has no receiver type | `go/std/sql` |
 | `Stmt.Query` / `Exec` after `Prepare` | 0 calls | Library and rules cover `database/sql.Stmt`; the example does not exercise a prepared statement reuse | `go/std/sql` |

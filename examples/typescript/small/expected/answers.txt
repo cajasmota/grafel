@@ -1,0 +1,47 @@
+$ callers getClients
+2 callers of getClients
+app.tsx  file  a/src/app.tsx   may call
+Clients  function  a/src/app.tsx:6   may call
+$ callers save
+3 callers of save
+alsoCalled  function  a/src/app.tsx:22
+app.tsx  file  a/src/app.tsx   may call
+shorthand  function  a/src/app.tsx:17   may call
+$ callees Clients
+5 callees of Clients
+Table  function  a/src/components.tsx:1
+useFetch  function  a/src/hooks.ts:1
+getClients  function  a/src/api.ts:1   may call
+open  function  a/src/api.ts:9   may call
+toRow  function  a/src/api.ts:13   may call
+$ callees alsoCalled
+2 callees of alsoCalled
+save  function  a/src/api.ts:17
+useFetch  function  a/src/hooks.ts:1
+$ flow alsoCalled
+alsoCalled  a/src/app.tsx:22
+  save  a/src/api.ts:17
+  useFetch  a/src/hooks.ts:1
+$ flow shorthand
+shorthand  a/src/app.tsx:17
+  may call save  a/src/api.ts:17
+  useFetch  a/src/hooks.ts:1
+  may call normalize  a/src/api.ts:21
+$ impact getClients
+getClients  a/src/api.ts:1
+  may be called by app.tsx  a/src/app.tsx
+  may be called by Clients  a/src/app.tsx:6
+reached from: 0 endpoints, 0 queues, 0 schedules; 1 file; 0 tests
+$ impact save
+save  a/src/api.ts:17
+  may be called by app.tsx  a/src/app.tsx
+  may be called by shorthand  a/src/app.tsx:17
+  called by alsoCalled  a/src/app.tsx:22
+reached from: 0 endpoints, 0 queues, 0 schedules; 1 file; 0 tests
+$ callees run
+1 callees of run
+?Reject  not resolved, 2 functions have this name
+and 3 calls of unknown things
+$ flow run
+run  h/a.ts:1
+  ?Reject  not resolved, 2 functions have this name

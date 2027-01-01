@@ -100,13 +100,13 @@ mongoose fixture with 1 map, 5 reads, 6 writes.
 
 Local project: `fastify/demo` uses `mysql2/promise` directly. Current folders:
 `support/typescript/data/pg/` and `support/typescript/data/mysql2/`; the shared
-wrapper example is `examples/ts-sql-wrapper/`.
+wrapper example is `examples/typescript/small/g/`.
 
 | Form | Local frequency | Current coverage |
 |---|---:|---|
 | `mysql2/promise` `createConnection` + `connection.query`/`execute` | 10 direct calls (7 `query`, 3 `execute`); 3 literal table writes found | Covered (`mysql2-sql-reads`/`mysql2-sql-writes`); other calls are database/session statements or dynamic SQL with no decidable table |
 | `pg` `Pool.query`/`Client.query` literal read/write | 0 local calls | Covered (fixture: 1 read, 1 write) |
-| Project SQL wrapper methods to pg | 0 local calls | Covered by `examples/ts-sql-wrapper/` (4 reads, 1 write; depth 2, too-deep and non-pg objects stay unresolved) |
+| Project SQL wrapper methods to pg | 0 local calls | Covered by `examples/typescript/small/g/` (4 reads, 1 write; depth 2, too-deep and non-pg objects stay unresolved) |
 | `pg` query config object (`query({ text, values })`), `mysql2` callback connection and callback `.query` | 0 | Not covered, not observed |
 | Other clients: `better-sqlite3`, `sqlite3`, `mariadb`, `mssql`, `oracledb`, `postgres`, serverless clients | 1 declared `better-sqlite3` dependency in the local `elk` docs package, 0 calls; 0 for the rest | None |
 
