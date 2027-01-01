@@ -91,6 +91,25 @@ priv fn line_of(row: str) -> str { row.split(VALUE)[0].clone() }
 
 priv fn changed_path(dir: str) -> str { std.path.join(dir, "graph.changed") }
 
+/// The paths `graph.changed` in `dir` names: the file lines and the path of each node or line row.
+pub fn changed_paths(dir: str) -> Set<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Set<str> = Set.new()
+    let p = changed_path(dir)
+    if !std.sys.Fs.exists(p.clone())? { return out }
+    let raw = std.sys.Fs.read(p)?
+    for l in std.text.from_utf8_lossy(raw.view_of()).split("\n") {
+        let f = l.split("\t")
+        if f.len() < 2 { continue }
+        if f[0] == "file" || f[0] == "+file" || f[0] == "-file" {
+            let _ = out.insert(f[1].clone())
+        } else if (f[0] == "node" || f[0] == "line") && f.len() >= 4 {
+            let path = f[3].split(VALUE)[0].clone()
+            if path != "" { let _ = out.insert(path) }
+        }
+    }
+    out
+}
+
 /// `base` says which finished graph.db the lines start from (grafel.facts.db_record_id).
 fn write_changes(dir: str, base: str, ch: Changes) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     if base == "" { return }

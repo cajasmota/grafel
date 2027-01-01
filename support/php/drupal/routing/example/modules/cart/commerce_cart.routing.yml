@@ -12,5 +12,3 @@ commerce_cart.unknown:
   path: '/cart/unknown'
   defaults:
     _controller: 'Drupal\cart\MissingController::show'
-openapi: 3.0.0
-paths: {}

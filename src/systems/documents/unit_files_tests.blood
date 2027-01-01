@@ -1,0 +1,53 @@
+namespace grafel.documents
+
+priv fn route_file_id(lab: grafel.testkit.Lab, path: str) -> i64 needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let db = bloody.sqlite.Db.open_read("${lab.idx}/graph.db")?
+    defer db.close()?
+    let q = db.prepare("select id from file where path = ?1")?
+    defer q.finalize()?
+    q.bind_text(1, path)?
+    let id: i64 = 0
+    if q.step()? { id = q.column_i64(0) }
+    id
+}
+
+test "an edit of a PHP file keeps the rows and ids of routing files" {
+    provide { std.sys.Host, bloody.sqlite.DbFlat } {
+        let tmp = std.test.TempDir.with_prefix("docs-files")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("docs-files", tmp)?
+        lab.fillers(12)?
+        lab.write("modules/shop/forms.module", "<?php\nfunction shop_form() { return 1; }\n")?
+        lab.write("modules/shop/shop.routing.yml", "shop.show:\n  path: '/shop'\n  defaults:\n    _controller: 'Shop::show'\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let shop_id = route_file_id(lab, "modules/shop/shop.routing.yml")?
+        let text = grafel.testkit.read_file("${lab.repo}/modules/shop/forms.module")?
+        lab.write("modules/shop/forms.module", "$text\n// grafel edit\n")?
+        lab.save("comment")?
+        let log = lab.index()?
+        assert log.contains("graph.db search: 1 files written")
+        assert route_file_id(lab, "modules/shop/shop.routing.yml")? == shop_id
+        lab.same_as_fresh()?
+
+        lab.write("modules/shop/extra.routing.yml", "extra.show:\n  path: '/extra'\n  defaults:\n    _controller: 'Shop::show'\n")?
+        lab.save("new routing file")?
+        let _ = lab.index()?
+        let added = lab.dump()?
+        assert added.contains("endpoint http:GET:/extra")
+        assert added.contains("file extra.routing.yml")
+        assert route_file_id(lab, "modules/shop/extra.routing.yml")? > 0
+        assert route_file_id(lab, "modules/shop/shop.routing.yml")? == shop_id
+        lab.same_as_fresh()?
+
+        lab.remove("modules/shop/extra.routing.yml")?
+        lab.save("deleted routing file")?
+        let _ = lab.index()?
+        let gone = lab.dump()?
+        assert !gone.contains("http:GET:/extra")
+        assert !gone.contains("file extra.routing.yml")
+        assert route_file_id(lab, "modules/shop/extra.routing.yml")? == 0
+        assert route_file_id(lab, "modules/shop/shop.routing.yml")? == shop_id
+        lab.same_as_fresh()?
+    }
+}

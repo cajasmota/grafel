@@ -27,14 +27,17 @@ pub fn docs_fix_files(dir: str, steps: [str]) needs { std.sys.Fs, bloody.sqlite.
     }
     let db = bloody.sqlite.Db.reopen_new("$dir/graph.db")?
     defer db.close_keep()?
+    let changed = grafel.dbgraph.changed_paths(dir.clone())?
     let extras: Vec<ExtraFile> = []
     {
         let qx = db.prepare("select path, lang, node, folder, stem, digest from file where node is not null and node < 1000000000 and frame = 0 and tree_nodes = 0 and names = 0 and source = 0")?
         defer qx.finalize()?
         while qx.step()? {
+            let path = qx.column_text(0)?
+            if !changed.contains(path.clone()) { continue }
             let stem = if qx.column_is_null(4) { "" } else { qx.column_text(4)? }
             let folder = if qx.column_is_null(3) { "" } else { qx.column_text(3)? }
-            extras.push(ExtraFile { path: qx.column_text(0)?, lang: qx.column_text(1)?, node: qx.column_i64(2),
+            extras.push(ExtraFile { path, lang: qx.column_text(1)?, node: qx.column_i64(2),
                 folder, stem, digest: qx.column_i64(5) })
         }
     }
@@ -46,8 +49,17 @@ pub fn docs_fix_files(dir: str, steps: [str]) needs { std.sys.Fs, bloody.sqlite.
         let _ = qm.step()?
         old_max = qm.column_i64(0)
     }
-    // The numbers of these nodes are given anew each time: a row that stayed would name another file's node.
-    db.exec("delete from file where node >= 1000000000 or (node is not null and node < 1000000000 and frame = 0 and tree_nodes = 0 and names = 0 and source = 0)")?
+    // Cross node numbers are given anew each time: a row that stayed would name another file's node.
+    db.exec("delete from file where node >= 1000000000")?
+    {
+        let del = db.prepare("delete from file where path = ?1")?
+        defer del.finalize()?
+        for i in 0..extras.len() {
+            del.bind_text(1, extras[i].path.clone())?
+            let _ = del.step()?
+            del.reset()?
+        }
+    }
     if wanted.len() > 0 {
         let q = db.prepare("with recursive up(root, id, parent, path) as (select id, id, owner, name from node where id >= 1000000000 and kind = 2 union all select p.root, n.id, n.owner, case when n.kind = 0 or n.name = '' then p.path when n.kind = 2 then p.path else n.name || '/' || p.path end from up p join node n on n.id = p.parent where n.kind in (0, 1, 2)) select root, path from up where parent is null")?
         defer q.finalize()?
@@ -81,7 +93,8 @@ pub fn docs_fix_files(dir: str, steps: [str]) needs { std.sys.Fs, bloody.sqlite.
         now_max = qm.column_i64(0)
     }
     let next_id = (if now_max > old_max { now_max } else { old_max }) + 1
-    for e in extras {
+    for i in 0..extras.len() {
+        let e = extras[i]
         ins_extra.bind_i64(1, next_id)?
         ins_extra.bind_text(2, e.path)?
         ins_extra.bind_text(3, e.lang)?

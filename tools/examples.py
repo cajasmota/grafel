@@ -121,6 +121,16 @@ def yaml_block_end(lines, start, indent):
     return i
 
 
+def yaml_add_route(text):
+    """A route with a new name, path and controller, at the end of a Drupal routing file."""
+    name = "grafelEdit"
+    while re.search(r"(?m)^" + re.escape(name) + r"\s*:", text): name += "X"
+    path = "/grafel-edit"
+    while path in text: path += "-more"
+    sep = "" if text.endswith("\n") or text == "" else "\n"
+    return text + sep + f"{name}:\n  path: '{path}'\n  defaults: {{ _controller: 'Drupal\\grafel\\Controller::edit' }}\n"
+
+
 def yaml_add_key(text):
     key = "grafelEdit"
     while re.search(r"(?m)^" + re.escape(key) + r"\s*:", text): key += "X"
@@ -299,6 +309,7 @@ def doc_add(text, rel):
     if ext == ".tf": return text + '\nresource "aws_sqs_queue" "zz_x" {\n  name = "zz_x"\n}\n'
     if ext == ".tfvars": return text + '\nzz_x = "zz"\n'
     if ext in (".yaml", ".yml", ".json"):
+        if rel.endswith(".routing.yml"): return yaml_add_route(text)
         kind = doc_kind(text, rel)
         if ext == ".json": return json_add(text, kind)
         if kind == "template": return yaml_add_resource(text)

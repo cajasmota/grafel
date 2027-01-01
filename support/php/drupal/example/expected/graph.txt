@@ -162,13 +162,13 @@ ServiceCalls.run -CALLS-> outside ?unknown  :8
 SharedParent.viaShared -CALLS-> outside ?save  :82
 SharedUserA -EXTENDS-> ParentBase  :86
 SharedUserB -EXTENDS-> ParentBase  :90
-ShopController.custom -IMPLEMENTS-> http:GET:/shop/custom  :38
-ShopController.permission -IMPLEMENTS-> http:GET:/shop/permission  :23
+ShopController.custom -IMPLEMENTS-> http:GET:/shop/custom  :36
+ShopController.permission -IMPLEMENTS-> http:GET:/shop/permission  :21
 ShopController.save -IMPLEMENTS-> http:GET:/shop/{id}/save  :7
 ShopController.save -IMPLEMENTS-> http:POST:/shop/{id}/save  :7
 ShopController.show -IMPLEMENTS-> http:GET:/shop/{id}  :2
 ShopForm -IMPLEMENTS-> http:GET:/shop/new  :12
-ShopForm -IMPLEMENTS-> http:GET:/shop/role  :30
+ShopForm -IMPLEMENTS-> http:GET:/shop/role  :28
 StaticPropChild -EXTENDS-> StaticPropHolder  :21
 StaticPropChild.run -CALLS-> Repo.save  :23
 StaticPropHolder.plain -CALLS-> outside ?save  :17
@@ -201,7 +201,7 @@ endpoint http:GET:/shop/added_between  sites/all/modules/custom/shop/shop.module
 endpoint http:GET:/shop/after  sites/all/modules/custom/shop/shop.module:68  [drupal-menu]
 endpoint http:GET:/shop/after_assign  sites/all/modules/custom/shop/shop.module:153  [drupal-menu]
 endpoint http:GET:/shop/changed_between  sites/all/modules/custom/shop/shop.module:164  [drupal-menu]
-endpoint http:GET:/shop/custom  sites/all/modules/custom/shop/shop.routing.yml:38  [drupal-route]
+endpoint http:GET:/shop/custom  sites/all/modules/custom/shop/shop.routing.yml:36  [drupal-route]
 endpoint http:GET:/shop/default_access  sites/all/modules/custom/shop/shop.module:17  [drupal-menu]
 endpoint http:GET:/shop/five  sites/all/modules/custom/shop/shop.module:92  [drupal-menu]
 endpoint http:GET:/shop/four  sites/all/modules/custom/shop/shop.module:82  [drupal-menu]
@@ -215,8 +215,8 @@ endpoint http:GET:/shop/orders  sites/all/modules/custom/shop/shop.module:11  [d
 endpoint http:GET:/shop/parent  sites/all/modules/custom/shop/shop.module:37  [drupal-menu]
 endpoint http:GET:/shop/parent/child  sites/all/modules/custom/shop/shop.module:43  [drupal-menu]
 endpoint http:GET:/shop/parent/tab  sites/all/modules/custom/shop/shop.module:47  [drupal-menu]
-endpoint http:GET:/shop/permission  sites/all/modules/custom/shop/shop.routing.yml:23  [drupal-route]
-endpoint http:GET:/shop/role  sites/all/modules/custom/shop/shop.routing.yml:30  [drupal-route]
+endpoint http:GET:/shop/permission  sites/all/modules/custom/shop/shop.routing.yml:21  [drupal-route]
+endpoint http:GET:/shop/role  sites/all/modules/custom/shop/shop.routing.yml:28  [drupal-route]
 endpoint http:GET:/shop/same_callback  sites/all/modules/custom/shop/shop.module:32  [drupal-menu]
 endpoint http:GET:/shop/seven  sites/all/modules/custom/shop/shop.module:110  [drupal-menu]
 endpoint http:GET:/shop/six  sites/all/modules/custom/shop/shop.module:100  [drupal-menu]
@@ -742,7 +742,7 @@ function wrong_form_alter  sites/all/modules/custom/shop/shop.module:300
 function wrong_help  sites/all/modules/custom/shop/includes/helpers.inc:4
 make_alt -CREATES-> AltRepo  :85
 own_query -CALLS-> db_query  :7
-shop.routing.yml -MAY_CALL-> ShopController.access  :43
+shop.routing.yml -MAY_CALL-> ShopController.access  :41
 shop_added_between_page -IMPLEMENTS-> http:GET:/shop/added_between  :174
 shop_after_page -IMPLEMENTS-> http:GET:/shop/after  :68
 shop_alter_dispatch -MAY_CALL-> shop_form_alter  :278
