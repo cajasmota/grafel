@@ -43,19 +43,6 @@ priv fn quartz_names(run: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
-priv fn put_xml_strs(mut b: std.bytes.Bytes, xs: [str]) {
-    grafel.wire.put_uvarint(mut b, xs.len())
-    for s in xs { grafel.wire.put_str(mut b, std.bytes.of_str(s)) }
-}
-
-priv fn get_xml_strs(b: [u8], mut at: u64) -> Vec<str> fails { grafel.wire.Corrupt } {
-    let n = grafel.wire.get_uvarint(b, mut at)?
-    if n > b.len() { fail grafel.wire.Corrupt { at } }
-    let out: Vec<str> = []
-    for _ in 0..n { out.push(grafel.wire.get_text(b, mut at)?) }
-    out
-}
-
 /// The jobs and beans of one XML file, as bytes to keep; none when it has neither.
 priv fn encode_xml_inputs(rel: str, raw: [u8]) -> Vec<u8> {
     let jobs: Vec<QuartzXmlFact> = []
@@ -92,9 +79,9 @@ priv fn encode_xml_inputs(rel: str, raw: [u8]) -> Vec<u8> {
         grafel.wire.put_str(mut b, std.bytes.of_str(bean.id))
         grafel.wire.put_str(mut b, std.bytes.of_str(bean.class_name))
         grafel.wire.put_uvarint(mut b, bean.line.to_u64())
-        put_xml_strs(mut b, bean.refs.view_of())
-        put_xml_strs(mut b, bean.props.view_of())
-        put_xml_strs(mut b, bean.ds_refs.view_of())
+        grafel.facts.put_str_list(mut b, bean.refs.view_of())
+        grafel.facts.put_str_list(mut b, bean.props.view_of())
+        grafel.facts.put_str_list(mut b, bean.ds_refs.view_of())
     }
     b.into_vec()
 }
@@ -128,9 +115,9 @@ priv fn add_xml_inputs_of(rel: str, data: [u8], mut jobs: Vec<QuartzXmlFact>, mu
         let id = grafel.wire.get_text(data, mut at)?
         let class_name = grafel.wire.get_text(data, mut at)?
         let line = grafel.wire.get_uvarint(data, mut at)?.to_u32()
-        let refs = get_xml_strs(data, mut at)?
-        let props = get_xml_strs(data, mut at)?
-        let ds_refs = get_xml_strs(data, mut at)?
+        let refs = grafel.facts.get_str_list(data, mut at)?
+        let props = grafel.facts.get_str_list(data, mut at)?
+        let ds_refs = grafel.facts.get_str_list(data, mut at)?
         beans.push(SpringXmlBean { path: rel.clone(), id, class_name, line, refs, props, ds_refs })
     }
     if at != data.len() { fail grafel.wire.Corrupt { at } }

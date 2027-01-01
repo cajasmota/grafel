@@ -661,8 +661,26 @@ priv fn sj_registry_class(reg: Map<str, str>, name: str) -> str {
     }
 }
 
+priv const SCHED_TABLES_VERSION: u64 = 1
+
+priv fn encode_sched_strs(xs: [str]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    grafel.facts.put_str_list(mut b, xs)
+    b.into_vec()
+}
+
+priv fn decode_sched_strs(data: [u8]) -> Vec<str> {
+    try {
+        let at: u64 = 0
+        let xs = grafel.facts.get_str_list(data, mut at)?
+        if at != data.len() { return [] }
+        xs
+    } catch { grafel.wire.Corrupt { .. } => [] }
+}
+
 /// The scheduled jobs table names of the project: Project_Job_Schedule and any literal configured table.
-pub fn scheduled_table_names(root: str, names: [str]) -> Vec<str> needs { std.sys.Fs } {
+/// Config and jobreg XML files whose stamp is unchanged keep what they gave in `<dir>/scheduled_tables.kept`.
+pub fn scheduled_table_names(dir: str, root: str, names: [str], opens: str = "") -> Vec<str> needs { std.sys.Clock, std.sys.Fs } {
     let out: Vec<str> = ["Project_Job_Schedule".clone()]
     let cands: Vec<str> = []
     let xmls: Vec<str> = []
@@ -682,22 +700,44 @@ pub fn scheduled_table_names(root: str, names: [str]) -> Vec<str> needs { std.sy
         if !cfg { continue }
         cands.push(rel.clone())
     }
+    let kept = grafel.facts.open_kept(dir, "scheduled_tables", SCHED_TABLES_VERSION)
     cands.sort_by { a, b => a.cmp(b) }
     for rel in cands {
         let full = if root == "" { rel.clone() } else { "$root/$rel" }
-        let body = read_text(full)
-        if body == "" { continue }
-        let flat = grafel.syntax.ascii_lower(rel.clone()).ends_with(".properties")
-        sj_scan_config(body, flat, mut out)
+        let vals = match kept.look(rel.clone(), full.clone()) {
+            .Gone => continue,
+            .Hit { data } => decode_sched_strs(data.view_of()),
+            .Miss { stamp } => {
+                let body = read_text(full.clone(), opens.clone(), "java-config")
+                let local: Vec<str> = []
+                if body != "" {
+                    let flat = grafel.syntax.ascii_lower(rel.clone()).ends_with(".properties")
+                    sj_scan_config(body, flat, mut local)
+                }
+                kept.put(rel.clone(), stamp, encode_sched_strs(local.view_of()))
+                local
+            },
+        }
+        for v in vals { if !out.contains(v.clone()) { out.push(v.clone()) } }
     }
     xmls.sort_by { a, b => a.cmp(b) }
     for rel in xmls {
         let full = if root == "" { rel.clone() } else { "$root/$rel" }
-        let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
-        let jobs = grafel.extract.java.parse_quartz_jobreg_xml(raw.view_of())
-        for job in move jobs {
-            out.push(sj_reg_entry(job.name, job.job_class))
+        let entries = match kept.look(rel.clone(), full.clone()) {
+            .Gone => continue,
+            .Hit { data } => decode_sched_strs(data.view_of()),
+            .Miss { stamp } => {
+                grafel.opens.note(opens.clone(), "java-jobreg", full.clone())
+                let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
+                let jobs = grafel.extract.java.parse_quartz_jobreg_xml(raw.view_of())
+                let local: Vec<str> = []
+                for job in move jobs { local.push(sj_reg_entry(job.name, job.job_class)) }
+                kept.put(rel.clone(), stamp, encode_sched_strs(local.view_of()))
+                local
+            },
         }
+        for e in entries { out.push(e.clone()) }
     }
+    kept.finish()
     out
 }

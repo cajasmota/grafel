@@ -30,31 +30,63 @@ priv fn spring_cfg_sep(line: str) -> u64 {
     if eq < colon { eq } else { colon }
 }
 
+priv const SPRING_CONFIGS_VERSION: u64 = 1
+
+priv fn spring_config_keys(body: str) -> Vec<str> {
+    let keys: Vec<str> = []
+    for line in body.split("\n") {
+        let t = std.text.trim(line.clone())
+        if t == "" || t.byte(0) == '#' || t.byte(0) == '!' { continue }
+        let at = spring_cfg_sep(t.clone())
+        if at >= t.len() { continue }
+        let key = std.text.trim(t[0..at].clone())
+        if spring_ds_key_name(key.clone()) && !spring_secret_key(key.clone()) && !keys.contains(key.clone()) {
+            keys.push(key)
+        }
+    }
+    keys
+}
+
+priv fn encode_spring_keys(keys: [str]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    grafel.facts.put_str_list(mut b, keys)
+    b.into_vec()
+}
+
+priv fn decode_spring_keys(data: [u8]) -> Vec<str> {
+    try {
+        let at: u64 = 0
+        let keys = grafel.facts.get_str_list(data, mut at)?
+        if at != data.len() { return [] }
+        keys
+    } catch { grafel.wire.Corrupt { .. } => [] }
+}
+
 /// Non-secret datasource key names of Spring properties and appconf property files of the run.
-pub fn load_spring_configs(dir: str) -> Vec<SpringConfig> needs { std.sys.Fs } {
+/// Each file whose stamp is unchanged keeps its key names in `<dir>/spring_configs.kept`.
+pub fn load_spring_configs(dir: str, opens: str = "") -> Vec<SpringConfig> needs { std.sys.Clock, std.sys.Fs } {
     let root = read_root(dir)
     let names = run_names(dir)
     let out: Vec<SpringConfig> = []
+    let kept = grafel.facts.open_kept(dir, "spring_configs", SPRING_CONFIGS_VERSION)
     for rel in names {
         let base = grafel.text.after_last(rel.clone(), '/')
         if !(rel.ends_with(".properties")
             || base.starts_with("appconf") && (rel.ends_with(".yml") || rel.ends_with(".yaml"))) { continue }
         let full = if root == "" { rel.clone() } else { "$root/$rel" }
-        let body = read_text(full)
-        if body == "" { continue }
-        let keys: Vec<str> = []
-        for line in body.split("\n") {
-            let t = std.text.trim(line.clone())
-            if t == "" || t.byte(0) == '#' || t.byte(0) == '!' { continue }
-            let at = spring_cfg_sep(t.clone())
-            if at >= t.len() { continue }
-            let key = std.text.trim(t[0..at].clone())
-            if spring_ds_key_name(key.clone()) && !spring_secret_key(key.clone()) && !keys.contains(key.clone()) {
-                keys.push(key)
-            }
+        let keys = match kept.look(rel.clone(), full.clone()) {
+            .Gone => continue,
+            .Hit { data } => decode_spring_keys(data.view_of()),
+            .Miss { stamp } => {
+                let body = read_text(full, opens.clone(), "java-config")
+                let made = spring_config_keys(body)
+                kept.put(rel.clone(), stamp, encode_spring_keys(made.view_of()))
+                made
+            },
         }
         if keys.len() > 0 { out.push(SpringConfig { path: rel.clone(), keys }) }
     }
+    kept.finish()
     out.sort_by { a, b => a.path.cmp(b.path) }
     out
 }

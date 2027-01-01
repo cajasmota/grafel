@@ -3,6 +3,22 @@ namespace grafel.facts
 
 priv struct KEntry { stamp: Stamp, data: Vec<u8> }
 
+/// Writes a string list: its count, then each string.
+pub fn put_str_list(mut b: std.bytes.Bytes, xs: [str]) {
+    grafel.wire.put_uvarint(mut b, xs.len())
+    for x in xs { grafel.wire.put_str(mut b, std.bytes.of_str(x)) }
+}
+
+/// Reads a string list written by `put_str_list`.
+pub fn get_str_list(b: [u8], mut at: u64) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let n = grafel.wire.get_uvarint(b, mut at)?
+    if n > b.len() { fail grafel.wire.Corrupt { at } }
+    let out: Vec<str> = []
+    for _ in 0..n { out.push(grafel.wire.get_text(b, mut at)?) }
+    out
+}
+
+
 /// What the kept file holds for one path of a run.
 pub enum KeptLook {
     /// The bytes the reader made of it, when its stamp is the one recorded and not too fresh.

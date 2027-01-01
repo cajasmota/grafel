@@ -23,6 +23,81 @@ priv fn quartz_jobreg_names(run: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
+priv const JOBREG_VERSION: u64 = 1
+
+priv fn encode_jobreg_xml(jobs: [grafel.extract.java.QuartzJobregXmlJob]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    grafel.wire.put_uvarint(mut b, jobs.len())
+    for job in jobs {
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.name))
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.job_class))
+        grafel.wire.put_uvarint(mut b, job.line.to_u64())
+    }
+    b.into_vec()
+}
+
+priv fn decode_jobreg_xml_of(data: [u8]) -> Vec<grafel.extract.java.QuartzJobregXmlJob> fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let n = grafel.wire.get_uvarint(data, mut at)?
+    if n > data.len() { fail grafel.wire.Corrupt { at } }
+    let out: Vec<grafel.extract.java.QuartzJobregXmlJob> = []
+    for _ in 0..n {
+        let name = grafel.wire.get_text(data, mut at)?
+        let job_class = grafel.wire.get_text(data, mut at)?
+        let line = grafel.wire.get_uvarint(data, mut at)?.to_u32()
+        out.push(grafel.extract.java.QuartzJobregXmlJob { name, job_class, line })
+    }
+    if at != data.len() { fail grafel.wire.Corrupt { at } }
+    out
+}
+
+priv fn decode_jobreg_xml(data: [u8]) -> Vec<grafel.extract.java.QuartzJobregXmlJob> {
+    try { decode_jobreg_xml_of(data)? } catch { grafel.wire.Corrupt { .. } => [] }
+}
+
+priv fn encode_jobreg_props(jobs: [grafel.extract.java.QuartzJobregJob]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    grafel.wire.put_uvarint(mut b, jobs.len())
+    for job in jobs {
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.job_class))
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.cron))
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.interval))
+        grafel.wire.put_uvarint(mut b, job.properties.len())
+        for p in job.properties {
+            grafel.wire.put_str(mut b, std.bytes.of_str(p.0))
+            grafel.wire.put_str(mut b, std.bytes.of_str(p.1))
+        }
+    }
+    b.into_vec()
+}
+
+priv fn decode_jobreg_props_of(rel: str, data: [u8]) -> Vec<QuartzXmlFact> fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let n = grafel.wire.get_uvarint(data, mut at)?
+    if n > data.len() { fail grafel.wire.Corrupt { at } }
+    let out: Vec<QuartzXmlFact> = []
+    for _ in 0..n {
+        let job_class = grafel.wire.get_text(data, mut at)?
+        let cron = grafel.wire.get_text(data, mut at)?
+        let interval = grafel.wire.get_text(data, mut at)?
+        let np = grafel.wire.get_uvarint(data, mut at)?
+        if np > data.len() { fail grafel.wire.Corrupt { at } }
+        let properties: Vec<(str, str)> = []
+        for _ in 0..np {
+            let k = grafel.wire.get_text(data, mut at)?
+            let v = grafel.wire.get_text(data, mut at)?
+            properties.push((k, v))
+        }
+        out.push(QuartzXmlFact { path: rel.clone(), job_class, cron, interval, properties })
+    }
+    if at != data.len() { fail grafel.wire.Corrupt { at } }
+    out
+}
+
+priv fn decode_jobreg_props(rel: str, data: [u8]) -> Vec<QuartzXmlFact> {
+    try { decode_jobreg_props_of(rel, data)? } catch { grafel.wire.Corrupt { .. } => [] }
+}
+
 /// Literal job registry entries of the jobreg XML files named by files.run, with their run paths.
 pub struct QuartzJobregXmlFact {
     pub path: str
@@ -32,16 +107,27 @@ pub struct QuartzJobregXmlFact {
 }
 
 /// Literal job registry entries of the run's jobreg XML files, without graph job or schedule nodes.
-pub fn load_quartz_jobreg_xml(dir: str) -> Vec<QuartzJobregXmlFact> needs { std.sys.Fs } {
+/// Each file whose stamp is unchanged keeps its entries in `<dir>/quartz_jobreg_xml.kept`.
+pub fn load_quartz_jobreg_xml(dir: str, opens: str = "") -> Vec<QuartzJobregXmlFact> needs { std.sys.Clock, std.sys.Fs } {
     let (root, run) = quartz_paths(dir)
     let names = quartz_jobreg_names(run)
     let out: Vec<QuartzJobregXmlFact> = []
+    let kept = grafel.facts.open_kept(dir, "quartz_jobreg_xml", JOBREG_VERSION)
     for rel in names {
         let low = grafel.syntax.ascii_lower(rel.clone())
         if !low.ends_with(".xml") { continue }
         let full = if root == "" { rel.clone() } else { "$root/$rel" }
-        let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
-        let jobs = grafel.extract.java.parse_quartz_jobreg_xml(raw.view_of())
+        let jobs = match kept.look(rel.clone(), full.clone()) {
+            .Gone => continue,
+            .Hit { data } => decode_jobreg_xml(data.view_of()),
+            .Miss { stamp } => {
+                grafel.opens.note(opens.clone(), "java-jobreg", full.clone())
+                let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
+                let parsed = grafel.extract.java.parse_quartz_jobreg_xml(raw.view_of())
+                kept.put(rel.clone(), stamp, encode_jobreg_xml(parsed.view_of()))
+                parsed
+            },
+        }
         for job in move jobs {
             out.push(QuartzJobregXmlFact {
                 path: rel.clone(),
@@ -51,20 +137,32 @@ pub fn load_quartz_jobreg_xml(dir: str) -> Vec<QuartzJobregXmlFact> needs { std.
             })
         }
     }
+    kept.finish()
     out
 }
 
 /// Literal jobs of the jobreg and properties files named by files.run, with their run paths.
-pub fn load_quartz_jobreg(dir: str) -> Vec<QuartzXmlFact> needs { std.sys.Fs } {
+/// Each file whose stamp is unchanged keeps its job facts in `<dir>/quartz_jobreg.kept`.
+pub fn load_quartz_jobreg(dir: str, opens: str = "") -> Vec<QuartzXmlFact> needs { std.sys.Clock, std.sys.Fs } {
     let (root, run) = quartz_paths(dir)
     let names = quartz_jobreg_names(run)
     let out: Vec<QuartzXmlFact> = []
+    let kept = grafel.facts.open_kept(dir, "quartz_jobreg", JOBREG_VERSION)
     for rel in names {
         let low = grafel.syntax.ascii_lower(rel.clone())
         let full = if root == "" { rel.clone() } else { "$root/$rel" }
-        let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
         if low.ends_with(".xml") {
-            let jobs = grafel.extract.java.parse_quartz_jobreg_xml(raw.view_of())
+            let jobs = match kept.look(rel.clone(), full.clone()) {
+                .Gone => continue,
+                .Hit { data } => decode_jobreg_xml(data.view_of()),
+                .Miss { stamp } => {
+                    grafel.opens.note(opens.clone(), "java-jobreg", full.clone())
+                    let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
+                    let parsed = grafel.extract.java.parse_quartz_jobreg_xml(raw.view_of())
+                    kept.put(rel.clone(), stamp, encode_jobreg_xml(parsed.view_of()))
+                    parsed
+                },
+            }
             for job in move jobs {
                 let props: Vec<(str, str)> = [
                     ("jobreg-job-name".clone(), job.name),
@@ -80,16 +178,22 @@ pub fn load_quartz_jobreg(dir: str) -> Vec<QuartzXmlFact> needs { std.sys.Fs } {
             }
             continue
         }
-        let jobs = grafel.extract.java.parse_quartz_jobreg(raw.view_of())
+        let jobs = match kept.look(rel.clone(), full.clone()) {
+            .Gone => continue,
+            .Hit { data } => decode_jobreg_props(rel.clone(), data.view_of()),
+            .Miss { stamp } => {
+                grafel.opens.note(opens.clone(), "java-jobreg", full.clone())
+                let raw = try { std.sys.Fs.read(full)? } catch { std.sys.IoError { .. } => continue }
+                let parsed = grafel.extract.java.parse_quartz_jobreg(raw.view_of())
+                let data = encode_jobreg_props(parsed.view_of())
+                kept.put(rel.clone(), stamp, data.clone())
+                decode_jobreg_props(rel.clone(), data.view_of())
+            },
+        }
         for job in move jobs {
-            out.push(QuartzXmlFact {
-                path: rel.clone(),
-                job_class: job.job_class,
-                cron: job.cron,
-                interval: job.interval,
-                properties: job.properties,
-            })
+            out.push(job)
         }
     }
+    kept.finish()
     out
 }

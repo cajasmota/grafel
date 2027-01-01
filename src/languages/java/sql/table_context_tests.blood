@@ -1,0 +1,58 @@
+namespace grafel.resolve.jlean
+
+priv fn tctx_jobreg_xml() -> str {
+    "<namespaces><namespace name=\"default\"><jobs><job name=\"Nightly\" class=\"com.example.CleanupJob\"/></jobs></namespace></namespaces>\n"
+}
+
+test "a comment in a Java file opens no SQL script and no build file" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("jctx")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("jctx", tmp)?
+        lab.write("pom.xml", "<project><modelVersion>4.0.0</modelVersion><groupId>com.example</groupId><artifactId>app</artifactId><version>1</version><dependencies><dependency><groupId>org.springframework</groupId><artifactId>spring-boot-starter</artifactId></dependency></dependencies></project>\n")?
+        lab.write("tools/build.gradle", "dependencies {\n    implementation 'com.example:tools:1'\n}\n")?
+        lab.write("application.properties", "appconf.db.url=jdbc:postgresql://db/app\nmy.schedule.table=Job_Table\n")?
+        lab.write("conf/jobreg.xml", tctx_jobreg_xml())?
+        lab.write("db/schema.sql", "CREATE TABLE customer (id INT);\nINSERT INTO Project_Job_Schedule (JobName, CronExpression) VALUES ('com.example.CleanupJob', '0 0 3 * * *');\n")?
+        lab.write("com/example/CleanupJob.java", "package com.example;\n\npublic class CleanupJob {\n    public void execute() {\n    }\n}\n")?
+        lab.save("first")?
+        std.time.sleep(std.time.Duration { ns: 2200000000 })
+        let opens = "${lab.home}/opens"
+        std.sys.Fs.make_dir_all(lab.home.clone())?
+        std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
+        let _ = lab.index_opens(opens.clone())?
+        let first = grafel.testkit.read_file(opens.clone())?
+        assert first.contains(".sql") && first.contains(".gradle") && first.contains(".properties") && first.contains(".xml")
+        lab.write("com/example/CleanupJob.java", "package com.example;\n\npublic class CleanupJob {\n    // a comment\n    public void execute() {\n    }\n}\n")?
+        lab.save("comment")?
+        std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
+        let _ = lab.index_opens(opens.clone())?
+        // The first edit after a whole index may compare the file once; it does not take it apart again.
+        let after = grafel.testkit.read_file(opens.clone())?
+        assert !after.contains("java-sql") && !after.contains("java-build") && !after.contains("java-jobreg")
+            && !after.contains("java-config") && !after.contains("java-xml")
+        lab.same_as_fresh()?
+        lab.write("com/example/CleanupJob.java", "package com.example;\n\npublic class CleanupJob {\n    // another comment\n    public void execute() {\n    }\n}\n")?
+        lab.save("second comment")?
+        std.sys.Fs.write(opens.clone(), std.bytes.of_str(""))?
+        let _ = lab.index_opens(opens.clone())?
+        let after2 = grafel.testkit.read_file(opens.clone())?
+        assert !after2.contains(".sql") && !after2.contains(".gradle") && !after2.contains(".properties") && !after2.contains(".xml")
+        lab.write("pom.xml", "<project><modelVersion>4.0.0</modelVersion><groupId>com.example</groupId><artifactId>app2</artifactId><version>1</version></project>\n")?
+        lab.save("pom")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        lab.write("db/schema.sql", "CREATE TABLE invoice (id INT);\nINSERT INTO Project_Job_Schedule (JobName, CronExpression) VALUES ('com.example.CleanupJob', '0 5 3 * * *');\n")?
+        lab.save("sql")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let graph = lab.dump()?
+        assert graph.contains("0 5 3 * * * -TRIGGERS-> CleanupJob.execute")
+        assert !graph.contains("0 0 3 * * * -TRIGGERS->")
+        lab.remove("db/schema.sql")?
+        lab.save("gone")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        assert !lab.dump()?.contains("0 5 3 * * * -TRIGGERS->")
+    }
+}

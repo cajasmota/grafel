@@ -209,8 +209,9 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let unk = grafel.lean.unknowns_new()
     let out_pos: u64 = 0
     let counts: Map<str, u64> = []
-    let (jobs, beans) = load_xml_inputs(dir, std.sys.Env.var("GRAFEL_OPENS") ?? "")
-    for job in move load_quartz_jobreg(dir) { jobs.push(move job) }
+    let opens = std.sys.Env.var("GRAFEL_OPENS") ?? ""
+    let (jobs, beans) = load_xml_inputs(dir, opens.clone())
+    for job in move load_quartz_jobreg(dir, opens.clone()) { jobs.push(move job) }
     let job_paths: Map<str, bool> = []
     for job in jobs.view_of() { job_paths.insert(job.path.clone(), true) }
     for bean in beans.view_of() {
@@ -219,14 +220,14 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         job_paths.insert(path.clone(), true)
         jobs.push(QuartzXmlFact { path: path.clone(), job_class: "", cron: "", interval: "", properties: [] })
     }
-    let configs = load_spring_configs(dir)
+    let configs = load_spring_configs(dir, opens.clone())
     for cfg in configs.view_of() {
         let path = cfg.path.clone()
         if job_paths.contains(path.clone()) { continue }
         job_paths.insert(path.clone(), true)
         jobs.push(QuartzXmlFact { path: path.clone(), job_class: "", cron: "", interval: "", properties: [] })
     }
-    let ctx = table_ctx(dir, r)
+    let ctx = table_ctx(dir, r, opens.clone())
     for i in 0..ctx.sql_jobs.len() {
         let path = ctx.sql_jobs[i].path.clone()
         if job_paths.contains(path.clone()) { continue }

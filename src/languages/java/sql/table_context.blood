@@ -14,6 +14,19 @@ pub struct TableCtx {
     base_daos: Map<u32, bool>
 }
 
+struct PomInfo {
+    art: str,
+    group: str,
+    has_parent: bool,
+    parent_art: str,
+    parent_group: str,
+    parent_has_rel: bool,
+    parent_rel: str,
+}
+
+struct ManifestData { present: bool, tokens: Vec<str>, pom: PomInfo }
+struct SqlParsed { names: Vec<(str, str)>, jobs: Vec<SqlScheduledJob> }
+
 /// A class rule whose `table` var takes the class's own name, and the module markers that choose it.
 pub struct Fallback { id: str, mode: str, modules: Vec<str> }
 
@@ -64,49 +77,127 @@ fn without_parent(body: str) -> str {
     "$before\n$after"
 }
 
-fn pom_parent(d: str, pom_body: Map<str, str>) -> Option<str> {
-    let .Some(pom) = pom_body.get_cloned(d.clone()) else { return .None }
-    let .Some(parent) = tag_block(pom.clone(), "parent") else { return .None }
-    let has_rel = find_at(parent.clone(), "<relativePath").is_some()
-    let rel = match tag_block(parent.clone(), "relativePath") {
+fn is_pom_name(rel: str) -> bool {
+    grafel.text.after_last(rel, '/') == "pom.xml"
+}
+
+fn empty_pom() -> PomInfo {
+    PomInfo { art: "", group: "", has_parent: false, parent_art: "", parent_group: "", parent_has_rel: false, parent_rel: "" }
+}
+
+fn pom_info_of(body: str) -> PomInfo {
+    let own = without_parent(body.clone())
+    let art = match tag_block(own.clone(), "artifactId") { .Some(v) => v, .None => "" }
+    let group = match tag_block(own, "groupId") { .Some(v) => v, .None => "" }
+    let parent = match tag_block(body.clone(), "parent") {
         .Some(v) => v,
-        .None => "",
+        .None => return PomInfo { art, group, has_parent: false, parent_art: "", parent_group: "", parent_has_rel: false, parent_rel: "" },
     }
-    if has_rel {
-        if rel == "" { return .None }
-        let joined = grafel.types.join_path(d.clone(), rel)
+    let has_rel = find_at(parent.clone(), "<relativePath").is_some()
+    let parent_rel = match tag_block(parent.clone(), "relativePath") { .Some(v) => v, .None => "" }
+    let parent_art = match tag_block(parent.clone(), "artifactId") { .Some(v) => v, .None => "" }
+    let parent_group = match tag_block(parent, "groupId") { .Some(v) => v, .None => "" }
+    PomInfo { art, group, has_parent: true, parent_art, parent_group, parent_has_rel: has_rel, parent_rel }
+}
+
+fn manifest_tokens_of(body: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= body.len() {
+        let sep = if i == body.len() { true } else {
+            let c = body.byte(i)
+            c <= ' ' || c == '<' || c == '>' || c == '"' || c == '\''
+        }
+        if sep {
+            if i > start { out.push(body[start..i].clone()) }
+            start = i + 1
+        }
+        i += 1
+    }
+    out
+}
+
+fn manifest_from_text(rel: str, body: str) -> ManifestData {
+    if body == "" { return ManifestData { present: false, tokens: [], pom: empty_pom() } }
+    let tokens = manifest_tokens_of(body.clone())
+    let pom = if is_pom_name(rel) { pom_info_of(body) } else { empty_pom() }
+    ManifestData { present: true, tokens, pom }
+}
+
+fn encode_manifest(rel: str, m: ManifestData) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    if !m.present {
+        b.push_byte(0)
+        return b.into_vec()
+    }
+    b.push_byte(1)
+    grafel.facts.put_str_list(mut b, m.tokens.view_of())
+    if is_pom_name(rel) {
+        let p = m.pom
+        grafel.wire.put_str(mut b, std.bytes.of_str(p.art))
+        grafel.wire.put_str(mut b, std.bytes.of_str(p.group))
+        b.push_byte(if p.has_parent { 1 } else { 0 })
+        grafel.wire.put_str(mut b, std.bytes.of_str(p.parent_art))
+        grafel.wire.put_str(mut b, std.bytes.of_str(p.parent_group))
+        b.push_byte(if p.parent_has_rel { 1 } else { 0 })
+        grafel.wire.put_str(mut b, std.bytes.of_str(p.parent_rel))
+    }
+    b.into_vec()
+}
+
+priv fn decode_manifest_of(rel: str, data: [u8]) -> ManifestData fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    if data.len() == 0 { fail grafel.wire.Corrupt { at } }
+    let present = data[0] == 1
+    at = 1
+    if !present { return ManifestData { present: false, tokens: [], pom: empty_pom() } }
+    let tokens = grafel.facts.get_str_list(data, mut at)?
+    let pom = empty_pom()
+    if is_pom_name(rel) {
+        let art = grafel.wire.get_text(data, mut at)?
+        let group = grafel.wire.get_text(data, mut at)?
+        if at >= data.len() { fail grafel.wire.Corrupt { at } }
+        let has_parent = data[at] == 1
+        at += 1
+        let parent_art = grafel.wire.get_text(data, mut at)?
+        let parent_group = grafel.wire.get_text(data, mut at)?
+        if at >= data.len() { fail grafel.wire.Corrupt { at } }
+        let parent_has_rel = data[at] == 1
+        at += 1
+        let parent_rel = grafel.wire.get_text(data, mut at)?
+        pom = PomInfo { art, group, has_parent, parent_art, parent_group, parent_has_rel, parent_rel }
+    }
+    if at != data.len() { fail grafel.wire.Corrupt { at } }
+    ManifestData { present: true, tokens, pom }
+}
+
+fn decode_manifest(rel: str, data: [u8]) -> ManifestData {
+    try { decode_manifest_of(rel, data)? } catch { grafel.wire.Corrupt { .. } => ManifestData { present: false, tokens: [], pom: empty_pom() } }
+}
+
+fn pom_parent(d: str, pom_info: Map<str, PomInfo>) -> Option<str> {
+    let pom = match pom_info.get_cloned(d.clone()) { .Some(v) => v, .None => return .None }
+    if !pom.has_parent { return .None }
+    if pom.parent_has_rel {
+        if pom.parent_rel == "" { return .None }
+        let joined = grafel.types.join_path(d.clone(), pom.parent_rel.clone())
         let cand = if joined == "." { "" } else if grafel.text.after_last(joined.clone(), '/') == "pom.xml" { dir_of(joined) } else { joined }
-        if cand != d && pom_body.get_cloned(cand.clone()) is .Some(_) { return .Some(cand) }
+        if cand != d && pom_info.get_cloned(cand.clone()) is .Some(_) { return .Some(cand) }
     } else {
         let cand = dir_of(d.clone())
-        if cand != d && pom_body.get_cloned(cand.clone()) is .Some(_) { return .Some(cand) }
+        if cand != d && pom_info.get_cloned(cand.clone()) is .Some(_) { return .Some(cand) }
     }
-    let want_art = match tag_block(parent.clone(), "artifactId") {
-        .Some(v) => v,
-        .None => "",
-    }
-    let want_group = match tag_block(parent.clone(), "groupId") {
-        .Some(v) => v,
-        .None => "",
-    }
+    let want_art = pom.parent_art
+    let want_group = pom.parent_group
     if want_art == "" { return .None }
     let found = ""
     let count: u64 = 0
-    for k in pom_body.keys_view() {
-        let p = pom_body.get_cloned(k.clone()) ?? ""
-        if p == "" { continue }
-        let own = without_parent(p)
-        let art = match tag_block(own.clone(), "artifactId") {
-            .Some(v) => v,
-            .None => "",
-        }
-        if art != want_art { continue }
+    for k in pom_info.keys_view() {
+        let p = match pom_info.get_cloned(k.clone()) { .Some(v) => v, .None => continue }
+        if p.art != want_art { continue }
         if want_group != "" {
-            let g = match tag_block(own, "groupId") {
-                .Some(v) => v,
-                .None => "",
-            }
-            if g != "" && g != want_group { continue }
+            if p.group != "" && p.group != want_group { continue }
         }
         found = k.clone()
         count += 1
@@ -114,24 +205,28 @@ fn pom_parent(d: str, pom_body: Map<str, str>) -> Option<str> {
     if count == 1 { .Some(found) } else { .None }
 }
 
-fn seed_text(m: str, manifest_body: Map<str, str>, pom_body: Map<str, str>) -> str {
-    let out = manifest_body.get_cloned(m.clone()) ?? ""
+fn seed_tokens(m: str, manifest_tokens: Map<str, Vec<str>>, pom_tokens: Map<str, Vec<str>>, pom_info: Map<str, PomInfo>) -> Vec<str> {
+    let out: Vec<str> = []
+    match manifest_tokens.get_view(m) {
+        .Some(ts) => for t in ts { out.push(t.clone()) },
+        .None => {},
+    }
     let seen: Map<str, bool> = []
     seen.insert(m.clone(), true)
     let cur = m.clone()
     let hops: u64 = 0
     while hops < 32 {
-        match pom_parent(cur.clone(), pom_body) {
+        match pom_parent(cur.clone(), pom_info) {
             .Some(p) => {
                 if seen.get_cloned(p.clone()) is .Some(_) { break }
                 seen.insert(p.clone(), true)
-                let body = pom_body.get_cloned(p.clone()) ?? ""
-                if body != "" {
-                    out = if out == "" { body } else { "$out\n$body" }
+                match pom_tokens.get_view(p.clone()) {
+                    .Some(ts) => for t in ts { out.push(t.clone()) },
+                    .None => {},
                 }
                 cur = p
                 hops += 1
-            }
+            },
             .None => break,
         }
     }
@@ -154,7 +249,8 @@ fn read_root(dir: str) -> str needs { std.sys.Fs } {
     try { text(std.sys.Fs.read("$dir/src.path")?.view_of()).trim().clone() } catch { std.sys.IoError { .. } => "" }
 }
 
-fn read_text(path: str) -> str needs { std.sys.Fs } {
+fn read_text(path: str, opens: str, step: str) -> str needs { std.sys.Fs } {
+    grafel.opens.note(opens.clone(), step.clone(), path.clone())
     try { text(std.sys.Fs.read(path)?.view_of()) } catch { std.sys.IoError { .. } => "" }
 }
 
@@ -189,6 +285,72 @@ fn sql_script_names(text: str, mut names: Map<str, str>) {
         add_sql_name(p.name.clone(), mut names)
         for u in p.uses { add_sql_name(u.table.clone(), mut names) }
     }
+}
+
+priv const TABLE_CTX_VERSION: u64 = 1
+
+fn parse_sql_file(rel: str, body: str, targets: [str]) -> SqlParsed {
+    let names_map: Map<str, str> = []
+    let jobs: Vec<SqlScheduledJob> = []
+    if body != "" {
+        sql_script_names(body.clone(), mut names_map)
+        sql_scheduled_jobs(rel, body, targets, mut jobs)
+    }
+    let names: Vec<(str, str)> = []
+    for k in names_map.keys_view() {
+        let v = names_map.get_cloned(k.clone()) ?? ""
+        names.push((k.clone(), v))
+    }
+    SqlParsed { names, jobs }
+}
+
+fn encode_sql_kept(p: SqlParsed, targets: [str]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    grafel.facts.put_str_list(mut b, targets)
+    grafel.wire.put_uvarint(mut b, p.names.len())
+    for pair in p.names {
+        grafel.wire.put_str(mut b, std.bytes.of_str(pair.0))
+        grafel.wire.put_str(mut b, std.bytes.of_str(pair.1))
+    }
+    grafel.wire.put_uvarint(mut b, p.jobs.len())
+    for job in p.jobs {
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.job_name))
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.when))
+        grafel.wire.put_uvarint(mut b, job.line.to_u64())
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.method))
+        grafel.wire.put_str(mut b, std.bytes.of_str(job.registry_class))
+    }
+    b.into_vec()
+}
+
+priv fn decode_sql_kept_of(rel: str, data: [u8]) -> (SqlParsed, Vec<str>) fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let targets = grafel.facts.get_str_list(data, mut at)?
+    let nn = grafel.wire.get_uvarint(data, mut at)?
+    if nn > data.len() { fail grafel.wire.Corrupt { at } }
+    let names: Vec<(str, str)> = []
+    for _ in 0..nn {
+        let k = grafel.wire.get_text(data, mut at)?
+        let v = grafel.wire.get_text(data, mut at)?
+        names.push((k, v))
+    }
+    let nj = grafel.wire.get_uvarint(data, mut at)?
+    if nj > data.len() { fail grafel.wire.Corrupt { at } }
+    let jobs: Vec<SqlScheduledJob> = []
+    for _ in 0..nj {
+        let job_name = grafel.wire.get_text(data, mut at)?
+        let when = grafel.wire.get_text(data, mut at)?
+        let line = grafel.wire.get_uvarint(data, mut at)?.to_u32()
+        let method = grafel.wire.get_text(data, mut at)?
+        let registry_class = grafel.wire.get_text(data, mut at)?
+        jobs.push(SqlScheduledJob { path: rel.clone(), job_name, when, line, method, registry_class })
+    }
+    if at != data.len() { fail grafel.wire.Corrupt { at } }
+    (SqlParsed { names, jobs }, targets)
+}
+
+fn decode_sql_kept(rel: str, data: [u8]) -> Option<(SqlParsed, Vec<str>)> {
+    try { .Some(decode_sql_kept_of(rel, data)?) } catch { grafel.wire.Corrupt { .. } => .None }
 }
 
 priv fn rd_valid_table(s: str) -> bool {
@@ -330,25 +492,35 @@ priv fn rd_collect(r: R) -> (Map<u32, str>, Map<u32, bool>) {
 }
 
 /// Reads the build files and SQL scripts of the run (none when the index has no run list), then the files' imports.
-pub fn table_ctx(dir: str, r: R) -> TableCtx needs { std.sys.Fs } {
+/// Build files and SQL scripts whose stamp is unchanged keep what they gave in `<dir>/table_ctx.kept`.
+pub fn table_ctx(dir: str, r: R, opens: str = "") -> TableCtx needs { std.sys.Clock, std.sys.Fs } {
     let root = read_root(dir)
     let names = run_names(dir)
     let dirs: Vec<str> = []
-    let manifest_body: Map<str, str> = []
-    let pom_body: Map<str, str> = []
+    let manifest_tokens: Map<str, Vec<str>> = []
+    let pom_tokens: Map<str, Vec<str>> = []
+    let pom_info: Map<str, PomInfo> = []
+    let kept = grafel.facts.open_kept(dir, "table_ctx", TABLE_CTX_VERSION)
     for rel in names.clone() {
         if !is_manifest(rel.clone()) { continue }
         let d = dir_of(rel.clone())
         if !dirs.contains(d.clone()) { dirs.push(d.clone()) }
         let full = if root == "" { rel.clone() } else { "$root/$rel" }
-        let body = read_text(full)
-        if body != "" {
-            let old = manifest_body.get_cloned(d.clone()) ?? ""
-            manifest_body.insert(d.clone(), "$old
-$body")
-            if grafel.text.after_last(rel.clone(), '/') == "pom.xml" {
-                pom_body.insert(d, body)
-            }
+        let m = match kept.look(rel.clone(), full.clone()) {
+            .Gone => continue,
+            .Hit { data } => decode_manifest(rel.clone(), data.view_of()),
+            .Miss { stamp } => {
+                let body = read_text(full, opens.clone(), "java-build")
+                let made = manifest_from_text(rel.clone(), body)
+                kept.put(rel.clone(), stamp, encode_manifest(rel.clone(), made))
+                made
+            },
+        }
+        if !m.present { continue }
+        for i in 0..m.tokens.len() { add_token(mut manifest_tokens, d.clone(), m.tokens[i].clone()) }
+        if is_pom_name(rel) {
+            pom_tokens.insert(d.clone(), m.tokens.clone())
+            pom_info.insert(d, m.pom)
         }
     }
     let modules: Vec<str> = []
@@ -361,8 +533,8 @@ $body")
         let m = modules[fi]
         if seeded.get_cloned(m.clone()) is .None {
             seeded.insert(m.clone(), true)
-            let body = seed_text(m.clone(), manifest_body, pom_body)
-            if body != "" { add_token(mut module_text, m.clone(), body) }
+            let ts = seed_tokens(m.clone(), manifest_tokens, pom_tokens, pom_info)
+            for t in ts { add_token(mut module_text, m.clone(), t) }
         }
         let file = fi.to_u32()
         for q in f_imports(r, file) { add_token(mut module_text, m.clone(), q) }
@@ -376,15 +548,54 @@ $body")
     for rel in names.clone() { if rel.ends_with(".sql") { sql_rels.push(rel.clone()) } }
     sql_rels.sort_by { a, b => a.cmp(b) }
     let targets: Vec<str> = []
-    if sql_rels.len() > 0 { targets = scheduled_table_names(root.clone(), names.view_of()) }
+    if sql_rels.len() > 0 { targets = scheduled_table_names(dir.clone(), root.clone(), names.view_of(), opens.clone()) }
     for rel in sql_rels {
         let full = if root == "" { rel.clone() } else { "$root/$rel" }
-        let body = read_text(full)
-        if body != "" {
-            sql_script_names(body.clone(), mut sql_names)
-            sql_scheduled_jobs(rel.clone(), body, targets.view_of(), mut sql_jobs)
+        let parsed_opt: Option<SqlParsed> = .None
+        match kept.look(rel.clone(), full.clone()) {
+            .Gone => continue,
+            .Hit { data } => {
+                match decode_sql_kept(rel.clone(), data.view_of()) {
+                    .Some(pair) => {
+                        let same = pair.1.len() == targets.len()
+                        if same {
+                            for i in 0..targets.len() {
+                                if pair.1[i] != targets[i] { same = false }
+                            }
+                        }
+                        if same { parsed_opt = .Some(pair.0) }
+                    },
+                    .None => {},
+                }
+                if parsed_opt is .None {
+                    let st: Option<grafel.facts.Stamp> = try { grafel.facts.stamp_at(full.clone())? } catch { std.sys.IoError { .. } => Option.None }
+                    match st {
+                        .Some(stamp) => {
+                            let body = read_text(full.clone(), opens.clone(), "java-sql")
+                            let made = parse_sql_file(rel.clone(), body, targets.view_of())
+                            kept.put(rel.clone(), stamp, encode_sql_kept(made, targets.view_of()))
+                            parsed_opt = .Some(made)
+                        },
+                        .None => continue,
+                    }
+                }
+            },
+            .Miss { stamp } => {
+                let body = read_text(full.clone(), opens.clone(), "java-sql")
+                let made = parse_sql_file(rel.clone(), body, targets.view_of())
+                kept.put(rel.clone(), stamp, encode_sql_kept(made, targets.view_of()))
+                parsed_opt = .Some(made)
+            },
         }
+        let .Some(parsed) = parsed_opt else { continue }
+        for i in 0..parsed.names.len() {
+            let k = parsed.names[i].0.clone()
+            let v = parsed.names[i].1.clone()
+            if sql_names.get_cloned(k.clone()) is .None { sql_names.insert(k, v) }
+        }
+        for i in 0..parsed.jobs.len() { sql_jobs.push(parsed.jobs[i].clone()) }
     }
+    kept.finish()
     let (row_tables, base_daos) = rd_collect(r)
     TableCtx { modules, module_text, matches: [], sql_names, sql_jobs, picked: [], row_tables, base_daos }
 }
