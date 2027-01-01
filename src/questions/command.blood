@@ -9,154 +9,210 @@ priv fn q_has(q: grafel.questions.Question, name: str) -> bool {
 
 /// An index found by places is refreshed first, unless --as-is is given.
 pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.places.PlacesWin }
-    fails { grafel.Usage, grafel.Unanswered, grafel.NotIndexed, grafel.FirstIndex, std.sys.IoError } {
-    if a.len() < 2 && q.name != "metrics" { fail grafel.Usage { why: grafel.help_text() } }
-    let given: Map<str, str> = []
-    let positional: Vec<str> = []
-    let in_folder = ""
-    let explicit = false
-    let as_is = false
-    let dir = ""
-    let root = ""
-    let live = false
-    let i: u64 = 1
-    if a.len() > 1 && std.sys.Fs.exists("${a[1]}/graph.db")? {
-        dir = a[1].clone()
-        explicit = true
-        i = 2
-    }
-    while i < a.len() {
-        let w = a[i].clone()
-        if w == "--as-is" {
-            as_is = true
-            i += 1
-        } else if w == "--in" && (!q_has(q, "in") || (i + 1 < a.len() && std.sys.Fs.exists(a[i + 1])?)) {
-            i += 1
-            if i >= a.len() { fail grafel.Usage { why: "${q.name} needs a value for --in" } }
-            in_folder = a[i].clone()
-            i += 1
-        } else if w.starts_with("--") {
-            let opt = w[2..w.len()].clone()
-            if !q_has(q, opt.clone()) {
-                // Ignored, and noted on the last line of the answer by grafel.questions.ask.
-                if i + 1 < a.len() && !a[i + 1].starts_with("--") {
-                    given.insert(opt, a[i + 1].clone())
-                    i += 2
-                } else {
-                    given.insert(opt, "true".clone())
-                    i += 1
-                }
-                continue
-            }
-            if opt == "differ" || (q.name == "flow-from" && opt == "all") {
-                if i + 1 < a.len() && !a[i + 1].starts_with("--") {
-                    given.insert(opt, a[i + 1].clone())
-                    i += 2
-                } else {
+    fails { grafel.Usage, grafel.Unanswered, grafel.NotIndexed, grafel.FirstIndex, std.sys.IoError, grafel.Reported } {
+    let json = false
+    for w in a { if w == "--json" { json = true } }
+    try {
+        if a.len() < 2 && q.name != "metrics" { fail grafel.Usage { why: grafel.help_text() } }
+        let given: Map<str, str> = []
+        if json { given.insert("json", "true") }
+        let positional: Vec<str> = []
+        let in_folder = ""
+        let explicit = false
+        let as_is = false
+        let dir = ""
+        let root = ""
+        let live = false
+        let i: u64 = 1
+        if a.len() > 1 && std.sys.Fs.exists("${a[1]}/graph.db")? {
+            dir = a[1].clone()
+            explicit = true
+            i = 2
+        }
+        while i < a.len() {
+            let w = a[i].clone()
+            if w == "--as-is" {
+                as_is = true
+                i += 1
+            } else if w == "--in" && (!q_has(q, "in") || (i + 1 < a.len() && std.sys.Fs.exists(a[i + 1])?)) {
+                i += 1
+                if i >= a.len() { fail grafel.Usage { why: "${q.name} needs a value for --in" } }
+                in_folder = a[i].clone()
+                i += 1
+            } else if w.starts_with("--") {
+                let opt = w[2..w.len()].clone()
+                if opt == "json" {
+                    json = true
                     given.insert(opt, "true")
                     i += 1
+                    continue
                 }
-                continue
-            }
-            if q.name == "show" && opt == "json" {
-                given.insert(opt, "true")
+                if !q_has(q, opt.clone()) {
+                    // Ignored, and noted on the last line of the answer by grafel.questions.ask.
+                    if i + 1 < a.len() && !a[i + 1].starts_with("--") {
+                        given.insert(opt, a[i + 1].clone())
+                        i += 2
+                    } else {
+                        given.insert(opt, "true".clone())
+                        i += 1
+                    }
+                    continue
+                }
+                if opt == "differ" || (q.name == "flow-from" && opt == "all") {
+                    if i + 1 < a.len() && !a[i + 1].starts_with("--") {
+                        given.insert(opt, a[i + 1].clone())
+                        i += 2
+                    } else {
+                        given.insert(opt, "true")
+                        i += 1
+                    }
+                    continue
+                }
                 i += 1
-                continue
+                if i >= a.len() { fail grafel.Usage { why: "${q.name} needs a value for --$opt" } }
+                given.insert(opt, a[i].clone())
+                i += 1
+            } else {
+                positional.push(w)
+                i += 1
             }
-            i += 1
-            if i >= a.len() { fail grafel.Usage { why: "${q.name} needs a value for --$opt" } }
-            given.insert(opt, a[i].clone())
-            i += 1
+        }
+        if in_folder != "" && std.sys.Fs.exists("$in_folder/graph.db")? {
+            dir = in_folder.clone()
+            explicit = true
+        } else if in_folder != "" {
+            root = grafel.places.root_of(in_folder)?
+            dir = grafel.places.index_dir(root.clone())?
+            explicit = true
+            live = true
+        }
+        if !explicit {
+            root = grafel.places.root_of(grafel.places.cwd()?)?
+            dir = grafel.places.index_dir(root.clone())?
+            live = true
+        }
+        if q.name == "search" {
+            if positional.len() > 0 {
+                let pos = std.text.join(positional, " ")
+                let words = match given.get_cloned("words") {
+                    .Some(prev) => "$prev $pos",
+                    .None => pos,
+                }
+                given.insert("words", words)
+            }
         } else {
-            positional.push(w)
-            i += 1
-        }
-    }
-    if in_folder != "" && std.sys.Fs.exists("$in_folder/graph.db")? {
-        dir = in_folder.clone()
-        explicit = true
-    } else if in_folder != "" {
-        root = grafel.places.root_of(in_folder)?
-        dir = grafel.places.index_dir(root.clone())?
-        explicit = true
-        live = true
-    }
-    if !explicit {
-        root = grafel.places.root_of(grafel.places.cwd()?)?
-        dir = grafel.places.index_dir(root.clone())?
-        live = true
-    }
-    if q.name == "search" {
-        if positional.len() > 0 {
-            let pos = std.text.join(positional, " ")
-            let words = match given.get_cloned("words") {
-                .Some(prev) => "$prev $pos",
-                .None => pos,
-            }
-            given.insert("words", words)
-        }
-    } else {
-        let pi: u64 = 0
-        for arg in q.args {
-            if pi >= positional.len() { break }
-            if !given.contains(arg.name) {
-                given.insert(arg.name.clone(), positional[pi].clone())
-                pi += 1
-            }
-        }
-        if pi < positional.len() {
-            while pi < positional.len() {
-                let key = positional[pi].clone()
-                if key == "" { key = "extra".clone() }
-                while given.contains(key.clone()) || q_has(q, key.clone()) { key = "$key extra" }
-                given.insert(key, "".clone())
-                pi += 1
-            }
-        }
-    }
-    for arg in q.args {
-        if arg.required && !given.contains(arg.name) {
-            fail grafel.Usage { why: "${q.name} needs ${arg.name}: ${arg.about}" }
-        }
-    }
-    let fresh = grafel.places.Fresh { ready: true, first: false, running: false, note: "" }
-    let refresh_ns: u64 = 0
-    if q.name == "metrics" {
-        if !std.sys.Fs.exists("$dir/graph.db")? {
-            fail grafel.Unanswered { text: "no index for this repository yet: run grafel index" }
-        }
-    } else if live {
-        let has = std.sys.Fs.exists("$dir/graph.db")?
-        if !has && as_is { fail grafel.NotIndexed { root } }
-        if !as_is {
-            let t_refresh = std.perf.now_ns()
-            fresh = try { grafel.places.refresh(root.clone(), dir.clone(), has)? } catch {
-                std.sys.IoError { path, kind } => {
-                    let why = if path == "" { "$kind" } else { "$path: $kind" }
-                    grafel.places.Fresh { ready: false, first: !has, running: false, note: "refresh failed: $why" }
+            let pi: u64 = 0
+            for arg in q.args {
+                if pi >= positional.len() { break }
+                if !given.contains(arg.name) {
+                    given.insert(arg.name.clone(), positional[pi].clone())
+                    pi += 1
                 }
             }
-            refresh_ns = std.perf.now_ns() - t_refresh
-            if !fresh.ready && fresh.first {
-                if fresh.running { fail grafel.FirstIndex { text: fresh.note } }
-                fail grafel.Unanswered { text: fresh.note }
+            if pi < positional.len() {
+                while pi < positional.len() {
+                    let key = positional[pi].clone()
+                    if key == "" { key = "extra".clone() }
+                    while given.contains(key.clone()) || q_has(q, key.clone()) { key = "$key extra" }
+                    given.insert(key, "".clone())
+                    pi += 1
+                }
             }
         }
-    } else if !std.sys.Fs.exists("$dir/graph.db")? {
-        fail grafel.NotIndexed { root }
+        for arg in q.args {
+            if arg.required && !given.contains(arg.name) {
+                fail grafel.Usage { why: "${q.name} needs ${arg.name}: ${arg.about}" }
+            }
+        }
+        let fresh = grafel.places.Fresh { ready: true, first: false, running: false, note: "" }
+        let refresh_ns: u64 = 0
+        if q.name == "metrics" {
+            if !std.sys.Fs.exists("$dir/graph.db")? {
+                fail grafel.Unanswered { text: "no index for this repository yet: run grafel index" }
+            }
+        } else if live {
+            let has = std.sys.Fs.exists("$dir/graph.db")?
+            if !has && as_is { fail grafel.NotIndexed { root } }
+            if !as_is {
+                let t_refresh = std.perf.now_ns()
+                fresh = try { grafel.places.refresh(root.clone(), dir.clone(), has)? } catch {
+                    std.sys.IoError { path, kind } => {
+                        let why = if path == "" { "$kind" } else { "$path: $kind" }
+                        grafel.places.Fresh { ready: false, first: !has, running: false, note: "refresh failed: $why" }
+                    }
+                }
+                refresh_ns = std.perf.now_ns() - t_refresh
+                if !fresh.ready && fresh.first {
+                    if fresh.running { fail grafel.FirstIndex { text: fresh.note } }
+                    fail grafel.Unanswered { text: fresh.note }
+                }
+            }
+        } else if !std.sys.Fs.exists("$dir/graph.db")? {
+            fail grafel.NotIndexed { root }
+        }
+        let t_ask = std.perf.now_ns()
+        let t = ask_quiet(dir.clone(), q.name.clone(), given)
+        let ask_ns = std.perf.now_ns() - t_ask
+        grafel.metrics.refresh_clear(dir.clone())
+        if q.name != "metrics" && std.sys.Fs.exists("$dir/graph.db")? {
+            grafel.metrics.question(dir.clone(), grafel.metrics.today(), q.name.clone(), grafel.metrics.millis(ask_ns), refresh_ns / 1000000, t.text.len(), !t.bad && t.text.len() > 0)
+        }
+        let suffix = if fresh.note == "" { "" } else { fresh.note.clone() }
+        if t.bad {
+            if json {
+                if t.text != "" { std.sys.Stdio.write_out("${t.text}\n")? }
+                if suffix != "" { std.sys.Stdio.eprintln(suffix) }
+                fail grafel.Reported { code: 1 }
+            }
+            let text = if suffix == "" { t.text } else if t.text == "" { suffix } else { "${t.text}\n$suffix" }
+            fail grafel.Unanswered { text }
+        }
+        if t.text != "" { std.sys.Stdio.write_out("${t.text}\n")? }
+        if suffix != "" {
+            if json { std.sys.Stdio.eprintln(suffix) } else { std.sys.Stdio.write_out("$suffix\n")? }
+        }
+    } catch {
+        grafel.Usage { why } => {
+            if json {
+                let out = grafel.questions.question_json(grafel.answers.Text { text: why, bad: true }, "")
+                std.sys.Stdio.write_out("${out.text}\n")?
+                fail grafel.Reported { code: 2 }
+            }
+            fail grafel.Usage { why }
+        }
+        grafel.Unanswered { text } => {
+            if json {
+                let out = grafel.questions.question_json(grafel.answers.Text { text, bad: true }, "")
+                std.sys.Stdio.write_out("${out.text}\n")?
+                fail grafel.Reported { code: 1 }
+            }
+            fail grafel.Unanswered { text }
+        }
+        grafel.NotIndexed { root } => {
+            if json {
+                let out = grafel.questions.question_json(grafel.answers.Text { text: "no index for $root yet: run grafel index", bad: true }, "")
+                std.sys.Stdio.write_out("${out.text}\n")?
+                fail grafel.Reported { code: 4 }
+            }
+            fail grafel.NotIndexed { root }
+        }
+        grafel.FirstIndex { text } => {
+            if json {
+                let out = grafel.questions.question_json(grafel.answers.Text { text, bad: true }, "")
+                std.sys.Stdio.write_out("${out.text}\n")?
+                fail grafel.Reported { code: 4 }
+            }
+            fail grafel.FirstIndex { text }
+        }
+        std.sys.IoError { path, kind } => {
+            if json {
+                let where_ = if path == "" && a.len() > 1 { a[1].clone() } else { path }
+                let out = grafel.questions.question_json(grafel.answers.Text { text: "grafel: $where_: $kind", bad: true }, "")
+                std.sys.Stdio.write_out("${out.text}\n")?
+                fail grafel.Reported { code: 1 }
+            }
+            fail std.sys.IoError { path, kind }
+        }
+        _ => ?,
     }
-    let t_ask = std.perf.now_ns()
-    let t = ask_quiet(dir.clone(), q.name.clone(), given)
-    let ask_ns = std.perf.now_ns() - t_ask
-    grafel.metrics.refresh_clear(dir.clone())
-    if q.name != "metrics" && std.sys.Fs.exists("$dir/graph.db")? {
-        grafel.metrics.question(dir.clone(), grafel.metrics.today(), q.name.clone(), grafel.metrics.millis(ask_ns), refresh_ns / 1000000, t.text.len(), !t.bad && t.text.len() > 0)
-    }
-    let suffix = if fresh.note == "" { "" } else { fresh.note.clone() }
-    if t.bad {
-        let text = if suffix == "" { t.text } else if t.text == "" { suffix } else { "${t.text}\n$suffix" }
-        fail grafel.Unanswered { text }
-    }
-    if t.text != "" { std.sys.Stdio.write_out("${t.text}\n")? }
-    if suffix != "" { std.sys.Stdio.write_out("$suffix\n")? }
 }

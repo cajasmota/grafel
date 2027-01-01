@@ -19,6 +19,9 @@ struct FirstIndex { text: str }
 /// `grafel check` found something to do; it already wrote its lines.
 struct NotReady { why: str }
 
+/// A question with `--json` already wrote its error; its exit code goes on.
+struct Reported { code: u8 }
+
 /// `grafel forget` found no index to remove: exit 3.
 struct Missing { text: str }
 
@@ -134,7 +137,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         bloody.treesitter.BadGrammar, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed,
         grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, bloody.treesitter.NoSuchName,
         grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed,
-        grafel.files.BadEndings, grafel.support.BadSupport, NotReady, cli.Usage } {
+        grafel.files.BadEndings, grafel.support.BadSupport, NotReady, Reported, cli.Usage } {
     if a.len() == 0 {
         std.sys.Stdio.write_out(help_text())?
         return
@@ -232,6 +235,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
             Usage { why } => { std.sys.Stdio.eprintln("grafel: $why"); 2 }
             cli.Usage { message, usage, code, kind } => cli.report(cli.Usage { message, usage, code, kind }),
             Unanswered { text } => { std.sys.Stdio.eprintln(text); 1 }
+            Reported { code } => code,
             NotIndexed { root } => { std.sys.Stdio.eprintln("no index for $root yet: run grafel index"); 4 }
             FirstIndex { text } => { std.sys.Stdio.eprintln(text); 4 }
             NotReady { .. } => 4,

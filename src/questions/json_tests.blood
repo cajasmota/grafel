@@ -1,0 +1,56 @@
+/// Every question with --json gives one JSON value, also for the errors of the command line.
+namespace grafel.questions
+
+priv fn jt_run(repo: str, home: str, args: Vec<str>) -> (i32, str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let script = "R=\"$$PWD\"; repo=\"$$1\"; home=\"$$2\"; shift 2; cd \"$$repo\" || exit 90; GRAFEL_HOME=\"$$home\" HOME=\"$$home\" GRAFEL_GRAMMARS=\"$$R/grammars/built\" GRAFEL_WORLD_FROM=0 GIT_CONFIG_GLOBAL=/dev/null \"$$R/grafel\" \"$$@\""
+    let all: Vec<str> = ["-c", script.clone(), "sh", repo.clone(), home.clone()]
+    for a in args { all.push(a.clone()) }
+    let o = std.sys.Process.run_status(std.sys.Command { args: move all, ..std.sys.command("sh") })?
+    let code: i32 = match o.status { .Code { code } => code.to_i32(), _ => 0 - 1 }
+    (code, o.stdout)
+}
+
+priv fn jt_is_json(text: str) -> bool {
+    try { let _ = std.json.decode_bytes<std.json.Value>(std.bytes.of_str(text))?; true } catch {
+        std.json.Bad { .. } => false,
+    }
+}
+
+test "every question and its errors with --json parse as JSON" {
+    provide { std.sys.Host, bloody.sqlite.DbFlat } {
+        let tmp = std.test.TempDir.with_prefix("question-json")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("question-json", tmp)?
+        lab.write("app.py", "def hello():\n    return 1\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+
+        for q in grafel.questions.all() {
+            let args: Vec<str> = [q.name.clone(), lab.idx.clone()]
+            for arg in q.args {
+                let must = arg.required || (q.name == "search" && arg.name == "query")
+                if must { args.push("hello".clone()) }
+            }
+            args.push("--json".clone())
+            args.push("--as-is".clone())
+            let (code, out) = jt_run(lab.repo.clone(), lab.home.clone(), args)?
+            assert code == 0
+            assert std.bytes.of_str(out.clone()).len() > 0
+            assert jt_is_json(out)
+        }
+        let (c0, plain) = jt_run(lab.repo.clone(), lab.home.clone(), ["show".clone(), lab.idx.clone(), "hello".clone(), "--as-is".clone()])?
+        assert c0 == 0 && !plain.starts_with("{") && plain.contains("hello")
+
+        let (c1, o1) = jt_run(lab.repo.clone(), lab.home.clone(), ["show".clone(), "--json".clone()])?
+        assert c1 == 2 && jt_is_json(o1) && o1.contains("\"error\"")
+
+        let (c2, o2) = jt_run(lab.repo.clone(), lab.home.clone(), ["find".clone(), "hello".clone(), "--json".clone(), "--as-is".clone()])?
+        assert c2 == 4 && jt_is_json(o2) && o2.contains("\"error\"")
+
+        let (c3, o3) = jt_run(lab.repo.clone(), lab.home.clone(), ["show".clone(), lab.idx.clone(), "hello".clone(), "--json".clone(), "--bogus".clone(), "--as-is".clone()])?
+        assert c3 == 0 && jt_is_json(o3) && o3.contains("\"note\"")
+
+        let (c4, o4) = jt_run(lab.repo.clone(), lab.home.clone(), ["find".clone(), lab.idx.clone(), "hello".clone(), "--json".clone(), "--limit".clone(), "nope".clone(), "--as-is".clone()])?
+        assert c4 == 1 && jt_is_json(o4) && o4.contains("\"error\"")
+    }
+}

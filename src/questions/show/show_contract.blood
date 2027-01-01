@@ -174,27 +174,4 @@ fn show_type_contract(mut c: ShowCtx, db: bloody.sqlite.Db, id: i64)
     show_type_group(mut c, "given by".clone(), given)
 }
 
-/// The JSON form of a `show` answer: an error stays an error and is one JSON object too.
-fn show_json(r: grafel.answers.Text) -> grafel.answers.Text {
-    let out = std.bytes.Bytes.new()
-    if r.bad {
-        out.push_str("{\"error\":")
-        grafel.text.quote(mut out, r.text.clone())
-        out.push_str("}")
-    } else {
-        out.push_str("{\"text\":")
-        grafel.text.quote(mut out, r.text.clone())
-        out.push_str(",\"lines\":[")
-        let parts = r.text.split("\n")
-        for i in 0..parts.len() {
-            if i > 0 { out.push_byte(',') }
-            grafel.text.quote(mut out, parts[i].clone())
-        }
-        out.push_str("]}")
-    }
-    grafel.answers.Text { text: out.into_str_lossy(), bad: r.bad, soft: r.soft }
-}
 
-fn show_json_if(json: bool, r: grafel.answers.Text) -> grafel.answers.Text {
-    if json { show_json(r) } else { r }
-}

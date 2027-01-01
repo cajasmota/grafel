@@ -1,0 +1,35 @@
+/// The JSON form of a question answer, and whether one was asked for.
+namespace grafel.questions
+
+/// The JSON form of a question answer: `text` and its `lines`, or `error`, and an optional `note`.
+pub fn question_json(r: grafel.answers.Text, note: str) -> grafel.answers.Text {
+    let out = std.bytes.Bytes.new()
+    if r.bad {
+        out.push_str("{\"error\":")
+        grafel.text.quote(mut out, r.text.clone())
+    } else {
+        out.push_str("{\"text\":")
+        grafel.text.quote(mut out, r.text.clone())
+        out.push_str(",\"lines\":[")
+        let parts = r.text.split("\n")
+        for i in 0..parts.len() {
+            if i > 0 { out.push_byte(',') }
+            grafel.text.quote(mut out, parts[i].clone())
+        }
+        out.push_byte(']')
+    }
+    if note != "" {
+        out.push_str(",\"note\":")
+        grafel.text.quote(mut out, note)
+    }
+    out.push_byte('}')
+    grafel.answers.Text { text: out.into_str_lossy(), bad: r.bad, soft: r.soft }
+}
+
+pub fn json_arg(given: Map<str, str>) -> bool {
+    match given.get_cloned("json") {
+        .Some(v) => v != "false" && v != "",
+        .None => false,
+    }
+}
+
