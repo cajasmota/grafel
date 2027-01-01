@@ -26,6 +26,10 @@ libs/*/vendor/built*/
 /rules/cdk/*.json
 /rules/documents/cloudformation.json
 /rules/documents/terraform.json
+/rules/calls/*.json
+/rules/inputs.json
+/rules/endings.json
+/rules/needs/offers.json
 /rules/needs/queues.json
 /rules/needs/http.json
 /rules/python/messaging-celery.json

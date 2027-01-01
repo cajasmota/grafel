@@ -26,7 +26,7 @@ You build one task. The task text is complete: do what it says and nothing else.
 ## Where things go
 - A framework, library, ORM, tool or service is a folder in `support/`, found by what the code imports: `about.yaml`, `rules.yaml` or `library.yaml`, `example/`. Its name never stands in `src/`. docs/plan/support-folders.md says which folder.
 - A solution knows a framework by what the code imports and by values, never by the habits of one repository; a ticket that names such a habit is wrong and is given back.
-- `rules/` generated tables come from `support/` by `tools/build.sh` (`./grafel support . rules`): change the YAML, never generated JSON (including `rules/php/*.json`). Hand-written is only `rules/needs/offers.json`. A new word for the tables only when two technologies need it.
+- `rules/` generated tables come from `support/` by `tools/build.sh` (`./grafel support . rules`): change the YAML, never generated JSON (including `rules/php/*.json`). Nothing in `rules/` is written by hand. A new word for the tables only when two technologies need it.
 - One file has one subject and says it in its name. Rather a new file of 300 lines than the eighth subject in an old one. When a file is split, code is only moved. A language with many files groups them by subject into subfolders (`extract/`, `link/`, `routes/`, `tests/`, ...); see docs/map.md, "Source folders".
 - What is alike in two languages is one function that asks the language for a property, not a second copy with other names.
 
