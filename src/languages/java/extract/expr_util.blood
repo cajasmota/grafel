@@ -1,0 +1,5 @@
+namespace grafel.extract.java
+
+fn string_field_type(ty: [u8]) -> bool {
+    grafel.extract.common.ends_with(ty, b"String") || grafel.extract.common.ends_with(ty, b"String[]")
+}

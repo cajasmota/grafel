@@ -284,7 +284,8 @@ priv fn lean_entity(mut t: Texts, mut w: LW, e: grafel.linkout.LEnt, file: u32, 
     n
 }
 
-priv fn lean_merge(mut t: Texts, mut w: LW, o: grafel.linkout.LOut, file: u32, mut seen: Map<(u64, u64), u32>, mut unk: grafel.lean.Unknowns, mut st: grafel.resolve.java.Stats) fails { grafel.emit.BadEmit } {
+priv fn lean_merge(mut t: Texts, mut w: LW, o: grafel.linkout.LOut, file: u32, mut seen: Map<(u64, u64), u32>, mut unk: grafel.lean.Unknowns, mut st: grafel.resolve.java.Stats,
+    mut ep_nodes: Map<u32, SecEndpoint>) fails { grafel.emit.BadEmit } {
     for i in 0..o.links.len() {
         let l = o.links[i]
         let from = l.from
@@ -306,10 +307,24 @@ priv fn lean_merge(mut t: Texts, mut w: LW, o: grafel.linkout.LOut, file: u32, m
             let e: u64 = 0
             if from >= grafel.linkout.PENDING {
                 e = (from - grafel.linkout.PENDING).to_u64()
-                from = lean_entity(mut t, mut w, o.ents[e], file, mut seen)
+                let ent = o.ents[e]
+                let ekind = ent.kind
+                let eshared = ent.shared
+                let ename = if ekind == 7 && !eshared { ent.name.clone() } else { "" }
+                let eline = ent.line
+                let node = lean_entity(mut t, mut w, ent, file, mut seen)
+                from = node
+                if ekind == 7 && !eshared { ep_nodes.insert(node, SecEndpoint { file_node: file, name: ename, line: eline }) }
             } else {
                 e = (l.to - grafel.linkout.PENDING).to_u64()
-                to = lean_entity(mut t, mut w, o.ents[e], file, mut seen).to_u64() * 2
+                let ent = o.ents[e]
+                let ekind = ent.kind
+                let eshared = ent.shared
+                let ename = if ekind == 7 && !eshared { ent.name.clone() } else { "" }
+                let eline = ent.line
+                let node = lean_entity(mut t, mut w, ent, file, mut seen)
+                to = node.to_u64() * 2
+                if ekind == 7 && !eshared { ep_nodes.insert(node, SecEndpoint { file_node: file, name: ename, line: eline }) }
             }
             let rid = if l.rule != NONE { o.texts[l.rule.to_u64()].clone() } else { o.ents[e].rule.clone() }
             bound = 16 + lw_rule(mut t, mut w, rid)?

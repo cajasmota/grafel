@@ -39,7 +39,7 @@ fn notes_range(r: R, fi: u32, s: u32, e: u32, relevant: Map<str, bool>, filter: 
     let i = a
     while i < list.len() && list[i].s <= e {
         let row = list[i]
-        if is_str(r.texts, row.name, "$$sql") { i += 1; continue }
+        if get(r.texts, row.name).starts_with("$$") { i += 1; continue }
         if row.e == e {
             if !(filter && length(r.texts, row.args) == 0 && !grafel.linkrules.annotation_used(relevant, get(r.texts, row.name))) {
                 out.push(note_of_row(r, row)?)

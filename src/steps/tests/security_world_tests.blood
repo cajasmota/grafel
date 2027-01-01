@@ -1,0 +1,66 @@
+/// Edit tests for a Spring Security chain that decides the guard of an endpoint in another file.
+namespace grafel.steps
+
+priv fn security_config(guard: str, moved: bool) -> str {
+    let note = if moved { "// moved\n" } else { "" }
+    "package app;\n\nimport org.springframework.context.annotation.Bean;\nimport org.springframework.context.annotation.Configuration;\nimport org.springframework.security.config.annotation.web.builders.HttpSecurity;\nimport org.springframework.security.web.SecurityFilterChain;\n\n${note}@Configuration\npublic class SecurityConfig {\n    @Bean\n    public SecurityFilterChain chain(HttpSecurity http) throws Exception {\n        http.authorizeHttpRequests(a -> a.anyRequest().${guard}());\n        return http.build();\n    }\n}\n"
+}
+
+priv fn security_config_scoped() -> str {
+    "package app;\n\nimport org.springframework.context.annotation.Configuration;\nimport org.springframework.security.config.annotation.web.builders.HttpSecurity;\n\n@Configuration\npublic class SecurityConfig {\n    public void filterChain(HttpSecurity http) throws Exception {\n        http.securityMatcher(\"/svc/**\")\n            .authorizeRequests()\n            .anyRequest()\n            .permitAll();\n    }\n}\n"
+}
+
+priv fn security_controller(path: str, text: str) -> str {
+    "package app;\n\nimport org.springframework.web.bind.annotation.GetMapping;\nimport org.springframework.web.bind.annotation.RestController;\n\n@RestController\npublic class Controller {\n    @GetMapping(\"${path}\")\n    public String open() { return \"${text}\"; }\n}\n"
+}
+
+test "a Spring security chain edit relinks an endpoint in another file in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("secw1")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("secw1", tmp)?
+        lab.write("app/SecurityConfig.java", security_config("permitAll", false))?
+        lab.write("app/Controller.java", security_controller("/svc/open", "one"))?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("fact http:GET:/svc/open guard = permitAll")
+        assert before.contains("fact http:GET:/svc/open guard at = app/SecurityConfig.java:12")
+        lab.write("app/SecurityConfig.java", security_config("denyAll", false))?
+        lab.save("guard edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("SecurityConfig.java has rules for other files")
+        let after = lab.dump()?
+        assert after.contains("fact http:GET:/svc/open guard = denyAll")
+        assert after.contains("fact http:GET:/svc/open guard at = app/SecurityConfig.java:12")
+        assert !after.contains("fact http:GET:/svc/open guard = permitAll")
+        lab.write("app/SecurityConfig.java", security_config("denyAll", true))?
+        lab.save("line edit")?
+        let log2 = lab.index()?
+        lab.same_as_fresh()?
+        assert log2.contains("SecurityConfig.java has rules for other files")
+        let moved = lab.dump()?
+        assert moved.contains("fact http:GET:/svc/open guard = denyAll")
+        assert moved.contains("fact http:GET:/svc/open guard at = app/SecurityConfig.java:13")
+        assert !moved.contains("fact http:GET:/svc/open guard at = app/SecurityConfig.java:12")
+    }
+}
+
+test "an edit of a controller without security imports stays in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("secw2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("secw2", tmp)?
+        lab.write("app/SecurityConfig.java", security_config_scoped())?
+        lab.write("app/Controller.java", security_controller("/other/open", "one"))?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("app/Controller.java", security_controller("/other/open", "two"))?
+        lab.save("controller edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of")
+        assert !log.contains("has rules for other files")
+    }
+}

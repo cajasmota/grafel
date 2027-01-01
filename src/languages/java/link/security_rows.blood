@@ -1,0 +1,159 @@
+/// Rebuilds the security linker's calls, lambdas and locals from the Java rows already written by the extractor.
+namespace grafel.resolve.jlean
+
+priv struct SecRawCall { pos: u32, line: u32, name: str, expr: Vec<u8>, recv: Vec<u8>, args: Vec<Vec<u8>>, end: u32, rk: u8, rn: str }
+priv struct SecLamRaw { s: u32, e: u32, params: Vec<str>, b: Vec<u8> }
+
+pub fn sec_imports_security(imports: [str], stars: [str], vocab: SecVocab) -> bool {
+    for imp in imports {
+        if grafel.text.in_list(vocab.types, imp.clone()) || grafel.text.in_list(vocab.types, last_segment(imp.clone())) { return true }
+    }
+    let full = vocab.http_type.clone()
+    let last = last_segment(full.clone())
+    let pkg = if full.len() > last.len() { full[0..full.len() - last.len() - 1].clone() } else { "" }
+    for star in stars {
+        if pkg != "" && star == pkg { return true }
+        for ty in vocab.types {
+            let tl = last_segment(ty.clone())
+            let tp = if ty.len() > tl.len() { ty[0..ty.len() - tl.len() - 1].clone() } else { "" }
+            if tp != "" && star == tp { return true }
+        }
+    }
+    false
+}
+
+pub fn sec_has_security_import(r: R, fi: u32, vocab: SecVocab) -> bool {
+    sec_imports_security(f_imports(r, fi), f_stars(r, fi), vocab)
+}
+
+/// True when this language's linker reads security rules.
+pub fn security_has_rules(lang: str) -> bool { lang == "java" }
+
+/// Reads the Java rules a small world needs to recognize its security configuration files.
+pub fn security_rules() -> Vec<grafel.rules.Rule> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let rules: Vec<grafel.rules.Rule> = []
+    for e in std.sys.Fs.list("rules/java")? {
+        if e.name != "library.json" && e.name.ends_with(".json") {
+            for r in move grafel.rules.parse_rules(e.name, std.sys.Fs.read("rules/java/${e.name}")?)? { rules.push(move r) }
+        }
+    }
+    rules
+}
+
+priv fn sec_modules_security(mods: Set<str>, vocab: SecVocab) -> bool {
+    let imports: Vec<str> = []
+    let stars: Vec<str> = []
+    for m in mods.items_view() {
+        if !m.starts_with("I ") { continue }
+        let path = m[2..m.len()].clone()
+        if path.ends_with(".*") {
+            stars.push(path[0..path.len() - 2].clone())
+        } else {
+            imports.push(path)
+        }
+    }
+    sec_imports_security(imports, stars, vocab)
+}
+
+/// True when the old or the new frame imports one of the security types of `rules`, by name or by package wildcard.
+pub fn security_imports_whole(rules: [grafel.rules.Rule], old_frame: [u8], new_frame: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    let vocab = security_vocab(rules)
+    if vocab.types.len() == 0 { return false }
+    if sec_modules_security(grafel.world.modules(old_frame)?, vocab) { return true }
+    sec_modules_security(grafel.world.modules(new_frame)?, vocab)
+}
+
+pub fn sec_rows_data(rows: [grafel.wire.Row]) -> (Vec<SecCall>, Vec<SecLambda>, Vec<SecLocal>) fails { grafel.wire.Corrupt } {
+    let raw: Vec<SecRawCall> = []
+    let lam_raw: Vec<SecLamRaw> = []
+    let locals: Vec<SecLocal> = []
+    for ri in 0..rows.len() {
+        let row = rows[ri]
+        if row.k == 'C' {
+            if row.b.len() == 0 || row.b[0] != 'c' { continue }
+            let p = grafel.wire.split(row.b.view_of())?
+            if p.len() < 2 { continue }
+            let rs = p.at(0)
+            let recv: Vec<u8> = if rs.to > rs.from { row.b[rs.from..rs.to].to_vec() } else { [] }
+            let ns = p.at(1)
+            let name = text(row.b[ns.from..ns.to])
+            let args: Vec<Vec<u8>> = []
+            for ai in 2..p.len() {
+                let x = p.at(ai)
+                args.push(row.b[x.from..x.to].to_vec())
+            }
+            let rk: u8 = 0
+            let rn = ""
+            if recv.len() > 0 {
+                if recv[0] == 'v' {
+                    let rp = grafel.wire.split(recv.view_of())?
+                    if rp.len() == 1 {
+                        rk = 1
+                        let q = rp.at(0)
+                        rn = text(recv[q.from..q.to])
+                    } else {
+                        rk = 2
+                    }
+                } else if recv[0] == 'c' {
+                    rk = 3
+                } else {
+                    rk = 2
+                }
+            }
+            raw.push(SecRawCall { pos: row.s, line: row.l, name, expr: row.b.clone(), recv: recv.clone(), args, end: row.e, rk, rn })
+        } else if row.k == 'H' {
+            let nm = text(row.a)
+            let found = false
+            for li in 0..lam_raw.len() {
+                if lam_raw[li].s == row.s && lam_raw[li].e == row.e {
+                    if nm != "" && !lam_raw[li].params.contains(nm.clone()) { lam_raw[li].params.push(nm.clone()) }
+                    if row.b.len() > 0 { lam_raw[li].b = row.b.clone() }
+                    found = true
+                    break
+                }
+            }
+            if !found {
+                let params: Vec<str> = []
+                if nm != "" { params.push(nm) }
+                lam_raw.push(SecLamRaw { s: row.s, e: row.e, params, b: row.b.clone() })
+            }
+        } else if row.k == 'V' {
+            locals.push(SecLocal { s: row.s, e: row.e, name: text(row.a), typ: text(row.b), init: row.c.clone() })
+        }
+    }
+    let calls: Vec<SecCall> = []
+    for i in 0..raw.len() {
+        let parent: u32 = 0
+        let rc = raw[i].recv.clone()
+        if rc.len() > 0 && rc[0] == 'c' {
+            let best: u32 = 4294967295
+            let best_end: u32 = 0
+            for j in 0..raw.len() {
+                if j == i { continue }
+                if raw[j].expr != rc { continue }
+                if raw[j].end <= raw[i].pos {
+                    if best == 4294967295 || raw[j].end > best_end { best = j.to_u32(); best_end = raw[j].end }
+                }
+            }
+            if best != 4294967295 { parent = best + 1 }
+        }
+        calls.push(SecCall { pos: raw[i].pos, line: raw[i].line, parent, rk: raw[i].rk, rn: raw[i].rn.clone(), name: raw[i].name.clone(), args: raw[i].args.clone(), recv: raw[i].recv.clone() })
+    }
+    let lambdas: Vec<SecLambda> = []
+    for i in 0..lam_raw.len() {
+        let parent: u32 = 0
+        if lam_raw[i].b.len() > 0 {
+            let best: u32 = 4294967295
+            let best_end: u32 = 4294967295
+            for j in 0..raw.len() {
+                if raw[j].expr != lam_raw[i].b { continue }
+                if raw[j].end >= lam_raw[i].e && raw[j].pos <= lam_raw[i].s {
+                    if best == 4294967295 || raw[j].end < best_end { best = j.to_u32(); best_end = raw[j].end }
+                }
+            }
+            if best != 4294967295 { parent = best + 1 }
+        }
+        lambdas.push(SecLambda { s: lam_raw[i].s, e: lam_raw[i].e, parent, params: lam_raw[i].params.clone() })
+    }
+    (calls, lambdas, locals)
+}

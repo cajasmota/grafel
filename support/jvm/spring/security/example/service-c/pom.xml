@@ -1,0 +1,13 @@
+<project>
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.example</groupId>
+    <artifactId>shared-security</artifactId>
+    <version>1.0</version>
+  </parent>
+  <artifactId>service-c</artifactId>
+  <version>1.0</version>
+  <!-- shared-security -->
+  <dependencies>
+  </dependencies>
+</project>

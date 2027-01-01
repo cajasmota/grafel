@@ -27,3 +27,78 @@
   vars: {role: {args: [value], join: ", "}}
   emit:
     - {fact: guard, value: "{role}"}
+
+- id: spring-security-authorize
+  on: call
+  methods: [authorizeRequests, authorizeHttpRequests]
+  emit:
+    - {fact: security-vocab, value: authorize}
+
+- id: spring-security-matcher
+  on: call
+  methods: [antMatchers, mvcMatchers, requestMatchers]
+  emit:
+    - {fact: security-vocab, value: matcher}
+
+- id: spring-security-scope
+  on: call
+  method: securityMatcher
+  emit:
+    - {fact: security-vocab, value: scope}
+
+- id: spring-security-any
+  on: call
+  method: anyRequest
+  emit:
+    - {fact: security-vocab, value: any}
+
+- id: spring-security-guard-simple
+  on: call
+  methods: [permitAll, authenticated, denyAll]
+  emit:
+    - {fact: security-vocab, value: guard-simple}
+
+- id: spring-security-guard-args
+  on: call
+  methods: [hasRole, hasAnyRole, hasAuthority, hasAnyAuthority, access]
+  emit:
+    - {fact: security-vocab, value: guard-args}
+
+- id: spring-security-verb
+  on: call
+  methods: [GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS, TRACE]
+  emit:
+    - {fact: security-vocab, value: verb}
+
+- id: spring-security-order
+  on: method
+  annotations: {Order: {}}
+  emit:
+    - {fact: security-vocab, value: annotation-order}
+
+- id: spring-security-profile
+  on: method
+  annotations: {Profile: {}}
+  emit:
+    - {fact: security-vocab, value: annotation-profile}
+
+- id: spring-security-http-type
+  on: call
+  method: spring-security-http-type
+  emit:
+    - {fact: security-vocab, value: "http-type=org.springframework.security.config.annotation.web.builders.HttpSecurity"}
+    - {fact: security-vocab, value: "type=org.springframework.security.config.annotation.web.builders.HttpSecurity"}
+    - {fact: security-vocab, value: "type=org.springframework.security.web.SecurityFilterChain"}
+    - {fact: security-vocab, value: "type=org.springframework.security.config.annotation.web.configuration.WebSecurityConfigurerAdapter"}
+    - {fact: security-vocab, value: "matcher=OrRequestMatcher:all"}
+    - {fact: security-vocab, value: "matcher=AntPathRequestMatcher:pattern=0"}
+    - {fact: security-vocab, value: "matcher=AntPathRequestMatcher:pattern=0,verb=1"}
+    - {fact: security-vocab, value: "matcher=AntPathRequestMatcher.antMatcher:pattern=0"}
+    - {fact: security-vocab, value: "matcher=AntPathRequestMatcher.antMatcher:verb=0,pattern=1"}
+    - {fact: security-vocab, value: "matcher=antMatcher:pattern=0"}
+    - {fact: security-vocab, value: "matcher=antMatcher:verb=0,pattern=1"}
+    - {fact: security-vocab, value: "matcher=PathPatternRequestMatcher.matcher:pattern=0"}
+    - {fact: security-vocab, value: "matcher=PathPatternRequestMatcher.matcher:verb=0,pattern=1"}
+    - {fact: security-vocab, value: "order-constant=HIGHEST_PRECEDENCE:-2147483648"}
+    - {fact: security-vocab, value: "order-constant=LOWEST_PRECEDENCE:2147483647"}
+    - {fact: security-vocab, value: "skip-verb=OPTIONS"}

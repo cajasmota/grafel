@@ -1,0 +1,9 @@
+buildscript {
+    dependencies { classpath 'com.example:shared-security:1.0' }
+}
+dependencies {
+    testImplementation project(':shared-security')
+    implementation('com.example:orders:1.0') {
+        exclude module: 'shared-security'
+    }
+}

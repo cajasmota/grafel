@@ -1,11 +1,159 @@
+AController.admin -IMPLEMENTS-> http:GET:/service-a/admin  :11
+AController.internal -IMPLEMENTS-> http:GET:/internal/x  :17
+AController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+AController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+AController.open -IMPLEMENTS-> http:GET:/service-a/open  :8
+AController.order -IMPLEMENTS-> http:GET:/orders/{id}  :14
+AController.report -IMPLEMENTS-> http:GET:/reports/x  :20
+BController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+BController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+BController.open -IMPLEMENTS-> http:GET:/service-b/open  :8
+CController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+CController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+CController.open -IMPLEMENTS-> http:GET:/service-c/open  :8
+ContextSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :9
+ContextSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+ContextSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+DController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+DController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+DController.open -IMPLEMENTS-> http:GET:/service-d/open  :8
+DevSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :11
+DevSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+DevSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Profile  :1
+DevSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+EController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+EController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+EController.open -IMPLEMENTS-> http:GET:/service-e/open  :8
+FController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+FController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+FController.open -IMPLEMENTS-> http:GET:/service-f/open  :8
+FullOrderLastSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :9
+FullOrderLastSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+FullOrderLastSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+FullOrderSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :10
+FullOrderSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+FullOrderSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+GController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+GController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+GController.open -IMPLEMENTS-> http:GET:/service-g/open  :8
+GatewaySecurity.java -IMPORTS-> outside ext:org.springframework.boot.autoconfigure.condition.ConditionalOnProperty  :1
+GatewaySecurity.java -IMPORTS-> outside ext:org.springframework.context.annotation.Bean  :1
+GatewaySecurity.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+GatewaySecurity.java -IMPORTS-> outside ext:org.springframework.core.annotation.Order  :1
+GatewaySecurity.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+GatewaySecurity.java -IMPORTS-> outside ext:org.springframework.security.web.SecurityFilterChain  :1
+GatewaySecurity.protectedChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.authorizeRequests  :26
+GatewaySecurity.protectedChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.build  :29
+GatewaySecurity.publicChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.build  :20
+GatewaySecurity.publicChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :16
 GlobalErrors.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.ExceptionHandler  :1
 GlobalErrors.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestControllerAdvice  :1
+HController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+HController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+HController.open -IMPLEMENTS-> http:GET:/service-h/open  :8
+HSecurityConfig.chain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.authorizeHttpRequests  :12
+HSecurityConfig.chain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.build  :13
+HSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Bean  :1
+HSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+HSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+HSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.web.SecurityFilterChain  :1
+HighestSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :12
+HighestSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+HighestSecurityConfig.java -IMPORTS-> outside ext:org.springframework.core.Ordered  :1
+HighestSecurityConfig.java -IMPORTS-> outside ext:org.springframework.core.annotation.Order  :1
+HighestSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+JwtSecurity.java -IMPORTS-> outside ext:org.springframework.boot.autoconfigure.condition.ConditionalOnProperty  :1
+JwtSecurity.java -IMPORTS-> outside ext:org.springframework.context.annotation.Bean  :1
+JwtSecurity.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+JwtSecurity.java -IMPORTS-> outside ext:org.springframework.core.annotation.Order  :1
+JwtSecurity.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+JwtSecurity.java -IMPORTS-> outside ext:org.springframework.security.web.SecurityFilterChain  :1
+JwtSecurity.protectedChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.authorizeRequests  :26
+JwtSecurity.protectedChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.build  :31
+JwtSecurity.publicChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.build  :20
+JwtSecurity.publicChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :16
+LambdaController.create -IMPLEMENTS-> http:POST:/lambda/items  :12
+LambdaController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+LambdaController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PostMapping  :1
+LambdaController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+LambdaController.open -IMPLEMENTS-> http:GET:/lambda/open  :9
+LambdaController.other -IMPLEMENTS-> http:GET:/lambda/other  :18
+LambdaController.update -IMPLEMENTS-> http:POST:/lambda/items/{id}  :15
+LambdaMatcherController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+LambdaMatcherController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+LambdaMatcherController.options -IMPLEMENTS-> http:GET:/options/x  :8
+LambdaMatcherSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+LambdaMatcherSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+LambdaMatcherSecurityConfig.optionsChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :9
+LambdaSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :10
+LambdaSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+LambdaSecurityConfig.java -IMPORTS-> outside ext:org.springframework.http.HttpMethod  :1
+LambdaSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+LegacyController.access -IMPLEMENTS-> http:GET:/legacy/access  :34
+LegacyController.allVerbs -IMPLEMENTS-> http:ANY:/legacy/all  :58
+LegacyController.constant -IMPLEMENTS-> http:GET:/legacy/const  :25
+LegacyController.ip -IMPLEMENTS-> http:GET:/legacy/ip  :46
+LegacyController.item -IMPLEMENTS-> http:GET:/legacy/items/{id}  :16
+LegacyController.itemA -IMPLEMENTS-> http:GET:/legacy/items/a  :19
+LegacyController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+LegacyController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PostMapping  :1
+LegacyController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestMapping  :1
+LegacyController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+LegacyController.local -IMPLEMENTS-> http:GET:/legacy/local  :40
+LegacyController.mixedVerbs -IMPLEMENTS-> http:ANY:/legacy/mixed  :61
+LegacyController.open -IMPLEMENTS-> http:GET:/legacy/open  :49
+LegacyController.order -IMPLEMENTS-> http:GET:/legacy/orders/{id}  :13
+LegacyController.orderDetail -IMPLEMENTS-> http:POST:/legacy/orders/a/b  :22
+LegacyController.orders -IMPLEMENTS-> http:GET:/legacy/orders  :10
+LegacyController.publicOne -IMPLEMENTS-> http:GET:/legacy/public  :52
+LegacyController.publicTwo -IMPLEMENTS-> http:GET:/legacy/public2  :55
+LegacyController.request -IMPLEMENTS-> http:GET:/legacy/request/42  :37
+LegacyController.role -IMPLEMENTS-> http:GET:/legacy/role  :43
+LegacyController.roles -IMPLEMENTS-> http:GET:/legacy/roles  :31
+LegacyController.user -IMPLEMENTS-> http:GET:/legacy/user  :28
+LegacySecurityConfig.filterChain -CALLS-> outside ?access  :31
+LegacySecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :14
+LegacySecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+LegacySecurityConfig.java -IMPORTS-> outside ext:org.springframework.http.HttpMethod  :1
+LegacySecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
 Lifecycle.java -IMPORTS-> outside ext:javax.annotation.PostConstruct  :1
 Lifecycle.java -IMPORTS-> outside ext:javax.annotation.PreDestroy  :1
 Lifecycle.java -IMPORTS-> outside ext:org.springframework.context.annotation.Bean  :1
 Lifecycle.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
 Lifecycle.namedOrderService -CREATES-> OrderService  :17
 Lifecycle.orderService -CREATES-> OrderService  :12
+LowestSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :12
+LowestSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+LowestSecurityConfig.java -IMPORTS-> outside ext:org.springframework.core.Ordered  :1
+LowestSecurityConfig.java -IMPORTS-> outside ext:org.springframework.core.annotation.Order  :1
+LowestSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+MatcherController.health -IMPLEMENTS-> http:GET:/health/ping  :9
+MatcherController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+MatcherController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PostMapping  :1
+MatcherController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+MatcherController.matcherInternal -IMPLEMENTS-> http:GET:/matcher-internal/x  :12
+MatcherController.objA -IMPLEMENTS-> http:GET:/obj/a/one  :15
+MatcherController.objB -IMPLEMENTS-> http:POST:/obj/b  :18
+MatcherController.objC -IMPLEMENTS-> http:GET:/obj/c  :21
+MatcherController.single -IMPLEMENTS-> http:GET:/single/x  :24
+MatcherSecurityConfig.healthChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :15
+MatcherSecurityConfig.healthChain -CALLS-> outside ext:org.springframework.security.web.util.matcher.AntPathRequestMatcher.antMatcher  :15
+MatcherSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+MatcherSecurityConfig.java -IMPORTS-> outside ext:org.springframework.http.HttpMethod  :1
+MatcherSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+MatcherSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.web.util.matcher.AntPathRequestMatcher  :1
+MatcherSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.web.util.matcher.OrRequestMatcher  :1
+MatcherSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.web.util.matcher.PathPatternRequestMatcher  :1
+MatcherSecurityConfig.objectChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :22
+MatcherSecurityConfig.objectChain -CALLS-> outside ext:org.springframework.security.web.util.matcher.AntPathRequestMatcher.antMatcher  :24
+MatcherSecurityConfig.objectChain -CALLS-> outside ext:org.springframework.security.web.util.matcher.PathPatternRequestMatcher.withDefaults  :24
+MatcherSecurityConfig.singleChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :31
+NoOrderOneSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :9
+NoOrderOneSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+NoOrderOneSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+NoOrderTwoSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :9
+NoOrderTwoSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+NoOrderTwoSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
 OrderController.all -CALLS-> OrderService.all  :23
 OrderController.all -IMPLEMENTS-> http:GET:/orders  :21
 OrderController.java -IMPORTS-> outside ext:org.springframework.security.access.prepost.PreAuthorize  :1
@@ -13,25 +161,140 @@ OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotat
 OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
 OrderController.one -CALLS-> OrderService.find  :18
 OrderController.one -IMPLEMENTS-> http:GET:/orders/{id}  :15
+OrderExtraController.full -IMPLEMENTS-> http:GET:/fullorder/x  :8
+OrderExtraController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+OrderExtraController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+OrderExtraController.precedence -IMPLEMENTS-> http:GET:/precedence/x  :11
 OrderMissing -EXTENDS-> outside ext:java.lang.RuntimeException  :14
+OrderOneSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :11
+OrderOneSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+OrderOneSecurityConfig.java -IMPORTS-> outside ext:org.springframework.core.annotation.Order  :1
+OrderOneSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
 OrderService.java -IMPORTS-> outside ext:org.springframework.scheduling.annotation.Async  :1
 OrderService.java -IMPORTS-> outside ext:org.springframework.security.access.annotation.Secured  :1
 OrderService.java -IMPORTS-> outside ext:org.springframework.security.access.prepost.PreAuthorize  :1
 OrderService.java -IMPORTS-> outside ext:org.springframework.stereotype.Service  :1
 OrderService.java -IMPORTS-> outside ext:org.springframework.transaction.annotation.Propagation  :1
 OrderService.java -IMPORTS-> outside ext:org.springframework.transaction.annotation.Transactional  :1
+OrderTwoSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :11
+OrderTwoSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+OrderTwoSecurityConfig.java -IMPORTS-> outside ext:org.springframework.core.annotation.Order  :1
+OrderTwoSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+OwnSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :9
+OwnSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+OwnSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+ProdSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :11
+ProdSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+ProdSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Profile  :1
+ProdSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
 Runner -IMPLEMENTS-> outside ext:org.springframework.boot.ApplicationRunner  :6
 Runner -IMPLEMENTS-> outside ext:org.springframework.boot.CommandLineRunner  :6
 Runner.java -IMPORTS-> outside ext:org.springframework.boot.ApplicationRunner  :1
 Runner.java -IMPORTS-> outside ext:org.springframework.boot.CommandLineRunner  :1
+ScopeController.contextOpen -IMPLEMENTS-> http:GET:/context/open  :20
+ScopeController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+ScopeController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+ScopeController.ordered -IMPLEMENTS-> http:GET:/ordered/x  :8
+ScopeController.outside -IMPLEMENTS-> http:GET:/outside/x  :17
+ScopeController.profiled -IMPLEMENTS-> http:GET:/profiled/x  :14
+ScopeController.unordered -IMPLEMENTS-> http:GET:/unordered/x  :11
+SharedController.data -IMPLEMENTS-> http:GET:/shared/data  :8
+SharedController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+SharedController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+SharedSecurityConfig.apiChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.authorizeRequests  :18
+SharedSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+SharedSecurityConfig.java -IMPORTS-> outside ext:org.springframework.core.annotation.Order  :1
+SharedSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+SharedSecurityConfig.publicChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :11
+UnknownLambdaController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+UnknownLambdaController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+UnknownLambdaController.unknown -IMPLEMENTS-> http:GET:/unknown/x  :8
+UnknownLambdaSecurityConfig.filterChain -CALLS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity.securityMatcher  :9
+UnknownLambdaSecurityConfig.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+UnknownLambdaSecurityConfig.java -IMPORTS-> outside ext:org.springframework.security.config.annotation.web.builders.HttpSecurity  :1
+endpoint http:ANY:/legacy/all  com/example/guards/LegacyController.java:58  [spring-mvc-endpoint]
+endpoint http:ANY:/legacy/mixed  com/example/guards/LegacyController.java:61  [spring-mvc-endpoint]
+endpoint http:GET:/context/open  com/example/guards/ScopeController.java:20  [spring-mvc-endpoint]
+endpoint http:GET:/fullorder/x  com/example/guards/OrderExtraController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/health/ping  com/example/guards/MatcherController.java:9  [spring-mvc-endpoint]
+endpoint http:GET:/internal/x  service-a/src/main/java/com/example/a/AController.java:17  [spring-mvc-endpoint]
+endpoint http:GET:/lambda/open  com/example/guards/LambdaController.java:9  [spring-mvc-endpoint]
+endpoint http:GET:/lambda/other  com/example/guards/LambdaController.java:18  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/access  com/example/guards/LegacyController.java:34  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/const  com/example/guards/LegacyController.java:25  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/ip  com/example/guards/LegacyController.java:46  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/items/a  com/example/guards/LegacyController.java:19  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/items/{id}  com/example/guards/LegacyController.java:16  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/local  com/example/guards/LegacyController.java:40  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/open  com/example/guards/LegacyController.java:49  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/orders  com/example/guards/LegacyController.java:10  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/orders/{id}  com/example/guards/LegacyController.java:13  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/public  com/example/guards/LegacyController.java:52  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/public2  com/example/guards/LegacyController.java:55  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/request/42  com/example/guards/LegacyController.java:37  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/role  com/example/guards/LegacyController.java:43  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/roles  com/example/guards/LegacyController.java:31  [spring-mvc-endpoint]
+endpoint http:GET:/legacy/user  com/example/guards/LegacyController.java:28  [spring-mvc-endpoint]
+endpoint http:GET:/matcher-internal/x  com/example/guards/MatcherController.java:12  [spring-mvc-endpoint]
+endpoint http:GET:/obj/a/one  com/example/guards/MatcherController.java:15  [spring-mvc-endpoint]
+endpoint http:GET:/obj/c  com/example/guards/MatcherController.java:21  [spring-mvc-endpoint]
+endpoint http:GET:/options/x  com/example/guards/LambdaMatcherController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/ordered/x  com/example/guards/ScopeController.java:8  [spring-mvc-endpoint]
 endpoint http:GET:/orders  com/example/guards/OrderController.java:21  [spring-mvc-endpoint]
 endpoint http:GET:/orders/{id}  com/example/guards/OrderController.java:15  [spring-mvc-endpoint]
+endpoint http:GET:/orders/{id}  service-a/src/main/java/com/example/a/AController.java:14  [spring-mvc-endpoint]
+endpoint http:GET:/outside/x  com/example/guards/ScopeController.java:17  [spring-mvc-endpoint]
+endpoint http:GET:/precedence/x  com/example/guards/OrderExtraController.java:11  [spring-mvc-endpoint]
+endpoint http:GET:/profiled/x  com/example/guards/ScopeController.java:14  [spring-mvc-endpoint]
+endpoint http:GET:/reports/x  service-a/src/main/java/com/example/a/AController.java:20  [spring-mvc-endpoint]
+endpoint http:GET:/service-a/admin  service-a/src/main/java/com/example/a/AController.java:11  [spring-mvc-endpoint]
+endpoint http:GET:/service-a/open  service-a/src/main/java/com/example/a/AController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/service-b/open  service-b/src/main/java/com/example/b/BController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/service-c/open  service-c/src/main/java/com/example/c/CController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/service-d/open  service-d/src/main/java/com/example/d/DController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/service-e/open  service-e/src/main/java/com/example/e/EController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/service-f/open  service-f/src/main/java/com/example/f/FController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/service-g/open  service-g/src/main/java/com/example/g/GController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/service-h/open  service-h/src/main/java/com/example/h/HController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/shared/data  shared-security/src/main/java/com/example/shared/SharedController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/single/x  com/example/guards/MatcherController.java:24  [spring-mvc-endpoint]
+endpoint http:GET:/unknown/x  unknown-service/src/main/java/com/example/unknown/UnknownLambdaController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/unordered/x  com/example/guards/ScopeController.java:11  [spring-mvc-endpoint]
+endpoint http:POST:/lambda/items  com/example/guards/LambdaController.java:12  [spring-mvc-endpoint]
+endpoint http:POST:/lambda/items/{id}  com/example/guards/LambdaController.java:15  [spring-mvc-endpoint]
+endpoint http:POST:/legacy/orders/a/b  com/example/guards/LegacyController.java:22  [spring-mvc-endpoint]
+endpoint http:POST:/obj/b  com/example/guards/MatcherController.java:18  [spring-mvc-endpoint]
+fact ContextSecurityConfig.filterChain calls left out = 5
+fact DevSecurityConfig.filterChain calls left out = 3
+fact FullOrderLastSecurityConfig.filterChain calls left out = 3
+fact FullOrderSecurityConfig.filterChain calls left out = 3
+fact GatewaySecurity.protectedChain called by = Spring, at the start
+fact GatewaySecurity.protectedChain calls left out = 2
+fact GatewaySecurity.publicChain called by = Spring, at the start
+fact GatewaySecurity.publicChain calls left out = 3
 fact GlobalErrors.missing called by = Spring, for errors of type OrderMissing
+fact HSecurityConfig.chain called by = Spring, at the start
+fact HSecurityConfig.chain calls left out = 2
+fact HighestSecurityConfig.filterChain calls left out = 3
+fact JwtSecurity.protectedChain called by = Spring, at the start
+fact JwtSecurity.protectedChain calls left out = 4
+fact JwtSecurity.publicChain called by = Spring, at the start
+fact JwtSecurity.publicChain calls left out = 3
+fact LambdaMatcherSecurityConfig.optionsChain calls left out = 5
+fact LambdaSecurityConfig.filterChain calls left out = 7
+fact LegacySecurityConfig.filterChain calls left out = 36
 fact Lifecycle.close called by = Spring, at the end
 fact Lifecycle.namedOrderService called by = Spring, at the start
 fact Lifecycle.open called by = Spring, at the start
 fact Lifecycle.orderService called by = Spring, at the start
+fact LowestSecurityConfig.filterChain calls left out = 3
+fact MatcherSecurityConfig.healthChain calls left out = 3
+fact MatcherSecurityConfig.objectChain calls left out = 6
+fact MatcherSecurityConfig.singleChain calls left out = 3
+fact NoOrderOneSecurityConfig.filterChain calls left out = 3
+fact NoOrderTwoSecurityConfig.filterChain calls left out = 3
 fact OrderController.one guard = hasRole('ADMIN')
+fact OrderOneSecurityConfig.filterChain calls left out = 3
 fact OrderService guard = isAuthenticated()
 fact OrderService.all guard = isAuthenticated()
 fact OrderService.all transaction = required, read only
@@ -41,30 +304,278 @@ fact OrderService.notify guard = isAuthenticated()
 fact OrderService.notify runs = beside
 fact OrderService.save guard = hasRole('CLERK')
 fact OrderService.save transaction = requires_new
+fact OrderTwoSecurityConfig.filterChain calls left out = 3
+fact OwnSecurityConfig.filterChain calls left out = 3
+fact ProdSecurityConfig.filterChain calls left out = 3
 fact Runner.run called by = Spring, at the start
+fact SharedSecurityConfig.apiChain calls left out = 2
+fact SharedSecurityConfig.publicChain calls left out = 3
+fact UnknownLambdaSecurityConfig.filterChain calls left out = 5
+fact http:ANY:/legacy/all guard = authenticated
+fact http:ANY:/legacy/all guard at = com/example/guards/LegacySecurityConfig.java:38
+fact http:ANY:/legacy/mixed guard = not known
+fact http:ANY:/legacy/mixed guard at = com/example/guards/LegacySecurityConfig.java:40
+fact http:GET:/context/open guard = denyAll
+fact http:GET:/context/open guard at = com/example/guards/ContextSecurityConfig.java:13
+fact http:GET:/fullorder/x guard = permitAll
+fact http:GET:/fullorder/x guard at = com/example/guards/FullOrderSecurityConfig.java:12
+fact http:GET:/health/ping guard = permitAll
+fact http:GET:/health/ping guard at = com/example/guards/MatcherSecurityConfig.java:17
+fact http:GET:/internal/x guard = permitAll
+fact http:GET:/internal/x guard at = shared-security/src/main/java/com/example/shared/GatewaySecurity.java:18
+fact http:GET:/lambda/open guard = permitAll
+fact http:GET:/lambda/open guard at = com/example/guards/LambdaSecurityConfig.java:12
+fact http:GET:/lambda/other guard = authenticated
+fact http:GET:/lambda/other guard at = com/example/guards/LambdaSecurityConfig.java:16
+fact http:GET:/legacy/access guard = access("hasRole('ADMIN')")
+fact http:GET:/legacy/access guard at = com/example/guards/LegacySecurityConfig.java:30
+fact http:GET:/legacy/const guard = hasAnyAuthority("A", "B")
+fact http:GET:/legacy/const guard at = com/example/guards/LegacySecurityConfig.java:24
+fact http:GET:/legacy/ip guard = not known
+fact http:GET:/legacy/ip guard at = com/example/guards/LegacySecurityConfig.java:44
+fact http:GET:/legacy/items/a guard = hasRole("ADMIN")
+fact http:GET:/legacy/items/a guard at = com/example/guards/LegacySecurityConfig.java:18
+fact http:GET:/legacy/items/{id} guard = hasRole("ADMIN")
+fact http:GET:/legacy/items/{id} guard at = com/example/guards/LegacySecurityConfig.java:18
+fact http:GET:/legacy/local guard = hasRole("LOCAL")
+fact http:GET:/legacy/local guard at = com/example/guards/LegacySecurityConfig.java:34
+fact http:GET:/legacy/open guard = not known
+fact http:GET:/legacy/open guard at = com/example/guards/LegacySecurityConfig.java:48
+fact http:GET:/legacy/orders guard = permitAll
+fact http:GET:/legacy/orders guard at = com/example/guards/LegacySecurityConfig.java:16
+fact http:GET:/legacy/orders/{id} guard = authenticated
+fact http:GET:/legacy/orders/{id} guard at = com/example/guards/LegacySecurityConfig.java:20
+fact http:GET:/legacy/public guard = permitAll
+fact http:GET:/legacy/public guard at = com/example/guards/LegacySecurityConfig.java:36
+fact http:GET:/legacy/public2 guard = permitAll
+fact http:GET:/legacy/public2 guard at = com/example/guards/LegacySecurityConfig.java:36
+fact http:GET:/legacy/request/42 guard = authenticated
+fact http:GET:/legacy/request/42 guard at = com/example/guards/LegacySecurityConfig.java:32
+fact http:GET:/legacy/role guard = not known
+fact http:GET:/legacy/role guard at = com/example/guards/LegacySecurityConfig.java:42
+fact http:GET:/legacy/roles guard = hasAnyRole("X", "Y")
+fact http:GET:/legacy/roles guard at = com/example/guards/LegacySecurityConfig.java:28
+fact http:GET:/legacy/user guard = hasAuthority("USER")
+fact http:GET:/legacy/user guard at = com/example/guards/LegacySecurityConfig.java:26
+fact http:GET:/matcher-internal/x guard = permitAll
+fact http:GET:/matcher-internal/x guard at = com/example/guards/MatcherSecurityConfig.java:17
+fact http:GET:/obj/a/one guard = hasRole("OBJ")
+fact http:GET:/obj/a/one guard at = com/example/guards/MatcherSecurityConfig.java:24
+fact http:GET:/obj/c guard = hasRole("OBJ")
+fact http:GET:/obj/c guard at = com/example/guards/MatcherSecurityConfig.java:24
+fact http:GET:/ordered/x guard = permitAll
+fact http:GET:/ordered/x guard at = com/example/guards/OrderOneSecurityConfig.java:13
+fact http:GET:/orders guard = permitAll
+fact http:GET:/orders guard at = com/example/guards/LegacySecurityConfig.java:46
+fact http:GET:/orders/{id} guard = authenticated
+fact http:GET:/orders/{id} guard at = shared-security/src/main/java/com/example/shared/GatewaySecurity.java:27
+fact http:GET:/precedence/x guard = permitAll
+fact http:GET:/precedence/x guard at = com/example/guards/HighestSecurityConfig.java:14
+fact http:GET:/profiled/x guard = not known
+fact http:GET:/profiled/x guard at = com/example/guards/DevSecurityConfig.java:13
+fact http:GET:/reports/x guard = not known
+fact http:GET:/reports/x guard at = shared-security/src/main/java/com/example/shared/GatewaySecurity.java:27
+fact http:GET:/service-a/admin guard = authenticated
+fact http:GET:/service-a/admin guard at = shared-security/src/main/java/com/example/shared/GatewaySecurity.java:27
+fact http:GET:/service-a/open guard = authenticated
+fact http:GET:/service-a/open guard at = shared-security/src/main/java/com/example/shared/GatewaySecurity.java:27
+fact http:GET:/service-b/open guard = denyAll
+fact http:GET:/service-b/open guard at = service-b/src/main/java/com/example/b/OwnSecurityConfig.java:11
+fact http:GET:/service-f/open guard = authenticated
+fact http:GET:/service-f/open guard at = shared-security/src/main/java/com/example/shared/GatewaySecurity.java:27
+fact http:GET:/service-h/open guard = permitAll
+fact http:GET:/service-h/open guard at = service-h/src/main/java/com/example/h/HSecurityConfig.java:12
+fact http:GET:/shared/data guard = authenticated
+fact http:GET:/shared/data guard at = shared-security/src/main/java/com/example/shared/GatewaySecurity.java:27
+fact http:GET:/single/x guard = denyAll
+fact http:GET:/single/x guard at = com/example/guards/MatcherSecurityConfig.java:33
+fact http:GET:/unknown/x guard = not known
+fact http:GET:/unknown/x guard at = unknown-service/src/main/java/com/example/unknown/UnknownLambdaSecurityConfig.java:11
+fact http:GET:/unordered/x guard = not known
+fact http:GET:/unordered/x guard at = com/example/guards/NoOrderOneSecurityConfig.java:11
+fact http:POST:/lambda/items guard = hasRole("CLERK")
+fact http:POST:/lambda/items guard at = com/example/guards/LambdaSecurityConfig.java:14
+fact http:POST:/lambda/items/{id} guard = hasRole("CLERK")
+fact http:POST:/lambda/items/{id} guard at = com/example/guards/LambdaSecurityConfig.java:14
+fact http:POST:/legacy/orders/a/b guard = denyAll
+fact http:POST:/legacy/orders/a/b guard at = com/example/guards/LegacySecurityConfig.java:22
+fact http:POST:/obj/b guard = hasRole("OBJ")
+fact http:POST:/obj/b guard at = com/example/guards/MatcherSecurityConfig.java:24
+field LegacySecurityConfig.LEGACY_CONST: String  :7
+field LegacySecurityConfig.PUBLIC: String[]  :7
 field OrderController.orders: OrderService  :7
+file AController.java  -:0  [com.example.a]
+file BController.java  -:0  [com.example.b]
+file CController.java  -:0  [com.example.c]
+file ContextSecurityConfig.java  -:0  [com.example.guards]
+file DController.java  -:0  [com.example.d]
+file DevSecurityConfig.java  -:0  [com.example.guards]
+file EController.java  -:0  [com.example.e]
+file FController.java  -:0  [com.example.f]
+file FullOrderLastSecurityConfig.java  -:0  [com.example.guards]
+file FullOrderSecurityConfig.java  -:0  [com.example.guards]
+file GController.java  -:0  [com.example.g]
+file GatewaySecurity.java  -:0  [com.example.shared]
 file GlobalErrors.java  -:0  [com.example.guards]
+file HController.java  -:0  [com.example.h]
+file HSecurityConfig.java  -:0  [com.example.h]
+file HighestSecurityConfig.java  -:0  [com.example.guards]
+file JwtSecurity.java  -:0  [com.example.shared]
+file LambdaController.java  -:0  [com.example.guards]
+file LambdaMatcherController.java  -:0  [com.example.guards]
+file LambdaMatcherSecurityConfig.java  -:0  [com.example.guards]
+file LambdaSecurityConfig.java  -:0  [com.example.guards]
+file LegacyController.java  -:0  [com.example.guards]
+file LegacySecurityConfig.java  -:0  [com.example.guards]
 file Lifecycle.java  -:0  [com.example.guards]
+file LowestSecurityConfig.java  -:0  [com.example.guards]
+file MatcherController.java  -:0  [com.example.guards]
+file MatcherSecurityConfig.java  -:0  [com.example.guards]
+file NoOrderOneSecurityConfig.java  -:0  [com.example.guards]
+file NoOrderTwoSecurityConfig.java  -:0  [com.example.guards]
 file OrderController.java  -:0  [com.example.guards]
+file OrderExtraController.java  -:0  [com.example.guards]
+file OrderOneSecurityConfig.java  -:0  [com.example.guards]
 file OrderService.java  -:0  [com.example.guards]
+file OrderTwoSecurityConfig.java  -:0  [com.example.guards]
+file OwnSecurityConfig.java  -:0  [com.example.b]
+file ProdSecurityConfig.java  -:0  [com.example.guards]
 file Runner.java  -:0  [com.example.guards]
+file ScopeController.java  -:0  [com.example.guards]
+file SharedController.java  -:0  [com.example.shared]
+file SharedSecurityConfig.java  -:0  [com.example.shared]
+file UnknownLambdaController.java  -:0  [com.example.unknown]
+file UnknownLambdaSecurityConfig.java  -:0  [com.example.unknown]
+function AController.admin  service-a/src/main/java/com/example/a/AController.java:11
+function AController.internal  service-a/src/main/java/com/example/a/AController.java:17
+function AController.open  service-a/src/main/java/com/example/a/AController.java:8
+function AController.order  service-a/src/main/java/com/example/a/AController.java:14  [String]
+function AController.report  service-a/src/main/java/com/example/a/AController.java:20
+function BController.open  service-b/src/main/java/com/example/b/BController.java:8
+function CController.open  service-c/src/main/java/com/example/c/CController.java:8
+function ContextSecurityConfig.filterChain  com/example/guards/ContextSecurityConfig.java:8  [HttpSecurity]
+function DController.open  service-d/src/main/java/com/example/d/DController.java:8
+function DevSecurityConfig.filterChain  com/example/guards/DevSecurityConfig.java:10  [HttpSecurity]
+function EController.open  service-e/src/main/java/com/example/e/EController.java:8
+function FController.open  service-f/src/main/java/com/example/f/FController.java:8
+function FullOrderLastSecurityConfig.filterChain  com/example/guards/FullOrderLastSecurityConfig.java:8  [HttpSecurity]
+function FullOrderSecurityConfig.filterChain  com/example/guards/FullOrderSecurityConfig.java:9  [HttpSecurity]
+function GController.open  service-g/src/main/java/com/example/g/GController.java:8
+function GatewaySecurity.protectedChain  shared-security/src/main/java/com/example/shared/GatewaySecurity.java:23  [HttpSecurity]
+function GatewaySecurity.publicChain  shared-security/src/main/java/com/example/shared/GatewaySecurity.java:13  [HttpSecurity]
 function GlobalErrors.missing  com/example/guards/GlobalErrors.java:8  [OrderMissing]
+function HController.open  service-h/src/main/java/com/example/h/HController.java:8
+function HSecurityConfig.chain  service-h/src/main/java/com/example/h/HSecurityConfig.java:10  [HttpSecurity]
+function HighestSecurityConfig.filterChain  com/example/guards/HighestSecurityConfig.java:11  [HttpSecurity]
+function JwtSecurity.protectedChain  shared-security/src/main/java/com/example/shared/JwtSecurity.java:23  [HttpSecurity]
+function JwtSecurity.publicChain  shared-security/src/main/java/com/example/shared/JwtSecurity.java:13  [HttpSecurity]
+function LambdaController.create  com/example/guards/LambdaController.java:12
+function LambdaController.open  com/example/guards/LambdaController.java:9
+function LambdaController.other  com/example/guards/LambdaController.java:18
+function LambdaController.update  com/example/guards/LambdaController.java:15  [String]
+function LambdaMatcherController.options  com/example/guards/LambdaMatcherController.java:8
+function LambdaMatcherSecurityConfig.optionsChain  com/example/guards/LambdaMatcherSecurityConfig.java:8  [HttpSecurity]
+function LambdaSecurityConfig.filterChain  com/example/guards/LambdaSecurityConfig.java:9  [HttpSecurity]
+function LegacyController.access  com/example/guards/LegacyController.java:34
+function LegacyController.allVerbs  com/example/guards/LegacyController.java:58
+function LegacyController.constant  com/example/guards/LegacyController.java:25
+function LegacyController.ip  com/example/guards/LegacyController.java:46
+function LegacyController.item  com/example/guards/LegacyController.java:16  [String]
+function LegacyController.itemA  com/example/guards/LegacyController.java:19
+function LegacyController.local  com/example/guards/LegacyController.java:40
+function LegacyController.mixedVerbs  com/example/guards/LegacyController.java:61
+function LegacyController.open  com/example/guards/LegacyController.java:49
+function LegacyController.order  com/example/guards/LegacyController.java:13  [String]
+function LegacyController.orderDetail  com/example/guards/LegacyController.java:22
+function LegacyController.orders  com/example/guards/LegacyController.java:10
+function LegacyController.publicOne  com/example/guards/LegacyController.java:52
+function LegacyController.publicTwo  com/example/guards/LegacyController.java:55
+function LegacyController.request  com/example/guards/LegacyController.java:37
+function LegacyController.role  com/example/guards/LegacyController.java:43
+function LegacyController.roles  com/example/guards/LegacyController.java:31
+function LegacyController.user  com/example/guards/LegacyController.java:28
+function LegacySecurityConfig.filterChain  com/example/guards/LegacySecurityConfig.java:12  [HttpSecurity;String]
 function Lifecycle.close  com/example/guards/Lifecycle.java:24
 function Lifecycle.namedOrderService  com/example/guards/Lifecycle.java:15
 function Lifecycle.open  com/example/guards/Lifecycle.java:20
 function Lifecycle.orderService  com/example/guards/Lifecycle.java:10
+function LowestSecurityConfig.filterChain  com/example/guards/LowestSecurityConfig.java:11  [HttpSecurity]
+function MatcherController.health  com/example/guards/MatcherController.java:9
+function MatcherController.matcherInternal  com/example/guards/MatcherController.java:12
+function MatcherController.objA  com/example/guards/MatcherController.java:15
+function MatcherController.objB  com/example/guards/MatcherController.java:18
+function MatcherController.objC  com/example/guards/MatcherController.java:21
+function MatcherController.single  com/example/guards/MatcherController.java:24
+function MatcherSecurityConfig.healthChain  com/example/guards/MatcherSecurityConfig.java:14  [HttpSecurity]
+function MatcherSecurityConfig.objectChain  com/example/guards/MatcherSecurityConfig.java:21  [HttpSecurity]
+function MatcherSecurityConfig.singleChain  com/example/guards/MatcherSecurityConfig.java:30  [HttpSecurity]
+function NoOrderOneSecurityConfig.filterChain  com/example/guards/NoOrderOneSecurityConfig.java:8  [HttpSecurity]
+function NoOrderTwoSecurityConfig.filterChain  com/example/guards/NoOrderTwoSecurityConfig.java:8  [HttpSecurity]
 function OrderController.OrderController  com/example/guards/OrderController.java:11  [OrderService]
 function OrderController.all  com/example/guards/OrderController.java:21
 function OrderController.one  com/example/guards/OrderController.java:15  [String]
+function OrderExtraController.full  com/example/guards/OrderExtraController.java:8
+function OrderExtraController.precedence  com/example/guards/OrderExtraController.java:11
+function OrderOneSecurityConfig.filterChain  com/example/guards/OrderOneSecurityConfig.java:10  [HttpSecurity]
 function OrderService.all  com/example/guards/OrderService.java:17
 function OrderService.archive  com/example/guards/OrderService.java:31
 function OrderService.find  com/example/guards/OrderService.java:13  [String]
 function OrderService.notify  com/example/guards/OrderService.java:27  [String]
 function OrderService.save  com/example/guards/OrderService.java:22  [String]
+function OrderTwoSecurityConfig.filterChain  com/example/guards/OrderTwoSecurityConfig.java:9  [HttpSecurity]
+function OwnSecurityConfig.filterChain  service-b/src/main/java/com/example/b/OwnSecurityConfig.java:8  [HttpSecurity]
+function ProdSecurityConfig.filterChain  com/example/guards/ProdSecurityConfig.java:10  [HttpSecurity]
 function Runner.run  com/example/guards/Runner.java:7  [String...]
+function ScopeController.contextOpen  com/example/guards/ScopeController.java:20
+function ScopeController.ordered  com/example/guards/ScopeController.java:8
+function ScopeController.outside  com/example/guards/ScopeController.java:17
+function ScopeController.profiled  com/example/guards/ScopeController.java:14
+function ScopeController.unordered  com/example/guards/ScopeController.java:11
+function SharedController.data  shared-security/src/main/java/com/example/shared/SharedController.java:8
+function SharedSecurityConfig.apiChain  shared-security/src/main/java/com/example/shared/SharedSecurityConfig.java:17  [HttpSecurity]
+function SharedSecurityConfig.publicChain  shared-security/src/main/java/com/example/shared/SharedSecurityConfig.java:9  [HttpSecurity]
+function UnknownLambdaController.unknown  unknown-service/src/main/java/com/example/unknown/UnknownLambdaController.java:8
+function UnknownLambdaSecurityConfig.filterChain  unknown-service/src/main/java/com/example/unknown/UnknownLambdaSecurityConfig.java:8  [HttpSecurity]
+type AController  service-a/src/main/java/com/example/a/AController.java:6
+type BController  service-b/src/main/java/com/example/b/BController.java:6
+type CController  service-c/src/main/java/com/example/c/CController.java:6
+type ContextSecurityConfig  com/example/guards/ContextSecurityConfig.java:6
+type DController  service-d/src/main/java/com/example/d/DController.java:6
+type DevSecurityConfig  com/example/guards/DevSecurityConfig.java:7
+type EController  service-e/src/main/java/com/example/e/EController.java:6
+type FController  service-f/src/main/java/com/example/f/FController.java:6
+type FullOrderLastSecurityConfig  com/example/guards/FullOrderLastSecurityConfig.java:6
+type FullOrderSecurityConfig  com/example/guards/FullOrderSecurityConfig.java:6
+type GController  service-g/src/main/java/com/example/g/GController.java:6
+type GatewaySecurity  shared-security/src/main/java/com/example/shared/GatewaySecurity.java:10
 type GlobalErrors  com/example/guards/GlobalErrors.java:6
+type HController  service-h/src/main/java/com/example/h/HController.java:6
+type HSecurityConfig  service-h/src/main/java/com/example/h/HSecurityConfig.java:8
+type HighestSecurityConfig  com/example/guards/HighestSecurityConfig.java:8
+type JwtSecurity  shared-security/src/main/java/com/example/shared/JwtSecurity.java:10
+type LambdaController  com/example/guards/LambdaController.java:7
+type LambdaMatcherController  com/example/guards/LambdaMatcherController.java:6
+type LambdaMatcherSecurityConfig  com/example/guards/LambdaMatcherSecurityConfig.java:6
+type LambdaSecurityConfig  com/example/guards/LambdaSecurityConfig.java:7
+type LegacyController  com/example/guards/LegacyController.java:8
+type LegacySecurityConfig  com/example/guards/LegacySecurityConfig.java:7
 type Lifecycle  com/example/guards/Lifecycle.java:8
+type LowestSecurityConfig  com/example/guards/LowestSecurityConfig.java:8
+type MatcherController  com/example/guards/MatcherController.java:7
+type MatcherSecurityConfig  com/example/guards/MatcherSecurityConfig.java:12
+type NoOrderOneSecurityConfig  com/example/guards/NoOrderOneSecurityConfig.java:6
+type NoOrderTwoSecurityConfig  com/example/guards/NoOrderTwoSecurityConfig.java:6
 type OrderController  com/example/guards/OrderController.java:7
+type OrderExtraController  com/example/guards/OrderExtraController.java:6
 type OrderMissing  com/example/guards/GlobalErrors.java:14
+type OrderOneSecurityConfig  com/example/guards/OrderOneSecurityConfig.java:7
 type OrderService  com/example/guards/OrderService.java:10
+type OrderTwoSecurityConfig  com/example/guards/OrderTwoSecurityConfig.java:7
+type OwnSecurityConfig  service-b/src/main/java/com/example/b/OwnSecurityConfig.java:6
+type ProdSecurityConfig  com/example/guards/ProdSecurityConfig.java:7
 type Runner  com/example/guards/Runner.java:6
+type ScopeController  com/example/guards/ScopeController.java:6
+type SharedController  shared-security/src/main/java/com/example/shared/SharedController.java:6
+type SharedSecurityConfig  shared-security/src/main/java/com/example/shared/SharedSecurityConfig.java:7
+type UnknownLambdaController  unknown-service/src/main/java/com/example/unknown/UnknownLambdaController.java:6
+type UnknownLambdaSecurityConfig  unknown-service/src/main/java/com/example/unknown/UnknownLambdaSecurityConfig.java:6

@@ -6,7 +6,7 @@ fn remember(r: R, mut w: W, key: Vec<u8>, t: grafel.types.Typ) {
 
 fn infer(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || w.depth > 60 { return grafel.types.unknown() }
-    if e[0] == 'k' {
+    if e[0] == 'k' || e[0] == '}' {
         w.depth += 1
         let raw = infer1(r, mut w, e, pos)?
         let at = type_at(r, w, pos)
@@ -48,7 +48,7 @@ fn infer1(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.
             let t = infer(r, mut w, e[x.from..x.to], pos)?
             if t.known() { return t }
         }
-    } else if tag == 'k' {
+    } else if tag == 'k' || tag == '}' {
         let tparams = tparams_at(r, w, pos)
         let x = p.at(0)
         return typ(r, mut w, text(e[x.from..x.to]), w.fi, at, tparams)

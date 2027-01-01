@@ -1,0 +1,7 @@
+plugins {
+    id 'java'
+}
+ext.label = "shared-security:x"
+dependencies {
+    implementation 'org.example:other:1.0'
+}

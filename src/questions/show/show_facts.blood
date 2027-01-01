@@ -81,10 +81,31 @@ fn show_node_facts(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
 fn show_endpoint_facts(mut c: ShowCtx, db: bloody.sqlite.Db, eps: Vec<i64>)
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let facts: Vec<(str, str)> = []
+    let guards: Vec<(str, str)> = []
     for id in eps {
+        let g = ""
+        let at = ""
         for kv in entity_facts(db, id.clone())? {
-            if !facts.contains(kv.clone()) { facts.push(kv.clone()) }
+            if kv.0 == "guard" {
+                g = kv.1.clone()
+            } else if kv.0 == "guard at" {
+                at = kv.1.clone()
+            } else if !facts.contains(kv.clone()) {
+                facts.push(kv.clone())
+            }
         }
+        if g != "" && at != "" {
+            if !guards.contains((g.clone(), at.clone())) { guards.push((g, at)) }
+        } else if g != "" {
+            if !facts.contains(("guard".clone(), g.clone())) { facts.push(("guard".clone(), g)) }
+        } else if at != "" {
+            if !facts.contains(("guard at".clone(), at.clone())) { facts.push(("guard at".clone(), at)) }
+        }
+    }
+    guards.sort_by { a, b => a.1.cmp(b.1).then(a.0.cmp(b.0)) }
+    for g in guards {
+        let line = "guard ${g.0}  ${g.1}"
+        if !show_put(mut c, line) { return }
     }
     facts.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
     show_facts_lines(mut c, fact_block(facts))

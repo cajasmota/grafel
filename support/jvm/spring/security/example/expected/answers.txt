@@ -1,0 +1,14 @@
+$ show http:GET:/legacy/orders
+guard permitAll  com/example/guards/LegacySecurityConfig.java:16
+LegacyController.orders  com/example/guards/LegacyController.java:10
+called by none
+10      @GetMapping("/legacy/orders")
+11      public String orders() { return "ok"; }
+uses: none
+$ show http:GET:/legacy/open
+guard not known  com/example/guards/LegacySecurityConfig.java:48
+LegacyController.open  com/example/guards/LegacyController.java:49
+called by none
+49      @GetMapping("/legacy/open")
+50      public String open() { return "ok"; }
+uses: none

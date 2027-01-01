@@ -256,12 +256,16 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
     let instead: Map<str, Vec<u8>> = Map.new()
     let importers = false
     let sql_methods: Vec<SqlMethod> = []
+    let sec_rules: Vec<grafel.rules.Rule> = if grafel.resolve.jlean.security_has_rules(lang.clone()) { grafel.resolve.jlean.security_rules()? } else { [] }
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     for p in changed.view_of() {
         let .Some(old) = olds.get_cloned(p.clone()) else { fail Stop { why: "no old frame of $p" } }
         let .Some(place) = at_of.get_cloned(p.clone()) else { fail Stop { why: "$p is not in syntax.index" } }
         let new = read_frame(fd, place, p.clone())?
+        if grafel.resolve.jlean.security_imports_whole(sec_rules, old.view_of(), new.view_of())? {
+            fail Stop { why: "$p has rules for other files" }
+        }
         if outside(old.view_of(), lang.clone()) != outside(new.view_of(), lang.clone()) { fail Stop { why: "what other files see of $p changed" } }
         if grafel.world.locals_differ(old.view_of(), new.view_of(), lang.clone()) { importers = true }
         for m in grafel.world.sql_changed(old.view_of(), new.view_of(), lang.clone())? { sql_methods.push(m.clone()) }

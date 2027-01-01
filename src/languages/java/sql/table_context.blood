@@ -6,6 +6,9 @@ namespace grafel.resolve.jlean
 pub struct TableCtx {
     modules: Vec<str>
     module_text: Map<str, Vec<u32>>
+    /// Tokens of each module's build files and their parent poms, and each Maven module's artifactId.
+    build_tokens: Map<str, Vec<str>>
+    module_artifacts: Map<str, str>
     texts: Texts
     matches: Map<str, bool>
     sql_names: Map<str, str>
@@ -25,7 +28,7 @@ struct PomInfo {
     parent_rel: str,
 }
 
-struct ManifestData { present: bool, tokens: Vec<str>, pom: PomInfo }
+struct ManifestData { present: bool, tokens: Vec<str>, deps: Vec<str>, pom: PomInfo }
 struct SqlParsed { names: Vec<(str, str)>, jobs: Vec<SqlScheduledJob> }
 
 /// A class rule whose `table` var takes the class's own name, and the module markers that choose it.
@@ -119,11 +122,239 @@ fn manifest_tokens_of(body: str) -> Vec<str> {
     out
 }
 
+fn find_from(s: str, sub: str, start: u64) -> Option<u64> {
+    if start > s.len() { return .None }
+    match find_at(s[start..s.len()].clone(), sub) {
+        .Some(i) => .Some(start + i),
+        .None => .None,
+    }
+}
+
+fn strip_xml_comments(body: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < body.len() {
+        match find_from(body.clone(), "<!--".clone(), i) {
+            .Some(s) => {
+                out.push_str(body[i..s].clone())
+                match find_from(body.clone(), "-->".clone(), s + 4) {
+                    .Some(e) => i = e + 3,
+                    .None => i = body.len(),
+                }
+            },
+            .None => {
+                out.push_str(body[i..body.len()].clone())
+                i = body.len()
+            },
+        }
+    }
+    out.into_str_lossy()
+}
+
+fn strip_xml_block(body: str, tag: str) -> str {
+    let open = "<$tag>"; let close = "</$tag>"; let out = std.bytes.Bytes.new(); let i: u64 = 0
+    while i < body.len() {
+        match find_from(body.clone(), open.clone(), i) {
+            .Some(s) => {
+                out.push_str(body[i..s].clone())
+                i = match find_from(body.clone(), close.clone(), s + open.len()) {
+                    .Some(e) => e + close.len(),
+                    .None => body.len(),
+                }
+            },
+            .None => { out.push_str(body[i..body.len()].clone()); i = body.len() },
+        }
+    }
+    out.into_str_lossy()
+}
+
+fn pom_dependency_ids(body: str) -> Vec<str> {
+    let clean = strip_xml_block(strip_xml_comments(body), "dependencyManagement")
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < clean.len() {
+        let .Some(s) = find_from(clean.clone(), "<dependency>".clone(), i) else { break }
+        let .Some(e) = find_from(clean.clone(), "</dependency>".clone(), s + 12) else { break }
+        let block = clean[s + 12..e].clone()
+        if block.contains("<scope>test</scope>") { i = e + 13; continue }
+        match tag_block(block, "artifactId") {
+            .Some(a) => {
+                if a != "" && !out.contains(a.clone()) { out.push(a) }
+            },
+            .None => {},
+        }
+        i = e + 13
+    }
+    out
+}
+
+fn strip_gradle_comments(body: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let quote: u8 = 0
+    while i < body.len() {
+        let c = body.byte(i)
+        if quote != 0 {
+            out.push_byte(c)
+            if c == '\\' && i + 1 < body.len() {
+                i += 1
+                out.push_byte(body.byte(i))
+            } else if c == quote {
+                quote = 0
+            }
+            i += 1
+        } else if c == '"' || c == '\'' {
+            quote = c
+            out.push_byte(c)
+            i += 1
+        } else if c == '/' && i + 1 < body.len() && body.byte(i + 1) == '/' {
+            while i < body.len() && body.byte(i) != '\n' { i += 1 }
+        } else if c == '/' && i + 1 < body.len() && body.byte(i + 1) == '*' {
+            i += 2
+            while i + 1 < body.len() && !(body.byte(i) == '*' && body.byte(i + 1) == '/') { i += 1 }
+            if i + 1 < body.len() { i += 2 } else { i = body.len() }
+        } else {
+            out.push_byte(c)
+            i += 1
+        }
+    }
+    out.into_str_lossy()
+}
+
+fn quoted_on_line(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < line.len() {
+        let c = line.byte(i)
+        if c == '"' || c == '\'' {
+            let q = c
+            let j = i + 1
+            while j < line.len() && line.byte(j) != q {
+                if line.byte(j) == '\\' && j + 1 < line.len() { j += 1 }
+                j += 1
+            }
+            if j <= line.len() { out.push(line[i + 1..j].clone()) }
+            i = j + 1
+        } else {
+            i += 1
+        }
+    }
+    out
+}
+
+fn add_dep_part(mut out: Vec<str>, s: str) {
+    if s != "" && !out.contains(s.clone()) { out.push(s.clone()) }
+}
+
+fn gradle_map_name(line: str, key: str) -> str {
+    let from: u64 = 0
+    loop {
+        let .Some(i) = find_from(line.clone(), key.clone(), from) else { break "" }
+        let j = i + key.len()
+        while j < line.len() && (line.byte(j) == ' ' || line.byte(j) == '\t') { j += 1 }
+        if j < line.len() && (line.byte(j) == ':' || line.byte(j) == '=') {
+            j += 1
+            while j < line.len() && (line.byte(j) == ' ' || line.byte(j) == '\t') { j += 1 }
+            if j < line.len() && (line.byte(j) == '\'' || line.byte(j) == '"') {
+                let q = line.byte(j)
+                let k = j + 1
+                let e = k
+                while e < line.len() && line.byte(e) != q { e += 1 }
+                if e <= line.len() { return line[k..e].clone() }
+            }
+        }
+        from = i + key.len()
+    }
+}
+
+fn gradle_dependency_text(body: str) -> str {
+    let out = std.bytes.Bytes.new(); let i: u64 = 0; let n = body.len()
+    while i < n {
+        let c = body.byte(i)
+        if c == '"' || c == '\'' {
+            let q = c
+            i += 1
+            while i < n && body.byte(i) != q {
+                if body.byte(i) == '\\' && i + 1 < n { i += 1 }
+                i += 1
+            }
+            i += 1
+            continue
+        }
+        if c == 'd' && i + 12 <= n && body[i..i + 12] == "dependencies" {
+            let p = if i == 0 { ' ' } else { body.byte(i - 1) }; let q2 = if i + 12 == n { ' ' } else { body.byte(i + 12) }
+            let p_ok = !((p >= 'a' && p <= 'z') || (p >= 'A' && p <= 'Z') || (p >= '0' && p <= '9') || p == '_' || p == '$')
+            let q_ok = !((q2 >= 'a' && q2 <= 'z') || (q2 >= 'A' && q2 <= 'Z') || (q2 >= '0' && q2 <= '9') || q2 == '_' || q2 == '$')
+            if p_ok && q_ok {
+                let j = i + 12; while j < n && body.byte(j) <= ' ' { j += 1 }
+                if j < n && body.byte(j) == '{' {
+                    let start = j + 1; let depth: u64 = 1; let k = start
+                    while k < n && depth > 0 {
+                        let ch = body.byte(k)
+                        if ch == '"' || ch == '\'' {
+                            let q = ch
+                            k += 1
+                            while k < n && body.byte(k) != q {
+                                if body.byte(k) == '\\' && k + 1 < n { k += 1 }
+                                k += 1
+                            }
+                            if k < n { k += 1 }
+                            continue
+                        }
+                        if ch == '{' { depth += 1 }
+                        else if ch == '}' {
+                            depth -= 1
+                            if depth == 0 { break }
+                        }
+                        k += 1
+                    }
+                    if k > start { out.push_str(body[start..k].clone()) }
+                    out.push_byte('\n'); i = k + 1; continue
+                }
+            }
+        }
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn gradle_dependencies(body: str) -> Vec<str> {
+    let clean = gradle_dependency_text(strip_gradle_comments(body))
+    let out: Vec<str> = []
+    for line in clean.split("\n") {
+        // No dependency of the running module: the build itself, what is left out, and what only the tests use.
+        let w = line.trim()
+        if w.starts_with("classpath") || w.starts_with("exclude") || w.starts_with("test") { continue }
+        let qs = quoted_on_line(line.clone())
+        if qs.len() == 0 { continue }
+        let has_project = line.contains("project")
+        for q in qs {
+            if has_project && q.starts_with(":") { add_dep_part(mut out, q.clone()) }
+            if q.contains(":") {
+                add_dep_part(mut out, q.clone())
+                for part in q.split(":") { add_dep_part(mut out, part.clone()) }
+            } else if has_project {
+                add_dep_part(mut out, ":$q".clone())
+                add_dep_part(mut out, q.clone())
+            }
+        }
+        let nm = gradle_map_name(line.clone(), "name"); if nm != "" { add_dep_part(mut out, nm) }
+        let md = gradle_map_name(line.clone(), "module"); if md != "" { add_dep_part(mut out, md) }
+    }
+    out
+}
+
+fn deps_of_manifest(rel: str, body: str) -> Vec<str> {
+    if is_pom_name(rel) { return pom_dependency_ids(body) }
+    return gradle_dependencies(body)
+}
+
 fn manifest_from_text(rel: str, body: str) -> ManifestData {
-    if body == "" { return ManifestData { present: false, tokens: [], pom: empty_pom() } }
+    if body == "" { return ManifestData { present: false, tokens: [], deps: [], pom: empty_pom() } }
     let tokens = manifest_tokens_of(body.clone())
+    let deps = deps_of_manifest(rel.clone(), body.clone())
     let pom = if is_pom_name(rel) { pom_info_of(body) } else { empty_pom() }
-    ManifestData { present: true, tokens, pom }
+    ManifestData { present: true, tokens, deps, pom }
 }
 
 fn encode_manifest(rel: str, m: ManifestData) -> Vec<u8> {
@@ -134,6 +365,7 @@ fn encode_manifest(rel: str, m: ManifestData) -> Vec<u8> {
     }
     b.push_byte(1)
     grafel.facts.put_str_list(mut b, m.tokens.view_of())
+    grafel.facts.put_str_list(mut b, m.deps.view_of())
     if is_pom_name(rel) {
         let p = m.pom
         grafel.wire.put_str(mut b, std.bytes.of_str(p.art))
@@ -152,8 +384,9 @@ priv fn decode_manifest_of(rel: str, data: [u8]) -> ManifestData fails { grafel.
     if data.len() == 0 { fail grafel.wire.Corrupt { at } }
     let present = data[0] == 1
     at = 1
-    if !present { return ManifestData { present: false, tokens: [], pom: empty_pom() } }
+    if !present { return ManifestData { present: false, tokens: [], deps: [], pom: empty_pom() } }
     let tokens = grafel.facts.get_str_list(data, mut at)?
+    let deps = grafel.facts.get_str_list(data, mut at)?
     let pom = empty_pom()
     if is_pom_name(rel) {
         let art = grafel.wire.get_text(data, mut at)?
@@ -170,11 +403,11 @@ priv fn decode_manifest_of(rel: str, data: [u8]) -> ManifestData fails { grafel.
         pom = PomInfo { art, group, has_parent, parent_art, parent_group, parent_has_rel, parent_rel }
     }
     if at != data.len() { fail grafel.wire.Corrupt { at } }
-    ManifestData { present: true, tokens, pom }
+    ManifestData { present: true, tokens, deps, pom }
 }
 
 fn decode_manifest(rel: str, data: [u8]) -> ManifestData {
-    try { decode_manifest_of(rel, data)? } catch { grafel.wire.Corrupt { .. } => ManifestData { present: false, tokens: [], pom: empty_pom() } }
+    try { decode_manifest_of(rel, data)? } catch { grafel.wire.Corrupt { .. } => ManifestData { present: false, tokens: [], deps: [], pom: empty_pom() } }
 }
 
 fn pom_parent(d: str, pom_info: Map<str, PomInfo>) -> Option<str> {
@@ -222,6 +455,34 @@ fn seed_tokens(m: str, manifest_tokens: Map<str, Vec<str>>, pom_tokens: Map<str,
                 if seen.get_cloned(p.clone()) is .Some(_) { break }
                 seen.insert(p.clone(), true)
                 match pom_tokens.get_view(p.clone()) {
+                    .Some(ts) => for t in ts { out.push(t.clone()) },
+                    .None => {},
+                }
+                cur = p
+                hops += 1
+            },
+            .None => break,
+        }
+    }
+    out
+}
+
+fn seed_deps(m: str, manifest_deps: Map<str, Vec<str>>, pom_deps: Map<str, Vec<str>>, pom_info: Map<str, PomInfo>) -> Vec<str> {
+    let out: Vec<str> = []
+    match manifest_deps.get_view(m) {
+        .Some(ts) => for t in ts { out.push(t.clone()) },
+        .None => {},
+    }
+    let seen: Map<str, bool> = []
+    seen.insert(m.clone(), true)
+    let cur = m.clone()
+    let hops: u64 = 0
+    while hops < 32 {
+        match pom_parent(cur.clone(), pom_info) {
+            .Some(p) => {
+                if seen.get_cloned(p.clone()) is .Some(_) { break }
+                seen.insert(p.clone(), true)
+                match pom_deps.get_view(p.clone()) {
                     .Some(ts) => for t in ts { out.push(t.clone()) },
                     .None => {},
                 }
@@ -295,7 +556,7 @@ fn sql_script_names(text: str, mut names: Map<str, str>) {
     }
 }
 
-priv const TABLE_CTX_VERSION: u64 = 2
+priv const TABLE_CTX_VERSION: u64 = 3
 
 fn parse_sql_file(rel: str, body: str) -> SqlParsed {
     let names_map: Map<str, str> = []
@@ -405,7 +666,9 @@ pub fn table_ctx(dir: str, r: R, opens: str = "") -> TableCtx needs { std.sys.Cl
     let names = run_names(dir)
     let dirs: Vec<str> = []
     let manifest_tokens: Map<str, Vec<str>> = []
+    let manifest_deps: Map<str, Vec<str>> = []
     let pom_tokens: Map<str, Vec<str>> = []
+    let pom_deps: Map<str, Vec<str>> = []
     let pom_info: Map<str, PomInfo> = []
     let kept = grafel.facts.open_kept(dir, "table_ctx", TABLE_CTX_VERSION)
     for rel in names.clone() {
@@ -425,8 +688,10 @@ pub fn table_ctx(dir: str, r: R, opens: str = "") -> TableCtx needs { std.sys.Cl
         }
         if !m.present { continue }
         for i in 0..m.tokens.len() { add_token(mut manifest_tokens, d.clone(), m.tokens[i].clone()) }
+        for i in 0..m.deps.len() { add_token(mut manifest_deps, d.clone(), m.deps[i].clone()) }
         if is_pom_name(rel) {
             pom_tokens.insert(d.clone(), m.tokens.clone())
+            pom_deps.insert(d.clone(), m.deps.clone())
             pom_info.insert(d, m.pom)
         }
     }
@@ -435,6 +700,7 @@ pub fn table_ctx(dir: str, r: R, opens: str = "") -> TableCtx needs { std.sys.Cl
         modules.push(module_of(f_path(r, fi.to_u32()), dirs.view_of()))
     }
     let module_text: Map<str, Vec<u32>> = []
+    let build_tokens: Map<str, Vec<str>> = []
     let ctexts = texts_new()
     let seeded: Map<str, bool> = []
     for fi in 0..r.files.len() {
@@ -442,7 +708,9 @@ pub fn table_ctx(dir: str, r: R, opens: str = "") -> TableCtx needs { std.sys.Cl
         if seeded.get_cloned(m.clone()) is .None {
             seeded.insert(m.clone(), true)
             let ts = seed_tokens(m.clone(), manifest_tokens, pom_tokens, pom_info)
-            for t in ts { add_text(mut ctexts, mut module_text, m.clone(), t) }
+            for t in 0..ts.len() { add_text(mut ctexts, mut module_text, m.clone(), ts[t].clone()) }
+            let deps = seed_deps(m.clone(), manifest_deps, pom_deps, pom_info)
+            build_tokens.insert(m.clone(), move deps)
         }
         let file = fi.to_u32()
         for q in f_imports(r, file) { add_text(mut ctexts, mut module_text, m.clone(), q) }
@@ -493,7 +761,12 @@ pub fn table_ctx(dir: str, r: R, opens: str = "") -> TableCtx needs { std.sys.Cl
     kept.finish()
     let sql_holes = rd_hole_methods(r)
     let subtypes = rd_subtypes(r)
-    TableCtx { modules, module_text, texts: ctexts, matches: [], sql_names, sql_jobs, picked: [], sql_holes, subtypes }
+    let module_artifacts: Map<str, str> = []
+    for d in pom_info.keys_view() {
+        let pi = pom_info.get_cloned(d.clone()) ?? empty_pom()
+        if pi.art != "" { module_artifacts.insert(d.clone(), pi.art) }
+    }
+    TableCtx { modules, module_text, build_tokens, module_artifacts, texts: ctexts, matches: [], sql_names, sql_jobs, picked: [], sql_holes, subtypes }
 }
 
 /// The spelling a SQL script gives this table when they differ only in case, else the name itself.

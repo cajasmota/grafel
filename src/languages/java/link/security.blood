@@ -1,0 +1,786 @@
+/// Guards from Spring Security's HttpSecurity chains, read from the per-file payload of the Java extractor.
+namespace grafel.resolve.jlean
+
+struct SecVocab {
+    authorize: Vec<str>,
+    matcher: Vec<str>,
+    scope: Vec<str>,
+    any: Vec<str>,
+    guard_simple: Vec<str>,
+    guard_args: Vec<str>,
+    verbs: Vec<str>,
+    order_ann: Vec<str>,
+    profile_ann: Vec<str>,
+    guard_anns: Vec<str>,
+    matcher_specs: Vec<(str, str)>,
+    order_consts: Vec<(str, i64)>,
+    skip_verbs: Vec<str>,
+    types: Vec<str>,
+    http_type: str,
+    ids: Map<str, str>,
+}
+
+struct SecMatch { verb: str, patterns: Vec<str>, any: bool, unknown: bool, line: u32, more: Vec<SecMatch>, never: bool }
+struct SecRule { clauses: Vec<SecMatch>, guard: str, line: u32 }
+struct SecChain { file: u32, path: str, module: str, scopes: Vec<SecMatch>, rules: Vec<SecRule>, order: i64, has_order: bool, order_unknown: bool, profiles: Vec<str>, profile_unknown: bool, line: u32 }
+pub struct SecCfg { chains: Vec<SecChain> }
+pub struct SecEndpoint { pub file_node: u32, pub name: str, pub line: u32 }
+
+priv struct SecCall { pos: u32, line: u32, parent: u32, rk: u8, rn: str, name: str, args: Vec<Vec<u8>>, recv: Vec<u8> }
+priv struct SecLambda { s: u32, e: u32, parent: u32, params: Vec<str> }
+priv struct SecLocal { s: u32, e: u32, name: str, typ: str, init: Vec<u8> }
+priv struct SecGroup { t: u32, m: u32, seqs: Vec<Vec<u32>>, lambdas: Vec<u32> }
+
+priv fn sec_add_unique(mut xs: Vec<str>, s: str) {
+    if s != "" && !xs.contains(s.clone()) { xs.push(s.clone()) }
+}
+
+priv fn sec_rule_methods(ru: grafel.rules.Rule) -> Vec<str> {
+    let out: Vec<str> = []
+    sec_add_unique(mut out, ru.call_method.clone())
+    for m in ru.methods { sec_add_unique(mut out, m.clone()) }
+    out
+}
+
+pub fn security_vocab(rules: [grafel.rules.Rule]) -> SecVocab {
+    let v = SecVocab { authorize: [], matcher: [], scope: [], any: [], guard_simple: [], guard_args: [], verbs: [], order_ann: [], profile_ann: [], guard_anns: [], matcher_specs: [], order_consts: [], skip_verbs: [], types: [], http_type: "", ids: [] }
+    for ru in rules {
+        let is_vocab = false
+        for em in ru.emit { if em.fact == "security-vocab" { is_vocab = true } }
+        if is_vocab {
+            for em in ru.emit {
+                if em.fact != "security-vocab" { continue }
+                let val = em.value.clone()
+                if val.starts_with("http-type=") {
+                    v.http_type = val[10..val.len()].clone()
+                    v.ids.insert("http-type".clone(), ru.id.clone())
+                    continue
+                }
+                if val.starts_with("matcher=") {
+                    let rest = val[8..val.len()].clone()
+                    let at = rest.len()
+                    for i in 0..rest.len() { if rest.byte(i) == ':' { at = i; break } }
+                    if at < rest.len() {
+                        v.matcher_specs.push((rest[0..at].clone(), rest[at + 1..rest.len()].clone()))
+                    }
+                    continue
+                }
+                if val.starts_with("order-constant=") {
+                    let rest = val[15..val.len()].clone()
+                    let at = rest.len()
+                    for i in 0..rest.len() { if rest.byte(i) == ':' { at = i; break } }
+                    if at < rest.len() {
+                        if parse_i64(rest[at + 1..rest.len()].clone()) is .Some(x) {
+                            v.order_consts.push((rest[0..at].clone(), x))
+                        }
+                    }
+                    continue
+                }
+                if val.starts_with("skip-verb=") {
+                    sec_add_unique(mut v.skip_verbs, val[10..val.len()].clone())
+                    continue
+                }
+                if val.starts_with("type=") {
+                    sec_add_unique(mut v.types, val[5..val.len()].clone())
+                    continue
+                }
+                v.ids.insert(val.clone(), ru.id.clone())
+                if val == "authorize" {
+                    for m in sec_rule_methods(ru.clone()) { sec_add_unique(mut v.authorize, m) }
+                } else if val == "matcher" {
+                    for m in sec_rule_methods(ru.clone()) { sec_add_unique(mut v.matcher, m) }
+                } else if val == "scope" {
+                    for m in sec_rule_methods(ru.clone()) { sec_add_unique(mut v.scope, m) }
+                } else if val == "any" {
+                    for m in sec_rule_methods(ru.clone()) { sec_add_unique(mut v.any, m) }
+                } else if val == "guard-simple" {
+                    for m in sec_rule_methods(ru.clone()) { sec_add_unique(mut v.guard_simple, m) }
+                } else if val == "guard-args" {
+                    for m in sec_rule_methods(ru.clone()) { sec_add_unique(mut v.guard_args, m) }
+                } else if val == "verb" {
+                    for m in sec_rule_methods(ru.clone()) { sec_add_unique(mut v.verbs, m) }
+                } else if val == "annotation-order" {
+                    for t in ru.triggers { sec_add_unique(mut v.order_ann, t.annotation.clone()) }
+                } else if val == "annotation-profile" {
+                    for t in ru.triggers { sec_add_unique(mut v.profile_ann, t.annotation.clone()) }
+                }
+            }
+        }
+        let is_guard = false
+        for em in ru.emit { if em.fact == "guard" { is_guard = true } }
+        if is_guard {
+            for t in ru.triggers { sec_add_unique(mut v.guard_anns, t.annotation.clone()) }
+        }
+    }
+    v
+}
+
+pub fn security_clean_rules(rules: [grafel.rules.Rule]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for ru in rules {
+        let marker = false
+        for em in ru.emit { if em.fact == "security-vocab" { marker = true } }
+        if !marker { out.push(ru.clone()) }
+    }
+    out
+}
+
+priv fn sec_hit(vocab: SecVocab, cat: str, mut counts: Map<str, u64>) {
+    if vocab.ids.get_cloned(cat) is .Some(id) { grafel.linkrules.hit_rule(mut counts, id) }
+}
+
+priv fn rd_u(b: [u8], mut at: u64) -> u64 fails { grafel.wire.Corrupt } { grafel.wire.get_uvarint(b, mut at)? }
+priv fn rd_s(b: [u8], mut at: u64) -> str fails { grafel.wire.Corrupt } { grafel.wire.get_text(b, mut at)? }
+priv fn rd_b(b: [u8], mut at: u64) -> Vec<u8> fails { grafel.wire.Corrupt } {
+    let sp = grafel.wire.get_str(b, mut at)?
+    b[sp.from..sp.to].to_vec()
+}
+
+priv fn sec_w(r: R, fi: u32, locals: [SecLocal]) -> W {
+    let _ = r
+    let w = empty_w()
+    w.fi = fi
+    let ord: Vec<u64> = []
+    for i in 0..locals.len() { ord.push(i) }
+    ord.sort_by { a, b => locals[a].s.cmp(locals[b].s).then(a.cmp(b)) }
+    for i in ord {
+        let l = locals[i].clone()
+        w.locals.push_entry(l.name.clone(), grafel.wire.Row { k: 'V', s: l.s, e: l.e, l: 0, el: 0, a: std.bytes.of_str(l.name), b: std.bytes.of_str(l.typ), c: l.init.clone() })
+    }
+    w
+}
+
+priv fn sec_with_verb(move m: SecMatch, move verb: str) -> SecMatch {
+    if verb == "" { return m }
+    let out = m
+    if out.more.len() > 0 {
+        let parts: Vec<SecMatch> = []
+        for i in 0..out.more.len() {
+            let x = out.more[i].clone()
+            parts.push(sec_with_verb(move x, verb.clone()))
+        }
+        out.more = parts
+        return out
+    }
+    if out.verb == "" && !out.any { out.verb = verb.clone() }
+    out
+}
+
+priv fn parse_match_clause(r: R, mut w: W, c: SecCall, vocab: SecVocab, mut counts: Map<str, u64>) -> SecMatch fails { grafel.wire.Corrupt } {
+    let verb = ""
+    let first = 0u64
+    if c.args.len() > 0 {
+        let v = verb_of(r, mut w, c.args[0], c.pos, vocab)?
+        if v != "" { verb = v; first = 1; sec_hit(vocab, "verb", mut counts) }
+    }
+    let clauses: Vec<SecMatch> = []
+    let had = false
+    for i in first..c.args.len() {
+        had = true
+        let a = c.args[i].clone()
+        match sec_matcher_expr(r, mut w, a.view_of(), c.pos, vocab, c.line, 0)? {
+            .Some(m) => clauses.push(sec_with_verb(move m, verb.clone())),
+            .None => clauses.push(sec_unknown(c.line)),
+        }
+    }
+    if !had {
+        if verb != "" { clauses.push(sec_flat(c.line, verb.clone(), ["/**".clone()])) }
+        else { clauses.push(sec_unknown(c.line)) }
+    }
+    sec_or(clauses, c.line)
+}
+
+priv fn follow_chain(calls: [SecCall], children: Map<u32, Vec<u32>>, start: u32) -> Vec<u32> {
+    let seq: Vec<u32> = [start]
+    let cur = start
+    let depth: u32 = 0
+    while depth < 512 {
+        let best: u32 = 4294967295
+        match children.get_view(cur) {
+            .Some(list) => {
+                for i in 0..list.len() {
+                    let c = list[i]
+                    if best == 4294967295 || calls[c.to_u64()].pos < calls[best.to_u64()].pos { best = c }
+                }
+            },
+            .None => {},
+        }
+        if best == 4294967295 || seq.contains(best) { break }
+        seq.push(best)
+        cur = best
+        depth += 1
+    }
+    seq
+}
+
+priv fn lambda_roots(calls: [SecCall], children: Map<u32, Vec<u32>>, lam: SecLambda) -> Vec<Vec<u32>> {
+    let roots: Vec<(u32, u32)> = []
+    for i in 0..calls.len() {
+        let c = calls[i]
+        if c.parent != 0 || c.rk != 1 { continue }
+        if c.pos < lam.s || c.pos >= lam.e { continue }
+        if !lam.params.contains(c.rn.clone()) { continue }
+        roots.push((c.pos, i.to_u32()))
+    }
+    roots.sort_by { a, b => a.0.cmp(b.0) }
+    let out: Vec<Vec<u32>> = []
+    for rt in roots { out.push(follow_chain(calls, children, rt.1)) }
+    out
+}
+
+priv struct AnnVals { present: bool, vals: Option<Vec<str>>, expr: Vec<u8> }
+
+priv fn ann_vals(r: R, fi: u32, s: u32, e: u32, names: [str], mut w: W) -> AnnVals fails { grafel.wire.Corrupt } {
+    let notes = r.notes[fi.to_u64()]
+    for i in 0..notes.len() {
+        let row = notes[i]
+        if row.s != s || row.e != e { continue }
+        let hit = false
+        for nm in names { if is_str(r.texts, row.name, nm) { hit = true } }
+        if !hit { continue }
+        let note = note_of_row(r, row)?
+        let key = "value"
+        match grafel.linkrules.arg_of_note(note.clone(), key) {
+            .Some(expr) => {
+                w.fi = fi
+                let vals = sec_consts(r, mut w, expr.clone(), row.s, 0)?
+                return AnnVals { present: true, vals, expr }
+            },
+            .None => {
+                if note.args.len() > 0 {
+                    w.fi = fi
+                    let vals = sec_consts(r, mut w, note.args[0].1.clone(), row.s, 0)?
+                    return AnnVals { present: true, vals, expr: note.args[0].1.clone() }
+                }
+                return AnnVals { present: true, vals: .None, expr: [] }
+            },
+        }
+    }
+    AnnVals { present: false, vals: .None, expr: [] }
+}
+
+priv struct ChainMeta { order: i64, has_order: bool, order_unknown: bool, profiles: Vec<str>, profile_unknown: bool }
+
+priv fn sec_order_const(vocab: SecVocab, name: str) -> Option<i64> {
+    for oc in vocab.order_consts {
+        if oc.0 == name { return .Some(oc.1) }
+    }
+    .None
+}
+
+priv fn ann_order_value(r: R, w: W, a: AnnVals, vocab: SecVocab) -> (i64, bool, bool) fails { grafel.wire.Corrupt } {
+    if !a.present { return (0, false, false) }
+    if a.vals is .Some(vs) {
+        if vs.len() > 0 {
+            if parse_i64(vs[0].clone()) is .Some(v) { return (v, true, false) }
+            let last = last_segment(vs[0].clone())
+            if sec_order_const(vocab.clone(), last) is .Some(v) { return (v, true, false) }
+        }
+    }
+    if a.expr.len() > 0 {
+        let d = grafel.resolve.java.dotted(a.expr.view_of())?
+        let last = last_segment(d)
+        if last != "" {
+            if sec_order_const(vocab, last) is .Some(v) { return (v, true, false) }
+        }
+    }
+    (0, false, true)
+}
+
+priv fn chain_meta(r: R, t: u32, m: u32, vocab: SecVocab) -> ChainMeta fails { grafel.wire.Corrupt } {
+    let fi = r.types[t.to_u64()].file
+    let x = m_row(r, t.to_u64(), m.to_u64())
+    let tr = r.types[t.to_u64()]
+    let w = empty_w()
+    let order: i64 = 0
+    let has_order = false
+    let order_unknown = false
+    let mo = ann_vals(r, fi, x.s, x.e, vocab.order_ann.view_of(), mut w)?
+    let co = ann_vals(r, fi, tr.s, tr.e, vocab.order_ann.view_of(), mut w)?
+    let oa = if mo.present { mo } else { co }
+    let (ov, oh, ou) = ann_order_value(r, w, oa, vocab)?
+    order = ov
+    has_order = oh
+    order_unknown = ou
+    let profiles: Vec<str> = []
+    let profile_unknown = false
+    let mp = ann_vals(r, fi, x.s, x.e, vocab.profile_ann.view_of(), mut w)?
+    let cp = ann_vals(r, fi, tr.s, tr.e, vocab.profile_ann.view_of(), mut w)?
+    let pv = if mp.present { mp } else { cp }
+    if pv.present {
+        if pv.vals is .Some(vs) {
+            if vs.len() == 0 { profile_unknown = true }
+            for v in vs { sec_add_unique(mut profiles, v.clone()) }
+            profiles.sort_by { a, b => a.cmp(b) }
+        } else {
+            profile_unknown = true
+        }
+    }
+    ChainMeta { order, has_order, order_unknown, profiles, profile_unknown }
+}
+
+priv fn group_index(mut groups: Vec<SecGroup>, mut gmap: Map<(u32, u32), u32>, t: u32, m: u32) -> u32 {
+    let key = (t, m)
+    match gmap.get_cloned(key) {
+        .Some(i) => i,
+        .None => {
+            let i = groups.len().to_u32()
+            groups.push(SecGroup { t, m, seqs: [], lambdas: [] })
+            gmap.insert(key, i)
+            i
+        },
+    }
+}
+
+priv fn security_file_chains(r: R, fi: u32, module: str, calls: [SecCall], lambdas: [SecLambda], locals: [SecLocal], vocab: SecVocab,
+    mut counts: Map<str, u64>) -> Vec<SecChain> fails { grafel.wire.Corrupt }
+{
+    let chains: Vec<SecChain> = []
+    if calls.len() == 0 { return chains }
+    let has_auth = false
+    for i in 0..calls.len() {
+        if grafel.text.in_list(vocab.authorize, calls[i].name.clone()) { has_auth = true; break }
+    }
+    if !has_auth { return chains }
+    let children: Map<u32, Vec<u32>> = []
+    for i in 0..calls.len() {
+        let c = calls[i]
+        if c.parent > 0 {
+            let p = c.parent - 1
+            if p < calls.len() {
+                if !children.modify(p, { l => l.push(i.to_u32()) }) {
+                    let l: Vec<u32> = [i.to_u32()]
+                    children.insert(p, l)
+                }
+            }
+        }
+    }
+    let w = sec_w(r, fi, locals)
+    let groups: Vec<SecGroup> = []
+    let gmap: Map<(u32, u32), u32> = []
+    let wt = empty_w()
+    wt.fi = fi
+    for i in 0..calls.len() {
+        let c = calls[i]
+        if c.parent != 0 || c.rk != 1 { continue }
+        match wire_local_visible(w.locals, c.rn.clone(), c.pos) {
+            .Some(row) => {
+                if !typed_http(r, fi, text(row.b), vocab) { continue }
+            },
+            .None => continue,
+        }
+        let (t, m) = method_at(r, wt, c.pos, true)
+        if t == grafel.types.NONE || m == grafel.types.NONE { continue }
+        sec_hit(vocab, "http-type", mut counts)
+        let gi = group_index(mut groups, mut gmap, t, m)
+        let seq = follow_chain(calls, children, i.to_u32())
+        groups[gi.to_u64()].seqs.push(seq)
+    }
+    if groups.len() == 0 { return chains }
+    let call_group: Map<u32, u32> = []
+    for gi in 0..groups.len() {
+        for si in 0..groups[gi].seqs.len() {
+            let seq = groups[gi].seqs[si].clone()
+            for ci in seq { call_group.insert(ci, gi.to_u32()) }
+        }
+    }
+    for li in 0..lambdas.len() {
+        let lam = lambdas[li]
+        if lam.parent == 0 { continue }
+        let pi = lam.parent - 1
+        match call_group.get_cloned(pi) {
+            .Some(gi) => { if !groups[gi.to_u64()].lambdas.contains(li.to_u32()) { groups[gi.to_u64()].lambdas.push(li.to_u32()) } },
+            .None => {},
+        }
+    }
+    for gi in 0..groups.len() {
+        let grp = groups[gi]
+        let all_seqs: Vec<Vec<u32>> = []
+        for si in 0..grp.seqs.len() { all_seqs.push(grp.seqs[si].clone()) }
+        let lam_seqs: Map<u32, Vec<Vec<u32>>> = []
+        for lj in 0..grp.lambdas.len() {
+            let li = grp.lambdas[lj]
+            let lam = lambdas[li.to_u64()]
+            let roots = lambda_roots(calls, children, lam)
+            lam_seqs.insert(li, roots.clone())
+            for root in roots { all_seqs.push(root.clone()) }
+        }
+        let scopes: Vec<SecMatch> = []
+        for si in 0..all_seqs.len() {
+            let seq = all_seqs[si].clone()
+            for ci in seq {
+                let c = calls[ci.to_u64()].clone()
+                if grafel.text.in_list(vocab.scope, c.name.clone()) {
+                    sec_hit(vocab, "scope", mut counts)
+                    let cancelled = false
+                    for li in 0..lambdas.len() {
+                        let la = lambdas[li]
+                        if la.parent == ci + 1 && sec_lambda_options_only(r, mut w, la, calls, vocab)? { cancelled = true }
+                    }
+                    if cancelled {
+                        scopes.push(SecMatch { verb: "", patterns: [], any: false, unknown: false, line: c.line, more: [], never: true })
+                        continue
+                    }
+                    let m = parse_match_clause(r, mut w, c, vocab, mut counts)?
+                    scopes.push(m)
+                }
+            }
+        }
+        for si in 0..grp.seqs.len() {
+            let seq = grp.seqs[si].clone()
+            for ci in 0..seq.len() {
+                let c = calls[seq[ci].to_u64()].clone()
+                if !grafel.text.in_list(vocab.authorize, c.name.clone()) { continue }
+                sec_hit(vocab, "authorize", mut counts)
+                let seq_calls: Vec<u32> = []
+                for lj in 0..grp.lambdas.len() {
+                    let li = grp.lambdas[lj]
+                    let lam = lambdas[li.to_u64()]
+                    if lam.parent == seq[ci] + 1 {
+                        if lam_seqs.get_cloned(li) is .Some(roots) {
+                            for root in roots {
+                                for x in root { seq_calls.push(x) }
+                            }
+                        }
+                    }
+                }
+                for k in ci + 1..seq.len() { seq_calls.push(seq[k]) }
+                let pending: Vec<SecMatch> = []
+                let pending_line: u32 = 0
+                let rules: Vec<SecRule> = []
+                for xi in 0..seq_calls.len() {
+                    let xc = calls[seq_calls[xi].to_u64()].clone()
+                    if grafel.text.in_list(vocab.matcher, xc.name.clone()) {
+                        sec_hit(vocab, "matcher", mut counts)
+                        let em = parse_match_clause(r, mut w, xc, vocab, mut counts)?
+                        if pending.len() == 0 { pending_line = em.line }
+                        pending.push(em)
+                    } else if grafel.text.in_list(vocab.any, xc.name.clone()) {
+                        sec_hit(vocab, "any", mut counts)
+                        let em = SecMatch { verb: "", patterns: [], any: true, unknown: false, line: xc.line, more: [], never: false }
+                        if pending.len() == 0 { pending_line = xc.line }
+                        pending.push(em)
+                    } else if grafel.text.in_list(vocab.guard_simple, xc.name.clone()) || grafel.text.in_list(vocab.guard_args, xc.name.clone()) {
+                        let is_args = grafel.text.in_list(vocab.guard_args, xc.name.clone())
+                        if is_args { sec_hit(vocab, "guard-args", mut counts) } else { sec_hit(vocab, "guard-simple", mut counts) }
+                        if pending.len() == 0 { continue }
+                        let guard = if !is_args {
+                            xc.name.clone()
+                        } else {
+                            let parts: Vec<str> = []
+                            let bad = false
+                            if xc.args.len() == 0 { bad = true }
+                            for ai in 0..xc.args.len() {
+                                let a = xc.args[ai]
+                                match sec_consts(r, mut w, a.view_of(), xc.pos, 0)? {
+                                    .Some(vs) => {
+                                        if vs.len() == 0 { bad = true }
+                                        for v in vs { parts.push(java_quote(v.clone())) }
+                                    },
+                                    .None => { bad = true },
+                                }
+                            }
+                            if bad { "not known".clone() } else { "${xc.name}(${std.text.join(parts, ", ")})" }
+                        }
+                        rules.push(SecRule { clauses: pending.clone(), guard, line: pending_line })
+                        pending.clear()
+                    } else if pending.len() > 0 {
+                        rules.push(SecRule { clauses: pending.clone(), guard: "not known".clone(), line: pending_line })
+                        pending.clear()
+                    }
+                }
+                if rules.len() > 0 {
+                    let meta = chain_meta(r, grp.t, grp.m, vocab)?
+                    let line = rules[0].line
+                    chains.push(SecChain { file: fi, path: f_path(r, fi), module: module.clone(), scopes: scopes.clone(), rules, order: meta.order,
+                        has_order: meta.has_order, order_unknown: meta.order_unknown, profiles: meta.profiles, profile_unknown: meta.profile_unknown, line })
+                }
+            }
+        }
+    }
+    chains
+}
+
+pub fn security_build(dir: str, r: R, vocab: SecVocab, ctx: TableCtx, mut counts: Map<str, u64>) -> SecCfg
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let chains: Vec<SecChain> = []
+    let any = false
+    for fi in 0..r.files.len() {
+        if sec_has_security_import(r, fi.to_u32(), vocab) { any = true; break }
+    }
+    if !any { return SecCfg { chains } }
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.new()
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    for fi in 0..r.files.len() {
+        if !sec_has_security_import(r, fi.to_u32(), vocab) { continue }
+        let at: u64 = r.files[fi].off
+        if !grafel.resolve.java.read_frame(fd, mut at, mut buf)? { continue }
+        let _ = grafel.resolve.java.frame_rows(buf.view_of(), mut rows, mut spare)?
+        let (calls, lambdas, locals) = sec_rows_data(rows.view_of())?
+        let module = if fi < ctx.modules.len() { ctx.modules[fi].clone() } else { "" }
+        for ch in security_file_chains(r, fi.to_u32(), module.clone(), calls.view_of(), lambdas.view_of(), locals.view_of(), vocab, mut counts)? { chains.push(ch.clone()) }
+    }
+    SecCfg { chains }
+}
+
+priv fn sec_tokens_has(tokens: [str], needle: str) -> bool {
+    for t in tokens { if t == needle { return true } }
+    false
+}
+
+priv fn sec_module_depends(ctx: TableCtx, consumer: str, provider: str) -> bool {
+    if consumer == provider { return false }
+    let tokens = match ctx.build_tokens.get_view(consumer) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    match ctx.module_artifacts.get_view(provider) {
+        .Some(a) => { if a != "" && sec_tokens_has(tokens.view_of(), a.clone()) { return true } }
+        .None => {},
+    }
+    // Gradle `project(':name')` names the module folder, or its colon path when nested.
+    if provider != "" {
+        let path = ":${provider.replace("/", ":")}"
+        if sec_tokens_has(tokens.view_of(), path) { return true }
+        if sec_tokens_has(tokens.view_of(), provider.clone()) { return true }
+        let base = grafel.text.after_last(provider.clone(), '/')
+        if base != "" && (sec_tokens_has(tokens.view_of(), ":$base") || sec_tokens_has(tokens.view_of(), base)) { return true }
+    }
+    false
+}
+
+priv fn sec_module_chains(cfg: SecCfg, ctx: TableCtx, ep_module: str) -> Vec<u64> {
+    let own: Vec<u64> = []
+    for i in 0..cfg.chains.len() {
+        if cfg.chains[i].module == ep_module { own.push(i) }
+    }
+    if own.len() > 0 { return own }
+    let out: Vec<u64> = []
+    for i in 0..cfg.chains.len() {
+        let m = cfg.chains[i].module.clone()
+        if sec_module_depends(ctx, ep_module.clone(), m) { out.push(i) }
+    }
+    out
+}
+
+priv fn parse_endpoint(name: str) -> Option<(str, str)> {
+    if !name.starts_with("http:") { return .None }
+    let rest = name[5..name.len()].clone()
+    let at = rest.len()
+    for i in 0..rest.len() {
+        if rest.byte(i) == ':' { at = i; break }
+    }
+    if at >= rest.len() { return .None }
+    .Some((rest[0..at].clone(), rest[at + 1..rest.len()].clone()))
+}
+
+priv fn eval_chain(cfg: SecCfg, ci: u64, verb: str, path: str) -> Option<(str, str, u32)> {
+    for i in 0..cfg.chains[ci].rules.len() {
+        let m = rule_match(cfg.chains[ci].rules[i], verb, path)
+        if m == 1 {
+            let guard = cfg.chains[ci].rules[i].guard.clone()
+            let at_path = cfg.chains[ci].path.clone()
+            let at_line = cfg.chains[ci].rules[i].line
+            return .Some((guard, at_path, at_line))
+        }
+        if m == 2 {
+            let at_path = cfg.chains[ci].path.clone()
+            let at_line = cfg.chains[ci].rules[i].line
+            return .Some(("not known".clone(), at_path, at_line))
+        }
+    }
+    .None
+}
+
+priv fn first_place(chains: [SecChain], idx: [u64]) -> str {
+    let best: u64 = 0
+    let has = false
+    for i in 0..idx.len() {
+        let k = idx[i]
+        if !has {
+            best = k
+            has = true
+        } else if chains[k].path < chains[best].path || (chains[k].path == chains[best].path && chains[k].line < chains[best].line) {
+            best = k
+        }
+    }
+    if !has { return "".clone() }
+    "${chains[best].path}:${chains[best].line}"
+}
+
+priv fn sec_guard_in(cfg: SecCfg, idx: [u64], endpoint: str) -> Option<(str, str)> {
+    let .Some((verb, path)) = parse_endpoint(endpoint) else { return .None }
+    let cand: Vec<u64> = []
+    let status: Vec<u8> = []
+    let uncertain_scope: Vec<u64> = []
+    for j in 0..idx.len() {
+        let i = idx[j]
+        let s = scopes_match(cfg.chains[i].scopes.view_of(), verb.clone(), path.clone())
+        if s == 1 { cand.push(i); status.push(1) }
+        else if s == 2 { cand.push(i); status.push(2); uncertain_scope.push(i) }
+    }
+    if cand.len() == 0 { return .None }
+    if cand.len() == 1 {
+        let k = cand[0]
+        let line = cfg.chains[k].line
+        if status[0] == 2 {
+            let at = if line > 0 { "${cfg.chains[k].path}:${line}" } else { cfg.chains[k].path.clone() }
+            return .Some(("not known".clone(), at))
+        }
+        return match eval_chain(cfg, k, verb, path) {
+            .Some(g) => .Some((g.0, "${g.1}:${g.2}")),
+            .None => .None,
+        }
+    }
+    let bad_place = first_place(cfg.chains, cand.view_of())
+    if uncertain_scope.len() > 0 { return .Some(("not known".clone(), bad_place)) }
+    let base_idx = cand[0]
+    for i in 0..cand.len() {
+        let ch = cand[i]
+        let same_profiles = cfg.chains[ch].profiles.len() == cfg.chains[base_idx].profiles.len()
+        if same_profiles {
+            for pi in 0..cfg.chains[ch].profiles.len() {
+                if cfg.chains[ch].profiles[pi] != cfg.chains[base_idx].profiles[pi] { same_profiles = false }
+            }
+        }
+        if cfg.chains[ch].profile_unknown || cfg.chains[base_idx].profile_unknown || !same_profiles {
+            return .Some(("not known".clone(), bad_place))
+        }
+    }
+    for i in 0..cand.len() {
+        if cfg.chains[cand[i]].order_unknown { return .Some(("not known".clone(), bad_place)) }
+    }
+    let default_order: i64 = 2147483647
+    let best_order = default_order
+    let best_idx = 0u64
+    let best_count = 0u64
+    for i in 0..cand.len() {
+        let o = if cfg.chains[cand[i]].has_order { cfg.chains[cand[i]].order } else { default_order }
+        if i == 0 || o < best_order.clone() {
+            best_order = o
+            best_idx = i
+            best_count = 1
+        } else if o == best_order {
+            best_count += 1
+        }
+    }
+    if best_count == 1 {
+        let ci = cand[best_idx]
+        return match eval_chain(cfg, ci, verb, path) {
+            .Some(g) => .Some((g.0, "${g.1}:${g.2}")),
+            .None => .None,
+        }
+    }
+    // Same-order chains agree only when all give one guard; without literal orders they stay unknown.
+    let all_order = true
+    for i in 0..cand.len() {
+        let ci = cand[i]
+        let o = if cfg.chains[ci].has_order { cfg.chains[ci].order } else { default_order }
+        if o == best_order && !cfg.chains[ci].has_order { all_order = false }
+    }
+    if !all_order { return .Some(("not known".clone(), bad_place)) }
+    let seen_some = false
+    let seen_none = false
+    let same = true
+    let first_guard = "".clone()
+    let first_path = "".clone()
+    let first_line: u32 = 0
+    for i in 0..cand.len() {
+        let ci = cand[i]
+        let o = if cfg.chains[ci].has_order { cfg.chains[ci].order } else { default_order }
+        if o != best_order { continue }
+        match eval_chain(cfg, ci, verb.clone(), path.clone()) {
+            .Some(g) => {
+                if !seen_some {
+                    seen_some = true
+                    first_guard = g.0
+                    first_path = g.1
+                    first_line = g.2
+                } else if g.0 != first_guard {
+                    same = false
+                } else if g.1 < first_path || (g.1 == first_path && g.2 < first_line) {
+                    first_path = g.1
+                    first_line = g.2
+                }
+            },
+            .None => { seen_none = true },
+        }
+    }
+    if !seen_some { return .None }
+    if seen_none || !same { return .Some(("not known".clone(), bad_place)) }
+    .Some((first_guard, "${first_path}:${first_line}"))
+}
+
+priv fn ann_guard_on(r: R, fi: u32, s: u32, e: u32, vocab: SecVocab) -> bool {
+    let notes = r.notes[fi.to_u64()]
+    for i in 0..notes.len() {
+        let row = notes[i]
+        if row.s != s || row.e != e { continue }
+        for nm in vocab.guard_anns {
+            if is_str(r.texts, row.name, nm.clone()) { return true }
+        }
+    }
+    false
+}
+
+priv fn class_guard_on(r: R, t: u32, vocab: SecVocab) -> bool {
+    let seen: Vec<u32> = [t]
+    let q: Vec<u32> = [t]
+    let at: u64 = 0
+    while at < q.len() {
+        let p = q[at]
+        let x = r.types[p.to_u64()]
+        let fi = x.file
+        if ann_guard_on(r, fi, x.s, x.e, vocab) { return true }
+        for k in 0..x.next_all.to_u64() {
+            let u = r.sup[x.sup.to_u64() + k].p
+            if u != grafel.types.NONE && !seen.contains(u) {
+                seen.push(u)
+                q.push(u)
+            }
+        }
+        at += 1
+    }
+    false
+}
+
+pub fn handler_has_guard(r: R, fi: u32, line: u32, vocab: SecVocab) -> bool {
+    let f = r.files[fi.to_u64()]
+    for j in 0..f.nty.to_u64() {
+        let t = (f.ty.to_u64() + j).to_u32()
+        let tr = r.types[t.to_u64()]
+        for m in 0..m_count(r, t.to_u64()) {
+            let x = m_row(r, t.to_u64(), m)
+            if x.l != line { continue }
+            if ann_guard_on(r, fi, x.s, x.e, vocab) { return true }
+            if class_guard_on(r, t, vocab) { return true }
+        }
+        if tr.l == line && class_guard_on(r, t, vocab) { return true }
+    }
+    false
+}
+
+pub fn security_facts(r: R, cfg: SecCfg, vocab: SecVocab, eps: Map<u32, SecEndpoint>, files: Map<u32, u32>, ctx: TableCtx) -> Map<u32, Vec<(str, str)>> {
+    let out: Map<u32, Vec<(str, str)>> = []
+    for id in eps.keys_view() {
+        let ep = eps.get_cloned(id.clone()) ?? SecEndpoint { file_node: 0, name: "", line: 0 }
+        let fi = files.get_cloned(ep.file_node.clone()) ?? 4294967295
+        if fi != 4294967295 && handler_has_guard(r, fi, ep.line, vocab) { continue }
+        let ep_module = if fi != 4294967295 && fi.to_u64() < ctx.modules.len() { ctx.modules[fi.to_u64()].clone() } else { "" }
+        let allowed = sec_module_chains(cfg, ctx, ep_module)
+        if allowed.len() == 0 { continue }
+        match sec_guard_in(cfg, allowed.view_of(), ep.name.clone()) {
+            .Some(g) => {
+                let list: Vec<(str, str)> = [("guard".clone(), g.0.clone())]
+                if g.1 != "" { list.push(("guard at".clone(), g.1.clone())) }
+                out.insert(id, list)
+            },
+            .None => {},
+        }
+    }
+    out
+}

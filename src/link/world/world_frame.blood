@@ -111,6 +111,7 @@ priv fn class_like(s: str) -> bool {
 }
 
 /// The modules the `I` and `E` rows of a frame name, each with its row kind ("I " or "E " then the module).
+/// A Java import row has its whole path in `a` and `b` says static or nothing.
 pub fn modules(frame: [u8]) -> Set<str> fails { grafel.wire.Corrupt } {
     let out: Set<str> = Set.new()
     let at: u64 = 0
@@ -118,8 +119,15 @@ pub fn modules(frame: [u8]) -> Set<str> fails { grafel.wire.Corrupt } {
     while at < frame.len() {
         let r = grafel.wire.get_row(frame, mut at)?
         if (r.k == 'I' || r.k == 'E') && r.b.len() > 0 {
-            let kind = if r.k == 'I' { "I " } else { "E " }
-            let _ = out.insert("$kind${std.text.from_utf8_lossy(r.b)}")
+            let static_import = r.k == 'I' && r.c.len() == 0 && std.text.from_utf8_lossy(r.b) == "static"
+            if !static_import {
+                let kind = if r.k == 'I' { "I " } else { "E " }
+                let _ = out.insert("$kind${std.text.from_utf8_lossy(r.b)}")
+            } else if r.a.len() > 0 {
+                let _ = out.insert("I ${std.text.from_utf8_lossy(r.a)}")
+            }
+        } else if r.k == 'I' && r.c.len() == 0 && r.a.len() > 0 {
+            let _ = out.insert("I ${std.text.from_utf8_lossy(r.a)}")
         }
     }
     out

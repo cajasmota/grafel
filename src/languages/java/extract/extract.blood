@@ -44,6 +44,7 @@ struct Kinds {
     f_key: u32
     f_value: u32
     annotation_node: u32
+    import_decl: u32
     class_decl: u32
     interface_decl: u32
     enum_decl: u32
@@ -203,6 +204,7 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         f_key: p.field_id("key")?,
         f_value: p.field_id("value")?,
         annotation_node: p.kind_id("annotation")?,
+        import_decl: p.kind_id("import_declaration")?,
         class_decl: p.kind_id("class_declaration")?,
         interface_decl: p.kind_id("interface_declaration")?,
         enum_decl: p.kind_id("enum_declaration")?,
@@ -342,7 +344,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         field_refs(ids, t, src, n, t.start(n), t.end(n), mut out)
     } else if kk == caps.c_field {
         let vi = nd(slot, caps.c_var_init)
-        let init: Vec<u8> = if vi != bloody.treesitter.NONE && grafel.extract.common.ends_with(tx(t, src, slot, caps.c_var_type), b"String") {
+        let init: Vec<u8> = if vi != bloody.treesitter.NONE && string_field_type(tx(t, src, slot, caps.c_var_type)) {
             expr(ids, t, src, vi, 0)
         } else {
             []
@@ -357,7 +359,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         let each = nd(slot, caps.c_var_each)
         let k: u8 = if each != bloody.treesitter.NONE { 'W' } else { 'V' }
         let ty = type_of(t, src, nd(slot, caps.c_var_type))
-        let init: Vec<u8> = if grafel.extract.common.bytes_eq(ty, b"var") {
+        let init: Vec<u8> = if grafel.extract.common.bytes_eq(ty, b"var") || string_field_type(ty.clone()) {
             if each != bloody.treesitter.NONE {
                 expr(ids, t, src, each, 0)
             } else if nd(slot, caps.c_var_init) != bloody.treesitter.NONE {
@@ -634,7 +636,15 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
         }
         return grafel.wire.op(99, parts)
     }
-    if k == ids.object_creation || k == ids.cast {
+    if k == ids.object_creation {
+        let parts: Vec<Vec<u8>> = [type_of(t, src, t.child(n, ids.f_type))]
+        let al = t.child(n, ids.f_arguments)
+        if al != bloody.treesitter.NONE {
+            for c in named_all(t, al) { parts.push(expr(ids, t, src, c, d + 1)) }
+        }
+        return grafel.wire.op(125, parts)
+    }
+    if k == ids.cast {
         return grafel.wire.op(107, [type_of(t, src, t.child(n, ids.f_type))])
     }
     if k == ids.string_literal {

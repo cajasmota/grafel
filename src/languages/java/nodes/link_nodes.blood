@@ -180,8 +180,9 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     grafel.wire.check_facts(dir)?
     let nn = note_names(rules)
     let r = load(dir, move lib, nn)?
+    let sv = security_vocab(rules)
     let builders = client_builder_rules(r, rules)
-    let use_rules = without_client_builder_rules(r, rules)
+    let use_rules = security_clean_rules(without_client_builder_rules(r, rules))
     let qcfg = quartz_config(rules)
     let ds_cfg = spring_ds_config(rules)
     let built = scan_client_targets(dir.clone(), r, builders.view_of())?
@@ -240,6 +241,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     meta.client_only = client_only
     meta.sub_ann = sub.ann
     meta.sub_ways = match sub.ways { w => w }
+    let sec = security_build(dir.clone(), r, sv, ctx.clone(), mut counts)?
     let facts = "$dir/syntax.facts"
     let st = no_stats()
     st.rules = counts
@@ -248,6 +250,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         slots.push(LSlot { w: empty_w(), out: [], sink: grafel.emit.Sink.new("java"), ents: std.bytes.Bytes.new(), links: std.bytes.Bytes.new(), st: no_stats(), from: 0, end: 0, fault: .Fine })
     }
     let seen: Map<(u64, u64), u32> = []
+    let ep_nodes: Map<u32, SecEndpoint> = []
     let client_facts: Map<u32, Vec<str>> = []
     let next: u64 = 0
     let n = r.files.len()
@@ -266,7 +269,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             }
             for k in 0..slots[i].out.len() {
                 let fi = slots[i].from + k
-                lean_merge(mut r.texts, mut w, slots[i].out[k], plan.file[fi], mut seen, mut unk, mut st)?
+                lean_merge(mut r.texts, mut w, slots[i].out[k], plan.file[fi], mut seen, mut unk, mut st, mut ep_nodes)?
             }
         }
         if w.buf.len() >= 262144 { out_pos = append_tmp(out, out_pos, mut w)? }
@@ -282,6 +285,15 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         let list = spring_facts.get_cloned(node) ?? []
         for kv in vals { list.push(kv.clone()) }
         spring_facts.insert(node, move list)
+    }
+    let file_map: Map<u32, u32> = []
+    for fi in 0..r.files.len() { file_map.insert(plan.file[fi], fi.to_u32()) }
+    let guard_facts = security_facts(r, sec, sv, ep_nodes, file_map, ctx.clone())
+    for id in guard_facts.keys_view() {
+        let more = guard_facts.get_cloned(id.clone()) ?? []
+        let list = spring_facts.get_cloned(id.clone()) ?? []
+        for kv in more { list.push(kv.clone()) }
+        if list.len() > 0 { spring_facts.insert(id, move list) }
     }
     if client_facts.len() > 0 {
         for node in client_facts.keys_view() {
