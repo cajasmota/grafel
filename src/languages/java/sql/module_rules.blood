@@ -13,7 +13,7 @@ pub fn module_has(mut ctx: TableCtx, fi: u32, marker: str) -> bool {
     let hit = match ctx.module_text.get_view(mod) {
         .Some(tokens) => {
             let found = false
-            for t in tokens { if t.contains(marker.clone()) { found = true } }
+            for id in tokens { if has_text(ctx.texts, id, marker.clone()) { found = true } }
             found
         }
         .None => false,
@@ -49,7 +49,7 @@ fn module_sees(ctx: TableCtx, fi: u32, marker: str) -> bool {
     }
     match ctx.module_text.get_view(mod) {
         .Some(tokens) => {
-            for t in tokens { if t.contains(marker.clone()) { return true } }
+            for id in tokens { if has_text(ctx.texts, id, marker.clone()) { return true } }
             false
         },
         .None => false,

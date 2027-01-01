@@ -171,8 +171,50 @@ def run_case(case, base, max_mb):
     return True
 
 
+def run_repo(repo_arg, max_mb):
+    repo = Path(repo_arg).resolve()
+    if not repo.is_dir():
+        sys.exit(f"{repo}: not a folder")
+    with tempfile.TemporaryDirectory() as d:
+        base = Path(d)
+        out, home = base / "out", base / "home"
+        out.mkdir()
+        home.mkdir()
+        env = os.environ.copy()
+        env["GRAFEL_HOME"] = str(home)
+        grammars = ROOT / "grammars" / "built"
+        if grammars.is_dir():
+            env["GRAFEL_GRAMMARS"] = str(grammars)
+        p = subprocess.run(
+            [str(ROOT / "grafel"), "index", str(repo), str(out), "--times"],
+            cwd=ROOT, env=env, capture_output=True, text=True,
+        )
+        output = p.stdout + p.stderr
+        if p.returncode != 0:
+            sys.exit(f"{repo}: grafel index failed with exit {p.returncode}:\n{output[-1000:]}")
+        resolve_lines = [l for l in output.splitlines() if l.startswith("time resolve java:")]
+        if not resolve_lines:
+            sys.exit(f"{repo}: no `time resolve java` line in --times output:\n{output[-1000:]}")
+        rm = re.search(r"time resolve java: ([\d.]+) s, cpu ([\d.]+) s,.*peak rss (\d+) MB", resolve_lines[0])
+        if not rm:
+            sys.exit(f"{repo}: cannot parse `time resolve java` line: {resolve_lines[0]}")
+        resolve_secs = float(rm.group(1))
+        resolve_cpu = float(rm.group(2))
+        resolve_peak = int(rm.group(3))
+        limit = f", limit {max_mb} MB" if max_mb is not None else ""
+        print(
+            f"{repo.name}: resolve java peak rss {resolve_peak} MB, time {resolve_secs:.2f} s, "
+            f"cpu {resolve_cpu:.2f} s{limit}"
+        )
+        return max_mb is None or resolve_peak <= max_mb
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--repo", default=None, metavar="PATH",
+        help="index this repository and report the peak of resolve java",
+    )
     parser.add_argument(
         "--max-mb", type=int, default=None, metavar="MB",
         help="exit nonzero when resolve java peak RSS exceeds MB",
@@ -180,6 +222,9 @@ def main():
     args = parser.parse_args()
     if args.max_mb is not None and args.max_mb < 0:
         sys.exit("--max-mb must be non-negative")
+
+    if args.repo is not None:
+        sys.exit(0 if run_repo(args.repo, args.max_mb) else 1)
 
     ok = True
     with tempfile.TemporaryDirectory() as d:

@@ -86,21 +86,6 @@ priv fn append_tmp(out: std.os.Fd, pos: u64, mut w: LW) -> u64 needs { std.sys.F
     next
 }
 
-/// Reads back the bytes written so far, for the two facts passes that reorder whole records.
-priv fn load_whole(out: std.os.Fd, pos: u64, tmp: str, mut w: LW) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
-    let next = append_tmp(out, pos, mut w)?
-    let raw = std.sys.Fs.read(tmp)?
-    w.buf = std.bytes.Bytes.from_vec(raw)
-    next
-}
-
-priv fn write_whole(out: std.os.Fd, mut w: LW) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.truncate(out, 0)?
-    let next = append_at(out, 0, w.buf.view_of())?
-    w.buf = std.bytes.Bytes.new()
-    next
-}
-
 /// A number that may be NONE: NONE is written 0, any other plus one.
 priv fn opt(v: u32) -> u64 { if v == NONE { 0 } else { v.to_u64() + 1 } }
 
@@ -284,10 +269,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         if w.buf.len() >= 262144 { out_pos = append_tmp(out, out_pos, mut w)? }
     }
     if grafel.lean.Unknowns.has_left(unk) {
-        // Left-out calls are inserted after their nodes, which needs the whole records again.
-        out_pos = load_whole(out, out_pos, tmp.clone(), mut w)?
-        lw_insert_facts(mut r.texts, mut w, unk)
-        out_pos = write_whole(out, mut w)?
+        let (new_strs, blocks) = lw_insert_facts(mut r.texts, mut w, unk)
+        out_pos = lw_insert_records(out, out_pos, tmp.clone(), mut w, new_strs, blocks)?
     }
     let spring_facts = spring_beans(mut r, mut w, plan, beans.view_of(), qfiles, configs.view_of(), ds_cfg)?
     if client_facts.len() > 0 {
@@ -300,9 +283,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         }
     }
     if spring_facts.len() > 0 {
-        out_pos = load_whole(out, out_pos, tmp.clone(), mut w)?
-        spring_ds_insert_facts(mut r.texts, mut w, spring_facts)
-        out_pos = write_whole(out, mut w)?
+        let (new_strs, blocks) = spring_ds_insert_facts(mut r.texts, mut w, spring_facts)
+        out_pos = lw_insert_records(out, out_pos, tmp.clone(), mut w, new_strs, blocks)?
     }
     quartz_schedules(mut r, mut w, plan, jobs.view_of(), qfiles, qcfg)?
     job_schedules(mut r, mut w, plan, prepared.jobs.view_of(), prepared.entries.view_of(), qfiles)?

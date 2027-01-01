@@ -5,7 +5,8 @@ namespace grafel.resolve.jlean
 /// imports, packages and star imports its files name, and each SQL table spelling by lower-case name.
 pub struct TableCtx {
     modules: Vec<str>
-    module_text: Map<str, Vec<str>>
+    module_text: Map<str, Vec<u32>>
+    texts: Texts
     matches: Map<str, bool>
     sql_names: Map<str, str>
     sql_jobs: Vec<SqlScheduledJob>
@@ -273,6 +274,13 @@ fn add_token(mut m: Map<str, Vec<str>>, key: str, token: str) {
     m.insert(key.clone(), one)
 }
 
+fn add_text(mut t: Texts, mut m: Map<str, Vec<u32>>, key: str, token: str) {
+    let id = put_str(mut t, token)
+    if m.modify(key.clone(), { v => v.push(id) }) { return }
+    let one: Vec<u32> = [id]
+    m.insert(key.clone(), one)
+}
+
 fn add_sql_name(raw: str, mut names: Map<str, str>) {
     let name = grafel.text.after_last(raw.clone(), '.')
     if name == "" { return }
@@ -426,20 +434,21 @@ pub fn table_ctx(dir: str, r: R, opens: str = "") -> TableCtx needs { std.sys.Cl
     for fi in 0..r.files.len() {
         modules.push(module_of(f_path(r, fi.to_u32()), dirs.view_of()))
     }
-    let module_text: Map<str, Vec<str>> = []
+    let module_text: Map<str, Vec<u32>> = []
+    let ctexts = texts_new()
     let seeded: Map<str, bool> = []
     for fi in 0..r.files.len() {
         let m = modules[fi]
         if seeded.get_cloned(m.clone()) is .None {
             seeded.insert(m.clone(), true)
             let ts = seed_tokens(m.clone(), manifest_tokens, pom_tokens, pom_info)
-            for t in ts { add_token(mut module_text, m.clone(), t) }
+            for t in ts { add_text(mut ctexts, mut module_text, m.clone(), t) }
         }
         let file = fi.to_u32()
-        for q in f_imports(r, file) { add_token(mut module_text, m.clone(), q) }
-        for q in f_stars(r, file) { add_token(mut module_text, m.clone(), q) }
+        for q in f_imports(r, file) { add_text(mut ctexts, mut module_text, m.clone(), q) }
+        for q in f_stars(r, file) { add_text(mut ctexts, mut module_text, m.clone(), q) }
         let pkg = f_pkg(r, file)
-        if pkg != "" { add_token(mut module_text, m.clone(), pkg) }
+        if pkg != "" { add_text(mut ctexts, mut module_text, m.clone(), pkg) }
     }
     let sql_names: Map<str, str> = []
     let sql_jobs: Vec<SqlScheduledJob> = []
@@ -484,7 +493,7 @@ pub fn table_ctx(dir: str, r: R, opens: str = "") -> TableCtx needs { std.sys.Cl
     kept.finish()
     let sql_holes = rd_hole_methods(r)
     let subtypes = rd_subtypes(r)
-    TableCtx { modules, module_text, matches: [], sql_names, sql_jobs, picked: [], sql_holes, subtypes }
+    TableCtx { modules, module_text, texts: ctexts, matches: [], sql_names, sql_jobs, picked: [], sql_holes, subtypes }
 }
 
 /// The spelling a SQL script gives this table when they differ only in case, else the name itself.

@@ -273,8 +273,7 @@ priv fn spring_ds_fact_add(mut m: Map<u32, Vec<(str, str)>>, node: u32, key: str
     m.insert(node, move list)
 }
 
-priv fn spring_ds_insert_facts(mut t: Texts, mut w: LW, facts: Map<u32, Vec<(str, str)>>) {
-    if facts.len() == 0 { return }
+priv fn spring_ds_insert_facts(mut t: Texts, mut w: LW, facts: Map<u32, Vec<(str, str)>>) -> (std.bytes.Bytes, Map<u32, std.bytes.Bytes>) {
     let ids: Vec<u32> = []
     for k in facts.keys_view() { ids.push(k.clone()) }
     std.slice.sort_u32(mut ids)
@@ -294,37 +293,7 @@ priv fn spring_ds_insert_facts(mut t: Texts, mut w: LW, facts: Map<u32, Vec<(str
         }
         blocks.insert(id, move block)
     }
-    let old = w.buf.view_of().to_vec()
-    let old_strs = std.bytes.Bytes.new()
-    let n_old = old.len()
-    let at: u64 = 8
-    while at < n_old {
-        let end = lw_record_end(old, at)
-        if old[at] == 'S' { old_strs.push_bytes(old[at..end]) }
-        at = end
-    }
-    let out = std.bytes.Bytes.new()
-    out.push_bytes(old[0..8])
-    out.push_bytes(old_strs.view_of())
-    out.push_bytes(new_strs.view_of())
-    at = 8
-    let node: u32 = 0
-    while at < n_old {
-        let end = lw_record_end(old, at)
-        let tag = old[at]
-        if tag != 'S' {
-            out.push_bytes(old[at..end])
-            if tag == 'N' {
-                match blocks.get_view(node) {
-                    .Some(block) => out.push_bytes(block.view_of()),
-                    .None => {}
-                }
-                node += 1
-            }
-        }
-        at = end
-    }
-    w.buf = out
+    (new_strs, blocks)
 }
 
 priv fn spring_ds_link(mut t: Texts, mut w: LW, from: u32, to: u32, rule: str) fails { grafel.emit.BadEmit } {

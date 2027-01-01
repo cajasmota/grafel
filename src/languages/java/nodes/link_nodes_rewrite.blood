@@ -1,0 +1,88 @@
+/// Rewrites a lean.facts file with its strings first and facts after their nodes, in pieces.
+namespace grafel.resolve.jlean
+
+priv const RW_CHUNK: u64 = 65536
+
+priv fn tail_put(out: std.os.Fd, pos: u64, mut buf: std.bytes.Bytes, bytes: [u8]) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    buf.push_bytes(bytes)
+    if buf.len() >= RW_CHUNK {
+        let next = append_at(out, pos, buf.view_of())?
+        buf.clear()
+        return next
+    }
+    pos
+}
+
+/// Moves the ordered bytes with both string records and the new facts after their nodes.
+priv fn lw_insert_records(out: std.os.Fd, pos: u64, tmp: str, mut w: LW, new_strs: std.bytes.Bytes,
+    blocks: Map<u32, std.bytes.Bytes>) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let old_len = append_tmp(out, pos, mut w)?
+    let rfd = std.sys.Fs.open(tmp, .Read)?
+    defer std.sys.Fs.close_quiet(move rfd)
+    let total = old_len
+    let fr = grafel.steps.frames_new()
+    let wbuf = std.bytes.Bytes.with_capacity(RW_CHUNK)
+    let wpos = old_len
+    grafel.steps.frames_hold(mut fr, rfd, total, 0, 8)?
+    wpos = tail_put(out, wpos, mut wbuf, fr.buf.view_of()[0..8])?
+    let at: u64 = 8
+    while at < total {
+        let left = total - at
+        grafel.steps.frames_hold(mut fr, rfd, total, at, if left < 64 { left } else { 64 })?
+        let p = at - fr.at
+        let tag = fr.buf.view_of()[p]
+        let end = lw_record_end(fr.buf.view_of(), p)
+        let size = end - p
+        if end > fr.buf.len() {
+            grafel.steps.frames_hold(mut fr, rfd, total, at, size)?
+            p = at - fr.at
+        }
+        if tag == 'S' { wpos = tail_put(out, wpos, mut wbuf, fr.buf.view_of()[p..p + size])? }
+        at += size
+    }
+    if new_strs.len() > 0 { wpos = tail_put(out, wpos, mut wbuf, new_strs.view_of())? }
+    at = 8
+    let node: u32 = 0
+    while at < total {
+        let left = total - at
+        grafel.steps.frames_hold(mut fr, rfd, total, at, if left < 64 { left } else { 64 })?
+        let p = at - fr.at
+        let tag = fr.buf.view_of()[p]
+        let end = lw_record_end(fr.buf.view_of(), p)
+        let size = end - p
+        if end > fr.buf.len() {
+            grafel.steps.frames_hold(mut fr, rfd, total, at, size)?
+            p = at - fr.at
+        }
+        if tag != 'S' {
+            wpos = tail_put(out, wpos, mut wbuf, fr.buf.view_of()[p..p + size])?
+            if tag == 'N' {
+                match blocks.get_view(node) {
+                    .Some(block) => { wpos = tail_put(out, wpos, mut wbuf, block.view_of())? },
+                    .None => {},
+                }
+                node += 1
+            }
+        }
+        at += size
+    }
+    if wbuf.len() > 0 {
+        wpos = append_at(out, wpos, wbuf.view_of())?
+        wbuf.clear()
+    }
+    let new_len = wpos - old_len
+    let mv = std.bytes.Bytes.with_capacity(RW_CHUNK)
+    let off: u64 = 0
+    while off < new_len {
+        let want = if new_len - off < RW_CHUNK { new_len - off } else { RW_CHUNK }
+        mv.clear()
+        let got = std.sys.Fs.read_at(rfd, old_len + off, want, mut mv)?
+        if got == 0 { break }
+        let _ = append_at(out, off, mv.view_of()[0..got])?
+        off += got
+    }
+    std.sys.Fs.truncate(out, new_len)?
+    w.buf.clear()
+    new_len
+}

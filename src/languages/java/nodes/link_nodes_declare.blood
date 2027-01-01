@@ -324,9 +324,8 @@ priv fn lean_merge(mut t: Texts, mut w: LW, o: grafel.linkout.LOut, file: u32, m
     }
 }
 
-priv fn lw_insert_facts(mut t: Texts, mut w: LW, u: grafel.lean.Unknowns) {
+priv fn lw_insert_facts(mut t: Texts, mut w: LW, u: grafel.lean.Unknowns) -> (std.bytes.Bytes, Map<u32, std.bytes.Bytes>) {
     let items = grafel.lean.Unknowns.left_items(u)
-    if items.len() == 0 { return }
     let new_strs = std.bytes.Bytes.new()
     let blocks: Map<u32, std.bytes.Bytes> = []
     for it in items {
@@ -339,31 +338,5 @@ priv fn lw_insert_facts(mut t: Texts, mut w: LW, u: grafel.lean.Unknowns) {
         grafel.wire.put_uvarint(mut block, v.to_u64())
         blocks.insert(it.0, block)
     }
-    let old = w.buf.view_of().to_vec()
-    let old_strs = std.bytes.Bytes.new()
-    let at: u64 = 8
-    while at < old.len() {
-        let end = lw_record_end(old, at)
-        if old[at] == 'S' { old_strs.push_bytes(old[at..end]) }
-        at = end
-    }
-    let out = std.bytes.Bytes.new()
-    out.push_bytes(old[0..8])
-    out.push_bytes(old_strs.view_of())
-    out.push_bytes(new_strs.view_of())
-    at = 8
-    let node: u32 = 0
-    while at < old.len() {
-        let end = lw_record_end(old, at)
-        let tag = old[at]
-        if tag != 'S' {
-            out.push_bytes(old[at..end])
-            if tag == 'N' {
-                if blocks.get_cloned(node) is .Some(block) { out.push_bytes(block.view_of()) }
-                node += 1
-            }
-        }
-        at = end
-    }
-    w.buf = out
+    (new_strs, blocks)
 }

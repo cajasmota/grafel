@@ -130,3 +130,22 @@ fn ends_with_dots(t: Texts, id: u32) -> bool {
     let b = t.bytes.view_of()
     b[to - 1] == '.' && b[to - 2] == '.' && b[to - 3] == '.'
 }
+
+/// Whether the text has `sub` as a piece, without building the text.
+fn has_text(t: Texts, id: u32, sub: str) -> bool {
+    if sub.len() == 0 { return true }
+    let from = t.from[id.to_u64()].to_u64()
+    let to = t.from[id.to_u64() + 1].to_u64()
+    if to - from < sub.len() { return false }
+    let b = t.bytes.view_of()
+    let i = from
+    while i + sub.len() <= to {
+        if b[i] == sub.byte(0) {
+            let ok = true
+            for j in 1..sub.len() { if b[i + j] != sub.byte(j) { ok = false; break } }
+            if ok { return true }
+        }
+        i += 1
+    }
+    false
+}
