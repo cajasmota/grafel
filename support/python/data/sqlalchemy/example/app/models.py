@@ -1,5 +1,5 @@
 from sqlalchemy import Column, ForeignKey, Table
-from sqlalchemy.orm import DeclarativeBase, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from flask_sqlalchemy import SQLAlchemy
 from sqlmodel import SQLModel
 
@@ -22,6 +22,26 @@ class Article(Model):
 class Tag(Model):
     __tablename__ = "tags"
     id: int
+
+
+class Author(Model):
+    __tablename__ = "authors"
+    id: int
+    books = relationship("Book", back_populates="author")
+
+
+class Book(Model):
+    __tablename__ = "books"
+    id: int
+    author_id = mapped_column(ForeignKey("authors.id"))
+    author = relationship("Author", back_populates="books")
+
+
+class Review(Model):
+    __tablename__ = "reviews"
+    id: int
+    author_id = mapped_column(ForeignKey(Author.id))
+    author: Mapped["Author"] = relationship()
 
 
 class UserBase(SQLModel):

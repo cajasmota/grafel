@@ -3,6 +3,7 @@
     "select": "sqlalchemy.Select<$T>"
     "Table": "orm.Table"
     "relationship": "orm.Relation"
+    "ForeignKey": "sqlalchemy.ForeignKey"
     "insert": "sqlalchemy.Insert<$T>"
     "update": "sqlalchemy.Update<$T>"
     "delete": "sqlalchemy.Delete<$T>"
@@ -95,8 +96,13 @@
   members:
     constructor: Table
 "orm.Relation":
+  methods:
+    "@reference": "many to many"
   members:
     constructor: relationship
     secondary: secondary
     lazy: lazy
     dynamic: dynamic
+"sqlalchemy.ForeignKey":
+  methods:
+    "@reference": "to one"

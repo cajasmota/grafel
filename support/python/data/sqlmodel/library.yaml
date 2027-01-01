@@ -5,6 +5,10 @@
     "insert": "sqlmodel.Insert<$T>"
     "update": "sqlmodel.Update<$T>"
     "delete": "sqlmodel.Delete<$T>"
+    "Field": "sqlmodel.Field"
+"sqlmodel.Field":
+  methods:
+    "@reference": "to one"
 "sqlmodel.SQLModel":
   extends:
     - "pydantic.BaseModel"

@@ -1,22 +1,33 @@
-Hero -EXTENDS-> outside ext:SQLModel  :4
-Hero -MAPS_TO-> hero  :4
-HeroBase -EXTENDS-> outside ext:SQLModel  :9
-field Hero.id: -  :4
-field Hero.name: -  :4
-field HeroBase.name: -  :9
+Hero -EXTENDS-> outside ext:SQLModel  :10
+Hero -MAPS_TO-> hero  :10
+Hero -REFERENCES-> Team  :13
+HeroBase -EXTENDS-> outside ext:SQLModel  :17
+Team -EXTENDS-> outside ext:SQLModel  :4
+Team -MAPS_TO-> team  :4
+field Hero.id: -  :10
+field Hero.name: -  :10
+field Hero.team: -  :10
+field Hero.team_id: -  :10
+field HeroBase.name: -  :17
+field Team.heroes: -  :4
+field Team.id: -  :4
+field Team.name: -  :4
 file models.py  -:0
-find_hero -CALLS-> outside ext:sqlalchemy.orm.Session.exec  :14
-find_hero -CALLS-> outside ext:sqlmodel.Select.first  :14
-find_hero -CALLS-> outside ext:sqlmodel.Select.where  :14
-find_hero -CALLS-> outside ext:sqlmodel.select.select  :14
-find_hero -READS-> hero  :14
-function find_hero  app/models.py:13
-function save_hero  app/models.py:17
+find_hero -CALLS-> outside ext:sqlalchemy.orm.Session.exec  :22
+find_hero -CALLS-> outside ext:sqlmodel.Select.first  :22
+find_hero -CALLS-> outside ext:sqlmodel.Select.where  :22
+find_hero -CALLS-> outside ext:sqlmodel.select.select  :22
+find_hero -READS-> hero  :22
+function find_hero  app/models.py:21
+function save_hero  app/models.py:25
 models.py -CALLS-> outside ext:sqlmodel.Field.Field  :5
+models.py -CALLS-> outside ext:sqlmodel.Relationship.Relationship  :7
 models.py -IMPORTS-> outside ext:sqlmodel  :1
-save_hero -CALLS-> outside ext:sqlalchemy.orm.Session.add  :18
-save_hero -CALLS-> outside ext:sqlalchemy.orm.Session.commit  :19
-save_hero -WRITES-> hero  :18
-table hero  -:4  [sqlmodel-model]
-type Hero  app/models.py:4
-type HeroBase  app/models.py:9
+save_hero -CALLS-> outside ext:sqlalchemy.orm.Session.add  :26
+save_hero -CALLS-> outside ext:sqlalchemy.orm.Session.commit  :27
+save_hero -WRITES-> hero  :26
+table hero  -:10  [sqlmodel-model]
+table team  -:4  [sqlmodel-model]
+type Hero  app/models.py:10
+type HeroBase  app/models.py:17
+type Team  app/models.py:4

@@ -1,9 +1,17 @@
-from sqlmodel import Field, Session, SQLModel, select
+from sqlmodel import Field, Relationship, Session, SQLModel, select
+
+
+class Team(SQLModel, table=True):
+    id: int = Field(primary_key=True)
+    name: str
+    heroes: list["Hero"] = Relationship(back_populates="team")
 
 
 class Hero(SQLModel, table=True):
     id: int = Field(primary_key=True)
     name: str
+    team_id: int = Field(foreign_key="team.id")
+    team: "Team" | None = Relationship(back_populates="heroes")
 
 
 class HeroBase(SQLModel):

@@ -1,7 +1,7 @@
 /// Model relations: REFERENCES links from a model type to the model type a relation field names.
 namespace grafel.resolve.python
 
-struct RefModel { app: str, simple: str }
+struct RefModel { app: str, simple: str, cfg: u32, table: str, file: str }
 
 pub struct RefLink { from: u32, to: u32, ext: str, line: u32, role: str }
 
@@ -18,14 +18,18 @@ struct RefCfg {
     through_key: str,
     name_key: str,
     label_key: str,
+    table: bool,
 }
 
 struct RefCtx {
     models: Map<u32, RefModel>,
     by_key: Map<(str, str), u32>,
+    tables: Map<str, Vec<u32>>,
+    simples: Map<str, Vec<u32>>,
     aliases: Map<str, str>,
     settings_mods: Vec<u32>,
     cfg: RefCfg,
+    cfgs: Vec<RefCfg>,
 }
 
 struct RefTarget { to: u32, ext: str }
@@ -38,18 +42,22 @@ fn ref_cfg_of(mut r: R, t: u32, cfgs: [OrmCfg]) -> i64 fails { grafel.wire.Corru
     -1
 }
 
+fn ref_cfg_of_orm(c: OrmCfg) -> RefCfg {
+    RefCfg { model_base: c.model_base.clone(), fields: c.ref_fields.clone(), settings: c.ref_settings.clone(),
+        settings_file: c.ref_settings_file.clone(), settings_dir: c.ref_settings_dir.clone(), app_config: c.ref_app_config.clone(),
+        to_key: c.ref_to_key.clone(), through_key: c.ref_through_key.clone(),
+        name_key: c.ref_name_key.clone(), label_key: c.ref_label_key.clone(), table: c.ref_table }
+}
+
 fn ref_cfg(cfgs: [OrmCfg]) -> RefCfg {
     for i in 0..cfgs.len() {
         let c = cfgs[i]
         if c.ref_fields.len() > 0 || c.ref_settings != "" || c.ref_app_config != "" {
-            return RefCfg { model_base: c.model_base.clone(), fields: c.ref_fields.clone(), settings: c.ref_settings.clone(),
-                settings_file: c.ref_settings_file.clone(), settings_dir: c.ref_settings_dir.clone(), app_config: c.ref_app_config.clone(),
-                to_key: c.ref_to_key.clone(), through_key: c.ref_through_key.clone(),
-                name_key: c.ref_name_key.clone(), label_key: c.ref_label_key.clone() }
+            return ref_cfg_of_orm(c.clone())
         }
     }
     RefCfg { model_base: "", fields: [], settings: "", settings_file: "", settings_dir: "", app_config: "",
-        to_key: "".clone(), through_key: "".clone(), name_key: "".clone(), label_key: "".clone() }
+        to_key: "".clone(), through_key: "".clone(), name_key: "".clone(), label_key: "".clone(), table: false }
 }
 
 fn ref_folder(path: str) -> str {
@@ -100,10 +108,17 @@ fn ref_alias(mut aliases: Map<str, str>, key: str, val: str) {
     }
 }
 
-fn ref_put_model(mut models: Map<u32, RefModel>, mut by_key: Map<(str, str), u32>, id: u32, app: str, simple: str) {
-    models.insert(id, RefModel { app: app.clone(), simple: simple.clone() })
+fn ref_put_model(mut models: Map<u32, RefModel>, mut by_key: Map<(str, str), u32>, id: u32, app: str, simple: str,
+    cfg: u32, table: str, file: str) {
+    models.insert(id, RefModel { app: app.clone(), simple: simple.clone(), cfg, table: table.clone(), file: file.clone() })
     let key = (app.clone(), simple.clone())
     if by_key.contains(key.clone()) { by_key.insert(key, grafel.types.NONE) } else { by_key.insert(key, id) }
+}
+
+fn ref_add_cand(mut map: Map<str, Vec<u32>>, key: str, id: u32) {
+    if key == "" { return }
+    if !map.contains(key.clone()) { map.insert(key.clone(), []) }
+    let _ = map.modify(key, { v => if !v.contains(id) { v.push(id) } })
 }
 
 fn ref_settings_mods(r: R, cfg: RefCfg) -> Vec<u32> {
@@ -288,11 +303,219 @@ fn ref_add_file(mut files: Vec<str>, path: str) {
     if !files.contains(path.clone()) { files.push(path.clone()) }
 }
 
+fn ref_resolve_lib_type(r: R, t: grafel.types.Typ, d: u32) -> grafel.types.Typ {
+    if d > 6 || t.l == "" || t.p != grafel.types.NONE { return t.clone() }
+    if r.p.lib.contains(t.l.clone()) { return t.clone() }
+    let (parent, simple) = ref_split_dot(t.l.clone())
+    if parent == "" || simple == "" { return t.clone() }
+    match lib_method(r, grafel.types.library(parent, []), simple, 0) {
+        .Some(h) => {
+            if h.spec.starts_with("$") { return t.clone() }
+            let got = grafel.types.subst(lib_typ(h.spec.clone()), h.bind.clone())
+            ref_resolve_lib_type(r, got.clone(), d + 1)
+        },
+        .None => t.clone(),
+    }
+}
+
+fn ref_callee_type(mut r: R, call: RCall, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let callee = if call.recv.len() == 0 {
+        grafel.wire.op('v', [std.bytes.of_str(call.name.clone())])
+    } else {
+        grafel.wire.op('f', [call.recv.clone(), std.bytes.of_str(call.name.clone())])
+    }
+    let ft = infer(mut r, callee, pos)?
+    ref_resolve_lib_type(r, ft, 0)
+}
+
+fn ref_call_role(mut r: R, call: RCall, pos: u32) -> (grafel.types.Typ, str) fails { grafel.wire.Corrupt } {
+    let ft = ref_callee_type(mut r, call, pos)?
+    let role = ref_role_of(mut r, ft.clone())?
+    (ft, role)
+}
+
+fn ref_collect_calls(mut r: R, e: [u8], pos: u32, d: u32, mut out: Vec<(RCall, grafel.types.Typ, str)>) fails { grafel.wire.Corrupt } {
+    if d > 12 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
+    let tag = e[0]
+    if tag == 'c' || tag == 'C' {
+        let .Some(call) = rt_parse_call(e)? else { return }
+        let (ft, role) = ref_call_role(mut r, call.clone(), pos)?
+        if role != "" {
+            out.push((call, ft, role))
+            return
+        }
+        for i in 0..call.pos.len() { ref_collect_calls(mut r, call.pos[i].view_of(), pos, d + 1, mut out)? }
+        for i in 0..call.kws.len() { ref_collect_calls(mut r, call.kws[i].1.view_of(), pos, d + 1, mut out)? }
+        return
+    }
+    if tag == 'w' {
+        let p = grafel.wire.split(e)?
+        if p.len() >= 1 {
+            let sp = p.at(0)
+            ref_collect_calls(mut r, e[sp.from..sp.to], pos, d + 1, mut out)?
+        }
+    }
+}
+
+fn ref_has_kw(call: RCall, key: str) -> bool {
+    if key == "" { return false }
+    for i in 0..call.kws.len() {
+        if call.kws[i].0 == key { return true }
+    }
+    false
+}
+
+fn ref_table_target(call: RCall, key: str) -> Option<Vec<u8>> {
+    if key != "" {
+        for i in 0..call.kws.len() {
+            if call.kws[i].0 == key { return .Some(call.kws[i].1.clone()) }
+        }
+        return .None
+    }
+    if call.pos.len() > 0 { return .Some(call.pos[0].clone()) }
+    .None
+}
+
+fn ref_common_prefix(a: str, b: str) -> u64 {
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    let i: u64 = 0
+    while i < n && a.byte(i) == b.byte(i) { i += 1 }
+    i
+}
+
+fn ref_pick_project(ctx: RefCtx, ids: [u32], src_file: str) -> u32 {
+    if ids.len() == 0 { return grafel.types.NONE }
+    if ids.len() == 1 { return ids[0] }
+    let best = grafel.types.NONE
+    let best_l: u64 = 0
+    let tie = false
+    for i in 0..ids.len() {
+        let id = ids[i]
+        let f = match ctx.models.get_cloned(id) { .Some(m) => m.file.clone(), .None => "".clone() }
+        let l = ref_common_prefix(src_file.clone(), f)
+        if best == grafel.types.NONE || l > best_l {
+            best = id
+            best_l = l
+            tie = false
+        } else if l == best_l {
+            tie = true
+        }
+    }
+    if tie { return grafel.types.NONE }
+    best
+}
+
+fn ref_table_ids(ctx: RefCtx, table: str) -> Vec<u32> {
+    let ids = ctx.tables.get_cloned(table.clone()) ?? []
+    if ids.len() > 0 { return ids }
+    let (head, tail) = ref_split_dot(table.clone())
+    if head != "" && tail != "" { return ctx.tables.get_cloned(tail) ?? [] }
+    []
+}
+
+fn ref_resolve_table_target(mut r: R, ctx: RefCtx, src_file: str, e: [u8], pos: u32, rel: bool) -> u32 fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return grafel.types.NONE }
+    if e[0] == 'S' {
+        let s = literal_str(e)?
+        if s == "" { return grafel.types.NONE }
+        if rel {
+            let (_, simple) = ref_split_dot(s.clone())
+            let ids = ctx.simples.get_cloned(simple) ?? []
+            return ref_pick_project(ctx, ids, src_file)
+        }
+        let (table, _) = ref_split_dot(s.clone())
+        let tname = if table != "" { table } else { s.clone() }
+        let ids = ref_table_ids(ctx, tname)
+        return ref_pick_project(ctx, ids, src_file)
+    }
+    let cid = expr_class_id(r, e, pos, 0)?
+    if cid != grafel.types.NONE {
+        if ctx.models.get_cloned(cid) is .Some(m) && m.table != "" { return cid }
+    }
+    if e[0] == 'f' {
+        let p = grafel.wire.split(e)?
+        if p.len() >= 2 {
+            let o = p.at(0)
+            let cid2 = expr_class_id(r, e[o.from..o.to], pos, 0)?
+            if cid2 != grafel.types.NONE {
+                if ctx.models.get_cloned(cid2) is .Some(m) && m.table != "" { return cid2 }
+            }
+        }
+    }
+    grafel.types.NONE
+}
+
+fn ref_model_in_type(r: R, ctx: RefCtx, t: grafel.types.Typ, d: u32) -> u32 {
+    if d > 10 { return grafel.types.NONE }
+    if t.p != grafel.types.NONE {
+        if ctx.models.get_cloned(t.p) is .Some(m) && m.table != "" { return t.p }
+    }
+    for i in 0..t.a.len() {
+        let got = ref_model_in_type(r, ctx, t.a[i].clone(), d + 1)
+        if got != grafel.types.NONE { return got }
+    }
+    grafel.types.NONE
+}
+
+fn ref_annotation_model(mut r: R, ctx: RefCtx, written: str, owner: u32) -> u32 fails { grafel.wire.Corrupt } {
+    if written == "" { return grafel.types.NONE }
+    let file = r.p.types[owner.to_u64()].file
+    let ty = typ(mut r, written, file, owner)?
+    ref_model_in_type(r, ctx, ty, 0)
+}
+
+fn ref_table_fields(mut r: R, ctx: RefCtx, cfg: RefCfg, t: u32, mi: RefModel, init: Vec<u8>, written: str,
+    pos: u32, fname: str, rows: [grafel.wire.Row], mut links: Vec<RefLink>, mut unresolved: u64) fails { grafel.wire.Corrupt } {
+    if init.len() == 0 { return }
+    let calls: Vec<(RCall, grafel.types.Typ, str)> = []
+    ref_collect_calls(mut r, init.view_of(), pos, 0, mut calls)?
+    if calls.len() == 0 { return }
+    let line = ref_add_line(rows, pos, fname, r.p.types[t.to_u64()].l)
+    for i in 0..calls.len() {
+        let call = calls[i].0.clone()
+        let ft = calls[i].1.clone()
+        let role = calls[i].2.clone()
+        let is_rel = lib_extends(r, ft, "orm.Relation", 0)
+        if is_rel {
+            let sec_key = lib_member(r, "orm.Relation", "secondary")
+            if !ref_has_kw(call.clone(), sec_key) { continue }
+            let target = match ref_table_target(call.clone(), "") {
+                .Some(te) => ref_resolve_table_target(mut r, ctx, mi.file.clone(), te, pos, true)?,
+                .None => ref_annotation_model(mut r, ctx, written.clone(), t)?,
+            }
+            if target != grafel.types.NONE {
+                links.push(RefLink { from: t, to: target, ext: "".clone(), line, role: role.clone() })
+            } else {
+                unresolved += 1
+            }
+            continue
+        }
+        let te = match ref_table_target(call.clone(), cfg.to_key.clone()) {
+            .Some(x) => x,
+            .None => {
+                if cfg.to_key != "" { continue }
+                unresolved += 1
+                continue
+            },
+        }
+        let target = ref_resolve_table_target(mut r, ctx, mi.file.clone(), te, pos, false)?
+        if target != grafel.types.NONE {
+            links.push(RefLink { from: t, to: target, ext: "".clone(), line, role: role.clone() })
+        } else {
+            unresolved += 1
+        }
+    }
+}
+
 /// The REFERENCES links of all model relation fields, and how many relation targets were not found.
-pub fn build_refs(mut r: R, cfgs: [OrmCfg]) -> RefResult fails { grafel.wire.Corrupt } {
+pub fn build_refs(mut r: R, cfgs: [OrmCfg], orm: OrmData) -> RefResult fails { grafel.wire.Corrupt } {
     let rc = ref_cfg(cfgs)
+    let rcfgs: Vec<RefCfg> = []
+    for i in 0..cfgs.len() { rcfgs.push(ref_cfg_of_orm(cfgs[i].clone())) }
     let models: Map<u32, RefModel> = []
     let by_key: Map<(str, str), u32> = []
+    let tables: Map<str, Vec<u32>> = []
+    let simples: Map<str, Vec<u32>> = []
     let aliases: Map<str, str> = []
     let world: Vec<str> = []
     let rows: Vec<grafel.wire.Row> = []
@@ -309,7 +532,12 @@ pub fn build_refs(mut r: R, cfgs: [OrmCfg]) -> RefResult fails { grafel.wire.Cor
                 let cfg = cfgs[ci.to_u64()].clone()
                 let app = ref_app_of(path.clone())
                 let simple = r.p.types[t.to_u64()].simple.clone()
-                ref_put_model(mut models, mut by_key, t, app.clone(), simple)
+                let table = match orm.models.get_view(t) { .Some(m_i) => m_i.table.clone(), .None => "".clone() }
+                ref_put_model(mut models, mut by_key, t, app.clone(), simple.clone(), ci.to_u32(), table.clone(), path.clone())
+                if table != "" {
+                    ref_add_cand(mut tables, table.clone(), t)
+                    ref_add_cand(mut simples, simple.clone(), t)
+                }
                 ref_alias(mut aliases, app.clone(), app)
                 ref_add_file(mut world, path.clone())
             }
@@ -332,7 +560,7 @@ pub fn build_refs(mut r: R, cfgs: [OrmCfg]) -> RefResult fails { grafel.wire.Cor
         let fi = r.p.types[md.to_u64()].file.to_u64()
         ref_add_file(mut world, r.p.files[fi].path.clone())
     }
-    let ctx = RefCtx { models, by_key, aliases, settings_mods, cfg: rc }
+    let ctx = RefCtx { models, by_key, tables, simples, aliases, settings_mods, cfg: rc, cfgs: rcfgs }
     let links: Vec<RefLink> = []
     let unresolved: u64 = 0
     for fi in 0..r.p.files.len() {
@@ -341,15 +569,23 @@ pub fn build_refs(mut r: R, cfgs: [OrmCfg]) -> RefResult fails { grafel.wire.Cor
         for k in 0..r.p.files[fi].types.len() {
             let t = r.p.files[fi].types[k]
             if !ctx.models.contains(t) { continue }
+            let mi = ctx.models.get_cloned(t) ?? RefModel { app: "".clone(), simple: "".clone(), cfg: 0, table: "".clone(), file: "".clone() }
+            let src_cfg = ctx.cfgs[mi.cfg.to_u64()].clone()
             let nf = r.p.types[t.to_u64()].fields.len()
             for f in 0..nf {
                 let init = r.p.types[t.to_u64()].fields[f].init.clone()
                 if init.len() == 0 { continue }
-                let .Some(call) = rt_parse_call(init)? else { continue }
                 let pos = r.p.types[t.to_u64()].fields[f].s
+                let fname = r.p.types[t.to_u64()].fields[f].name.clone()
+                if src_cfg.table {
+                    let written = r.p.types[t.to_u64()].fields[f].typ.clone()
+                    ref_table_fields(mut r, ctx, src_cfg.clone(), t, mi.clone(), init, written, pos, fname, rows,
+                        mut links, mut unresolved)?
+                    continue
+                }
+                let .Some(call) = rt_parse_call(init)? else { continue }
                 let role = ref_field_role(mut r, call.clone(), pos)?
                 if role == "" { continue }
-                let fname = r.p.types[t.to_u64()].fields[f].name.clone()
                 let line = ref_add_line(rows, pos, fname, r.p.types[t.to_u64()].l)
                 let .Some(te) = ref_target_expr(call.clone(), ctx.cfg.to_key.clone()) else { unresolved += 1; continue }
                 match ref_resolve(mut r, ctx, t, te, pos)? {

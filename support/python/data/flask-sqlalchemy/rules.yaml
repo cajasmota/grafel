@@ -11,3 +11,5 @@
   emit:
     - {kind: SCOPE.Datastore, name: "model", shared: true, in: MAPS_TO}
   view_read_bases: [sqlalchemy.Select, sqlmodel.Select]
+  vars:
+    ref_table: {default: "true"}

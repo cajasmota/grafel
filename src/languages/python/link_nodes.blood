@@ -231,7 +231,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let cfgs = orm_cfgs(rules)
     let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
     let orm = build_orm(mut r, cfgs, mut st.rules)?
-    let refs = build_refs(mut r, orm.cfgs.clone())?
+    let refs = build_refs(mut r, orm.cfgs.clone(), orm)?
     let coll = coll_meta(mut r, rules)?
     let lit = literal_rules(r, rules)
     let mbs: Vec<str> = []

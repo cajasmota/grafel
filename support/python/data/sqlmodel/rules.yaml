@@ -3,7 +3,7 @@
   on: class
   implements: [SQLModel]
   model_base: sqlmodel.SQLModel
-  table_format: "{snake}"
+  table_format: "{model}"
   table_key: __tablename__
   abstract_key: table
   manager_base: sqlmodel.Session
@@ -12,3 +12,6 @@
   emit:
     - {kind: SCOPE.Datastore, name: "model", shared: true, in: MAPS_TO}
   view_read_bases: [sqlalchemy.Select, sqlmodel.Select]
+  vars:
+    ref_table: {default: "true"}
+    ref_to_key: {default: "foreign_key"}
