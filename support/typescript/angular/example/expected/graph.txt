@@ -21,6 +21,14 @@ NavComponent.open -CALLS-> /guests/:id/chart  :8
 NavComponent.open -CALLS-> /login  :9
 NavComponent.open -CALLS-> outside ext:@angular/router.Router.navigate  :8
 NavComponent.open -CALLS-> outside ext:@angular/router.Router.navigateByUrl  :9
+ProfileFormComponent.constructor -CALLS-> minAge  :14
+ProfileFormComponent.constructor -CALLS-> outside ext:@angular/forms.FormBuilder.control  :17
+ProfileFormComponent.constructor -CALLS-> outside ext:@angular/forms.FormBuilder.group  :12
+ProfileFormComponent.constructor -CALLS-> outside ext:@angular/forms.Validators.compose  :24
+ProfileFormComponent.constructor -CALLS-> outside ext:@angular/forms.Validators.maxLength  :13
+ProfileFormComponent.constructor -CALLS-> outside ext:@angular/forms.Validators.minLength  :17
+ProfileFormComponent.constructor -CALLS-> outside ext:@angular/forms.Validators.pattern  :22
+ProfileFormComponent.constructor -MAY_CALL-> dateNotInFuture  :12
 a-box.ts -IMPORTS-> outside ext:@angular/core  :1
 app-routing.module.ts -IMPORTS-> error.component.ts  :1
 app-routing.module.ts -IMPORTS-> login.component.ts  :1
@@ -61,6 +69,17 @@ fact NearPage selector = near-page
 fact NearPage selector = near-page-far
 fact ParcelsFilterModalPage selector = parcels-filter-modal
 fact ParcelsFilterModalPage template = parcels-filter-modal.html
+fact ProfileFormComponent check = address.city: required
+fact ProfileFormComponent check = age: minAge(18)
+fact ProfileFormComponent check = birthday: dateNotInFuture
+fact ProfileFormComponent check = email: email
+fact ProfileFormComponent check = name: required, maxLength(40)
+fact ProfileFormComponent check = note: minLength(2)
+fact ProfileFormComponent check = phone: required, minLength(7)
+fact ProfileFormComponent check = site: pattern
+fact ProfileFormComponent check = zip: pattern(zipPattern)
+fact ProfileFormComponent selector = app-profile-form
+fact ProfileFormComponent template = ./profile-form.component.html
 fact RouterPage template = router-page.html
 fact SaveDirective selector = button[appSave]
 fact ShortDatePipe selector = |shortDate
@@ -70,6 +89,15 @@ fact VisitsPage selector = visits-page
 fact app-routing.module.ts calls left out = 8
 fact loop.module.ts calls left out = 1
 field NavComponent.router: -  :5
+field ProfileFormComponent.address.city: -  :12
+field ProfileFormComponent.age: -  :12
+field ProfileFormComponent.birthday: -  :12
+field ProfileFormComponent.email: -  :12
+field ProfileFormComponent.name: -  :12
+field ProfileFormComponent.note: -  :12
+field ProfileFormComponent.phone: -  :12
+field ProfileFormComponent.site: -  :12
+field ProfileFormComponent.zip: -  :12
 field app-routing.module.ts.routes: -  :0
 field constants.ts.DATE_PICKER: -  :0
 field direct.module.ts.routes: -  :0
@@ -90,6 +118,7 @@ file dup-far.ts  -:0
 file encounters.page.html  -:0
 file encounters.page.ts  -:0
 file error.component.ts  -:0
+file form-validators.ts  -:0
 file guest-routing.module.ts  -:0
 file guest.component.ts  -:0
 file guest.module.ts  -:0
@@ -106,6 +135,7 @@ file near-page.ts  -:0
 file orphan.component.ts  -:0
 file orphan.module.ts  -:0
 file parcels-filter-modal.page.ts  -:0
+file profile-form.component.ts  -:0
 file tie-page.ts  -:0
 file tie-page.ts  -:0
 file visits.page.ts  -:0
@@ -116,6 +146,9 @@ function HomePage.info  src/z/z-home.page.ts:15
 function HomePage.open  src/z/z-home.page.ts:2
 function NavComponent.constructor  src/routing/nav.component.ts:6
 function NavComponent.open  src/routing/nav.component.ts:7
+function ProfileFormComponent.constructor  src/forms/profile-form.component.ts:11
+function dateNotInFuture  src/forms/form-validators.ts:5
+function minAge  src/forms/form-validators.ts:1
 guest-routing.module.ts -IMPORTS-> chart.component.ts  :1
 guest-routing.module.ts -IMPORTS-> guest.component.ts  :1
 guest-routing.module.ts -IMPORTS-> outside ext:@angular/core  :1
@@ -140,6 +173,10 @@ orphan.module.ts -IMPORTS-> outside ext:@angular/core  :1
 orphan.module.ts -IMPORTS-> outside ext:@angular/router  :1
 parcels-filter-modal.page.ts -IMPORTS-> constants.ts  :1
 parcels-filter-modal.page.ts -IMPORTS-> outside ext:@angular/core  :1
+profile-form.component.ts -IMPORTS-> form-validators.ts  :1
+profile-form.component.ts -IMPORTS-> outside ext:@angular/core  :1
+profile-form.component.ts -IMPORTS-> outside ext:@angular/forms  :1
+profile-form.component.ts -IMPORTS-> outside ext:other-forms  :1
 route /**  src/routing/app-routing.module.ts:10  [angular]
 route /direct  src/routing/direct/direct.module.ts:5  [angular]
 route /guests/:id  src/routing/guests/guest-routing.module.ts:7  [angular]
@@ -184,6 +221,7 @@ type NearPage  src/z/near-page.ts:4
 type OrphanComponent  src/routing/orphan/orphan.component.ts:1
 type OrphanModule  src/routing/orphan/orphan.module.ts:7
 type ParcelsFilterModalPage  src/parcels/parcels-filter-modal.page.ts:5
+type ProfileFormComponent  src/forms/profile-form.component.ts:7
 type RouterPage  src/parcels/parcels-filter-modal.page.ts:11
 type SaveDirective  src/parcels/encounters.page.ts:10
 type ShortDatePipe  src/parcels/parcels-filter-modal.page.ts:17

@@ -245,6 +245,8 @@ pub fn validation_fields(mut r: R, rules: [grafel.rules.Rule]) -> ValFields fail
     let files: Vec<str> = []
     let cfg = val_cfg(rules)
     if cfg.check_pkgs.len() == 0 { return ValFields { fields: out, files } }
+    let fcfg = form_cfg(rules)
+    let forms: Vec<(u32, ValField)> = []
     let own: Map<u32, Vec<ValField>> = []
     let decs: Map<str, Vec<(u64, str)>> = []
     let defs: Map<str, ValDef> = []
@@ -253,6 +255,8 @@ pub fn validation_fields(mut r: R, rules: [grafel.rules.Rule]) -> ValFields fail
         let fi_dep = false
         let rows = rows_of(r, fi32)?
         rows.sort_by { a, b => a.s.cmp(b.s).then(a.e.cmp(b.e)).then(a.k.cmp(b.k)) }
+        let found = form_file_fields(r, fi32, rows.view_of(), fcfg.clone())?
+        for fo in move found { forms.push(move fo) }
         for ri in 0..rows.len() {
             let row = rows[ri].clone()
             if row.k == 'F' {
@@ -312,6 +316,12 @@ pub fn validation_fields(mut r: R, rules: [grafel.rules.Rule]) -> ValFields fail
             }
             if util || any { out.insert(t, move fields) }
         }
+    }
+    for fo in forms {
+        let (t, f) = fo
+        let cur = out.get_cloned(t) ?? []
+        val_merge_field(mut cur, f)
+        out.insert(t, move cur)
     }
     ValFields { fields: out, files }
 }

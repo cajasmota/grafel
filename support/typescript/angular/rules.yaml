@@ -44,3 +44,14 @@
   names_class: [Component]
   emit:
     - {link: CREATES}
+
+# The calls that make a form group and a form control, and the package of its validators.
+# A group with no validator of this package gives no check.
+- id: angular-form-checks
+  on: call
+  method: angular-form-checks
+  emit:
+    - {fact: form-check-group, value: group}
+    - {fact: form-check-control, value: control}
+    - {fact: form-check-list, value: compose}
+    - {fact: form-check-package, value: "@angular/forms"}
