@@ -1,0 +1,5 @@
+name: Laravel jobs
+language: php
+type: messaging
+packages: [illuminate/bus, illuminate/queue]
+uses: []

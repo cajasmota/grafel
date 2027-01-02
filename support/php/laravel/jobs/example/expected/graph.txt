@@ -1,0 +1,212 @@
+AbstractPackingJob.handle -SUBSCRIBES_TO-> job App\Jobs\PackingFromAbstract  :13
+Pack -EXTENDS-> AbstractPackingJob  :16
+Pack.handle -SUBSCRIBES_TO-> job App\Jobs\Pack  :20
+Pack.handle -SUBSCRIBES_TO-> job App\Jobs\PackingJob  :20
+Pack.php -IMPORTS-> outside ext:Illuminate\Bus\Queueable  :6
+Pack.php -IMPORTS-> outside ext:Illuminate\Contracts\Queue\ShouldQueue  :7
+Pack.php -IMPORTS-> outside ext:Illuminate\Foundation\Bus\Dispatchable  :5
+PackingFromAbstract -EXTENDS-> AbstractPackingJob  :25
+PackingJob -EXTENDS-> Pack  :23
+QueuedListener -IMPLEMENTS-> outside ext:Illuminate\Contracts\Queue\ShouldQueue  :186
+Release -IMPLEMENTS-> outside ext:Illuminate\Contracts\Queue\ShouldQueue  :27
+Release.handle -SUBSCRIBES_TO-> job App\Jobs\Release  :29
+Ship -IMPLEMENTS-> outside ext:Illuminate\Contracts\Queue\ShouldQueue  :8
+Ship.handle -SUBSCRIBES_TO-> job App\Jobs\Ship  :14
+Ship.php -IMPORTS-> outside ext:Illuminate\Contracts\Queue\ShouldQueue  :5
+Ship.php -IMPORTS-> outside ext:Illuminate\Foundation\Bus\Dispatchable  :6
+ShippingCommand -EXTENDS-> outside ext:Illuminate\Console\Command  :181
+ShippingController.afterResponse -PUBLISHES_TO-> job App\Jobs\Ship  :51
+ShippingController.batch -CALLS-> Ship.__construct  :72
+ShippingController.batch -CALLS-> outside ?batch  :72
+ShippingController.batch -CALLS-> outside ?dispatch  :72
+ShippingController.batch -CREATES-> Pack  :72
+ShippingController.batch -CREATES-> Ship  :72
+ShippingController.batch -PUBLISHES_TO-> job App\Jobs\Pack  :72
+ShippingController.batch -PUBLISHES_TO-> job App\Jobs\Ship  :72
+ShippingController.bodyAssignment -CALLS-> Ship.__construct  :127
+ShippingController.bodyAssignment -CALLS-> outside ?dispatch  :129
+ShippingController.bodyAssignment -CREATES-> Ship  :127
+ShippingController.bodyAssignment -PUBLISHES_TO-> job App\Jobs\Ship  :129
+ShippingController.bus -CALLS-> Ship.__construct  :61
+ShippingController.bus -CALLS-> outside ?dispatch  :61
+ShippingController.bus -CREATES-> Release  :62
+ShippingController.bus -CREATES-> Ship  :61
+ShippingController.bus -PUBLISHES_TO-> job App\Jobs\Release  :62
+ShippingController.bus -PUBLISHES_TO-> job App\Jobs\Ship  :61
+ShippingController.chain -CALLS-> Ship.__construct  :67
+ShippingController.chain -CALLS-> outside ?chain  :67
+ShippingController.chain -CALLS-> outside ?dispatch  :67
+ShippingController.chain -CREATES-> Pack  :67
+ShippingController.chain -CREATES-> Ship  :67
+ShippingController.chain -PUBLISHES_TO-> job App\Jobs\Pack  :67
+ShippingController.chain -PUBLISHES_TO-> job App\Jobs\Ship  :67
+ShippingController.conditional -CALLS-> Ship.__construct  :110
+ShippingController.conditional -CALLS-> outside ?dispatch  :111
+ShippingController.conditional -CREATES-> Ship  :110
+ShippingController.conditional -PUBLISHES_TO-> job App\Jobs\Ship  :111
+ShippingController.enclosingAssignment -CALLS-> Ship.__construct  :118
+ShippingController.enclosingAssignment -CALLS-> outside ?dispatch  :120
+ShippingController.enclosingAssignment -CREATES-> Ship  :118
+ShippingController.enclosingAssignment -PUBLISHES_TO-> job App\Jobs\Ship  :120
+ShippingController.helper -CALLS-> Ship.__construct  :56
+ShippingController.helper -CALLS-> outside ?dispatch  :56
+ShippingController.helper -CREATES-> Ship  :56
+ShippingController.helper -PUBLISHES_TO-> job App\Jobs\Ship  :56
+ShippingController.index -CALLS-> outside ?dispatch  :31
+ShippingController.index -PUBLISHES_TO-> job App\Jobs\Ship  :31
+ShippingController.inheritedHandler -CALLS-> outside ?dispatch  :87
+ShippingController.inheritedHandler -PUBLISHES_TO-> job App\Jobs\PackingFromAbstract  :88
+ShippingController.inheritedHandler -PUBLISHES_TO-> job App\Jobs\PackingJob  :87
+ShippingController.local -CALLS-> Ship.__construct  :103
+ShippingController.local -CALLS-> outside ?dispatch  :104
+ShippingController.local -CREATES-> Ship  :103
+ShippingController.local -PUBLISHES_TO-> job App\Jobs\Ship  :104
+ShippingController.php -IMPORTS-> Pack  :5
+ShippingController.php -IMPORTS-> PackingFromAbstract  :6
+ShippingController.php -IMPORTS-> PackingJob  :7
+ShippingController.php -IMPORTS-> Release  :8
+ShippingController.php -IMPORTS-> Ship  :9
+ShippingController.php -IMPORTS-> outside ext:Illuminate\Console\Command  :10
+ShippingController.php -IMPORTS-> outside ext:Illuminate\Console\Scheduling\Schedule  :11
+ShippingController.php -IMPORTS-> outside ext:Illuminate\Contracts\Bus\Dispatcher  :12
+ShippingController.php -IMPORTS-> outside ext:Illuminate\Contracts\Queue\ShouldQueue  :13
+ShippingController.php -IMPORTS-> outside ext:Illuminate\Foundation\Bus\DispatchesJobs  :14
+ShippingController.php -IMPORTS-> outside ext:Illuminate\Support\Facades\Bus  :15
+ShippingController.php -IMPORTS-> outside ext:Illuminate\Support\Facades\Queue  :16
+ShippingController.push -CALLS-> Ship.__construct  :77
+ShippingController.push -CALLS-> outside ?push  :77
+ShippingController.push -CREATES-> Ship  :77
+ShippingController.push -PUBLISHES_TO-> job App\Jobs\Ship  :77
+ShippingController.pushNamed -CALLS-> Ship.__construct  :82
+ShippingController.pushNamed -CALLS-> outside ?push  :82
+ShippingController.pushNamed -CREATES-> Pack  :82
+ShippingController.pushNamed -CREATES-> Ship  :82
+ShippingController.pushNamed -PUBLISHES_TO-> job App\Jobs\Pack  :82
+ShippingController.schedule -CALLS-> Ship.__construct  :98
+ShippingController.schedule -CALLS-> outside ?job  :98
+ShippingController.schedule -CREATES-> Ship  :98
+ShippingController.schedule -PUBLISHES_TO-> job App\Jobs\Ship  :98
+ShippingController.sync -PUBLISHES_TO-> job App\Jobs\Ship  :36
+ShippingController.throughDeclaredDispatcher -CALLS-> Ship.__construct  :145
+ShippingController.throughDeclaredDispatcher -CALLS-> outside ?dispatch  :145
+ShippingController.throughDeclaredDispatcher -CREATES-> Ship  :145
+ShippingController.throughDeclaredDispatcher -PUBLISHES_TO-> job App\Jobs\Ship  :145
+ShippingController.throughDispatcher -CALLS-> Ship.__construct  :135
+ShippingController.throughDispatcher -CALLS-> outside ?dispatch  :135
+ShippingController.throughDispatcher -CREATES-> Ship  :135
+ShippingController.throughDispatcher -PUBLISHES_TO-> job App\Jobs\Ship  :135
+ShippingController.throughPromotedDispatcher -CALLS-> Ship.__construct  :140
+ShippingController.throughPromotedDispatcher -CALLS-> outside ?dispatch  :140
+ShippingController.throughPromotedDispatcher -CREATES-> Ship  :140
+ShippingController.throughPromotedDispatcher -PUBLISHES_TO-> job App\Jobs\Ship  :140
+ShippingController.throughTrait -CALLS-> Ship.__construct  :93
+ShippingController.throughTrait -CALLS-> outside ?dispatch  :93
+ShippingController.throughTrait -CREATES-> Ship  :93
+ShippingController.throughTrait -PUBLISHES_TO-> job App\Jobs\Ship  :93
+ShippingController.unlessCancelled -PUBLISHES_TO-> job App\Jobs\Ship  :46
+ShippingController.unrelated -CALLS-> OtherDispatcher.dispatch  :155
+ShippingController.unrelated -CALLS-> OtherDispatcher.job  :158
+ShippingController.unrelated -CALLS-> Ship.__construct  :151
+ShippingController.unrelated -CALLS-> outside ?dispatch  :150
+ShippingController.unrelated -CALLS-> outside ?push  :151
+ShippingController.unrelated -CREATES-> OtherDispatcher  :156
+ShippingController.unrelated -CREATES-> Pack  :151
+ShippingController.unrelated -CREATES-> Ship  :151
+ShippingController.whenReady -PUBLISHES_TO-> job App\Jobs\Ship  :41
+fact AbstractPackingJob uses = Dispatchable
+fact AbstractPackingJob.handle return-type = void
+fact LooksLikeMiddleware.handle return-type = void
+fact OtherDispatcher.dispatch return-type = void
+fact OtherDispatcher.handle return-type = void
+fact OtherDispatcher.job return-type = void
+fact Pack uses = Queueable
+fact Pack.handle return-type = void
+fact QueuedListener.handle return-type = void
+fact Release.handle return-type = void
+fact Ship uses = Dispatchable
+fact Ship.handle return-type = void
+fact ShippingCommand.handle return-type = void
+fact ShippingController uses = DispatchesJobs
+fact ShippingController.afterResponse calls left out = 1
+fact ShippingController.afterResponse return-type = void
+fact ShippingController.batch return-type = void
+fact ShippingController.bodyAssignment return-type = void
+fact ShippingController.bus return-type = void
+fact ShippingController.chain return-type = void
+fact ShippingController.conditional return-type = void
+fact ShippingController.enclosingAssignment return-type = void
+fact ShippingController.helper return-type = void
+fact ShippingController.index return-type = void
+fact ShippingController.inheritedHandler return-type = void
+fact ShippingController.local return-type = void
+fact ShippingController.push return-type = void
+fact ShippingController.pushNamed return-type = void
+fact ShippingController.schedule return-type = void
+fact ShippingController.sync calls left out = 1
+fact ShippingController.sync return-type = void
+fact ShippingController.throughDeclaredDispatcher return-type = void
+fact ShippingController.throughDispatcher return-type = void
+fact ShippingController.throughPromotedDispatcher return-type = void
+fact ShippingController.throughTrait return-type = void
+fact ShippingController.unlessCancelled calls left out = 1
+fact ShippingController.unlessCancelled return-type = void
+fact ShippingController.unrelated calls left out = 1
+fact ShippingController.unrelated return-type = void
+fact ShippingController.whenReady calls left out = 1
+fact ShippingController.whenReady return-type = void
+field Ship.id: int  :12
+field ShippingController.bus: Dispatcher  :24
+field ShippingController.dispatcher: Dispatcher  :22
+file Pack.php  -:0  [App\Jobs]
+file Ship.php  -:0  [App\Jobs]
+file ShippingController.php  -:0  [App\Http\Controllers]
+function AbstractPackingJob.handle  app/Jobs/Pack.php:13
+function LooksLikeMiddleware.handle  app/Http/Controllers/ShippingController.php:178
+function OtherDispatcher.dispatch  app/Http/Controllers/ShippingController.php:171  [int]
+function OtherDispatcher.handle  app/Http/Controllers/ShippingController.php:173
+function OtherDispatcher.job  app/Http/Controllers/ShippingController.php:172  [object]
+function Pack.handle  app/Jobs/Pack.php:20
+function QueuedListener.handle  app/Http/Controllers/ShippingController.php:188
+function Release.handle  app/Jobs/Pack.php:29
+function Ship.__construct  app/Jobs/Ship.php:12  [int]
+function Ship.handle  app/Jobs/Ship.php:14
+function ShippingCommand.handle  app/Http/Controllers/ShippingController.php:183
+function ShippingController.__construct  app/Http/Controllers/ShippingController.php:24  [Dispatcher]
+function ShippingController.afterResponse  app/Http/Controllers/ShippingController.php:49  [int]
+function ShippingController.batch  app/Http/Controllers/ShippingController.php:70  [int]
+function ShippingController.bodyAssignment  app/Http/Controllers/ShippingController.php:125  [int]
+function ShippingController.bus  app/Http/Controllers/ShippingController.php:59  [int]
+function ShippingController.chain  app/Http/Controllers/ShippingController.php:65  [int;mixed]
+function ShippingController.conditional  app/Http/Controllers/ShippingController.php:107  [int]
+function ShippingController.enclosingAssignment  app/Http/Controllers/ShippingController.php:115  [int]
+function ShippingController.helper  app/Http/Controllers/ShippingController.php:54  [int]
+function ShippingController.index  app/Http/Controllers/ShippingController.php:29  [int]
+function ShippingController.inheritedHandler  app/Http/Controllers/ShippingController.php:85
+function ShippingController.local  app/Http/Controllers/ShippingController.php:101  [int]
+function ShippingController.push  app/Http/Controllers/ShippingController.php:75  [int]
+function ShippingController.pushNamed  app/Http/Controllers/ShippingController.php:80  [int]
+function ShippingController.schedule  app/Http/Controllers/ShippingController.php:96  [int;Schedule]
+function ShippingController.sync  app/Http/Controllers/ShippingController.php:34  [int]
+function ShippingController.throughDeclaredDispatcher  app/Http/Controllers/ShippingController.php:143  [int]
+function ShippingController.throughDispatcher  app/Http/Controllers/ShippingController.php:133  [int;Dispatcher]
+function ShippingController.throughPromotedDispatcher  app/Http/Controllers/ShippingController.php:138  [int]
+function ShippingController.throughTrait  app/Http/Controllers/ShippingController.php:91  [int]
+function ShippingController.unlessCancelled  app/Http/Controllers/ShippingController.php:44  [int]
+function ShippingController.unrelated  app/Http/Controllers/ShippingController.php:148  [int;OtherDispatcher;mixed]
+function ShippingController.whenReady  app/Http/Controllers/ShippingController.php:39  [int]
+topic job App\Jobs\Pack  -:20  [laravel-job-handle]
+topic job App\Jobs\PackingFromAbstract  -:13  [laravel-job-handle]
+topic job App\Jobs\PackingJob  -:20  [laravel-job-handle]
+topic job App\Jobs\Release  -:29  [laravel-job-handle]
+topic job App\Jobs\Ship  -:14  [laravel-job-handle]
+type AbstractPackingJob  app/Jobs/Pack.php:9
+type LooksLikeMiddleware  app/Http/Controllers/ShippingController.php:176
+type OtherDispatcher  app/Http/Controllers/ShippingController.php:169
+type Pack  app/Jobs/Pack.php:16
+type PackingFromAbstract  app/Jobs/Pack.php:25
+type PackingJob  app/Jobs/Pack.php:23
+type QueuedListener  app/Http/Controllers/ShippingController.php:186
+type Release  app/Jobs/Pack.php:27
+type Ship  app/Jobs/Ship.php:8
+type ShippingCommand  app/Http/Controllers/ShippingController.php:181
+type ShippingController  app/Http/Controllers/ShippingController.php:18

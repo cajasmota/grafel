@@ -7,7 +7,7 @@ pub struct Stats { calls: u64, project: u64, library: u64, unresolved: u64, rule
 
 priv struct Ty { s: u32, e: u32, node: u32, full: str, kind: str }
 priv struct FnSpan { s: u32, e: u32, node: u32 }
-priv struct Local { name: str, typ: str, s: u32, e: u32, expr: Vec<u8> }
+priv struct Local { name: str, typ: str, s: u32, e: u32, expr: Vec<u8>, scope: u32 = 0 }
 priv struct Decl {
     by_full: Map<str, u32>
     methods: MethodTable
@@ -19,6 +19,7 @@ priv struct Decl {
     lines: Map<u32, u32>
     kinds: Map<u32, str>
     bases: Map<u32, Vec<str>>
+    interfaces: Map<u32, Vec<str>>, non_runnable: Set<u32>
     trait_users: Map<u32, Vec<u32>>
     trait_use_lines: Map<(u32, u32), u32>
     traits: Map<u32, Vec<str>>
@@ -136,6 +137,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let type_kinds: Map<u32, str> = []
     let type_bases: Map<u32, Vec<str>> = []
     let type_impls: Map<u32, Vec<str>> = []
+    let non_runnable: Set<u32> = Set.new()
     let trait_users: Map<u32, Vec<u32>> = []
     let pending_uses: Vec<(u32, str, u32)> = []
     let trait_use_lines: Map<(u32, u32), u32> = []
@@ -176,6 +178,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
         let field_spans: Map<(u32, u32), bool> = []
         let method_ranges: Vec<(u32, u32)> = []
         let process_marks: Map<(u32, u32), (str, bool)> = []; for i in 0..rows.len() { if rows[i].k == 'E' { process_marks.insert((rows[i].s, rows[i].e), (text(rows[i].a.clone()), text(rows[i].b.clone()) == "test")) } }
+        let bodyless = non_runnable_spans(rows.view_of())
         for i in 0..rows.len() {
             if rows[i].k != 'T' { continue }
             let x = rows[i]
@@ -200,6 +203,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             let name = grafel.lean.Facts.str(mut f, simple.clone())
             let length = if x.el >= x.l { x.el - x.l + 1 } else { 0 }
             let node = grafel.lean.Facts.node(mut f, 3, form_of(kind.clone()), owner, fid, name, NONE, x.l, length)
+            if bodyless.contains((x.s, x.e)) { let _ = non_runnable.insert(node) }
             if !by_full.contains(full.clone()) { by_full.insert(full.clone(), node) }
             if !type_at.contains((fid, x.s, x.e)) { type_at.insert((fid, x.s, x.e), node) }
             node_path.add(node, path_id)
@@ -237,6 +241,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 let extra = if params == "" { NONE } else { grafel.lean.Facts.str(mut f, params) }
                 let length = if x.el >= x.l { x.el - x.l + 1 } else { 0 }
                 let node = grafel.lean.Facts.node(mut f, 4, form, owner_node, fid, name, extra, x.l, length)
+                if bodyless.contains((x.s, x.e)) { let _ = non_runnable.insert(node) }
                 type_names.insert(node, simple.clone())
                 type_lines.insert(node, x.l)
                 let ret = text(x.b.clone())
@@ -498,15 +503,8 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     returns.finish()
     let iface_targets = grafel.resolve.php.build_iface_targets(iface_declared, type_bases, type_impls, by_full, type_kinds)
     (Decl { by_full, methods, fns, fn_counts, type_at, fn_nodes, names: type_names, lines: type_lines, kinds: type_kinds,
-        bases: type_bases, trait_users, trait_use_lines, traits: type_traits, trait_rules, trait_aliases,
+        bases: type_bases, interfaces: type_impls, non_runnable, trait_users, trait_use_lines, traits: type_traits, trait_rules, trait_aliases,
         props: prop_values, prop_types, static_props, returns, method_static, method_self, iface_targets, order: type_order, node_path, hook_fns }, entities)
-}
-priv fn test_class(types: [Ty], bases: Map<u32, Vec<str>>, by_full: Map<str, u32>, owner: u32) -> bool {
-    if type_kind(types, owner) != "class" { return false }; let cur = owner; for _ in 0..8 {
-        let list = bases.get_cloned(cur) ?? []; if list.len() == 0 { return false }
-        let b = list[0].clone(); let tail = tail_of(b.clone()); if grafel.syntax.ascii_lower(tail.clone()).ends_with("testcase") || tail.ends_with("Test") { return true }; match by_full.get_cloned(b) { .Some(n) => { cur = n }, .None => { return false } }
-    }
-    false
 }
 priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
     imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], mut unk: grafel.lean.Unknowns, mut st: Stats,
@@ -626,6 +624,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
     let route_files = route_files()?
     let mut_qb = grafel.resolve.php.query_load()?
     let raw_sql = grafel.resolve.php.raw_sql_load()?
+    let jobs = job_topics(mut f, decl, job_rules()?, mut seen_shared, mut st.rules)?
     let facade = grafel.resolve.php.facade_load(entities, facade_cfg, mut f, mut seen_shared)
     let seen_routes: Map<(u32, u32), u32> = []
     let used_routes: Map<(u32, u32), bool> = []
@@ -698,7 +697,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
         let vars: Vec<Local> = []
         for i in 0..rows.len() {
             if rows[i].k == 'V' {
-                vars.push(Local { name: text(rows[i].a.clone()), typ: text(rows[i].b.clone()), s: rows[i].s, e: rows[i].e, expr: rows[i].c.clone() })
+                vars.push(Local { name: text(rows[i].a), typ: text(rows[i].b), s: rows[i].s, e: rows[i].e, expr: rows[i].c.clone(), scope: rows[i].el })
             }
         }
         let file_ns = if spans.len() > 0 { spans[0].2.clone() } else { "" }
@@ -714,6 +713,7 @@ priv fn link_calls(dir: str, root: str, mut f: grafel.lean.Facts, files: [u32], 
             if x.k != 'C' && x.k != 'N' && x.k != 'R' { continue }
             let from = fn_at_pos(fns.view_of(), x.s, fid)
             let ns = namespace_at(spans.view_of(), x.s)
+            if x.k != 'N' { job_call(mut f, mut jobs, x, from, decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), mut seen_shared, mut st.rules)? }
             if x.k == 'R' {
                 link_static_model_call(mut f, from, x.clone(), decl, imports, ns, types.view_of(), model_tables, read_rules, 14, mut seen_reads, mut st)?
                 link_static_model_call(mut f, from, x, decl, imports, ns, types.view_of(), model_tables, write_rules, 15, mut seen_writes, mut st)?

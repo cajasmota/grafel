@@ -166,26 +166,34 @@ priv fn put_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, arrays:
     }
 }
 
-priv fn put_call_arguments(ids: Ids, t: bloody.treesitter.Tree, src: [u8], args_node: u32, arrays: bool, mut out: std.bytes.Bytes) {
-    let exprs: Vec<u32> = []
+priv fn put_call_arguments(ids: Ids, t: bloody.treesitter.Tree, src: [u8], args_node: u32, arrays: bool, mut out: std.bytes.Bytes, named: bool = false) {
+    let args: Vec<(u32, u32)> = []
     if args_node != NONE {
         for c in t.named(args_node) {
             if t.kind(c) != ids.argument { continue }
+            let name = child_of_field(t, c, ids.f_name)
             let expr = NONE
             for x in t.named(c) {
                 if t.kind(x) == ids.name { continue }
                 expr = x
                 break
             }
-            exprs.push(expr)
+            args.push((name, expr))
         }
     }
-    grafel.wire.put_uvarint(mut out, exprs.len())
-    for e in exprs { put_expr(ids, t, src, e, arrays, mut out) }
+    grafel.wire.put_uvarint(mut out, args.len())
+    for (name, value) in args {
+        if named && name != NONE {
+            out.push_byte(':')
+            grafel.wire.put_str(mut out, names_text(t, src, name))
+        }
+        put_expr(ids, t, src, value, arrays, mut out)
+    }
 }
 
-/// The arguments of a call as a count, then one expression per positional argument.
-priv fn put_arguments(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: std.bytes.Bytes) { put_call_arguments(ids, t, src, first_kind(ids, t, n, ids.arguments), true, mut out) }
+priv fn put_arguments(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: std.bytes.Bytes, named: bool = false) {
+    put_call_arguments(ids, t, src, first_kind(ids, t, n, ids.arguments), true, mut out, named)
+}
 
 /// Whether a node is a string, encapsed string, heredoc or nowdoc.
 pub fn is_string_node(ids: Ids, k: u32) -> bool {

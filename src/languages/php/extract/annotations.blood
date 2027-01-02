@@ -352,15 +352,15 @@ priv fn emit_group_tags(t: bloody.treesitter.Tree, src: [u8], decl: u32, mut out
 }
 
 /// Docblock annotations on a declaration, as `D` rows with the declaration's span and the annotation's line.
-pub fn emit_doc_annotations(t: bloody.treesitter.Tree, src: [u8], decl: u32, mut out: Vec<grafel.wire.Row>) {
+pub fn emit_doc_annotations(t: bloody.treesitter.Tree, src: [u8], decl: u32, non_runnable: bool, mut out: Vec<grafel.wire.Row>) {
     emit_doc_annotations_span(t, src, decl, t.start(decl), t.end(decl), mut out)
     emit_group_tags(t, src, decl, mut out)
     match method_prefix(t, src, decl) {
         .Some((vis, at_test)) => out.push(grafel.wire.Row {
             k: 'E', s: t.start(decl), e: t.end(decl), l: t.line(decl), el: t.end_line(decl),
-            a: std.bytes.of_str(vis), b: if at_test { b"test".to_vec() } else { [] }, c: [],
+            a: std.bytes.of_str(vis), b: if at_test { b"test".to_vec() } else { [] }, c: if non_runnable || vis != "public" { [1] } else { [] },
         }),
-        .None => {},
+        .None => if non_runnable { out.push(grafel.extract.common.mk('E', t, decl, [], [], [1])) },
     }
 }
 

@@ -1,6 +1,11 @@
 /// PHP assignment and variable-call rows for literal callables.
 namespace grafel.extract.php
 
+priv fn non_handler_method(ids: Ids, t: bloody.treesitter.Tree, method: u32) -> bool {
+    t.kind(method) == ids.method_declaration &&
+        (child_of_field(t, method, ids.f_body) == NONE || first_kind(ids, t, method, ids.static_modifier) != NONE)
+}
+
 /// The value kept on a V row: a string is S when literal, T when it has holes.
 pub fn assign_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], right: u32) -> Vec<u8> {
     if is_string_node(ids, t.kind(right)) { return string_expr(ids, t, src, right) }
@@ -24,9 +29,7 @@ pub fn emit_assign_vars(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out:
         let expr: Vec<u8> = if k == ids.assignment_expression {
             if t.kind(right) == ids.object_creation_expression {
                 let cls = new_class_node(ids, t, right)
-                if cls == NONE {
-                    if !is_dynamic_new(ids, t, right) { continue }
-                } else {
+                if cls != NONE {
                     typ = names_text(t, src, cls)
                     if typ.len() == 0 { continue }
                 }
@@ -40,7 +43,35 @@ pub fn emit_assign_vars(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out:
                 grafel.wire.op('v', [nm.clone()])
             }
         }
-        out.push(grafel.wire.Row { k: 'V', s: t.end(n), e: end, l: t.line(n), el: 0, a: nm, b: typ, c: expr })
+        let stmt = t.parent(n)
+        let block = if stmt != NONE { t.parent(stmt) } else { NONE }
+        let scope = if block != NONE && t.kind(stmt) == ids.expression_statement &&
+            (t.kind(block) == ids.program || t.kind(block) == ids.compound_statement) { t.end(block) } else { 0 }
+        out.push(grafel.wire.Row { k: 'V', s: t.end(n), e: end, l: t.line(n), el: scope, a: nm, b: typ, c: expr })
+    }
+}
+
+priv fn call_owner(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let args = child_of_field(t, n, ids.f_arguments)
+    if args != NONE && first_kind(ids, t, args, ids.variadic_placeholder) != NONE { return NONE }
+    let owner = enclosing_fn(ids, t, n)
+    if owner == NONE { 0 } else { t.start(owner) + 1 }
+}
+
+priv fn emit_calls(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
+    for n in 0..t.count() {
+        let k = t.kind(n)
+        if k == ids.member_call_expression || k == ids.nullsafe_member_call_expression {
+            emit_member_call(ids, t, src, n, mut out)
+            if k == ids.member_call_expression { emit_group_call(ids, t, src, n, mut out) }
+        } else if k == ids.scoped_call_expression {
+            emit_scoped_call(ids, t, src, n, mut out)
+            emit_group_call(ids, t, src, n, mut out)
+        } else if k == ids.function_call_expression {
+            emit_function_call(ids, t, src, n, mut out)
+        } else if k == ids.object_creation_expression {
+            emit_new(ids, t, src, n, mut out)
+        }
     }
 }
 

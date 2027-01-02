@@ -2,25 +2,25 @@
 namespace grafel.resolve.php
 
 /// The own, trait or inherited method of a type; Many means an ambiguous trait or base chain.
-pub fn find_method(decl: Decl, ctype: u32, name: str) -> TraitPick {
+pub fn find_method(decl: Decl, ctype: u32, name: str, known_absent: [str] = []) -> TraitPick {
     let seen: Map<u32, bool> = []
-    find_method_chain(decl, ctype, name, mut seen)
+    find_method_chain(decl, ctype, name, known_absent, mut seen)
 }
 
-priv fn find_method_chain(decl: Decl, cur: u32, name: str, mut seen: Map<u32, bool>) -> TraitPick {
+priv fn find_method_chain(decl: Decl, cur: u32, name: str, known_absent: [str], mut seen: Map<u32, bool>) -> TraitPick {
     if seen.contains(cur) { return .None }
     seen.insert(cur, true)
-    let out = find_method_level(decl, cur, name.clone(), mut seen)
+    let out = find_method_level(decl, cur, name.clone(), known_absent, mut seen)
     let _ = seen.remove(cur)
     out
 }
 
-priv fn find_method_level(decl: Decl, cur: u32, name: str, mut seen: Map<u32, bool>) -> TraitPick {
+priv fn find_method_level(decl: Decl, cur: u32, name: str, known_absent: [str], mut seen: Map<u32, bool>) -> TraitPick {
     match decl.methods.get_view((cur, name.clone())) {
         .Some(t) => return .One(t + 0),
         .None => {},
     }
-    match trait_method(decl, cur, name.clone()) {
+    match trait_method(decl, cur, name.clone(), known_absent) {
         .One(m) => return .One(m),
         .Many => return .Many,
         .Missing => return .Missing,
@@ -31,7 +31,7 @@ priv fn find_method_level(decl: Decl, cur: u32, name: str, mut seen: Map<u32, bo
         .Some(bs) => {
             for i in 0..bs.len() {
                 match decl.by_full.get_view(bs[i]) {
-                    .Some(n) => match find_method_chain(decl, n + 0, name.clone(), mut seen) {
+                    .Some(n) => match find_method_chain(decl, n + 0, name.clone(), known_absent, mut seen) {
                         .None => {},
                         .Many => return .Many,
                         .Missing => return .Missing,

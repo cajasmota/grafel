@@ -1,0 +1,98 @@
+/// Job handlers and senders share the message topic of a resolved project class.
+namespace grafel.resolve.php
+
+priv struct JobHandler { full: str, method: u32, rule: u64 }
+priv struct JobRules {
+    handlers: Vec<grafel.rules.Rule>, calls: Vec<grafel.rules.Rule>, by_method: Map<str, Vec<u64>>,
+    dispatch_traits: Vec<str>, handler_free_traits: Vec<str>,
+}
+priv struct JobTopics { rules: JobRules, handlers: Map<u32, JobHandler>, topics: Map<u32, str> }
+
+priv fn job_rules() -> JobRules needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let out = JobRules { handlers: [], calls: [], by_method: [], dispatch_traits: [], handler_free_traits: [] }
+    if !std.sys.Fs.exists("rules/php")? { return out }
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list("rules/php")? {
+        if entry.name != "library.json" && entry.name.ends_with(".json") { names.push(entry.name.clone()) }
+    }
+    names.sort()
+    for name in names {
+        for rule in grafel.rules.parse_rules(name.clone(), std.sys.Fs.read("rules/php/$name")?)? {
+            if rule.vars.len() != 1 || rule.emit.len() == 0 || !rule.emit[0].shared || rule.emit[0].kind != "SCOPE.MessageTopic" { continue }
+            if rule.on == "method" && rule.implements.len() > 0 && rule.method_name.len() == 1 && rule.emit[0].link == "SUBSCRIBES_TO" {
+                out.handlers.push(rule.clone())
+                for emit in rule.emit {
+                    if emit.fact == "handler-free-trait" { out.handler_free_traits.push(emit.value.clone()) }
+                }
+            }
+            if rule.on != "call" || rule.emit[0].link != "PUBLISHES_TO" { continue }
+            let index = out.calls.len()
+            if rule.call_method != "" { out.by_method.push_entry(grafel.syntax.ascii_lower(rule.call_method.clone()), index) }
+            for name in rule.methods { out.by_method.push_entry(grafel.syntax.ascii_lower(name.clone()), index) }
+            if rule.receiver_topic {
+                for name in rule.implements { out.dispatch_traits.push(name.clone()) }
+            }
+            out.calls.push(rule.clone())
+        }
+    }
+    out
+}
+
+priv fn job_relations(decl: Decl, cls: u32, names: [str], mut seen: Set<u32>) -> bool {
+    if !seen.insert(cls) { return false }
+    for links in [decl.bases.get_cloned(cls) ?? [], decl.interfaces.get_cloned(cls) ?? [], decl.traits.get_cloned(cls) ?? []] {
+        for link in links {
+            if grafel.text.in_list(names, link.clone()) { return true }
+            if decl.by_full.get_cloned(link.clone()) is .Some(parent) && job_relations(decl, parent, names, mut seen) { return true }
+        }
+    }
+    false
+}
+
+priv fn job_reaches(decl: Decl, cls: u32, names: [str]) -> bool {
+    if names.len() == 0 { return false }
+    let seen: Set<u32> = Set.new()
+    job_relations(decl, cls, names, mut seen)
+}
+
+priv fn job_topics(mut f: grafel.lean.Facts, decl: Decl, move rules: JobRules, mut shared: Map<(u8, str), u32>, mut counts: Map<str, u64>) -> JobTopics
+    fails { grafel.emit.BadEmit } {
+    let jobs = JobTopics { rules, handlers: [], topics: [] }
+    if jobs.rules.handlers.len() == 0 { return jobs }
+    for full in decl.by_full.keys_view() {
+        let cls = decl.by_full.get_cloned(full.clone()) ?? NONE
+        if (decl.kinds.get_cloned(cls) ?? "") != "class" || decl.non_runnable.contains(cls) { continue }
+        let dispatchable = job_reaches(decl, cls, jobs.rules.dispatch_traits.view_of())
+        for i in 0..jobs.rules.handlers.len() {
+            let rule = jobs.rules.handlers[i]
+            if !dispatchable && !job_reaches(decl, cls, rule.implements.view_of()) { continue }
+            let .One(method) = find_method(decl, cls, rule.method_name[0], jobs.rules.handler_free_traits.view_of()) else { continue }
+            if decl.non_runnable.contains(method) { continue }
+            jobs.handlers.insert(cls, JobHandler { full: full.clone(), method, rule: i })
+            // The queue interface alone also marks listeners. A dispatch identifies its concrete job.
+            if dispatchable { let _ = job_topic(mut f, mut jobs, cls, decl, mut shared, mut counts)? }
+            break
+        }
+    }
+    jobs
+}
+
+priv fn job_rule_emit(mut f: grafel.lean.Facts, rule: grafel.rules.Rule, value: str, source: u32, line: u32,
+    mut shared: Map<(u8, str), u32>, mut counts: Map<str, u64>) -> str fails { grafel.emit.BadEmit } {
+    let name = grafel.linkrules.template(rule.emit[0].name, [(rule.vars[0].name.clone(), value.clone())])
+    let applied = grafel.linkrules.Applied { links: [], ents: [], unresolved: 0 }
+    grafel.linkrules.emit_rule_link(rule.emit[0], rule.id, name.clone(), source, line, mut applied)?
+    write_applied(mut f, applied, NONE, mut shared)?
+    grafel.linkrules.hit_rule(mut counts, rule.id.clone())
+    name
+}
+
+priv fn job_topic(mut f: grafel.lean.Facts, mut jobs: JobTopics, cls: u32, decl: Decl,
+    mut shared: Map<(u8, str), u32>, mut counts: Map<str, u64>) -> str fails { grafel.emit.BadEmit } {
+    if jobs.topics.get_cloned(cls) is .Some(topic) { return topic }
+    let .Some(handler) = jobs.handlers.get_cloned(cls) else { return "" }
+    let name = job_rule_emit(mut f, jobs.rules.handlers[handler.rule], handler.full, handler.method,
+        decl.lines.get_cloned(handler.method) ?? 0, mut shared, mut counts)?
+    jobs.topics.insert(cls, name.clone())
+    name
+}

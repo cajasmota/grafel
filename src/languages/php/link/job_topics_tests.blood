@@ -1,0 +1,35 @@
+namespace grafel.resolve.php
+
+test "editing a sender or a job gives the fresh job links" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("php-job-edit")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("jobs", tmp)?
+        let ship = grafel.testkit.read_file("support/php/laravel/jobs/example/app/Jobs/Ship.php")?
+        let sender = "<?php\nuse App\\Jobs\\Ship;\nfunction send() { Ship::dispatch(1); }\n"
+        lab.write("Ship.php", ship)?
+        lab.write("sender.php", sender)?
+        let _ = grafel.git.output(lab.repo, ["add", "-A"])?
+        let _ = lab.index()?
+        let send = "send -PUBLISHES_TO-> job App\\Jobs\\Ship"
+        let handle = "Ship.handle -SUBSCRIBES_TO-> job App\\Jobs\\Ship"
+        let first = lab.dump()?
+        assert first.contains(send) && first.contains(handle)
+
+        lab.write("sender.php", sender.replace("Ship::dispatch(1)", "new Ship(1)"))?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let without_send = lab.dump()?
+        assert !without_send.contains(send) && without_send.contains(handle)
+
+        lab.write("sender.php", sender)?
+        let _ = lab.index()?
+        assert lab.dump()?.contains(send)
+
+        lab.write("Ship.php", ship.replace("function handle", "function run"))?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert !after.contains(send) && !after.contains(handle)
+    }
+}

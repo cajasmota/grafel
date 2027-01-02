@@ -49,17 +49,26 @@ priv fn read_expr(b: [u8], base: u64, mut at: u64) -> WalkExpr fails { grafel.wi
     WalkExpr { tag, head, text, elems, raw_from: start, raw_to: base + at }
 }
 
-priv fn read_exprs(b: [u8], mut at: u64) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
+priv fn read_exprs(b: [u8], mut at: u64, named: bool = false) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
     let n = grafel.wire.get_uvarint(b, mut at)?
     let out: Vec<WalkExpr> = []
-    for _ in 0..n { out.push(read_expr(b, 0, mut at)?) }
+    for _ in 0..n {
+        if at < b.len() && b[at] == ':' {
+            at += 1
+            let name = grafel.wire.get_text(b, mut at)?
+            let value = read_expr(b, 0, mut at)?
+            if named {
+                out.push(WalkExpr { tag: ':', head: name, text: "", raw_from: value.raw_from, raw_to: value.raw_to, elems: [value] })
+            } else { out.push(value) }
+        } else { out.push(read_expr(b, 0, mut at)?) }
+    }
     out
 }
 
 /// The arguments of a member call as expressions.
-priv fn read_args(b: [u8]) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
+priv fn read_args(b: [u8], named: bool = false) -> Vec<WalkExpr> fails { grafel.wire.Corrupt } {
     let at: u64 = 0
-    read_exprs(b, mut at)?
+    read_exprs(b, mut at, named)?
 }
 
 pub fn read_call(b: [u8]) -> CallExpr fails { grafel.wire.Corrupt } {

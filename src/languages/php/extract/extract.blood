@@ -4,7 +4,7 @@ namespace grafel.extract.php
 priv const NONE: u32 = 4294967295
 
 priv struct Ids {
-    program: u32
+    program: u32, abstract_modifier: u32, static_modifier: u32, expression_statement: u32, compound_statement: u32, variadic_placeholder: u32
     namespace_definition: u32
     namespace_use_declaration: u32
     namespace_use_clause: u32
@@ -112,7 +112,8 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
 
 priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoSuchName } {
     Ids {
-        program: p.kind_id("program")?,
+        program: p.kind_id("program")?, abstract_modifier: p.kind_id("abstract_modifier")?, static_modifier: p.kind_id("static_modifier")?,
+        expression_statement: p.kind_id("expression_statement")?, compound_statement: p.kind_id("compound_statement")?, variadic_placeholder: p.kind_id("variadic_placeholder")?,
         namespace_definition: p.kind_id("namespace_definition")?,
         namespace_use_declaration: p.kind_id("namespace_use_declaration")?,
         namespace_use_clause: p.kind_id("namespace_use_clause")?,
@@ -389,7 +390,7 @@ priv fn emit_type(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, kind: 
     let backing = if grafel.extract.common.bytes_eq(kind, b"enum") { enum_backing(ids, t, src, n) } else { [] }
     out.push(grafel.extract.common.mk('T', t, n, nm, kind, backing.view_of()))
     emit_attrs(ids, t, src, n, mut out)
-    emit_doc_annotations(t, src, n, mut out)
+    emit_doc_annotations(t, src, n, first_kind(ids, t, n, ids.abstract_modifier) != NONE, mut out)
     for c in t.named(n) {
         let ck = t.kind(c)
         if ck == ids.base_clause {
@@ -504,7 +505,7 @@ priv fn emit_method(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
             a: doc_ret, b: [], c: [] })
     }
     emit_attrs(ids, t, src, n, mut out)
-    emit_doc_annotations(t, src, n, mut out)
+    emit_doc_annotations(t, src, n, non_handler_method(ids, t, n), mut out)
     let plist = child_of_field(t, n, ids.f_parameters)
     if plist != NONE {
         for p in t.named(plist) {
@@ -516,7 +517,7 @@ priv fn emit_method(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
                 let pn = variable_name(t, src, vn)
                 let pt = grafel.extract.common.type_of(t, src, child_of_field(t, p, ids.f_type))
                 if pn.len() > 0 {
-                    out.push(grafel.wire.Row { k: 'V', s: t.start(p), e: t.end(n), l: t.line(p), el: t.end_line(p),
+                    out.push(grafel.wire.Row { k: 'V', s: t.start(p), e: t.end(n), l: t.line(p), el: 0,
                         a: pn.clone(), b: pt.clone(), c: [] })
                     out.push(grafel.wire.Row { k: 'J', s: t.start(p), e: t.end(p), l: t.line(p), el: t.end_line(p), a: b"param".to_vec(), b: pt.clone(), c: pn.clone() })
                     if k == ids.property_promotion_parameter {
@@ -638,7 +639,7 @@ priv fn unquote(raw: [u8]) -> Vec<u8> {
 /// The arguments of a call, each as a string or unknown.
 priv fn emit_args(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
-    put_call_arguments(ids, t, src, child_of_field(t, n, ids.f_arguments), true, mut out)
+    put_call_arguments(ids, t, src, child_of_field(t, n, ids.f_arguments), true, mut out, true)
     out.into_vec()
 }
 
@@ -650,7 +651,7 @@ priv fn emit_member_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32,
     let obj = child_of_field(t, n, ids.f_object)
     let recv = if obj == NONE { grafel.wire.op('?', []) } else { expr_of(ids, t, src, obj) }
     let b = grafel.wire.op('c', [recv, nm.clone()])
-    out.push(grafel.wire.Row { k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: 0, a: nm, b, c: emit_args(ids, t, src, n) })
+    out.push(grafel.wire.Row { k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: call_owner(ids, t, n), a: nm, b, c: emit_args(ids, t, src, n) })
 }
 priv fn first_kind(ids: Ids, t: bloody.treesitter.Tree, n: u32, k: u32) -> u32 {
     for c in t.named(n) { if t.kind(c) == k { return c } }
@@ -671,7 +672,7 @@ priv fn emit_scoped_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32,
     let b = grafel.wire.op('c', [grafel.wire.op('k', [raw.clone()]), nm.clone()])
     out.push(grafel.wire.Row { k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: 0, a: nm.clone(), b, c: [] })
     let args = std.bytes.Bytes.new()
-    put_arguments(ids, t, src, n, mut args)
+    put_arguments(ids, t, src, n, mut args, true)
     let chain: Vec<u32> = []
     let cur = n
     let done = false
@@ -704,7 +705,7 @@ priv fn emit_scoped_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32,
         grafel.wire.put_str(mut args, names_text(t, src, name_node))
         put_arguments(ids, t, src, p, mut args)
     }
-    out.push(grafel.wire.Row { k: 'R', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n),
+    out.push(grafel.wire.Row { k: 'R', s: t.start(n), e: t.end(n), l: t.line(n), el: call_owner(ids, t, n),
         a: raw, b: nm, c: args.into_vec() })
 }
 
@@ -722,7 +723,7 @@ priv fn emit_function_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u3
     let simple = tail(raw.view_of())
     let none: Vec<u8> = []
     let b = grafel.wire.op('c', [none, simple])
-    out.push(grafel.wire.Row { k: 'C', s: t.start(fn_node), e: t.end(n), l: t.line(fn_node), el: 0, a: raw, b, c: emit_args(ids, t, src, n) })
+    out.push(grafel.wire.Row { k: 'C', s: t.start(fn_node), e: t.end(n), l: t.line(fn_node), el: call_owner(ids, t, n), a: raw, b, c: emit_args(ids, t, src, n) })
 }
 priv fn emit_new(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let cls = new_class_node(ids, t, n)
@@ -777,23 +778,6 @@ priv fn emit_foreach_rows(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut ou
         }
         if e.len() == 0 || e[0] != 'A' { continue }
         out.push(grafel.wire.Row { k: 'O', s: t.start(body), e: t.end(body), l: t.line(n), el: 0, a: key, b: val, c: e })
-    }
-}
-
-priv fn emit_calls(ids: Ids, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
-    for n in 0..t.count() {
-        let k = t.kind(n)
-        if k == ids.member_call_expression || k == ids.nullsafe_member_call_expression {
-            emit_member_call(ids, t, src, n, mut out)
-            if k == ids.member_call_expression { emit_group_call(ids, t, src, n, mut out) }
-        } else if k == ids.scoped_call_expression {
-            emit_scoped_call(ids, t, src, n, mut out)
-            emit_group_call(ids, t, src, n, mut out)
-        } else if k == ids.function_call_expression {
-            emit_function_call(ids, t, src, n, mut out)
-        } else if k == ids.object_creation_expression {
-            emit_new(ids, t, src, n, mut out)
-        }
     }
 }
 

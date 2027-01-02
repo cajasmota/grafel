@@ -1,0 +1,71 @@
+- id: laravel-job-handle
+  on: method
+  implements: ['Illuminate\Contracts\Queue\ShouldQueue', 'Illuminate\Contracts\Queue\ShouldQueueAfterCommit']
+  method_name: handle
+  vars: {job: {self: name}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "job {job}", shared: true, in: SUBSCRIBES_TO}
+    - {fact: handler-free-trait, value: 'Illuminate\Foundation\Bus\Dispatchable'}
+    - {fact: handler-free-trait, value: 'Illuminate\Foundation\Queue\Queueable'}
+    - {fact: handler-free-trait, value: 'Illuminate\Bus\Queueable'}
+    - {fact: handler-free-trait, value: 'Illuminate\Queue\InteractsWithQueue'}
+    - {fact: handler-free-trait, value: 'Illuminate\Queue\SerializesModels'}
+    - {fact: handler-free-trait, value: 'Illuminate\Bus\Batchable'}
+- id: laravel-job-static
+  on: call
+  methods: [dispatch, dispatchSync, dispatchIf, dispatchUnless, dispatchAfterResponse]
+  implements: ['Illuminate\Foundation\Bus\Dispatchable', 'Illuminate\Foundation\Queue\Queueable']
+  receiver_topic: true
+  vars: {topic: {receiver: true, take: receiver_topic}}
+  emit: [{kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: PUBLISHES_TO}]
+- id: laravel-job-helper
+  on: call
+  type: dispatch
+  method: dispatch
+  receiver_types: ['']
+  vars: {job: {arg: 0, keyword: job, take: type}}
+  emit: [{kind: SCOPE.MessageTopic, name: "job {job}", shared: true, in: PUBLISHES_TO}]
+- id: laravel-job-list
+  on: call
+  type: Illuminate\Support\Facades\Bus
+  method: chain
+  vars: {job: {arg: 0, keyword: jobs, take: type}}
+  emit: [{kind: SCOPE.MessageTopic, name: "job {job}", shared: true, in: PUBLISHES_TO}, {fact: job-list, value: job}]
+- id: laravel-job-batch
+  on: call
+  type: Illuminate\Support\Facades\Bus
+  method: batch
+  vars: {job: {arg: 0, keyword: jobs, take: type}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "job {job}", shared: true, in: PUBLISHES_TO}
+    - {fact: job-list-nested, value: job}
+- id: laravel-job-bus
+  on: call
+  type: Illuminate\Support\Facades\Bus
+  method: dispatch
+  vars: {job: {arg: 0, keyword: command, take: type}}
+  emit: [{kind: SCOPE.MessageTopic, name: "job {job}", shared: true, in: PUBLISHES_TO}]
+- id: laravel-job-queue
+  on: call
+  type: Illuminate\Support\Facades\Queue
+  method: push
+  vars: {job: {arg: 0, keyword: job, take: type}}
+  emit: [{kind: SCOPE.MessageTopic, name: "job {job}", shared: true, in: PUBLISHES_TO}]
+- id: laravel-job-schedule
+  on: call
+  receiver_types: ['Illuminate\Console\Scheduling\Schedule']
+  method: job
+  vars: {job: {arg: 0, keyword: job, take: type}}
+  emit: [{kind: SCOPE.MessageTopic, name: "job {job}", shared: true, in: PUBLISHES_TO}]
+- id: laravel-job-dispatcher
+  on: call
+  receiver_types: ['Illuminate\Contracts\Bus\Dispatcher']
+  method: dispatch
+  vars: {job: {arg: 0, keyword: command, take: type}}
+  emit: [{kind: SCOPE.MessageTopic, name: "job {job}", shared: true, in: PUBLISHES_TO}]
+- id: laravel-job-this
+  on: call
+  implements: ['Illuminate\Foundation\Bus\DispatchesJobs']
+  method: dispatch
+  vars: {job: {arg: 0, keyword: job, take: type}}
+  emit: [{kind: SCOPE.MessageTopic, name: "job {job}", shared: true, in: PUBLISHES_TO}]

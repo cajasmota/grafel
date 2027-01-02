@@ -1,6 +1,24 @@
 /// PHP fact accumulation helper for link nodes.
 namespace grafel.resolve.php
 
+priv fn non_runnable_spans(rows: [grafel.wire.Row]) -> Set<(u32, u32)> {
+    let spans: Set<(u32, u32)> = Set.new()
+    for r in rows {
+        if r.k == 'E' && (r.c.len() != 0 || grafel.extract.common.bytes_eq(r.a, b"private") || grafel.extract.common.bytes_eq(r.a, b"protected")) {
+            let _ = spans.insert((r.s, r.e))
+        }
+    }
+    spans
+}
+
+priv fn test_class(types: [Ty], bases: Map<u32, Vec<str>>, by_full: Map<str, u32>, owner: u32) -> bool {
+    if type_kind(types, owner) != "class" { return false }; let cur = owner; for _ in 0..8 {
+        let list = bases.get_cloned(cur) ?? []; if list.len() == 0 { return false }
+        let b = list[0].clone(); let tail = tail_of(b.clone()); if grafel.syntax.ascii_lower(tail.clone()).ends_with("testcase") || tail.ends_with("Test") { return true }; match by_full.get_cloned(b) { .Some(n) => { cur = n }, .None => { return false } }
+    }
+    false
+}
+
 /// Adds a fact value once per node and key.
 priv fn add_fact(mut facts: Map<(u32, str), Vec<str>>, node: u32, key: str, val: str) {
     let k = (node, key.clone())
