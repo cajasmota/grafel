@@ -179,7 +179,7 @@ fn srv_named_handler(mut r: R, p: Plan, fi: u32, name: str) -> Option<u32> fails
 /// The default export's handler function of a server route file, when it is a known wrapper around a name or arrow.
 pub fn server_default_handler(mut r: R, p: Plan, fi: u32, path: str, sr: ServerRoute) -> Option<u32> fails { grafel.wire.Corrupt } {
     match export_value_of(r, fi, "default".clone()) {
-        .Some(e) => {
+        .Some((e, _)) => {
             let x = strip_expr(e.view_of())?
             if x.len() == 0 || x[0] != 'c' { return .None }
             let bits = grafel.wire.split(x)?

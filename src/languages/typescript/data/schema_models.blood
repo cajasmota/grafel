@@ -1,12 +1,17 @@
 namespace grafel.resolve.typescript
 
-struct SchemaModelRule { package: str, method: str, constructor: str, keys: SchemaRefKeys }
+struct SchemaModelRule { package: str, method: str, constructor: str, keys: SchemaRefKeys, virtual_method: str, virtual_one: str }
 struct SchemaRefKeys { refs: Vec<str>, paths: Vec<str>, types: Vec<str> }
-struct SchemaModels { rules: Vec<SchemaModelRule>, calls: Vec<(u32, grafel.wire.Row)>, files: Set<u32>, fields: Set<(u32, u32)> }
-struct SchemaModel { rule: u64, file: u32, name: str, line: u32, node: u32, refs: Vec<(str, str)> }
+struct SchemaModels {
+    rules: Vec<SchemaModelRule>, calls: Vec<(u32, grafel.wire.Row)>, virtual_calls: Vec<(u32, grafel.wire.Row)>,
+    virtual_refs: Map<(u64, u32, u32, u64), Vec<(str, bool)>>,
+    files: Set<u32>, fields: Set<(u32, u32)>
+}
+struct SchemaModel { rule: u64, file: u32, name: str, line: u32, node: u32, refs: Map<str, bool> }
 
 fn schema_model_rule(rule: grafel.rules.Rule) -> Option<SchemaModelRule> {
-    let cfg = SchemaModelRule { package: "", method: rule.call_method.clone(), constructor: "", keys: SchemaRefKeys { refs: [], paths: [], types: [] } }
+    let cfg = SchemaModelRule { package: "", method: rule.call_method.clone(), constructor: "",
+        keys: SchemaRefKeys { refs: [], paths: [], types: [] }, virtual_method: "", virtual_one: "" }
     for em in rule.emit.view_of() {
         match em.fact {
             "schema-model-package" => cfg.package = em.value.clone(),
@@ -14,6 +19,8 @@ fn schema_model_rule(rule: grafel.rules.Rule) -> Option<SchemaModelRule> {
             "schema-model-ref-key" => cfg.keys.refs = [em.value.clone()],
             "schema-model-ref-path-key" => cfg.keys.paths = if em.value == "" { [] } else { [em.value.clone()] },
             "schema-model-type-key" => cfg.keys.types = [em.value.clone()],
+            "schema-model-virtual-method" => cfg.virtual_method = em.value.clone(),
+            "schema-model-virtual-one-key" => cfg.virtual_one = em.value.clone(),
             _ => {},
         }
     }
@@ -48,12 +55,8 @@ fn schema_model_calls(mut models: SchemaModels, file: u32, rows: [grafel.wire.Ro
     for row in rows {
         if row.k != 'C' { continue }
         let name = std.text.from_utf8_lossy(row.a)
-        for cfg in models.rules.view_of() {
-            if name == cfg.method {
-                models.calls.push((file, row.clone()))
-                break
-            }
-        }
+        if models.rules.any({ cfg => name == cfg.method }) { models.calls.push((file, row.clone())) }
+        if models.rules.any({ cfg => name != "" && name == cfg.virtual_method }) { models.virtual_calls.push((file, row.clone())) }
     }
 }
 
@@ -82,12 +85,16 @@ priv fn schema_expr_from(r: R, e: [u8], pos: u32, pkg: str, member: str, depth: 
         let m = p.at(1)
         return std.text.from_utf8_lossy(e[m.from..m.to]) == member && schema_expr_from(r, e[a.from..a.to], pos, pkg, "", depth + 1)?
     }
-    if e[0] == 'c' && p.len() == 3 && a.from == a.to && member == "" {
-        let m = p.at(1)
-        let arg = p.at(2)
-        return std.text.from_utf8_lossy(e[m.from..m.to]) == "require" && !is_local(r, "require", pos) && (cand_string_lit(e[arg.from..arg.to])? ?? "") == pkg
-    }
-    false
+    member == "" && schema_require_of(e, pkg)? && !is_local(r, "require", pos)
+}
+
+priv fn schema_require_of(e: [u8], package: str) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'c' { return false }
+    let p = grafel.wire.split(e)?
+    if p.len() != 3 || p.at(0).from != p.at(0).to { return false }
+    let name = p.at(1)
+    let arg = p.at(2)
+    std.text.from_utf8_lossy(e[name.from..name.to]) == "require" && (cand_string_lit(e[arg.from..arg.to])? ?? "") == package
 }
 
 priv fn schema_constructor_from(r: R, text: str, pos: u32, cfg: SchemaModelRule) -> bool fails { grafel.wire.Corrupt } {
@@ -104,18 +111,31 @@ fn schema_option(e: [u8], keys: [str]) -> Option<grafel.wire.Span> fails { grafe
 }
 
 enum SchemaShape { Fields, Field, Options }
+struct SchemaWalk {
+    rule: u64, refs: Map<str, bool>, active: Set<(u32, u32, u64)>, seen: Set<(u32, u32, u64, bool)>
+}
+struct SchemaFields { refs: Vec<(grafel.wire.Span, bool)>, contained: Vec<(grafel.wire.Span, bool)>, follow: bool }
 
-fn schema_field_refs(e: [u8], keys: SchemaRefKeys, many: bool, shape: SchemaShape, mut out: Vec<(Vec<u8>, bool)>) fails { grafel.wire.Corrupt } {
+priv fn schema_add_ref(mut out: Map<str, bool>, move target: str, many: bool) {
+    if target != "" && (many || !out.contains(target)) { out.insert(move target, many) }
+}
+
+fn schema_field_refs(e: [u8], keys: SchemaRefKeys, many: bool, shape: SchemaShape, mut out: SchemaFields, offset: u64 = 0) fails { grafel.wire.Corrupt } {
     if e.len() == 0 { return }
     if e[0] == '[' {
         let p = grafel.wire.split(e)?
         for i in 0..p.len() {
             let a = p.at(i)
-            schema_field_refs(e[a.from..a.to], keys, true, .Field, mut out)?
+            schema_field_refs(e[a.from..a.to], keys, true, .Field, mut out, offset + a.from)?
         }
         return
     }
-    if e[0] != 'o' { return }
+    if e[0] != 'o' {
+        if out.follow && (e[0] == 'v' || e[0] == 'f' || e[0] == 'k' || e[0] == 'c' || e[0] == 'g' || e[0] == 'A') {
+            out.contained.push((grafel.wire.Span { from: offset, to: offset + e.len() }, many))
+        }
+        return
+    }
     let span = schema_option(e, keys.types.view_of())? ?? grafel.wire.Span { from: 0, to: 0 }
     let ty = e[span.from..span.to]
     // A field called `type` can itself have a definition.
@@ -123,47 +143,114 @@ fn schema_field_refs(e: [u8], keys: SchemaRefKeys, many: bool, shape: SchemaShap
     if defined {
         if schema_option(e, keys.paths.view_of())? is .None {
             if schema_option(e, keys.refs.view_of())? is .Some(ref_value) {
-                out.push((e[ref_value.from..ref_value.to].to_vec(), many || (ty.len() > 0 && ty[0] == '[')))
+                out.refs.push((grafel.wire.Span { from: offset + ref_value.from, to: offset + ref_value.to }, many || (ty.len() > 0 && ty[0] == '[')))
             }
         }
-        schema_field_refs(ty, keys, many, .Field, mut out)?
+        schema_field_refs(ty, keys, many, .Field, mut out, offset + span.from)?
         return
     }
     let p = grafel.wire.split(e)?
     let i: u64 = 1
     while i < p.len() {
         let value = p.at(i)
-        schema_field_refs(e[value.from..value.to], keys, many, .Field, mut out)?
+        schema_field_refs(e[value.from..value.to], keys, many, .Field, mut out, offset + value.from)?
         i += 2
     }
 }
 
-priv fn schema_refs(mut r: R, e: [u8], pos: u32, cfg: SchemaModelRule) -> Vec<(str, str)> fails { grafel.wire.Corrupt } {
-    let out: Vec<(str, str)> = []
-    let .Some(schema) = behind(mut r, r.fi, e, pos, 0)? else { return out }
-    if schema.e.len() == 0 { return out }
+priv fn schema_instance(mut r: R, e: [u8], pos: u32, offset: u64, cfg: SchemaModelRule) -> Option<Behind> fails { grafel.wire.Corrupt } {
+    let .Some(schema) = behind_identity(mut r, e, pos, offset)? else { return .None }
+    if schema.e.len() == 0 { return .None }
     let constructor = if schema.e[0] == 'k' { form_new_name(schema.e.view_of())? }
         else { form_call_name(schema.e.view_of())? }
-    if constructor == "" { return out }
+    if constructor == "" { return .None }
     let mark = enter(mut r, schema.file)?
     let receiver = form_call_arg(schema.e.view_of(), 0)?
     let known = if receiver.len() == 0 { schema_constructor_from(r, constructor, schema.pos, cfg)? }
         else { constructor == cfg.constructor && schema_expr_from(r, receiver.view_of(), schema.pos, cfg.package, "", 0)? }
     leave(mut r, mark)
-    if !known { return out }
+    if known { .Some(schema) } else { .None }
+}
+
+priv fn schema_collect_refs(mut r: R, e: [u8], pos: u32, offset: u64, cfg: SchemaModelRule, many: bool, mut walk: SchemaWalk) fails { grafel.wire.Corrupt } {
+    let .Some(schema) = schema_instance(mut r, e, pos, offset, cfg)? else { return }
+    // An initializer can hold several constructors, even on one line.
+    let key = (schema.file, schema.pos, schema.offset)
+    if walk.active.contains(key) || !walk.seen.insert((schema.file, schema.pos, schema.offset, many)) { return }
+    let _ = walk.active.insert(key)
     let _ = r.schema_models.files.insert(schema.file)
-    let obj = if schema.e[0] == 'k' { form_new_arg(schema.e.view_of(), 0)? }
-        else { form_call_arg(schema.e.view_of(), 2)? }
-    if obj.len() == 0 || obj[0] != 'o' { return out }
-    let refs: Vec<(Vec<u8>, bool)> = []
-    schema_field_refs(obj.view_of(), cfg.keys, false, .Fields, mut refs)?
-    for (value, many) in move refs {
-        let target = cand_string_lit(value.view_of())? ?? ""
-        if target == "" { continue }
-        let ref = (target, if many { "to many" } else { "to one" })
-        if !out.contains(ref) { out.push(move ref) }
+    let parts = grafel.wire.split(schema.e.view_of())?
+    let arg = if schema.e[0] == 'k' { 1 } else { 2 }
+    let span = if arg < parts.len() { parts.at(arg) } else { grafel.wire.Span { from: 0, to: 0 } }
+    let obj = schema.e[span.from..span.to]
+    if obj.len() > 0 && obj[0] == 'o' {
+        let fields = SchemaFields { refs: [], contained: [], follow: true }
+        schema_field_refs(obj, cfg.keys, many, .Fields, mut fields)?
+        for (value, list) in move fields.refs {
+            let target = cand_string_lit(obj[value.from..value.to])? ?? ""
+            schema_add_ref(mut walk.refs, move target, list)
+        }
+        if fields.contained.len() > 0 {
+            let mark = enter(mut r, schema.file)?
+            for (value, list) in move fields.contained {
+                schema_collect_refs(mut r, obj[value.from..value.to], schema.pos, schema.offset + span.from + value.from, cfg, list, mut walk)?
+            }
+            leave(mut r, mark)
+        }
     }
-    out
+    if r.schema_models.virtual_refs.get_view((walk.rule, schema.file, schema.pos, schema.offset)) is .Some(refs) {
+        for (target, list) in refs {
+            schema_add_ref(mut walk.refs, target.clone(), many || list)
+        }
+    }
+    let _ = walk.active.remove(key)
+}
+
+priv fn schema_virtual_target(row: grafel.wire.Row, cfg: SchemaModelRule) -> Option<(Vec<u8>, str, bool)> fails { grafel.wire.Corrupt } {
+    if std.text.from_utf8_lossy(row.a) != cfg.virtual_method { return .None }
+    let e = call_expr_of(row.b)?
+    if e.len() == 0 || e[0] != 'c' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 4 { return .None }
+    let recv = p.at(0)
+    let opts = p.at(3)
+    let obj = e[opts.from..opts.to]
+    if obj.len() == 0 || obj[0] != 'o' || recv.from == recv.to { return .None }
+    if cfg.keys.paths.len() > 0 && !(identity_field(obj, cfg.keys.paths[0])? is .Missing) { return .None }
+    let .Found(ref) = identity_field(obj, cfg.keys.refs[0])? else { return .None }
+    let target = cand_string_lit(obj[ref.from..ref.to])? ?? ""
+    if target == "" { return .None }
+    let many = true
+    if cfg.virtual_one != "" {
+        match identity_field(obj, cfg.virtual_one)? {
+            .Found(one) => {
+                let .Some(single) = nest_bool_lit(obj[one.from..one.to])? else { return .None }
+                many = !single
+            },
+            .Unknown => return .None,
+            .Missing => {},
+        }
+    }
+    .Some((e[recv.from..recv.to].to_vec(), target, many))
+}
+
+priv fn schema_virtual_refs(mut r: R) fails { grafel.wire.Corrupt } {
+    if r.schema_models.calls.len() == 0 { return }
+    let calls = std.mem.replace(mut r.schema_models.virtual_calls, [])
+    for (file, row) in move calls {
+        for i in 0..r.schema_models.rules.len() {
+            let cfg = r.schema_models.rules[i].clone()
+            let .Some((recv, target, many)) = schema_virtual_target(row, cfg)? else { continue }
+            let mark = enter(mut r, file)?
+            let schema = schema_instance(mut r, recv.view_of(), row.s, 0, cfg)?
+            leave(mut r, mark)
+            if schema is .Some(b) {
+                let _ = r.schema_models.files.insert(file)
+                let _ = r.schema_models.files.insert(b.file)
+                r.schema_models.virtual_refs.push_entry((i, b.file, b.pos, b.offset), (target, many))
+            }
+        }
+    }
 }
 
 priv fn schema_registration(mut r: R, file: u32, row: grafel.wire.Row) -> Option<SchemaModel> fails { grafel.wire.Corrupt } {
@@ -183,14 +270,16 @@ priv fn schema_registration(mut r: R, file: u32, row: grafel.wire.Row) -> Option
         let mark = enter(mut r, file)?
         let known = if recv.from == recv.to { schema_name_from(r, cfg.method, row.s, cfg.package, cfg.method, 0)? }
             else { schema_expr_from(r, e[recv.from..recv.to], row.s, cfg.package, "", 0)? }
-        let refs = if known { schema_refs(mut r, e[schema.from..schema.to], row.s, cfg)? } else { [] }
+        let walk = SchemaWalk { rule: i, refs: [], active: Set.new(), seen: Set.new() }
+        if known { schema_collect_refs(mut r, e[schema.from..schema.to], row.s, schema.from, cfg, false, mut walk)? }
         leave(mut r, mark)
-        if known { return .Some(SchemaModel { rule: i, file, name: text, line: row.l, node: grafel.linkout.NODE_NONE, refs }) }
+        if known { return .Some(SchemaModel { rule: i, file, name: text, line: row.l, node: grafel.linkout.NODE_NONE, refs: walk.refs }) }
     }
     .None
 }
 
 fn schema_model_links(mut r: R, p: Plan, mut f: grafel.lean.Facts) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    schema_virtual_refs(mut r)?
     let models: Vec<SchemaModel> = []
     let names: Map<(u64, str), Vec<u32>> = []
     let calls = std.mem.replace(mut r.schema_models.calls, [])
@@ -218,7 +307,8 @@ fn schema_model_links(mut r: R, p: Plan, mut f: grafel.lean.Facts) fails { grafe
     for model in move models {
         let .Some(source) = names.get_view((model.rule, model.name)) else { continue }
         if source.len() != 1 { continue }
-        for (target, role) in model.refs.view_of() {
+        for target in model.refs.keys_view() {
+            let role = if model.refs.get_cloned(target) ?? false { "to many" } else { "to one" }
             if names.get_view((model.rule, target.clone())) is .Some(nodes) {
                 if nodes.len() == 1 { grafel.linkref.add_ref(mut f, model.node, nodes[0], model.line, role)? }
             }

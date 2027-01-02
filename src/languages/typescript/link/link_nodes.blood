@@ -347,18 +347,18 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     st.left_out += left_out
     grafel.lean.Facts.left_out(mut f, unk)
     grafel.lean.Facts.flush(mut f, out, 1)?
+    let extra = std.bytes.Bytes.new()
     if r.world {
         write_registration_signature(r, dir)?
     } else {
-        let extra = std.bytes.Bytes.new()
         for p in grafel.resolve.typescript.autoload_files(r) { extra.push_str("$p\n") }
         write_registration_index(r, dir)?
         for p in vfiles { extra.push_str("$p\n") }
-        for fi in r.schema_models.files.items_view() { extra.push_str("${r.p.files[fi.to_u64()].path}\n") }
         let configs = r.topic_config_files.items_view().to_vec()
         std.slice.sort_u32(mut configs)
         for fi in configs { extra.push_str("${r.p.files[fi.to_u64()].path}\n") }
-        std.sys.Fs.write("$dir/world.extra", extra.into_vec())?
     }
+    for fi in r.schema_models.files.items_view() { extra.push_str("${r.p.files[fi.to_u64()].path}\n") }
+    std.sys.Fs.write("$dir/world.extra", extra.into_vec())?
     st
 }

@@ -37,3 +37,5 @@
     - {fact: schema-model-ref-key, value: ref}
     - {fact: schema-model-ref-path-key, value: refPath}
     - {fact: schema-model-type-key, value: type}
+    - {fact: schema-model-virtual-method, value: virtual}
+    - {fact: schema-model-virtual-one-key, value: justOne}

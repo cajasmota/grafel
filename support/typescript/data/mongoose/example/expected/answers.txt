@@ -46,3 +46,77 @@ fields:
   none
 functions:
   none
+$ show Variable
+Variable  src/embedded.ts:7
+refers to Environment (to many)  src/embedded.ts:7
+fields:
+  none
+functions:
+  none
+$ show TypedList
+TypedList  src/embedded.ts:9
+refers to Environment (to many)  src/embedded.ts:9
+fields:
+  none
+functions:
+  none
+$ show TypedValue
+TypedValue  src/embedded.ts:10
+refers to Environment (to one)  src/embedded.ts:10
+fields:
+  none
+functions:
+  none
+$ show InlineValue
+InlineValue  src/embedded.ts:11
+refers to Environment (to one)  src/embedded.ts:11
+fields:
+  none
+functions:
+  none
+$ show CyclicValue
+CyclicValue  src/embedded.ts:21
+refers to Environment (to one)  src/embedded.ts:21
+refers to Product (to one)  src/embedded.ts:21
+fields:
+  none
+functions:
+  none
+$ show Job
+Job  src/jobs.ts:5
+refers to Detail (to many)  src/jobs.ts:5
+refers to Customer (to many)  src/jobs.ts:5
+refers to Product (to many)  src/jobs.ts:5
+fields:
+  none
+functions:
+  none
+$ show JobGroup
+JobGroup  src/jobs.ts:8
+refers to Detail (to many)  src/jobs.ts:8
+refers to Customer (to many)  src/jobs.ts:8
+refers to Product (to many)  src/jobs.ts:8
+fields:
+  none
+functions:
+  none
+$ show MixedValue
+MixedValue  src/embedded.ts:22
+refers to Environment (to many)  src/embedded.ts:22
+fields:
+  none
+functions:
+  none
+$ show LeftJob
+LeftJob  src/jobs.ts:11
+refers to Customer (to one)  src/jobs.ts:11
+fields:
+  none
+functions:
+  none
+$ show RightJob
+RightJob  src/jobs.ts:12
+fields:
+  none
+functions:
+  none

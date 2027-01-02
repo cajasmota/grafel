@@ -60,12 +60,7 @@ fn nest_guard_args(args: [Vec<u8>], env: [NestArg]) -> Vec<str> fails { grafel.w
 
 fn nest_target_written(r: R, ctx: NestGuardCtx, name: str, local: Option<u32>) -> bool {
     if ctx.writes.get_view(nest_def_key(r.fi, name.clone())) is .Some(writes) {
-        for i in 0..writes.len() {
-            let other = visible(r, name.clone(), writes[i])
-            if local is .Some(start) {
-                if other is .Some((at, _, _)) && at == start { return true }
-            } else if other is .None { return true }
-        }
+        return writes_reach(r, name, writes, local)
     }
     false
 }

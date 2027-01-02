@@ -54,6 +54,15 @@ fn visible_binding(r: R, name: str, pos: u32) -> Option<(u32, u32, str, Vec<u8>)
     }
 }
 
+/// True when one of the writes of a name reaches this binding; `.None` is the name outside of every local scope.
+fn writes_reach(r: R, name: str, writes: Vec<u32>, binding: Option<u32>) -> bool {
+    for at in writes {
+        let start: Option<u32> = match visible_binding(r, name, at) { .Some((s, _, _, _)) => .Some(s), .None => .None }
+        if start == binding { return true }
+    }
+    false
+}
+
 fn binding_written(r: R, name: str, start: u32, end: u32) -> bool {
     let body = r.arena[r.cur.to_u64()]
     let .Some(writes) = body.writes.get_view(name) else { return false }

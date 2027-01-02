@@ -95,7 +95,9 @@ fn read_body(facts: [u8], off: u64) -> Body fails { grafel.wire.Corrupt } {
         let row = x
         let name = std.bytes.Bytes.from_vec(std.mem.replace(mut row.a, [])).into_str_lossy()
         if row.k == 'V' { body.locals.push_entry(name, row) }
-        else if row.k == 'J' { body.writes.push_entry(name, row.s) }
+        else if row.k == 'J' {
+            if row.b.len() == 0 { body.writes.push_entry(name, row.s) }
+        }
         else { body.returns.push_entry(name, row) }
     }
     body

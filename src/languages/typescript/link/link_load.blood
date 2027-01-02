@@ -24,7 +24,7 @@ struct FileMeta {
     handlers: Vec<(u32, u32, str, str, str, bool)>
     cjs: Vec<(str, str)>
     /// Exported values that are no name: the name and the value expression.
-    export_values: Vec<(str, Vec<u8>)>
+    export_values: Vec<(str, Vec<u8>, u32)>
     /// The line of each exported value that is no name.
     export_value_lines: Vec<(str, u32)>
     /// Wrapper values: the name, where its call starts, and the call expression.
@@ -131,7 +131,8 @@ fn load(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.Li
         world: world, stores: empty_stores(), component_libs: [], state_get_methods: [], nest_any_methods: [],
         route_on: [], register_calls: [], registered: [], registration_files: [], route_project: [], topic_configs: [], topic_config_files: Set.new(),
         autoload_dirs: [], autoload_projects: [], autoload_sites: Set.new(), route_handlers: [], rel: empty_rel(),
-        schema_models: SchemaModels { rules: schema_model_rules(rules), calls: [], files: Set.new(), fields: Set.new() },
+        schema_models: SchemaModels { rules: schema_model_rules(rules), calls: [], virtual_calls: [], virtual_refs: [],
+            files: Set.new(), fields: Set.new() },
     }
     errdefer close_r(move r)
     let at: u64 = 0
@@ -346,7 +347,7 @@ fn parse_meta(mut fm: FileMeta, s: u32, e: u32, action: [u8], b: [u8], c: [u8], 
     } else if a == "cjs" {
         fm.cjs.push((std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c)))
     } else if a == "export_value" {
-        fm.export_values.push((std.text.from_utf8_lossy(b.clone()), c.to_vec()))
+        fm.export_values.push((std.text.from_utf8_lossy(b.clone()), c.to_vec(), s))
         fm.export_value_lines.push((std.text.from_utf8_lossy(b), line))
     } else if a == "value" {
         fm.values.push((std.text.from_utf8_lossy(b), s, c.to_vec()))

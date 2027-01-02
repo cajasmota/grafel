@@ -240,10 +240,10 @@ fn prop_argument(note: grafel.emit.Note, rows: [grafel.wire.Row], calls: Map<u32
 fn prop_targets(mut r: R, keys: SchemaRefKeys, note: grafel.emit.Note, field_type: [u8], arg: [u8], mut targets: Map<u32, bool>) fails { grafel.wire.Corrupt } {
     // `refPath` on the decorator itself: the target is a value of the document, also for what is nested.
     if schema_option(arg, keys.paths.view_of())? is .Some(_) { return }
-    let refs: Vec<(Vec<u8>, bool)> = []
-    schema_field_refs(arg, keys, relation_field_is_array(note, field_type), .Options, mut refs)?
-    for (value, many) in move refs {
-        let .Some(target) = target_from_expr(mut r, value.view_of(), note.s)? else { continue }
+    let fields = SchemaFields { refs: [], contained: [], follow: false }
+    schema_field_refs(arg, keys, relation_field_is_array(note, field_type), .Options, mut fields)?
+    for (value, many) in move fields.refs {
+        let .Some(target) = target_from_expr(mut r, arg[value.from..value.to], note.s)? else { continue }
         if many || !targets.contains(target) { targets.insert(target, many) }
     }
 }
