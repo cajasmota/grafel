@@ -302,6 +302,11 @@ def run(key, lane):
         proof = lambda: sh(host, d["proof"], wt, 15)
         if not d.get("starts_green") and proof().returncode == 0: result = "bad ticket"; raise Refused("the proof passes before the change")
         text = prefix(cf, epic); s = warm(L, lane, epic, text); body = ticket(item, wt, minutes, epic)
+        # The change of the last run, whose proof failed, is not lost: the next one goes on from it.
+        old = d.get("patch", "")
+        if old and os.path.exists(old) and sh(host, "git apply --3way && git reset -q", wt, stdin=open(old).read()).returncode == 0:
+            body += "\n\nAn earlier run was not finished: its change is in the folder already (`git diff`, `git status`). Read it first, keep what is right, and go on from there. Its proof still failed."
+        elif old: sh(host, "git reset -q --hard && git clean -fdq", wt)
         p, session, steps, say = ask(L, wt, body if s else text + "\n\n" + body, minutes, s)
         if p.returncode == 142 and session: raise Refused(f"time is up after {minutes} minutes and {len(steps)} steps")
         if not steps: result = "no answer"; raise Refused(f"the agent gave nothing (exit {p.returncode}): {(p.stderr or p.stdout).strip()[-300:]}")
@@ -350,7 +355,11 @@ def run(key, lane):
                       ("blocked" if bad >= 2 or result == "bad ticket" else "ready", json.dumps(d | ({"tried": d.get("tried", []) + [note[:400]]} if result == "failed" else {}), ensure_ascii=False), now(), key))
         if result == "failed":
             os.makedirs(HOME + "/patches", exist_ok=True)
-            with contextlib.suppress(Exception): open(f"{HOME}/patches/{key}-{int(t0)}.patch", "w").write(sh(host, f"git add -A -N; {EXAMPLES_TOO}; git diff HEAD", wt).stdout)
+            with contextlib.suppress(Exception):
+                name = f"{HOME}/patches/{key}-{int(t0)}.patch"; text = sh(host, f"git add -A -N; {EXAMPLES_TOO}; git diff HEAD", wt).stdout
+                open(name, "w").write(text)
+                if text.strip():
+                    with db() as c: c.execute("update item set data=json_set(data, '$.patch', ?) where key=?", (name, key))
     finally:
         alive.set(); forget(L, session)
         with contextlib.suppress(Exception): drop(cf, L, key)
