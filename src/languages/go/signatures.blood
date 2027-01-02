@@ -19,21 +19,26 @@ priv fn returns(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut ou
 
 priv fn signature_vars(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], fnode: u32, mut out: Vec<grafel.wire.Row>) {
     let recv = grafel.extract.common.field_child(t, fnode, ids.f_receiver)
-    if recv != bloody.treesitter.NONE { vars_of(ids, t, src, recv, t.start(fnode), t.end(fnode), mut out) }
+    if recv != bloody.treesitter.NONE { vars_of(ids, t, src, recv, t.start(fnode), t.end(fnode), false, mut out) }
     let ps = grafel.extract.common.field_child(t, fnode, ids.f_parameters)
-    if ps != bloody.treesitter.NONE { vars_of(ids, t, src, ps, t.start(fnode), t.end(fnode), mut out) }
+    if ps != bloody.treesitter.NONE { vars_of(ids, t, src, ps, t.start(fnode), t.end(fnode), true, mut out) }
     let res = grafel.extract.common.field_child(t, fnode, ids.f_result)
     if res != bloody.treesitter.NONE && t.kind(res) == ids.parameter_list {
-        vars_of(ids, t, src, res, t.start(fnode), t.end(fnode), mut out)
+        vars_of(ids, t, src, res, t.start(fnode), t.end(fnode), false, mut out)
     }
 }
 
-priv fn vars_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], list: u32, s: u32, e: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn vars_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], list: u32, s: u32, e: u32, params: bool, mut out: Vec<grafel.wire.Row>) {
+    let index: u32 = 0
     for pd in t.named(list) {
-        for nm in fchs(t, pd, ids.f_name) {
+        let names = fchs(t, pd, ids.f_name)
+        if names.len() == 0 { index += 1 }
+        for nm in names {
+            index += 1
             let name = txt(t, src, nm)
             if grafel.extract.common.bytes_eq(name, b"_") { continue }
-            out.push(grafel.wire.Row { k: 'V', s, e, l: 0, el: 0, a: name, b: shown_type(ids, t, src, pd, false), c: nothing() })
+            let param = if params { index } else { 0 }
+            out.push(grafel.wire.Row { k: 'V', s, e, l: 0, el: param, a: name, b: shown_type(ids, t, src, pd, false), c: nothing() })
         }
     }
 }

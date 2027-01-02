@@ -1,0 +1,114 @@
+/// Which function reads a message of a queue or topic, and into which project type (docs/formats.md, "Go message reads").
+namespace grafel.resolve.go
+
+struct MessagePath { typ: str, records: str, body: str }
+struct MessageLink { from: u32, to: u32, line: u32 }
+struct MessageReads {
+    /// `calls`: the library functions that read a value into a type, as the linker writes them.
+    paths: Vec<MessagePath>, modules: Map<str, bool>, calls: Map<str, bool> = [],
+    inputs: Map<(u32, u32), bool> = [],
+    pending: Vec<((u32, u32), MessageLink)> = [],
+}
+priv enum MessageSource { Unknown, Body, Param(u32) }
+
+fn message_reads(rules: [grafel.rules.Rule]) -> MessageReads {
+    let reads = MessageReads { paths: [], modules: [] }
+    for rule in rules {
+        for emit in rule.emit {
+            if emit.fact != "__message-source" { continue }
+            let parts = emit.value.split("|")
+            if parts.len() != 3 { continue }
+            let typ = parts[0].trim().clone()
+            let names = typ.split(".")
+            if names.len() < 2 { continue }
+            let name = names[names.len() - 1].clone()
+            let module = typ[0..typ.len() - name.len() - 1].clone()
+            reads.modules.insert(module, true)
+            reads.calls.insert("ext:${rule.call_type}.${rule.call_method}", true)
+            reads.paths.push(MessagePath { typ: "ext:$typ", records: parts[1].trim().clone(), body: parts[2].trim().clone() })
+        }
+    }
+    reads
+}
+
+fn message_file(r: R, reads: MessageReads) -> bool {
+    for path in r.files[r.fi.to_u64()].all {
+        if reads.modules.contains(path) { return true }
+    }
+    false
+}
+
+priv fn message_source(mut r: R, paths: [MessagePath], e: [u8], pos: u32, fields: str, ranged: bool, depth: u32) -> MessageSource fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || depth == 0 { return .Unknown }
+    let p = grafel.wire.split(e)?
+    if p.len() == 0 { return .Unknown }
+    let a = p.at(0)
+    if fields == "" && e[0] == 'k' && p.len() == 2 && grafel.extract.common.bytes_eq(e[a.from..a.to], b"[]byte") {
+        let value = p.at(1)
+        return message_source(mut r, paths, e[value.from..value.to], pos, fields, ranged, depth - 1)?
+    }
+    if e[0] == 'f' && p.len() == 2 {
+        let b = p.at(1)
+        let field = text(e[b.from..b.to])
+        let path = if !ranged && fields != "" { "$field.$fields" } else { field.clone() }
+        for rule in paths {
+            let matches = if ranged { rule.records == field && rule.body == fields } else { rule.records == "" && rule.body == path }
+            if matches && infer(mut r, e[a.from..a.to], r.fi, pos)?.l == rule.typ { return .Body }
+        }
+        if ranged { return .Unknown }
+        return message_source(mut r, paths, e[a.from..a.to], pos, path, false, depth - 1)?
+    }
+    if e[0] != 'v' || p.len() != 1 { return .Unknown }
+    let .Some(i) = visible(r, text(e[a.from..a.to]), pos) else { return .Unknown }
+    let row = r.rows[i.to_u64()]
+    if row.el > 0 && fields == "" {
+        let owner = fn_at(r, pos)
+        if owner != grafel.types.NONE && row.s == r.fns[owner.to_u64()].s && row.e == r.fns[owner.to_u64()].e {
+            return .Param(row.el)
+        }
+    }
+    let value = bytes_of(r, row.c)
+    if row.k == 'W' && !ranged && fields != "" && value.len() > 0 && value[0] == 'a' {
+        let range = grafel.wire.split(value)?.at(0)
+        return message_source(mut r, paths, value[range.from..range.to], row.s, fields, true, depth - 1)?
+    }
+    if row.k == 'V' { return message_source(mut r, paths, value, row.s, fields, ranged, depth - 1)? }
+    .Unknown
+}
+
+priv fn message_link(mut f: grafel.lean.Facts, link: MessageLink) fails { grafel.emit.BadEmit } {
+    let bound = grafel.lean.Facts.rule(mut f, "read")?
+    grafel.extract.common.link_node(mut f, link.from, link.to, 24, bound, link.line)
+}
+
+fn message_read(mut r: R, plan: LeanPlan, mut reads: MessageReads, owner: u32, x: grafel.wire.Lent, e: [u8], parts: grafel.wire.Parts, mut f: grafel.lean.Facts) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if parts.len() != 4 { return }
+    let dst = parts.at(3)
+    let t = infer(mut r, e[dst.from..dst.to], r.fi, x.s)?
+    if t.p == grafel.types.NONE || r.types[t.p.to_u64()].kind != "struct" { return }
+    let to = plan.typ[t.p.to_u64()]
+    if to == grafel.types.NONE { return }
+    let src = parts.at(2)
+    let link = MessageLink { from: plan.fun[owner.to_u64()], to, line: x.l }
+    match message_source(mut r, reads.paths, e[src.from..src.to], x.s, "", false, 24)? {
+        .Body => message_link(mut f, link)?,
+        .Param(i) => reads.pending.push(((owner, i), link)),
+        .Unknown => {},
+    }
+}
+
+fn message_arguments(mut r: R, mut reads: MessageReads, callee: u32, e: [u8], parts: grafel.wire.Parts, pos: u32) fails { grafel.wire.Corrupt } {
+    if parts.len() <= 2 { return }
+    for j in 2..parts.len() {
+        let key = (callee, (j - 1).to_u32())
+        if reads.inputs.contains(key) { continue }
+        let arg = parts.at(j)
+        if message_source(mut r, reads.paths, e[arg.from..arg.to], pos, "", false, 24)? is .Body { reads.inputs.insert(key, true) }
+    }
+}
+
+fn message_finish(reads: MessageReads, mut f: grafel.lean.Facts) fails { grafel.emit.BadEmit } {
+    for item in reads.pending {
+        if reads.inputs.contains(item.0) { message_link(mut f, item.1)? }
+    }
+}

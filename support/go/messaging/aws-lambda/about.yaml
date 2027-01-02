@@ -1,0 +1,5 @@
+name: aws-lambda
+language: go
+type: messaging
+packages: [github.com/aws/aws-lambda-go/events, github.com/aws/aws-lambda-go/lambda]
+uses: []

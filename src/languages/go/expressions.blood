@@ -21,7 +21,12 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
     if k == ids.type_conversion_expression || k == ids.type_assertion_expression || k == ids.composite_literal {
         let ty = grafel.extract.common.field_child(t, n, ids.f_type)
         if ty == bloody.treesitter.NONE { return b"?".to_vec() }
-        return grafel.wire.op('k', [type_text(t, src, ty)])
+        let written = type_text(t, src, ty)
+        if k == ids.type_conversion_expression && grafel.extract.common.bytes_eq(written, b"[]byte") {
+            let value = grafel.extract.common.field_child(t, n, ids.f_operand)
+            return grafel.wire.op('k', [written, expr(ids, t, src, value, d + 1)])
+        }
+        return grafel.wire.op('k', [written])
     }
     if k == ids.func_literal {
         return grafel.wire.op('L', [grafel.wire.dec(t.start(grafel.extract.common.field_child(t, n, ids.f_body)).to_u64()), b"?".to_vec()])

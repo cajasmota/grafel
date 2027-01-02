@@ -1,0 +1,48 @@
+HandleEmpty -CALLS-> ignore  :97
+HandleEmpty -CALLS-> outside ext:encoding/json.Unmarshal  :98
+HandleEmpty -CALLS-> parse  :96
+HandleEnvelopes -CALLS-> outside ext:encoding/json.Unmarshal  :39
+HandleEnvelopes -GIVES-> OrderEvent  :43
+HandleNotifications -CALLS-> outside ext:encoding/json.Unmarshal  :29
+HandleNotifications -GIVES-> OrderEvent  :29
+HandleOrders -CALLS-> outside ext:encoding/json.Unmarshal  :17
+HandleOrders -GIVES-> OrderEvent  :17
+HandleRequest -CALLS-> outside ext:encoding/json.Unmarshal  :103
+HandleUntyped -CALLS-> outside ext:encoding/json.Unmarshal  :109
+HandleWithHelper -CALLS-> decode  :52
+Worker.Handle -CALLS-> Worker.decode  :68
+Worker.decode -CALLS-> outside ext:encoding/json.Unmarshal  :63
+Worker.decode -GIVES-> OrderEvent  :63
+decode -CALLS-> outside ext:encoding/json.Unmarshal  :7
+decode -GIVES-> OrderEvent  :7
+decode.go -IMPORTS-> outside ext:encoding/json  :1
+field OrderEvent.OrderID: string  :11
+file decode.go  -:0  [example.com/orders]
+file main.go  -:0  [example.com/orders]
+fromMessage -CALLS-> outside ext:encoding/json.Unmarshal  :76
+fromMessage -GIVES-> OrderEvent  :76
+fromRecord -CALLS-> outside ext:encoding/json.Unmarshal  :81
+fromRecord -GIVES-> OrderEvent  :81
+function HandleEmpty  main.go:94
+function HandleEnvelopes  main.go:36
+function HandleNotifications  main.go:24
+function HandleOrders  main.go:14
+function HandleRequest  main.go:101
+function HandleUntyped  main.go:106
+function HandleWithHelper  main.go:50
+function Worker.Handle  main.go:66
+function Worker.decode  main.go:61
+function decode  decode.go:5
+function fromMessage  main.go:75
+function fromRecord  main.go:80
+function ignore  main.go:92
+function main  main.go:116
+function parse  main.go:86
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :117
+main -MAY_CALL-> HandleOrders  :117
+main.go -IMPORTS-> outside ext:encoding/json  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/events  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+parse -CALLS-> outside ext:encoding/json.Unmarshal  :88
+type OrderEvent  main.go:10
+type Worker  main.go:59

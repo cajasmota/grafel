@@ -1,0 +1,10 @@
+- id: aws-lambda-message-sources
+  on: call
+  type: encoding/json
+  method: Unmarshal
+  emit:
+    - {fact: __message-source, value: "github.com/aws/aws-lambda-go/events.SQSEvent | Records | Body"}
+    - {fact: __message-source, value: "github.com/aws/aws-lambda-go/events.SNSEvent | Records | SNS.Message"}
+    - {fact: __message-source, value: "github.com/aws/aws-lambda-go/events.SNSEntity | | Message"}
+    - {fact: __message-source, value: "github.com/aws/aws-lambda-go/events.SQSMessage | | Body"}
+    - {fact: __message-source, value: "github.com/aws/aws-lambda-go/events.SNSEventRecord | | SNS.Message"}
