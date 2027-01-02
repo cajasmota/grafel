@@ -1,0 +1,37 @@
+namespace grafel.resolve.typescript
+
+test "a message handler and its sender can change independently" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("messages")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("messages", tmp)?
+        let handler = "import { MessagePattern } from '@nestjs/microservices';
+export class Handler { @MessagePattern({cmd: 'sum'}) sum() {} }
+"
+        let sender = "import { ClientProxy } from '@nestjs/microservices';
+export function ask(client: ClientProxy) { client.send({cmd: 'sum'}, []); }
+"
+        lab.write("handler.ts", handler)?
+        lab.write("sender.ts", sender)?
+        lab.fillers(10)?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("Handler.sum -SUBSCRIBES_TO-> message {\"cmd\":\"sum\"}")
+        assert before.contains("ask -PUBLISHES_TO-> message {\"cmd\":\"sum\"}")
+
+        lab.write("handler.ts", handler.replace("'sum'", "'total'"))?
+        lab.save("change the handler")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        assert lab.dump()?.contains("Handler.sum -SUBSCRIBES_TO-> message {\"cmd\":\"total\"}")
+
+        lab.write("sender.ts", sender.replace("'sum'", "'total'"))?
+        lab.save("change the sender")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("ask -PUBLISHES_TO-> message {\"cmd\":\"total\"}")
+        assert !after.contains("message {\"cmd\":\"sum\"}")
+    }
+}

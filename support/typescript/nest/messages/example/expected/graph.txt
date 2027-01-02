@@ -1,0 +1,92 @@
+Handlers.made -CALLS-> outside ext:@nestjs/microservices.EventPattern.OnEvent  :10
+Handlers.made -SUBSCRIBES_TO-> message made  :11
+Handlers.sum -CALLS-> outside ext:@nestjs/microservices.MessagePattern.MessagePattern  :4
+Handlers.sum -SUBSCRIBES_TO-> message {"cmd":"sum"}  :5
+Handlers.versionedSum -CALLS-> outside ext:@nestjs/microservices.MessagePattern.MessagePattern  :7
+Handlers.versionedSum -SUBSCRIBES_TO-> message {"op":"sum","version":1}  :8
+LegacyWorker.reminder -CALLS-> outside ext:@nestjs/bull.Process.Process  :40
+LegacyWorker.reminder -RECEIVES_FROM-> legacy  :41
+LegacyWorker.welcome -CALLS-> outside ext:@nestjs/bull.Process.Process  :37
+LegacyWorker.welcome -RECEIVES_FROM-> legacy  :38
+MailWorker -EXTENDS-> outside ext:WorkerHost  :25
+MailWorker.process -RECEIVES_FROM-> mail  :26
+Mailer.constructor -CALLS-> outside ext:@nestjs/bull.InjectQueue.InjectBull  :16
+Mailer.constructor -CALLS-> outside ext:@nestjs/bullmq.InjectQueue.InjectQueue  :15
+Mailer.enqueue -CALLS-> outside ext:bullmq.Queue.add  :19
+Mailer.enqueue -SENDS_TO-> mail  :19
+Mailer.enqueueLegacy -CALLS-> outside ext:bull.Queue.add  :20
+Mailer.enqueueLegacy -SENDS_TO-> legacy  :20
+Mailer.enqueueUnknown -CALLS-> outside ext:bullmq.Queue.add  :21
+Sender.announce -CALLS-> outside ext:@nestjs/microservices.ClientProxy.emit  :15
+Sender.announce -PUBLISHES_TO-> message made  :15
+Sender.ask -CALLS-> outside ext:@nestjs/microservices.ClientProxy.send  :7
+Sender.ask -PUBLISHES_TO-> message {"cmd":"sum"}  :7
+Sender.grpcLookalike -CALLS-> outside ext:@nestjs/microservices.ClientGrpc.send  :23
+Sender.unknown -CALLS-> outside ext:@nestjs/microservices.ClientProxy.emit  :19
+Sender.versionedAsk -CALLS-> outside ext:@nestjs/microservices.ClientKafka.send  :11
+Sender.versionedAsk -PUBLISHES_TO-> message {"op":"sum","version":1}  :11
+UnknownWorker -EXTENDS-> outside ext:WorkerHost  :47
+Unrelated.ignore -CALLS-> EventPattern  :19
+enqueue -CALLS-> outside ext:bullmq.Queue.add  :11
+enqueue -SENDS_TO-> mail  :10
+fact lookalikes calls left out = 2
+fact mail qname = cdk:name:queue:mail
+field Mailer.old: -  :14
+field Mailer.q: -  :14
+field Mailer.unknown: -  :14
+field Sender.client: -  :3
+field Sender.grpc: -  :3
+field Sender.kafka: -  :3
+field queue-names.ts.MAIL: -  :0
+field queues.ts.directQueue: -  :0
+file handlers.ts  -:0
+file queue-names.ts  -:0
+file queues.ts  -:0
+file senders.ts  -:0
+function EventPattern  handlers.ts:14
+function Handlers.made  handlers.ts:11
+function Handlers.sum  handlers.ts:5
+function Handlers.versionedSum  handlers.ts:8
+function LegacyWorker.helper  queues.ts:43
+function LegacyWorker.reminder  queues.ts:41
+function LegacyWorker.welcome  queues.ts:38
+function MailWorker.helper  queues.ts:27
+function MailWorker.process  queues.ts:26
+function Mailer.constructor  queues.ts:15
+function Mailer.enqueue  queues.ts:19
+function Mailer.enqueueLegacy  queues.ts:20
+function Mailer.enqueueUnknown  queues.ts:21
+function NotAWorker.process  queues.ts:32
+function Sender.announce  senders.ts:14
+function Sender.ask  senders.ts:6
+function Sender.constructor  senders.ts:4
+function Sender.grpcLookalike  senders.ts:22
+function Sender.unknown  senders.ts:18
+function Sender.versionedAsk  senders.ts:10
+function UnknownWorker.process  queues.ts:48
+function Unrelated.ignore  handlers.ts:20
+function enqueue  queues.ts:10
+function lookalikes  senders.ts:27
+handlers.ts -IMPORTS-> outside ext:@nestjs/microservices  :1
+lookalikes -CALLS-> outside ext:Map.set  :31
+lookalikes -CALLS-> outside ext:Set.add  :30
+queues.ts -IMPORTS-> outside ext:@nestjs/bull  :1
+queues.ts -IMPORTS-> outside ext:@nestjs/bullmq  :1
+queues.ts -IMPORTS-> outside ext:bull  :1
+queues.ts -IMPORTS-> outside ext:bullmq  :1
+queues.ts -IMPORTS-> queue-names.ts  :1
+senders.ts -IMPORTS-> outside ext:@nestjs/microservices  :1
+topic legacy  -:0  [cdk:name:queue:legacy]
+topic mail  -:0
+topic mail  -:0  [cdk:name:queue:mail]
+topic message made  -:11  [nest-message-subscribe]
+topic message {"cmd":"sum"}  -:5  [nest-message-subscribe]
+topic message {"op":"sum","version":1}  -:8  [nest-message-subscribe]
+type Handlers  handlers.ts:3
+type LegacyWorker  queues.ts:36
+type MailWorker  queues.ts:25
+type Mailer  queues.ts:14
+type NotAWorker  queues.ts:31
+type Sender  senders.ts:3
+type UnknownWorker  queues.ts:47
+type Unrelated  handlers.ts:18

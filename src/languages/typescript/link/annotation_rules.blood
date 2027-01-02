@@ -3,7 +3,7 @@ namespace grafel.resolve.typescript
 priv fn imported_annotation_rules(rules: [grafel.rules.Rule], origin: ValOrigin) -> Vec<grafel.rules.Rule> {
     let out: Vec<grafel.rules.Rule> = []
     for rule in rules {
-        if rule.on != "method" || !grafel.text.in_list(rule.from, origin.pkg) { continue }
+        if rule.on != "method" || !grafel.text.in_list(rule.from, origin.pkg) || rule.emit.any({ em => em.fact == "queue-worker" }) { continue }
         if grafel.linkrules.trigger_index(rule, origin.name) is .Some(_) { out.push(rule.clone()) }
     }
     out
@@ -26,11 +26,7 @@ priv fn annotation_rule_value(mut r: R, e: [u8], pos: u32, take: str, symbolic: 
     .Some(["${origin.name}.$value"])
 }
 
-fn apply_imported_annotation(mut r: R, rules: [grafel.rules.Rule], note: grafel.emit.Note, mine: [grafel.emit.Note], class_notes: [grafel.emit.Note],
-    rows: [grafel.wire.Row], calls: Map<u32, u64>, me: u32, names: [str], class_name: str, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>)
-    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
-{
-    let .Some(raw) = grafel.linkrules.arg_of_note(note, "$$raw") else { return }
+fn imported_note(r: R, note: grafel.emit.Note) -> Option<(ValOrigin, u32)> {
     let written = match grafel.linkrules.arg_of_note(note, "$$qual") {
         .Some(qual) => std.text.from_utf8_lossy(qual.view_of()),
         .None => note.name.clone(),
@@ -40,9 +36,18 @@ fn apply_imported_annotation(mut r: R, rules: [grafel.rules.Rule], note: grafel.
         .None => note.s,
     }
     let root = written.split(".")[0].trim().clone()
-    if is_local(r, root, pos) { return }
+    if is_local(r, root, pos) { return .None }
     let origin = val_origin(r, r.fi, written)
-    if origin.kind != 1 { return }
+    if origin.kind != 1 { return .None }
+    .Some((origin, pos))
+}
+
+fn apply_imported_annotation(mut r: R, rules: [grafel.rules.Rule], note: grafel.emit.Note, mine: [grafel.emit.Note], class_notes: [grafel.emit.Note],
+    rows: [grafel.wire.Row], calls: Map<u32, u64>, me: u32, names: [str], class_name: str, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let .Some(raw) = grafel.linkrules.arg_of_note(note, "$$raw") else { return }
+    let .Some((origin, pos)) = imported_note(r, note) else { return }
     let eligible = imported_annotation_rules(rules, origin)
     if eligible.len() == 0 { return }
     let .Some(i) = calls.get_cloned(pos + raw.len().to_u32()) else { return }
@@ -64,10 +69,12 @@ fn apply_imported_annotation(mut r: R, rules: [grafel.rules.Rule], note: grafel.
     let enums = grafel.linkrules.emit_values(eligible.view_of(), "enum-type")
     let separator = grafel.linkrules.emit_values(eligible.view_of(), "topic-list-default")
     let configs = grafel.linkrules.emit_values(eligible.view_of(), "topic-list-key")
+    let pattern = eligible.any({ rule => rule.emit.any({ em => em.fact == "topic-pattern" && em.value == "json" }) })
     let bad: Option<u64> = .None
     let applied = grafel.linkrules.apply_annotation(eligible.view_of(), ready, mine, class_notes, "method", me, names, class_name,
         { e, en, take => try {
-            if separator.len() == 1 && configs.len() == 1 { topic_value(mut r, e, pos, separator[0], configs[0])? }
+            if pattern { message_pattern(mut r, e, pos)? }
+            else if separator.len() == 1 && configs.len() == 1 { topic_value(mut r, e, pos, separator[0], configs[0])? }
             else { annotation_rule_value(mut r, e, pos, take, en, enums.view_of())? }
         }
             catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },

@@ -74,7 +74,8 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], unscoped: [grafel.r
 
 priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], lit: [grafel.rules.Rule], meta: DataMeta, state: StateCtx, ngrx: NgRxCtx, queries: QueryCtx,
     tables: [grafel.linkrules.RouteTable], servers: [ServerKind], ssegs: [grafel.linkrules.RouteSeg], pages: Map<str, Vec<PageRow>>,
-    mut cache: grafel.linkrules.RouteCache, mut scache: ServerCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut navs: Vec<NavReq>, mut walk: RouteWalk, mut st: Stats, mut f: grafel.lean.Facts, mut litdeps: Map<u64, Vec<LitDep>>, gctx: NestGuardCtx)
+    mut cache: grafel.linkrules.RouteCache, mut scache: ServerCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut navs: Vec<NavReq>, mut walk: RouteWalk, mut st: Stats, mut f: grafel.lean.Facts, mut litdeps: Map<u64, Vec<LitDep>>, gctx: NestGuardCtx,
+    queue_rules: [grafel.rules.Rule], mut queues: Map<str, u32>)
     needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     walk.out = RouteOut { base: fi, by_file: false, discover: false }
@@ -172,6 +173,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
     }
     literal_file_links(mut r, p, lit, rows.view_of(), fi, mut walk.outs[oi], mut st, mut litdeps)?
     lean_framework(mut r, rules, plain, p, rows, annotations, path, annotation_calls, nest, mut walk.outs[oi], mut st.rules)?
+    link_queue_decorators(mut r, p, queue_rules, rows, annotations, mut f, mut queues, mut st.rules)?
     nest_guard_file(mut r, gctx, p, rows.view_of(), mut walk)?
     class_facts(mut r, mut f, p, rules, rows, annotations, mut st.rules)?
     relation_links(mut r, p, fi, rows.view_of(), mut walk.outs[oi])?
@@ -228,7 +230,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     for i in 0..rules.len() {
         let rule = rules[i]
         if rule.from.len() == 0 && !is_topic_call_rule(rule) && !grafel.resolve.typescript.is_route_rule(rule) && schema_model_rule(rule) is .None
-            && !rule.emit.any({ em => em.fact == "topic-list-default" || em.fact == "topic-list-config" }) {
+            && !rule.emit.any({ em => em.fact == "topic-list-default" || em.fact == "topic-list-config" || em.fact == "topic-pattern" }) {
             plain.push(rule.clone())
         }
     }
@@ -258,9 +260,15 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let route_cache = grafel.linkrules.new_route_cache()
     let server_cache = grafel.resolve.typescript.new_server_cache()
     let navs: Vec<NavReq> = []
+    let queue_rules: Vec<grafel.rules.Rule> = []
+    for rule in rules {
+        if rule.emit.any({ em => em.fact == "queue-inject" || em.fact == "queue-worker" }) { queue_rules.push(rule.clone()) }
+    }
+    let queues: Map<str, u32> = []
     for fi in 0..r.p.files.len() {
         if fi % 256 == 0 { remap(mut r, dir)? }
-        resolve_file(mut r, p, fi.to_u32(), rules, plain, lit.view_of(), meta, state, ngrx, queries, route_tables, servers, server_segments, pages, mut route_cache, mut server_cache, mut rows, mut spare, mut navs, mut walk, mut st, mut f, mut litdeps, gctx)?
+        resolve_file(mut r, p, fi.to_u32(), rules, plain, lit.view_of(), meta, state, ngrx, queries, route_tables, servers, server_segments, pages,
+            mut route_cache, mut server_cache, mut rows, mut spare, mut navs, mut walk, mut st, mut f, mut litdeps, gctx, queue_rules.view_of(), mut queues)?
     }
     if litdeps.len() > 0 { remap(mut r, dir)? }
     literal_call_links(mut r, p, lit.view_of(), mut litdeps, mut rows, mut spare, mut walk, mut st)?

@@ -74,12 +74,14 @@ fn link_topic_list_call(mut r: R, rules: [grafel.rules.Rule], method: str, libs:
         let one = [rule.clone()]
         let separators = grafel.linkrules.emit_values(one, "topic-list-default")
         let configs = grafel.linkrules.emit_values(one, "topic-list-key")
-        if separators.len() != 1 || configs.len() != 1 { continue }
+        let pattern = rule.emit.any({ em => em.fact == "topic-pattern" && em.value == "json" })
+        if !pattern && (separators.len() != 1 || configs.len() != 1) { continue }
         let args: Vec<grafel.linkrules.CallArg> = []
         for i in 2..bits.len() {
             let span = bits.at(i)
             let strings = if rule.vars.any({ v => v.has_arg && v.arg + 2 == i && v.take == "string" }) {
-                topic_value(mut r, e[span.from..span.to], row.s, separators[0], configs[0])? ?? []
+                if pattern { message_pattern(mut r, e[span.from..span.to], row.s)? ?? [] }
+                else { topic_value(mut r, e[span.from..span.to], row.s, separators[0], configs[0])? ?? [] }
             } else { [] }
             args.push(grafel.linkrules.CallArg { typ: "", strs: strings, name: "", node: grafel.linkout.NODE_NONE })
         }

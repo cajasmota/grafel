@@ -1,0 +1,60 @@
+namespace grafel.resolve.typescript
+
+fn message_pattern(mut r: R, e: [u8], pos: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    let expr = nest_strip(e)?
+    if expr.len() == 0 { return .None }
+    if expr[0] != 'o' { return consts(mut r, e, pos, 0, false, true)? }
+    let out = std.bytes.Bytes.new()
+    if !pattern_json(mut r, expr.view_of(), pos, 0, mut out)? { return .None }
+    .Some([out.into_str_lossy()])
+}
+
+priv fn pattern_json(mut r: R, e: [u8], pos: u32, depth: u32, mut out: std.bytes.Bytes) -> bool fails { grafel.wire.Corrupt } {
+    if depth > 12 { return false }
+    let v = nest_strip(e)?
+    if v.len() == 0 { return false }
+    let parts = grafel.wire.split(v.view_of())?
+    if v[0] == 'o' {
+        let fields: Map<str, grafel.wire.Span> = []
+        let i: u64 = 0
+        while i + 1 < parts.len() {
+            let key = parts.at(i)
+            let name = std.text.from_utf8_lossy(v[key.from..key.to])
+            if name == "" || name.starts_with("[") { return false }
+            fields.insert(name, parts.at(i + 1))
+            i += 2
+        }
+        let keys = fields.keys_view().to_vec()
+        keys.sort()
+        out.push_byte('{')
+        for j in 0..keys.len() {
+            if j > 0 { out.push_byte(',') }
+            grafel.text.quote(mut out, keys[j])
+            out.push_byte(':')
+            let .Some(value) = fields.get_cloned(keys[j]) else { return false }
+            if !pattern_json(mut r, v[value.from..value.to], pos, depth + 1, mut out)? { return false }
+        }
+        out.push_byte('}')
+    } else if v[0] == '[' {
+        out.push_byte('[')
+        for i in 0..parts.len() {
+            if i > 0 { out.push_byte(',') }
+            let value = parts.at(i)
+            if !pattern_json(mut r, v[value.from..value.to], pos, depth + 1, mut out)? { return false }
+        }
+        out.push_byte(']')
+    } else if (v[0] == 'k' || v[0] == 'n') && parts.len() == 1 {
+        let span = parts.at(0)
+        let scalar = v[span.from..span.to]
+        if scalar != b"true" && scalar != b"false" {
+            let valid = try { let _ = std.json.decode_bytes<f64>(scalar)?; true } catch { _ => false }
+            if !valid { return false }
+        }
+        out.push_bytes(scalar)
+    } else {
+        let .Some(text) = consts(mut r, e, pos, 0, false, true)? else { return false }
+        if text.len() != 1 { return false }
+        grafel.text.quote(mut out, text[0])
+    }
+    true
+}

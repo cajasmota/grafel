@@ -1,0 +1,1 @@
+{"name":"message-patterns","dependencies":{"@nestjs/microservices":"^11.0.0","@nestjs/bullmq":"^11.0.0","@nestjs/bull":"^11.0.0","bullmq":"^5.0.0","bull":"^4.0.0"}}

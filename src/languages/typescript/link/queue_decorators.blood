@@ -1,0 +1,112 @@
+namespace grafel.resolve.typescript
+
+struct QueueInjection { name: str, rule: str, methods: Vec<str> }
+
+priv fn link_queue(mut f: grafel.lean.Facts, mut queues: Map<str, u32>, name: str, rule: str, from: u32, kind: u8, line: u32,
+    mut counts: Map<str, u64>) fails { grafel.emit.BadEmit } {
+    let to = match queues.get_cloned(name) {
+        .Some(node) => node,
+        .None => {
+            let short = grafel.lean.Facts.str(mut f, name)
+            let qualified = grafel.lean.Facts.str(mut f, "cdk:name:queue:$name")
+            let node = grafel.lean.Facts.node(mut f, 8, 16, grafel.lean.NONE_NODE, grafel.lean.NONE_NODE, short, qualified, 0, 0)
+            queues.insert(name.clone(), node)
+            node
+        },
+    }
+    let bound = grafel.lean.Facts.rule(mut f, rule)?
+    grafel.lean.Facts.link(mut f, from, kind, bound, to.to_u64() * 2, line)
+    grafel.linkrules.hit_rule(mut counts, rule.clone())
+}
+
+priv fn queue_name(mut r: R, note: grafel.emit.Note, pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    let .Some(arg) = grafel.linkrules.arg_of_note(note, "value") else { return .None }
+    let .Some(names) = consts(mut r, arg.view_of(), pos, 0, false, true)? else { return .None }
+    if names.len() != 1 || names[0] == "" { return .None }
+    .Some(names[0].clone())
+}
+
+priv fn queue_worker_method(r: R, rule: grafel.rules.Rule, pkg: str, decorator: str, notes: Map<u64, Vec<ValOrigin>>, t: u32, m: u64) -> bool {
+    let method = r.p.types[t.to_u64()].methods[m]
+    if decorator == "method" { return grafel.text.in_list(rule.method_name, method.name) }
+    let .Some(origins) = notes.get_view(range_key(method.s, method.e)) else { return false }
+    origins.any({ origin => origin.pkg == pkg && origin.name == decorator })
+}
+
+priv fn link_queue_worker(mut r: R, p: Plan, rule: grafel.rules.Rule, note: grafel.emit.Note, pos: u32, pkg: str, decorator: str,
+    notes: Map<u64, Vec<ValOrigin>>, t: u32, mut f: grafel.lean.Facts, mut queues: Map<str, u32>, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if r.p.types[t.to_u64()].s != note.s || r.p.types[t.to_u64()].e != note.e { return }
+    if rule.implements.len() > 0 {
+        let types = chain(mut r, grafel.extract.common.self_typ(r.p, t))?
+        if !types.libs.any({ lib => grafel.text.in_list(rule.implements, lib.l) }) { return }
+    }
+    let .Some(name) = queue_name(mut r, note, pos)? else { return }
+    let owner = r.p.types[t.to_u64()]
+    for m in 0..owner.methods.len() {
+        if !queue_worker_method(r, rule, pkg, decorator, notes, t, m) { continue }
+        link_queue(mut f, mut queues, name, rule.id, p.fun[t.to_u64()][m], 13, owner.methods[m].l, mut counts)?
+    }
+}
+
+priv fn queue_call(r: R, row: grafel.wire.Row, injections: Map<(u32, str), QueueInjection>) -> Option<QueueInjection> fails { grafel.wire.Corrupt } {
+    let expr = call_expr_of(row.b)?
+    if expr.len() == 0 || expr[0] != 'c' { return .None }
+    let parts = grafel.wire.split(expr)?
+    if parts.len() < 2 { return .None }
+    let span = parts.at(0)
+    let recv = expr[span.from..span.to]
+    if recv.len() == 0 || recv[0] != 'f' { return .None }
+    let fields = grafel.wire.split(recv)?
+    if fields.len() < 2 { return .None }
+    let base = fields.at(0)
+    if recv[base.from..base.to] != b"t" { return .None }
+    let member = fields.at(1)
+    let name = std.text.from_utf8_lossy(recv[member.from..member.to])
+    let owner = grafel.extract.common.type_at(r.p, r.fi, row.s)
+    let key = (owner, name)
+    let .Some(injection) = injections.get_view(key) else { return .None }
+    if !grafel.text.in_list(injection.methods, std.text.from_utf8_lossy(row.a)) { return .None }
+    injections.get_cloned(key)
+}
+
+fn link_queue_decorators(mut r: R, p: Plan, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], annotations: [u64],
+    mut f: grafel.lean.Facts, mut queues: Map<str, u32>, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if rules.len() == 0 || annotations.len() == 0 { return }
+    let notes: Map<u64, Vec<ValOrigin>> = []
+    for i in annotations {
+        let note = grafel.extract.common.note_of(rows[i])?
+        if imported_note(r, note) is .Some((origin, _)) { notes.push_entry(range_key(note.s, note.e), move origin) }
+    }
+    let injections: Map<(u32, str), QueueInjection> = []
+    for i in annotations {
+        let note = grafel.extract.common.note_of(rows[i])?
+        let .Some((origin, pos)) = imported_note(r, note) else { continue }
+        let t = grafel.extract.common.type_at(r.p, r.fi, note.s)
+        for rule in rules {
+            if !grafel.text.in_list(rule.from, origin.pkg) || grafel.linkrules.trigger_index(rule, origin.name) is .None { continue }
+            let worker = fact_values([rule.clone()], "queue-worker")
+            if worker.len() == 1 {
+                link_queue_worker(mut r, p, rule, note, pos, origin.pkg, worker[0], notes, t, mut f, mut queues, mut counts)?
+                continue
+            }
+            let wanted = fact_values([rule.clone()], "queue-inject")
+            let .Some(written) = grafel.linkrules.arg_of_note(note, "$$type") else { continue }
+            let ctor = method_at(r, note.s)
+            if ctor.t != t || ctor.i == grafel.types.NONE || r.p.types[t.to_u64()].methods[ctor.i.to_u64()].name != "constructor" { continue }
+            let .Some(field) = r.p.types[t.to_u64()].fields.find({ field => field.s == note.s }) else { continue }
+            let field_type = typ(mut r, std.text.from_utf8_lossy(written.view_of()), r.fi, t, ctor)?
+            if !grafel.text.in_list(wanted, field_type.l) { continue }
+            let .Some(name) = queue_name(mut r, note, pos)? else { continue }
+            injections.insert((t, field.name.clone()), QueueInjection { name, rule: rule.id.clone(), methods: fact_values([rule.clone()], "queue-send") })
+        }
+    }
+    if injections.len() == 0 { return }
+    for row in rows {
+        if row.k != 'C' { continue }
+        let .Some(injection) = queue_call(r, row, injections)? else { continue }
+        let m = method_at(r, row.s)
+        if m.t == grafel.types.NONE { continue }
+        link_queue(mut f, mut queues, injection.name, injection.rule, p.fun[m.t.to_u64()][m.i.to_u64()], 12, row.l, mut counts)?
+    }
+}

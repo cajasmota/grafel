@@ -1,0 +1,5 @@
+name: NestJS microservice messages
+language: typescript
+type: messaging
+packages: [@nestjs/microservices]
+uses: []

@@ -1,0 +1,51 @@
+- id: nest-message-subscribe
+  on: method
+  from: [@nestjs/microservices]
+  annotations: {MessagePattern: {}, EventPattern: {}}
+  vars: {pattern: {args: [value], take: string}}
+  emit:
+    - {fact: topic-pattern, value: json}
+    - {kind: SCOPE.MessageTopic, name: "message {pattern}", shared: true, in: SUBSCRIBES_TO}
+
+- id: nest-message-publish
+  on: call
+  methods: [send, emit]
+  receiver_types: ["@nestjs/microservices.ClientProxy", "@nestjs/microservices.ClientKafka"]
+  vars: {pattern: {arg: 0, take: string}}
+  emit:
+    - {fact: topic-pattern, value: json}
+    - {kind: SCOPE.MessageTopic, name: "message {pattern}", shared: true, in: PUBLISHES_TO}
+
+- id: bullmq-injected-queue
+  on: field
+  from: [@nestjs/bullmq]
+  annotations: {InjectQueue: {}}
+  emit:
+    - {fact: queue-inject, value: bullmq.Queue}
+    - {fact: queue-send, value: add}
+    - {fact: queue-send, value: addBulk}
+
+- id: bull-injected-queue
+  on: field
+  from: [@nestjs/bull]
+  annotations: {InjectQueue: {}}
+  emit:
+    - {fact: queue-inject, value: bull.Queue}
+    - {fact: queue-send, value: add}
+    - {fact: queue-send, value: addBulk}
+
+- id: bullmq-processor
+  on: method
+  from: [@nestjs/bullmq]
+  annotations: {Processor: {}}
+  implements: ["@nestjs/bullmq.WorkerHost"]
+  method_name: [process]
+  emit:
+    - {fact: queue-worker, value: method}
+
+- id: bull-processor
+  on: method
+  from: [@nestjs/bull]
+  annotations: {Processor: {}}
+  emit:
+    - {fact: queue-worker, value: Process}
