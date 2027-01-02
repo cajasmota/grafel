@@ -35,7 +35,6 @@
 (arrow_function parameter: (identifier) @var.name) @param.bare
 (for_in_statement left: (_) @var.name right: (_) @each) @loop
 (catch_clause parameter: (identifier) @var.name) @catch
-(return_statement (_) @value) @return
 
 (call_expression function: [(identifier) (member_expression)] @callee) @call
 (call_expression function: (await_expression [(identifier) (member_expression)] @callee)) @call

@@ -104,6 +104,9 @@ pub struct Kinds {
     assignment: u32
     expr_stmt: u32
     return_stmt: u32
+    throw_stmt: u32
+    if_stmt: u32
+    else_clause: u32
     fn_kinds: Vec<u32>
     scopes: Vec<u32>
     param_like: Vec<u32>
@@ -214,6 +217,9 @@ pub fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoS
         assignment: p.kind_or_none("assignment_expression")?,
         expr_stmt: p.kind_or_none("expression_statement")?,
         return_stmt: p.kind_or_none("return_statement")?,
+        throw_stmt: p.kind_if_any("throw_statement"),
+        if_stmt: p.kind_if_any("if_statement"),
+        else_clause: p.kind_if_any("else_clause"),
         fn_kinds,
         scopes,
         param_like,

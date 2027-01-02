@@ -8,7 +8,7 @@ struct NestGuardVocab {
 }
 
 struct NestDef {
-    file: u32, kind: str, start: u32, end: u32, expr: Vec<u8>, line: u32, params: Vec<str>,
+    file: u32, kind: str, start: u32, end: u32, bodies: Vec<Vec<u8>>, line: u32, params: Vec<str>,
 }
 
 pub struct NestGuardCtx {
@@ -256,9 +256,8 @@ fn nest_arrow_body(c: [u8]) -> Vec<u8> fails { grafel.wire.Corrupt } {
     []
 }
 
-/// The value that a function returns, or its largest call that sets a key or a guard.
-/// A function without such a call counts when it returns a call: it may wrap another decorator of the project.
-fn nest_def_body(rows: [grafel.wire.Row], start: u32, s: u32, e: u32, calls: [NestCallSpan]) -> Vec<u8> fails { grafel.wire.Corrupt } {
+fn nest_def_returns(returns: Map<u32, Vec<Vec<u8>>>, start: u32, s: u32, e: u32, calls: [NestCallSpan]) -> Vec<Vec<u8>> {
+    if returns.get_cloned(start) is .Some(bodies) { return bodies }
     let best: Vec<u8> = []
     let best_len: u32 = 0
     for i in 0..calls.len() {
@@ -270,28 +269,30 @@ fn nest_def_body(rows: [grafel.wire.Row], start: u32, s: u32, e: u32, calls: [Ne
             best_len = len
         }
     }
-    let key = grafel.wire.dec(start.to_u64())
-    for i in 0..rows.len() {
-        let row = rows[i]
-        if row.k == 'R' && std.slice.cmp(row.a, key) is .Equal && row.b.len() > 0 {
-            let back = nest_strip(row.b)?
-            if best.len() > 0 || (back.len() > 0 && back[0] == 'c') { return back }
-        }
-    }
-    best
+    if best.len() > 0 { [move best] } else { [] }
 }
 
 fn nest_build_defs_file(r: R, fid: u32, rows: [grafel.wire.Row], mut ctx: NestGuardCtx) fails { grafel.wire.Corrupt } {
     let calls = nest_target_calls(r, fid, rows, ctx.vocab.clone())?
+    let returns: Map<u32, Vec<Vec<u8>>> = []
+    let fallthrough: Map<u32, bool> = []
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if row.k != 'R' { continue }
+        let start = number(row.a).to_u32()
+        returns.push_entry(start, nest_strip(row.b)?)
+        if row.c == b"fallthrough".to_vec() { fallthrough.insert(start, true) }
+    }
+    for start in fallthrough.keys_view() { returns.push_entry(start, []) }
     let mo = mod_of(r, fid).to_u64()
     for m in 0..r.p.types[mo].methods.len() {
         let meth = r.p.types[mo].methods[m].clone()
         if meth.name == "" { continue }
         let start = if meth.fn_at != 0 { meth.fn_at } else { meth.s }
-        let body = nest_def_body(rows, start, meth.s, meth.e, calls.view_of())?
-        if body.len() == 0 { continue }
+        let bodies = nest_def_returns(returns, start, meth.s, meth.e, calls.view_of())
+        if bodies.len() == 0 { continue }
         let params = nest_def_params(rows, start, meth.e)
-        let d = NestDef { file: fid, kind: "fn".clone(), start: meth.s, end: meth.e, expr: body, line: meth.l, params }
+        let d = NestDef { file: fid, kind: "fn".clone(), start: meth.s, end: meth.e, bodies, line: meth.l, params }
         ctx.defs.insert(nest_def_key(fid, meth.name.clone()), d)
     }
     for i in 0..rows.len() {
@@ -302,15 +303,15 @@ fn nest_build_defs_file(r: R, fid: u32, rows: [grafel.wire.Row], mut ctx: NestGu
         if name == "" { continue }
         if action == "value" {
             let body = nest_arrow_body(row.c.view_of())?
-            if body.len() == 0 { body = nest_def_body(rows, row.s, row.s, row.e, calls.view_of())? }
-            if body.len() == 0 { continue }
+            let bodies: Vec<Vec<u8>> = if body.len() > 0 { [move body] } else { nest_def_returns(returns, row.s, row.s, row.e, calls.view_of()) }
+            if bodies.len() == 0 { continue }
             let params = nest_def_params(rows, row.s, row.e)
-            let d = NestDef { file: fid, kind: "fn".clone(), start: row.s, end: row.e, expr: body, line: row.l, params }
+            let d = NestDef { file: fid, kind: "fn".clone(), start: row.s, end: row.e, bodies, line: row.l, params }
             ctx.defs.insert(nest_def_key(fid, name.clone()), d)
         } else if action == "alias" {
             let target = nest_strip(row.c.view_of())?
             if target.len() == 0 { continue }
-            let d = NestDef { file: fid, kind: "alias".clone(), start: row.s, end: row.e, expr: target.clone(), line: row.l, params: [] }
+            let d = NestDef { file: fid, kind: "alias".clone(), start: row.s, end: row.e, bodies: [move target], line: row.l, params: [] }
             ctx.defs.insert(nest_def_key(fid, name.clone()), d)
         }
     }
@@ -321,7 +322,7 @@ fn nest_build_defs_file(r: R, fid: u32, rows: [grafel.wire.Row], mut ctx: NestGu
         if ctx.defs.contains(key.clone()) { continue }
         let expr = nest_strip(fld.init.view_of())?
         if expr.len() == 0 || expr[0] != 'c' { continue }
-        let d = NestDef { file: fid, kind: "fn".clone(), start: fld.s, end: fld.s, expr: expr.clone(), line: 0, params: [] }
+        let d = NestDef { file: fid, kind: "fn".clone(), start: fld.s, end: fld.s, bodies: [move expr], line: 0, params: [] }
         ctx.defs.insert(key, d)
     }
 }
@@ -682,12 +683,12 @@ fn nest_resolve_exported(mut r: R, ctx: NestGuardCtx, file: u32, name: str, dept
     .None
 }
 
-fn nest_resolve_decorator(mut r: R, ctx: NestGuardCtx, file: u32, name: str, depth: u32) -> Option<NestDef> fails { grafel.wire.Corrupt } {
-    if depth > 16 || file >= r.p.files.len().to_u32() || name == "" { return .None }
+fn nest_resolve_decorator(mut r: R, ctx: NestGuardCtx, file: u32, name: str) -> Option<NestDef> fails { grafel.wire.Corrupt } {
+    if file >= r.p.files.len().to_u32() || name == "" { return .None }
     if ref_of(r.p.files[file.to_u64()].imports, name.clone()) is .Some(im) {
         let m = module_file(r, file, im.0)
         if m == grafel.types.NONE { return .None }
-        return nest_resolve_exported(mut r, ctx, m, im.1, depth + 1, [])?
+        return nest_resolve_exported(mut r, ctx, m, im.1, 0, [])?
     }
     nest_local_def(ctx, file, name)
 }

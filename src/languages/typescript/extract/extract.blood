@@ -25,8 +25,6 @@ priv struct Caps {
     c_loop: u32
     c_each: u32
     c_catch: u32
-    c_value: u32
-    c_return: u32
     c_call: u32
     c_callee: u32
     c_new: u32
@@ -171,8 +169,6 @@ priv fn caps_of(p: bloody.treesitter.Parser) -> Caps fails { bloody.treesitter.N
         c_loop: cap_id(p, "loop")?,
         c_each: cap_id(p, "each")?,
         c_catch: cap_id(p, "catch")?,
-        c_value: cap_id(p, "value")?,
-        c_return: cap_id(p, "return")?,
         c_call: cap_id(p, "call")?,
         c_callee: cap_id(p, "callee")?,
         c_new: cap_id(p, "new")?,
@@ -241,11 +237,6 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], p: bl
         bind_names(ids, t, src, nd(slot, caps.c_var_name), byte_start(t, n).to_u32(), byte_end(t, n).to_u32(), nothing(), init, mut out)
     } else if kk == caps.c_catch {
         bind_names(ids, t, src, nd(slot, caps.c_var_name), byte_start(t, n).to_u32(), byte_end(t, n).to_u32(), nothing(), b"?", mut out)
-    } else if kk == caps.c_return {
-        let f = grafel.extract.common.up(t, n, ids.fn_kinds)
-        if f != bloody.treesitter.NONE {
-            out.push(add(ids, t, n, 'R', grafel.wire.dec(byte_start(t, f)), expr(ids, t, src, nd(slot, caps.c_value), 0), nothing()))
-        }
     } else if kk == caps.c_call {
         let callee = nd(slot, caps.c_callee)
         // A JSX element is a use of its component, a call of it; an HTML tag (a lower-case name) is not a use.
@@ -292,9 +283,11 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
     }
     let wraps: Vec<Wrap> = []
     let fun_vals: Vec<(u32, Vec<u8>, Vec<u8>)> = []
+    let fallthrough: Map<u32, bool> = []
     let total = t.count().to_u64()
     for j in 0..total {
         let n = j.to_u32()
+        if t.kind(n) == ids.return_stmt { emit_return(ids, t, src, n, mut fallthrough, mut out) }
         if t.kind(n) != ids.var_decl { continue }
         if home(ids, t, n) != HOME_TOP { continue }
         let nm = grafel.extract.common.field_child(t, n, ids.f_name)

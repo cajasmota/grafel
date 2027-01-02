@@ -34,6 +34,39 @@ priv fn emit_fn(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], sl
     }
 }
 
+priv fn return_ends_block(ids: Kinds, t: bloody.treesitter.Tree, n: u32, depth: u32) -> bool {
+    if n == bloody.treesitter.NONE || depth > 40 { return false }
+    let k = t.kind(n)
+    if k == ids.return_stmt || k == ids.throw_stmt { return true }
+    if k == ids.block || k == ids.else_clause {
+        return named_of(t, n).any({ child => return_ends_block(ids, t, child, depth + 1) })
+    }
+    if k == ids.if_stmt {
+        let consequence = grafel.extract.common.field_child(t, n, ids.f_consequence)
+        let alternative = grafel.extract.common.field_child(t, n, ids.f_alternative)
+        return return_ends_block(ids, t, consequence, depth + 1) && return_ends_block(ids, t, alternative, depth + 1)
+    }
+    false
+}
+
+priv fn emit_return(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut fallthrough: Map<u32, bool>, mut out: Vec<grafel.wire.Row>) {
+    let f = grafel.extract.common.up(t, n, ids.fn_kinds)
+    if f == bloody.treesitter.NONE { return }
+    let falls = match fallthrough.get_cloned(f) {
+        .Some(v) => v,
+        .None => {
+            let body = grafel.extract.common.field_child(t, f, ids.f_body)
+            let v = !return_ends_block(ids, t, body, 0)
+            fallthrough.insert(f, v)
+            v
+        },
+    }
+    let value = first_or(named_of(t, n).filter({ child => t.kind(child) != ids.comment }))
+    let b = if value == bloody.treesitter.NONE { nothing() } else { expr(ids, t, src, value, 0) }
+    let c = if falls { b"fallthrough".to_vec() } else { nothing() }
+    out.push(add(ids, t, n, 'R', grafel.wire.dec(byte_start(t, f)), b, c))
+}
+
 priv fn in_namespace(ids: Kinds, t: bloody.treesitter.Tree, n: u32, ns: u32) -> bool {
     if ns == bloody.treesitter.NONE { return false }
     let p = par(t, n)
