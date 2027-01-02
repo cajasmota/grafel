@@ -1,0 +1,21 @@
+/// A local of an exported class or function is not seen by other files.
+namespace grafel.steps
+
+test "a new local in an exported class links one file in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("local")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("local", tmp)?
+        let service = "export class Service {\n  run() {\n    return this.stop();\n  }\n  stop() { return 1; }\n}\n"
+        lab.write("service.ts", service)?
+        lab.write("user.ts", "import { Service } from './service';\nexport function use(s: Service) { return s.run(); }\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("service.ts", service.replace("    return this", "    const step = 1;\n    return this"))?
+        lab.save("a local")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of")
+    }
+}

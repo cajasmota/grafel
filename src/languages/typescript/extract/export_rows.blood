@@ -31,7 +31,8 @@ fn named_export_names(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, 
     } else if k == ids.var_decl {
         let nm = grafel.extract.common.field_child(t, n, ids.f_name)
         if nm != bloody.treesitter.NONE { pattern_export_names(ids, t, src, nm, mut out) }
-    } else {
+    } else if k != ids.block && k != ids.class_body {
+        // What stands in a body is not exported, and other files must not see its edits.
         for c in named_of(t, n) {
             named_export_names(ids, t, src, c, mut out)
         }
