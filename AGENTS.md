@@ -29,6 +29,7 @@ You build one task. The task text is complete: do what it says and nothing else.
 - `rules/` generated tables come from `support/` by `tools/build.sh` (`./grafel support . rules`): change the YAML, never generated JSON (including `rules/php/*.json`). Nothing in `rules/` is written by hand. A new word for the tables only when two technologies need it.
 - One file has one subject and says it in its name. Rather a new file of 300 lines than the eighth subject in an old one. When a file is split, code is only moved. A language with many files groups them by subject into subfolders (`extract/`, `link/`, `routes/`, `tests/`, ...); see docs/map.md, "Source folders".
 - What is alike in two languages is one function that asks the language for a property, not a second copy with other names.
+- Similar things stand together, so that a human finds them by the names of the folders. Before you add a file, look at its neighbours: a second file of a subject gets a folder with the first. The limit of 25 files is the end, not the goal.
 
 ## Speed and memory
 The large repository has 20,300 source files and 577,000 links. An edit there may cost what changed, never what is there.

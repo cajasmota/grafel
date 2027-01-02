@@ -45,3 +45,29 @@ Each line was paid for with a failed or repeated run.
 
 ## Example: Quarkus
 Milestone 6 (or the milestone of a repository that uses it), epic "Quarkus". JAX-RS, JPA and MicroProfile are there and have their own epics; tested first. Expected gaps: Panache, scheduled jobs, its own messaging annotations. Folder: `support/jvm/quarkus/`.
+
+## Next wave (owner, 2027-01-02)
+It starts when the audit is done and the order of the folders is repaired (T1393 to T1395).
+
+1. Java: Spring, Quarkus, Kafka, and all of Jakarta EE / Java EE.
+2. React Native and Expo.
+3. Terraform.
+4. **Kotlin and Rust side by side**, as a test of how well the work on the other languages carries over. Kotlin has a close relative here (Java, the tables in `support/jvm/`); Rust has none.
+5. Smaller ones: Hono, Koa, Symfony, Fiber, Knex, Sequelize, Drizzle.
+
+Kotlin and Rust are compared with the same numbers:
+
+| Number | Kotlin | Rust |
+|---|---|---|
+| Tasks and runs until the language itself is done | | |
+| Agent hours | | |
+| Share of runs that pass the first time | | |
+| Wrong links found on real projects | | |
+| Tables of `support/` used again without a change | | |
+| Lessons of docs/plan/lessons.md that had to be learned again | | |
+
+- The same steps for both: the language itself first, then two public projects of middle size, then one web framework and one database library.
+- The first task of Kotlin makes one Spring rule serve Java and Kotlin. Copied rules are no result.
+- What both need and the code does not offer is built once, in the shared part.
+- For comparison, Java: at least 67 tasks, 118 runs and 23 agent hours with all its frameworks.
+
