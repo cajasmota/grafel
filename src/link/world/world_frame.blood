@@ -3,8 +3,8 @@
 namespace grafel.world
 
 /// What a frame says: the words of its names and signatures, its calls, types and functions, its package and its imports.
-/// `wild` names the modules the file imports or exports whole, so its used names are not a complete list.
-pub struct Said { path: str, package: str, names: Set<str>, texts: Set<str>, signature: Set<str>, calls: Set<str>, types: Set<str>, funs: Set<str>, imports: Vec<(str, str, str)>, wild: Set<str> }
+/// `frame` holds the frame's bytes when the walk reads them for a changed file, to follow its calls; empty otherwise.
+pub struct Said { path: str, package: str, names: Set<str>, texts: Set<str>, signature: Set<str>, calls: Set<str>, types: Set<str>, funs: Set<str>, imports: Vec<(str, str, str)>, wild: Set<str>, frame: Vec<u8> = [] }
 
 /// Reads a frame. A word is a longest run of letters, digits, `_` and `$` that does not begin with a digit.
 /// Only ASCII letters count: a byte of 128 or more ends a word.
@@ -69,7 +69,13 @@ pub fn said(frame: [u8]) -> Said fails { grafel.wire.Corrupt } {
             let _ = wild.insert(std.text.from_utf8_lossy(r.b))
         }
     }
-    Said { path, package, names, texts, signature, calls, types, funs, imports, wild }
+    Said { path, package, names, texts, signature, calls, types, funs, imports, wild, frame: [] }
+}
+
+/// The same, with the frame's bytes kept, to follow the calls of a changed file.
+pub fn said_kept(frame: [u8]) -> Said fails { grafel.wire.Corrupt } {
+    let s = said(frame)?
+    Said { path: s.path, package: s.package, names: s.names, texts: s.texts, signature: s.signature, calls: s.calls, types: s.types, funs: s.funs, imports: s.imports, wild: s.wild, frame: frame.to_vec() }
 }
 
 /// The text of the first argument of a call expression; a part that is no literal is `?`.

@@ -1,0 +1,375 @@
+/// Following the calls of a changed file in the small world: the files of the types its calls reach through the
+/// return types of their methods (docs/formats.md, "The small world"). Reads frames and graph.db, links nothing.
+namespace grafel.world
+
+/// A row of a frame kept to follow a call: its kind, span, line and its texts.
+priv struct CRow { k: u8, s: u64, e: u64, l: u64, a: Vec<u8>, b: Vec<u8>, c: Vec<u8> }
+
+/// A changed file's frame read for its calls: its path, package, imports and the rows a call needs.
+priv struct Ctx { path: str, pkg: str, imports: Vec<str>, rows: Vec<CRow> }
+
+/// A method row of a frame: its name, return type and line.
+priv struct CallM { name: str, ret: str, line: u64 }
+
+/// What another file says for a return type: its package, its imports and its method rows.
+priv struct FileCtx { pkg: str, imports: Vec<str>, methods: Vec<CallM> }
+
+/// A type named in some file: its simple name, and the package and imports of the file that wrote it.
+priv struct Ty { name: str, pkg: str, imports: Vec<str> }
+
+/// The files and type nodes that calls reach.
+priv struct Calls { paths: Vec<str>, ids: Vec<i64> }
+
+/// The frames of other files read so far, by path, kept between the changed files of one walk.
+pub struct Chain { files: Map<str, FileCtx> }
+
+/// An empty chain: no file parsed yet.
+pub fn chain_new() -> Chain { Chain { files: Map.new() } }
+
+/// Adds the files and type nodes that the calls of the changed frames of `path` reach.
+pub fn call_step(q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>, changed: [Said], path: str,
+    mut w: Walk, mut chain: Chain) needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    for i in 0..changed.len() {
+        if changed[i].path != path || changed[i].frame.len() == 0 { continue }
+        let ctx = try { ctx_parse(path.clone(), changed[i].frame.view_of())? } catch {
+            grafel.wire.Corrupt { .. } => fail Stop { why: "a frame does not read: $path" },
+        }
+        let out = Calls { paths: Vec.new(), ids: Vec.new() }
+        for j in 0..ctx.rows.len() {
+            if ctx.rows[j].k != 'C' { continue }
+            let e = ctx.rows[j].b.clone()
+            if e.len() == 0 || e[0] != 'c' { continue }
+            let pos = ctx.rows[j].s
+            let _ = expr_type(ctx, e.view_of(), pos, q, lang.clone(), fd, at_of, mut chain, mut out, 0)?
+        }
+        for k in 0..out.paths.len() { add(mut w, out.paths[k].clone())? }
+        for k in 0..out.ids.len() {
+            if !w.typed.contains(out.ids[k]) {
+                let _ = w.typed.insert(out.ids[k])
+                w.types.push(out.ids[k])
+            }
+        }
+    }
+}
+
+/// The rows of a frame that a call needs, with its package and imports.
+priv fn ctx_parse(path: str, frame: [u8]) -> Ctx fails { grafel.wire.Corrupt } {
+    let pkg = ""
+    let imports: Vec<str> = []
+    let rows: Vec<CRow> = []
+    let at: u64 = 0
+    let _ = grafel.wire.get_str(frame, mut at)?
+    while at < frame.len() {
+        let r = grafel.wire.get_row(frame, mut at)?
+        let k = r.k
+        if k == 'P' { pkg = std.text.from_utf8_lossy(r.a) }
+        if k == 'I' { imports.push(std.text.from_utf8_lossy(r.a)) }
+        if k == 'P' || k == 'I' || k == 'T' || k == 'X' || k == 'Y' || k == 'M' || k == 'F' || k == 'V' || k == 'W'
+            || k == 'H' || k == 'C' || k == 'N' {
+            rows.push(CRow { k, s: r.s.to_u64(), e: r.e.to_u64(), l: r.l.to_u64(), a: r.a, b: r.b, c: r.c })
+        }
+    }
+    Ctx { path: path.clone(), pkg, imports, rows }
+}
+
+/// A file's package, imports and method rows, read once from syntax.index.
+priv fn file_ctx(path: str, fd: std.os.Fd, at_of: Map<str, Place>, mut chain: Chain) -> Option<FileCtx>
+    needs { std.sys.Fs } fails { Stop, std.sys.IoError, grafel.wire.Corrupt } {
+    if chain.files.get_cloned(path.clone()) is .Some(c) { return .Some(c) }
+    let got: Option<Place> = at_of.get_cloned(path.clone())
+    let .Some(p) = got else { return .None }
+    let frame = read_frame(fd, p, path.clone())?
+    let pkg = ""
+    let imports: Vec<str> = []
+    let methods: Vec<CallM> = []
+    let at: u64 = 0
+    let _ = grafel.wire.get_str(frame.view_of(), mut at)?
+    while at < frame.len() {
+        let r = grafel.wire.get_row(frame.view_of(), mut at)?
+        if r.k == 'P' { pkg = std.text.from_utf8_lossy(r.a) }
+        if r.k == 'I' { imports.push(std.text.from_utf8_lossy(r.a)) }
+        if r.k == 'M' {
+            methods.push(CallM { name: std.text.from_utf8_lossy(r.a), ret: std.text.from_utf8_lossy(r.b), line: r.l.to_u64() })
+        }
+    }
+    let c = FileCtx { pkg, imports, methods }
+    chain.files.insert(path.clone(), c.clone())
+    .Some(c)
+}
+
+/// The simple name of a type text: no type arguments, no array marks, and nothing before a dot.
+priv fn strip_type(s: str) -> str {
+    let t = s.trim().clone()
+    let cut = t.len()
+    for i in 0..t.len() {
+        let c = t.byte(i)
+        if c == '<' || c == '[' || c == ' ' { cut = i; break }
+    }
+    let a = t[0..cut].clone()
+    let dot: i64 = -1
+    for i in 0..a.len() { if a.byte(i) == '.' { dot = i.to_i64() } }
+    if dot >= 0 { return a[dot.to_u64() + 1..a.len()].clone() }
+    a
+}
+
+/// The innermost type whose span holds `pos`.
+priv fn enclosing_type(ctx: Ctx, pos: u64) -> str {
+    let best = ""
+    let span: u64 = 4294967296
+    for i in 0..ctx.rows.len() {
+        if ctx.rows[i].k != 'T' || ctx.rows[i].a.len() == 0 { continue }
+        if ctx.rows[i].s <= pos && pos <= ctx.rows[i].e {
+            let w = ctx.rows[i].e - ctx.rows[i].s
+            if w < span {
+                span = w
+                best = std.text.from_utf8_lossy(ctx.rows[i].a.view_of())
+            }
+        }
+    }
+    best
+}
+
+/// The local variable or parameter of that name visible at `pos`: the latest declared.
+priv fn local_of(ctx: Ctx, name: str, pos: u64) -> Option<CRow> {
+    let best: Option<CRow> = .None
+    let best_s: u64 = 0
+    for i in 0..ctx.rows.len() {
+        let k = ctx.rows[i].k
+        if k != 'V' && k != 'W' { continue }
+        if std.text.from_utf8_lossy(ctx.rows[i].a.view_of()) != name { continue }
+        if ctx.rows[i].s <= pos && pos <= ctx.rows[i].e {
+            if best is .None || ctx.rows[i].s >= best_s {
+                best = .Some(ctx.rows[i].clone())
+                best_s = ctx.rows[i].s
+            }
+        }
+    }
+    best
+}
+
+/// The declared type of a field of the enclosing type, when the frame has one.
+priv fn field_of(ctx: Ctx, name: str) -> Option<str> {
+    for i in 0..ctx.rows.len() {
+        if ctx.rows[i].k != 'F' { continue }
+        if std.text.from_utf8_lossy(ctx.rows[i].a.view_of()) == name {
+            return .Some(std.text.from_utf8_lossy(ctx.rows[i].b.view_of()))
+        }
+    }
+    .None
+}
+
+/// The type of an expression at `pos`, when the frame and graph.db say it.
+priv fn expr_type(ctx: Ctx, e: [u8], pos: u64, q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>,
+    mut chain: Chain, mut out: Calls, depth: u64) -> Option<Ty>
+    needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    if e.len() == 0 || depth > 8 { return .None }
+    let tag = e[0]
+    if tag == 't' {
+        let n = enclosing_type(ctx, pos)
+        if n == "" { return .None }
+        return .Some(Ty { name: n, pkg: ctx.pkg.clone(), imports: ctx.imports.clone() })
+    }
+    if tag == 'v' || tag == '}' || tag == 'k' {
+        let p = try { grafel.wire.split(e)? } catch { grafel.wire.Corrupt { .. } => return .None }
+        if p.len() == 0 { return .None }
+        let a = p.at(0)
+        let txt = std.text.from_utf8_lossy(e[a.from..a.to])
+        if tag == '}' || tag == 'k' {
+            let n = strip_type(txt)
+            if n == "" { return .None }
+            return .Some(Ty { name: n, pkg: ctx.pkg.clone(), imports: ctx.imports.clone() })
+        }
+        if local_of(ctx, txt.clone(), pos) is .Some(loc) {
+            let ty = std.text.from_utf8_lossy(loc.b.view_of())
+            let n = strip_type(ty)
+            if n != "" && n != "var" {
+                return .Some(Ty { name: n, pkg: ctx.pkg.clone(), imports: ctx.imports.clone() })
+            }
+            // `var` (or a String): the type is the type of the initializer.
+            if loc.c.len() > 0 && !(loc.c.len() == 1 && loc.c[0] == '@') {
+                return expr_type(ctx, loc.c.view_of(), loc.s, q, lang, fd, at_of, mut chain, mut out, depth + 1)?
+            }
+            return .None
+        }
+        if field_of(ctx, txt.clone()) is .Some(ft) {
+            let n = strip_type(ft)
+            if n != "" && n != "var" {
+                return .Some(Ty { name: n, pkg: ctx.pkg.clone(), imports: ctx.imports.clone() })
+            }
+            return .None
+        }
+        // A field of the enclosing type's parents, or a type name for a static call.
+        let en = enclosing_type(ctx, pos)
+        if en != "" {
+            let et = Ty { name: strip_type(en), pkg: ctx.pkg.clone(), imports: ctx.imports.clone() }
+            let fv = field_in_type(et, txt.clone(), q, lang.clone(), fd, at_of, mut chain)?
+            if fv is .Some(ft) { return .Some(ft) }
+        }
+        let n = strip_type(txt)
+        if n == "" { return .None }
+        return .Some(Ty { name: n, pkg: ctx.pkg.clone(), imports: ctx.imports.clone() })
+    }
+    if tag == 'f' {
+        let p = try { grafel.wire.split(e)? } catch { grafel.wire.Corrupt { .. } => return .None }
+        if p.len() < 2 { return .None }
+        let ov = p.at(0)
+        let fv = p.at(1)
+        let fname = std.text.from_utf8_lossy(e[fv.from..fv.to])
+        let oty = expr_type(ctx, e[ov.from..ov.to], pos, q, lang.clone(), fd, at_of, mut chain, mut out, depth + 1)?
+        let .Some(ot) = oty else { return .None }
+        return field_in_type(ot, fname, q, lang, fd, at_of, mut chain)?
+    }
+    if tag == 'c' {
+        let p = try { grafel.wire.split(e)? } catch { grafel.wire.Corrupt { .. } => return .None }
+        if p.len() < 2 { return .None }
+        let rv = p.at(0)
+        let nv = p.at(1)
+        let mname = std.text.from_utf8_lossy(e[nv.from..nv.to])
+        let rty: Option<Ty> = if rv.from == rv.to {
+            let n = enclosing_type(ctx, pos)
+            if n == "" { .None } else { .Some(Ty { name: n, pkg: ctx.pkg.clone(), imports: ctx.imports.clone() }) }
+        } else {
+            expr_type(ctx, e[rv.from..rv.to], pos, q, lang.clone(), fd, at_of, mut chain, mut out, depth + 1)?
+        }
+        let .Some(rt) = rty else { return .None }
+        return method_return(rt, mname, q, lang, fd, at_of, mut chain, mut out, depth + 1)?
+    }
+    .None
+}
+
+/// The type a call's method returns: the method node of the receiver's type, or of a parent type, and its frame.
+/// Adds the receiver type's file and the method's file to `out`; an ambiguous type adds all its files and stops.
+priv fn method_return(rt: Ty, mname: str, q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>,
+    mut chain: Chain, mut out: Calls, depth: u64) -> Option<Ty>
+    needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    if rt.name == "" || depth > 8 { return .None }
+    let found = types_named(q, rt.name.clone(), lang.clone())?
+    let pick: Vec<Found> = []
+    for i in 0..found.len() {
+        if takes(true, found[i].pkg.clone(), [rt.pkg.clone()], rt.imports.view_of(), rt.name.clone()) {
+            pick.push(found[i].clone())
+        }
+    }
+    if pick.len() == 0 { return .None }
+    for i in 0..pick.len() {
+        out.paths.push(pick[i].path.clone())
+        out.ids.push(pick[i].id)
+    }
+    if pick.len() > 1 { return .None }
+    let t = pick[0].clone()
+    let queue: Vec<i64> = [t.id]
+    let seen: Set<i64> = Set.new()
+    let _ = seen.insert(t.id)
+    let at: u64 = 0
+    while at < queue.len() {
+        let id = queue[at]
+        at += 1
+        let hits = methods_of(q, id, mname.clone(), lang.clone())?
+        if hits.len() > 0 {
+            let ret = method_ret(hits, mname.clone(), q, lang.clone(), fd, at_of, mut chain, mut out)?
+            if ret is .None { return .None }
+            return ret
+        }
+        for pid in super_ids(q, id)? {
+            if !seen.contains(pid) {
+                let _ = seen.insert(pid)
+                queue.push(pid)
+            }
+        }
+    }
+    .None
+}
+
+/// The return type of the method hits of one type: their files are added to `out`. None when the hits differ.
+priv fn method_ret(hits: [MethodHit], mname: str, q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>,
+    mut chain: Chain, mut out: Calls) -> Option<Ty>
+    needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    let text = ""
+    let pkg = ""
+    let imports: Vec<str> = []
+    let any = false
+    for i in 0..hits.len() {
+        out.paths.push(hits[i].path.clone())
+        let .Some(fc) = file_ctx(hits[i].path.clone(), fd, at_of, mut chain)? else { return .None }
+        for j in 0..fc.methods.len() {
+            if fc.methods[j].line != hits[i].line || fc.methods[j].name != mname { continue }
+            if any && fc.methods[j].ret != text { return .None }
+            text = fc.methods[j].ret.clone()
+            pkg = fc.pkg.clone()
+            imports = fc.imports.clone()
+            any = true
+        }
+    }
+    if !any { return .None }
+    let n = strip_type(text.clone())
+    if n == "" || n == "void" { return .None }
+    add_args(text, pkg.clone(), imports.clone(), q, lang, mut out, 0)?
+    .Some(Ty { name: n, pkg, imports })
+}
+
+/// The type of a field `name` of a type or of one of its parents, by graph.db. `out` gets the type's file.
+priv fn field_in_type(ty: Ty, name: str, q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>,
+    mut chain: Chain) -> Option<Ty> needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    if ty.name == "" { return .None }
+    let found = types_named(q, ty.name.clone(), lang.clone())?
+    for i in 0..found.len() {
+        if !takes(true, found[i].pkg.clone(), [ty.pkg.clone()], ty.imports.view_of(), ty.name.clone()) { continue }
+        let queue: Vec<i64> = [found[i].id]
+        let seen: Set<i64> = Set.new()
+        let _ = seen.insert(found[i].id)
+        let at: u64 = 0
+        while at < queue.len() {
+            let id = queue[at]
+            at += 1
+            let hits = fields_of(q, id, name.clone(), lang.clone())?
+            if hits.len() > 0 {
+                let h = hits[0].clone()
+                let .Some(fc) = file_ctx(h.path.clone(), fd, at_of, mut chain)? else { return .None }
+                let n = strip_type(h.typ.clone())
+                if n == "" { return .None }
+                return .Some(Ty { name: n, pkg: fc.pkg.clone(), imports: fc.imports.clone() })
+            }
+            for pid in super_ids(q, id)? {
+                if !seen.contains(pid) {
+                    let _ = seen.insert(pid)
+                    queue.push(pid)
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// Adds the files of the type arguments of a type text: `List<T1>` adds `T1`, and nested arguments too.
+priv fn add_args(text: str, pkg: str, imports: Vec<str>, q: Queries, lang: str, mut out: Calls, depth: u64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if depth > 4 { return }
+    let open: i64 = -1
+    for k in 0..text.len() {
+        if text.byte(k) == '<' { open = k.to_i64(); break }
+    }
+    if open < 0 { return }
+    let close: i64 = text.len().to_i64()
+    for k in open.to_u64()..text.len() {
+        if text.byte(k) == '>' { close = k.to_i64() }
+    }
+    if close <= open { return }
+    let inner = text[open.to_u64() + 1..close.to_u64()].clone()
+    for part in inner.split(",") {
+        let n = strip_type(part.clone())
+        if n != "" {
+            let found = types_named(q, n.clone(), lang.clone())?
+            for j in 0..found.len() {
+                if takes(true, found[j].pkg.clone(), [pkg.clone()], imports.view_of(), n.clone()) {
+                    out.paths.push(found[j].path.clone())
+                    out.ids.push(found[j].id)
+                }
+            }
+        }
+        add_args(part.clone(), pkg.clone(), imports.clone(), q, lang.clone(), mut out, depth + 1)?
+    }
+}

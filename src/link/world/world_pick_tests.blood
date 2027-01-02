@@ -49,6 +49,7 @@ const PK_SCHEMA: str = "create table node(id integer primary key, owner int, fil
 create table file(id integer primary key, path text, lang text, node int, names int, names_len int, tree int, tree_len int, tree_nodes int, source int, folder text, stem text, digest int, frame int);
 create table link(src int, kind int, dst int, seq int, line int, n int, bound int, primary key(src, kind, dst, seq)) without rowid;
 create table fact(subject int, seq int, key text, value text, primary key(subject, seq, key)) without rowid;
+create table field(id integer primary key, owner int, line int, name text, type text);
 insert into node(id, file, kind, name, extra, key) values (2, 2, 2, 'Helper.java', 'app', 2), (3, 2, 3, 'Helper', NULL, 3),
   (4, 4, 2, 'Main.java', 'app', 4), (5, 5, 2, 'Imp.java', 'lib', 5), (6, 5, 3, 'Imp', NULL, 6),
   (7, 7, 2, 'Clash.java', 'other', 7), (8, 7, 3, 'Clash', NULL, 8), (9, 9, 2, 'GlobalUsings.java', 'g', 9);

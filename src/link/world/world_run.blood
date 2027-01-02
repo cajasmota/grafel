@@ -182,6 +182,42 @@ fn said_of(facts: [u8], paths: Set<str>, inside: bool) -> Vec<str> fails { grafe
     out
 }
 
+/// Whether `now` has an open call that `was` has not: a link to a name without a known owner, or more calls left out, by function.
+priv fn more_open(now: Vec<str>, was: Vec<str>) -> bool {
+    let before = open_calls(was)
+    let after = open_calls(now)
+    for k in after.keys_view() { if (after.get_cloned(k.clone()) ?? 0) > (before.get_cloned(k.clone()) ?? 0) { return true } }
+    false
+}
+
+/// The open calls in texts of `world_said`, counted by function and name; lines are left out, since an edit moves them.
+priv fn open_calls(said: Vec<str>) -> Map<str, u64> {
+    let out: Map<str, u64> = []
+    for t in said {
+        let left = t.split(" fact calls left out ")
+        if left.len() == 2 {
+            let n = try { std.num.parse_u64(left[1].clone())? } catch { _ => 1 }
+            out.insert("${without_place(left[0].clone())} left out", n)
+            continue
+        }
+        let parts = t.split(" link ")
+        if parts.len() != 2 || parts[1].contains(" fact ") { continue }
+        let to = parts[1].split("|")
+        if to.len() < 2 || !(to[1].starts_with("?") || to[1].starts_with("ext:?")) { continue }
+        let key = "${without_place(parts[0].clone())} ${to[1]}"
+        out.insert(key.clone(), (out.get_cloned(key) ?? 0) + 1)
+    }
+    out
+}
+
+/// `path|kind|form|name|which|line|length` without its last two parts.
+priv fn without_place(ident: str) -> str {
+    let p = ident.split("|")
+    let out = ""
+    for i in 0..p.len() { if i + 2 < p.len() { out = "$out|${p[i]}" } }
+    out
+}
+
 /// The names from the repository down, joined by `/`, for a folder or a file.
 pub fn chain(nodes: [WNode], strs: [str], i: u32) -> str {
     let n = nodes[i.to_u64()]
@@ -276,8 +312,8 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
                 if !before.contains(m.clone()) { fail Stop { why: "a new import" } }
             }
         }
-        saids.push(said(old.view_of())?)
-        saids.push(said(new.view_of())?)
+        saids.push(said_kept(old.view_of())?)
+        saids.push(said_kept(new.view_of())?)
         let _ = paths.insert(p.clone())
         instead.insert(p.clone(), old)
     }
@@ -308,6 +344,8 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
     if world_rest(new_lean.view_of(), paths.clone())? != rest_old {
         fail Stop { why: "the edit changes something outside of its file" }
     }
+    // The old links prove the world for the old calls only. A new call without an answer may have one in the whole project.
+    if more_open(world_said(new_lean.view_of(), paths.clone())?, said_present) { fail Stop { why: "a new call has no answer in the small world" } }
     let put = world_put(present.view_of(), new_lean.view_of(), paths)?
     grafel.facts.write_publish("$dir/lean.facts", put.view_of())?
     (changed.len(), m)

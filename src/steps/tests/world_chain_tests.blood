@@ -1,0 +1,128 @@
+/// An edit of a method body follows its calls in the small world, not the signatures of the types they return.
+namespace grafel.steps
+
+priv fn world_count(log: str) -> u64 {
+    for line in log.split("\n") {
+        let parts = line.split("in a world of ")
+        if parts.len() < 2 { continue }
+        let num = parts[1].split(" ")[0]
+        return try { std.num.parse_u64(num)? } catch {
+            std.Malformed { .. } => 0,
+            std.Overflow { .. } => 0,
+        }
+    }
+    0
+}
+
+test "an edit follows a chain of 600 types only as far as its calls" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("worldchain")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("worldchain", tmp)?
+        for i in 0..600 {
+            let next = if i + 1 < 600 { "  public T${i + 1} next() { return null; }\n" } else { "  public void next() {}\n" }
+            let run = if i == 0 { "  public void run() {}\n" } else { "" }
+            lab.write("p/T$i.java", "package p;\npublic class T$i {\n$next$run}\n")?
+        }
+        let head = "package p;\npublic class Main {\n  public void go() {\n    new T0().run();\n"
+        let tail = "  }\n}\n"
+        lab.write("p/Main.java", "$head$tail")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("p/Main.java", "$head    int a = 1;\n$tail")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("in a world of") && !log.contains("linked whole")
+        let n = world_count(log.clone())
+        assert n > 0 && n < 20
+    }
+}
+
+/// A method inherited from a parent type takes the parents to the top, and not the types its signatures name.
+test "an inherited method takes its parents to the top" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("worldchain2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("worldchain2", tmp)?
+        for i in 0..40 {
+            let next = if i + 1 < 40 { "  public T${i + 1} next() { return null; }\n" } else { "  public void next() {}\n" }
+            let act = if i == 0 { "  public void act() {}\n" } else { "" }
+            lab.write("p/T$i.java", "package p;\npublic class T$i {\n$next$act}\n")?
+        }
+        lab.write("p/Grand.java", "package p;\npublic class Grand {\n  public void act() {}\n  public T0 next() { return null; }\n}\n")?
+        lab.write("p/Parent.java", "package p;\npublic class Parent extends Grand {\n}\n")?
+        lab.write("p/Child.java", "package p;\npublic class Child extends Parent {\n}\n")?
+        let head = "package p;\npublic class Main {\n  public void go() {\n    new Child().act();\n"
+        let tail = "  }\n}\n"
+        lab.write("p/Main.java", "$head$tail")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("p/Main.java", "$head    int a = 1;\n$tail")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("in a world of") && !log.contains("linked whole")
+        let n = world_count(log.clone())
+        assert n > 0 && n < 10
+    }
+}
+
+/// A call on a variable whose type is the return type of a call follows that call, and stops there.
+test "a call on a local from another call follows the chain one call further" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("worldchain3")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("worldchain3", tmp)?
+        for i in 0..40 {
+            let next = if i + 1 < 40 { "  public T${i + 1} next() { return null; }\n" } else { "  public void next() {}\n" }
+            let run = if i <= 1 { "  public void run() {}\n" } else { "" }
+            lab.write("p/T$i.java", "package p;\npublic class T$i {\n$next$run}\n")?
+        }
+        let head = "package p;\npublic class Main {\n  public void go() {\n    new T0().run();\n"
+        let mid = "    var x = new T0().next();\n    x.run();\n"
+        let tail = "  }\n}\n"
+        lab.write("p/Main.java", "$head$tail")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("p/Main.java", "$head$mid$tail")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("in a world of") && !log.contains("linked whole")
+        let n = world_count(log.clone())
+        assert n > 0 && n < 10
+    }
+}
+
+priv fn unsure_main(body: str) -> str {
+    "package p;\nimport static p.Tools.make;\npublic class Main extends Parent {\n  public void go() {\n    int a = 1;\n    $body\n  }\n}\n"
+}
+
+/// New calls whose target the walk does not find by itself: a static import, `super`, overloads, a long chain.
+test "new calls that the small world cannot answer give a fresh index" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("worldchain4")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("worldchain4", tmp)?
+        lab.write("p/Target.java", "package p;\npublic class Target {\n  public void finish() {}\n}\n")?
+        // The walk takes the two smallest files with a method of a called name: these are not the ones that are meant.
+        for n in ["A", "B", "C"] { lab.write("a/$n.java", "package a;\nclass $n { void finish() {} }\n")? }
+        lab.write("p/Other.java", "package p;\npublic class Other {\n  public void finish() {}\n}\n")?
+        lab.write("p/Tools.java", "package p;\npublic class Tools {\n  public static Target make() { return null; }\n}\n")?
+        lab.write("p/Hop.java", "package p;\npublic class Hop {\n  public Hop n() { return null; }\n  public Target end() { return null; }\n}\n")?
+        lab.write("p/Parent.java", "package p;\npublic class Parent {\n  public Target made() { return null; }\n  public Target pick(int a) { return null; }\n  public Other pick(String a) { return null; }\n}\n")?
+        lab.write("p/Main.java", unsure_main(""))?
+        lab.save("first")?
+        let _ = lab.index()?
+        for body in ["make().finish();", "super.made().finish();", "pick(1).finish();", "new Hop().n().n().n().n().n().n().n().n().n().end().finish();"] {
+            lab.write("p/Main.java", unsure_main(body))?
+            lab.save(body)?
+            let _ = lab.index()?
+            lab.same_as_fresh()?
+            lab.write("p/Main.java", unsure_main(""))?
+            lab.save("back")?
+            let _ = lab.index()?
+        }
+    }
+}
