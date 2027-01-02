@@ -57,9 +57,15 @@ const SQL_COUNT: str = "select count(*) from file where path = ?1 and lang = ?2"
 const SQL_GLOBAL: str = "select path from file where lang = ?1 and stem = ?2 order by path"
 const SQL_GUARDED: str = "select distinct f.path from fact x join node n on n.id = x.subject join file f on f.node = n.file where x.key = 'guard' and f.lang = ?1 order by f.path"
 const SQL_ROUTES: str = "select distinct f.path from node n join file f on f.node = n.file where n.kind = 6 and f.lang = ?1 order by f.path"
-/// The files of the project that the nodes of a file link to; with ?3 = 0 only those of the parent types. `cross join` keeps
-/// the order: from the file to its nodes and their links, never through the whole link table.
-const SQL_LINKED: str = "select distinct pf.path from file f cross join node n on n.id in (select f.node union all select m.id from node m where m.file = f.node) cross join link l on l.src = n.id cross join node pn on pn.id = l.dst cross join file pf on pf.node = coalesce(pn.file, pn.id) where f.path = ?1 and f.lang = ?2 and pf.lang = ?2 and l.seq < 1000000 and l.dst > 0 and (?3 = 1 or l.kind in (3, 4))"
+/// An unchanged forwarding method needs its sender in the world to prove the message type of a changed caller.
+const SQL_LINKED: str = "select distinct pf.path from file f
+    cross join node n on n.id in (select f.node union all select m.id from node m where m.file = f.node)
+    cross join link l on l.src = n.id cross join node pn on pn.id = l.dst
+    cross join file pf on pf.node = coalesce(pn.file, pn.id)
+    where f.path = ?1 and f.lang = ?2 and pf.lang = ?2 and l.seq < 1000000 and l.dst > 0
+    and (?3 = 1 or l.kind in (3, 4) or (l.kind = 1 and exists (
+        select 1 from link t where t.src = l.src and t.kind = 23 and t.bound = ?4 and t.dst > 0 and t.line = l.line
+    ))) order by pf.path"
 const SQL_METHODS: str = "select f.path, n.line from node n join file f on f.node = coalesce(n.file, n.id) where n.owner = ?1 and n.name = ?2 and n.kind = 4 and f.lang = ?3 and +n.id < 1000000000"
 const SQL_SUPERS: str = "select l.dst from link l where l.src = ?1 and l.kind in (3, 4) and l.seq < 1000000 and l.dst > 0"
 const SQL_FIELDS: str = "select f.path, fd.type from field fd join node n on n.id = fd.owner join file f on f.node = coalesce(n.file, n.id) where fd.owner = ?1 and fd.name = ?2 and f.lang = ?3"
@@ -269,8 +275,7 @@ priv fn close_world(q: Queries, lang: str, ways: Ways, fd: std.os.Fd, at_of: Map
                         w.types.push(d.id)
                     }
                 }
-                // For a file that is linked again, what its links led to stays in the world. Of any other file only the
-                // parents of its types are needed, to the top: a call may find its method there.
+                // The old links of a changed file still need their targets. Other files bring parents and envelope senders.
                 for p in linked_files(q, path.clone(), lang.clone(), chg || w.again.contains(path.clone()))? { add(mut w, p.clone())? }
             } else {
                 expand(q, lang.clone(), ways.by_package, mut w, mut seen, t)?
@@ -604,13 +609,14 @@ priv fn finish_queries(move q: Queries) needs { bloody.sqlite.DbFlat } fails { b
     if a || b || r || r2 || c || d || e || f || g || i || j || k || h || l || m || n || o { fail bloody.sqlite.DbError { code: 0, text: "a statement of the small world did not finalize" } }
 }
 
-/// The files of the project that the nodes of a file link to, by graph.db; without `all` only those of its parent types.
+/// The files of the project that the nodes of a file link to; without `all`, follow only parents and message forwarding.
 pub fn linked_files(q: Queries, path: str, lang: str, all: bool) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<str> = []
     q.linked.reset()?
     q.linked.bind_text(1, path)?
     q.linked.bind_text(2, lang)?
     q.linked.bind_i64(3, if all { 1 } else { 0 })?
+    q.linked.bind_i64(4, if grafel.resolve.jlean.security_has_rules(lang.clone()) { grafel.resolve.jlean.MSG_FORWARD.to_i64() } else { -1 })?
     while q.linked.step()? { out.push(q.linked.column_text(0)?.clone()) }
     out
 }

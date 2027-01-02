@@ -183,7 +183,7 @@ priv fn lean_owner(r: R, w: W, plan: LPlan, p: u32) -> Option<u32> {
 }
 
 priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, all: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: Meta, mut o: grafel.linkout.LOut,
-    mut st: grafel.resolve.java.Stats, mut cfacts: Map<u32, Vec<str>>)
+    mut st: grafel.resolve.java.Stats, mut cfacts: Map<u32, Vec<str>>, mut pending: Vec<MsgPending>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let path = grafel.extract.common.frame_rows(body, mut rows, mut spare)?
@@ -195,9 +195,9 @@ priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel
         let mine = rules_for_file(own, meta.ctx, w.fi)
         if any_gated(mine.view_of()) {
             let mods = rules_by_modules(mine.view_of(), all, meta.ctx, w.fi, imports, stars)
-            lean_frame_rules(r, mut w, plan, mut rows, path, mods.view_of(), meta, mut o, mut st, mut cfacts)?
+            lean_frame_rules(r, mut w, plan, mut rows, path, mods.view_of(), meta, mut o, mut st, mut cfacts, mut pending)?
         } else {
-            lean_frame_rules(r, mut w, plan, mut rows, path, mine.view_of(), meta, mut o, mut st, mut cfacts)?
+            lean_frame_rules(r, mut w, plan, mut rows, path, mine.view_of(), meta, mut o, mut st, mut cfacts, mut pending)?
         }
     } else {
         let picked = if w.fi.to_u64() < meta.ctx.picked.len() { meta.ctx.picked[w.fi.to_u64()].clone() } else { "" }
@@ -205,21 +205,21 @@ priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel
             .Some(v) => {
                 if any_gated(v.view_of()) {
                     let mods = rules_by_modules(v.view_of(), all, meta.ctx, w.fi, imports, stars)
-                    lean_frame_rules(r, mut w, plan, mut rows, path, mods.view_of(), meta, mut o, mut st, mut cfacts)?
-                } else { lean_frame_rules(r, mut w, plan, mut rows, path, v.view_of(), meta, mut o, mut st, mut cfacts)? }
+                    lean_frame_rules(r, mut w, plan, mut rows, path, mods.view_of(), meta, mut o, mut st, mut cfacts, mut pending)?
+                } else { lean_frame_rules(r, mut w, plan, mut rows, path, v.view_of(), meta, mut o, mut st, mut cfacts, mut pending)? }
             },
             .None => {
                 if any_gated(plain) {
                     let mods = rules_by_modules(plain, all, meta.ctx, w.fi, imports, stars)
-                    lean_frame_rules(r, mut w, plan, mut rows, path, mods.view_of(), meta, mut o, mut st, mut cfacts)?
-                } else { lean_frame_rules(r, mut w, plan, mut rows, path, plain, meta, mut o, mut st, mut cfacts)? }
+                    lean_frame_rules(r, mut w, plan, mut rows, path, mods.view_of(), meta, mut o, mut st, mut cfacts, mut pending)?
+                } else { lean_frame_rules(r, mut w, plan, mut rows, path, plain, meta, mut o, mut st, mut cfacts, mut pending)? }
             },
         }
     }
 }
 
 priv fn lean_frame_rules(r: R, mut w: W, plan: LPlan, mut rows: Vec<grafel.wire.Row>, path: str, rules: [grafel.rules.Rule], meta: Meta, mut o: grafel.linkout.LOut,
-    mut st: grafel.resolve.java.Stats, mut cfacts: Map<u32, Vec<str>>)
+    mut st: grafel.resolve.java.Stats, mut cfacts: Map<u32, Vec<str>>, mut pending: Vec<MsgPending>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     rows.sort_by { a, b => a.s.cmp(b.s) }
@@ -267,7 +267,7 @@ priv fn lean_frame_rules(r: R, mut w: W, plan: LPlan, mut rows: Vec<grafel.wire.
                 }
             }
         } else if k == 'C' {
-            lean_call(r, mut w, plan, rows[i], rules, meta, mut o, mut st, mut cfacts)?
+            lean_call(r, mut w, plan, rows[i], rules, meta, mut o, mut st, mut cfacts, mut pending)?
         }
     }
     st.unresolved += lean_framework(r, mut w, plan, rules, rows, annotations, path, meta, mut o, mut st.rules)?
@@ -315,6 +315,7 @@ priv fn lean_merge(mut t: Texts, mut w: LW, o: grafel.linkout.LOut, file: u32, m
                 to = lean_entity(mut t, mut w, o.ents[e], file, mut seen).to_u64() * 2
             }
             let rid = o.texts[l.rule.to_u64()].clone()
+            if l.kind == 23 && rid == "sent" { w.senders.insert((l.from, l.to), true) }
             bound = 16 + lw_rule(mut t, mut w, rid)?
         } else if bound >= 16 {
             let e: u64 = 0

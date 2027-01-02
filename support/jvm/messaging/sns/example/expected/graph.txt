@@ -1,3 +1,71 @@
+Archive.keep -CALLS-> Archive.store  :9
+Archive.keep -CREATES-> Envelope  :9
+BaseEvents.publish -CALLS-> Sender.send  :11
+BaseEvents.publish -TAKES-> Envelope  :11
+BaseEvents.publishOther -CALLS-> Sender.send  :15
+BaseEvents.publishOther -CREATES-> Envelope  :15
+BaseEvents.publishOther -CREATES-> PdfMessage  :15
+BaseEvents.publishOther -TAKES-> PdfMessage  :15
+CacheUser.deferred -CALLS-> Cache.keep  :13
+CacheUser.deferred -CREATES-> Envelope  :13
+CacheUser.display -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :19
+CacheUser.java -IMPORTS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper  :1
+CacheUser.remember -CALLS-> Cache.keep  :7
+CacheUser.remember -CREATES-> Envelope  :7
+Multi.either -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :19
+Multi.either -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :18
+Multi.either -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :18
+Multi.either -CREATES-> Envelope  :19
+Multi.either -SENDS_TO-> either  :18
+Multi.either -TAKES-> Envelope  :18
+Multi.java -IMPORTS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper  :1
+Multi.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sns.SnsClient  :1
+Multi.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest  :1
+Multi.sendBoth -CALLS-> Sender.send  :14
+Multi.sendBoth -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :13
+Multi.sendBoth -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :13
+Multi.sendBoth -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :13
+Multi.sendBoth -CREATES-> Envelope  :14
+Multi.sendBoth -SENDS_TO-> pdf.own  :13
+Multi.sendBoth -TAKES-> Envelope  :13
+Multi.sendBoth -TAKES-> OrderEvent  :14
+Multi.sendBoth -TAKES-> PdfMessage  :13
+Multi.two -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :23
+Multi.two -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :23
+Multi.two -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :23
+Multi.two -SENDS_TO-> two  :23
+OrderEvents -EXTENDS-> BaseEvents  :3
+OrderEvents.announce -CALLS-> BaseEvents.publish  :9
+OrderEvents.announce -CREATES-> Envelope  :9
+OrderEvents.announce -TAKES-> OrderEvent  :9
+OrderEvents.announceOther -CALLS-> BaseEvents.publishOther  :13
+OrderEvents.announceOther -CREATES-> Envelope  :13
+OrderService.place -CALLS-> Sender.send  :12
+OrderService.place -CREATES-> Envelope  :11
+OrderService.place -TAKES-> OrderEvent  :12
+OrderService.placeDirect -CALLS-> Sender.send  :16
+OrderService.placeDirect -CREATES-> Envelope  :16
+OrderService.placeDirect -TAKES-> OrderEvent  :16
+OrderService.placeUnknown -CALLS-> Sender.sendRaw  :20
+Sender.java -IMPORTS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper  :1
+Sender.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sns.SnsClient  :1
+Sender.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest  :1
+Sender.send -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :18
+Sender.send -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :16
+Sender.send -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :16
+Sender.send -SENDS_TO-> orders.envelope  :16
+Sender.send -TAKES-> Envelope  :16
+Sender.sendPdf -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :25
+Sender.sendPdf -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :23
+Sender.sendPdf -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :23
+Sender.sendPdf -SENDS_TO-> pdf.documents  :23
+Sender.sendPdf -TAKES-> Envelope  :23
+Sender.sendPdf -TAKES-> PdfMessage  :23
+Sender.sendRaw -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :32
+Sender.sendRaw -CALLS-> outside ext:software.amazon.awssdk.services.sns.SnsClient.publish  :30
+Sender.sendRaw -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :30
+Sender.sendRaw -SENDS_TO-> orders.raw  :30
+Sender.sendRaw -TAKES-> Envelope  :30
 SnsPublisher -CREATES-> SnsConfiguration  :10
 SnsPublisher.configured -CALLS-> SnsConfiguration.getTopic  :24
 SnsPublisher.configured -CALLS-> outside ext:com.fasterxml.jackson.databind.ObjectMapper.writeValueAsString  :24
@@ -41,6 +109,19 @@ StepPublisher.publish -CALLS-> outside ext:software.amazon.awssdk.services.sns.S
 StepPublisher.publish -CALLS-> outside ext:software.amazon.awssdk.services.sns.model.PublishRequest.builder  :14
 StepPublisher.publish -SENDS_TO-> orders.steps  :15
 StepPublisher.publish -TAKES-> OrderEvent  :15
+fact Archive.store calls left out = 1
+fact Multi.either calls left out = 3
+fact Multi.either file = com/example/sns/Multi.java
+fact Multi.sendBoth calls left out = 3
+fact Multi.sendBoth file = com/example/sns/Multi.java
+fact Multi.two calls left out = 3
+fact Multi.two file = com/example/sns/Multi.java
+fact Sender.send calls left out = 3
+fact Sender.send file = com/example/sns/Sender.java
+fact Sender.sendPdf calls left out = 3
+fact Sender.sendPdf file = com/example/sns/Sender.java
+fact Sender.sendRaw calls left out = 3
+fact Sender.sendRaw file = com/example/sns/Sender.java
 fact SnsPublisher.configured calls left out = 3
 fact SnsPublisher.configured file = com/example/sns/SnsPublisher.java
 fact SnsPublisher.local calls left out = 3
@@ -56,10 +137,14 @@ fact StepPublisher.ping calls left out = 4
 fact StepPublisher.ping file = com/example/sns/StepPublisher.java
 fact StepPublisher.publish calls left out = 3
 fact StepPublisher.publish file = com/example/sns/StepPublisher.java
+fact either origin = named
+fact either qname = cdk:name:topic:either
 fact orders origin = named
 fact orders qname = cdk:name:topic:orders
 fact orders.configured origin = named
 fact orders.configured qname = cdk:name:topic:orders.configured
+fact orders.envelope origin = named
+fact orders.envelope qname = cdk:name:topic:orders.envelope
 fact orders.helper origin = named
 fact orders.helper qname = cdk:name:topic:orders.helper
 fact orders.local origin = named
@@ -68,20 +153,74 @@ fact orders.ping origin = named
 fact orders.ping qname = cdk:name:topic:orders.ping
 fact orders.plain origin = named
 fact orders.plain qname = cdk:name:topic:orders.plain
+fact orders.raw origin = named
+fact orders.raw qname = cdk:name:topic:orders.raw
 fact orders.steps origin = named
 fact orders.steps qname = cdk:name:topic:orders.steps
+fact pdf.documents origin = named
+fact pdf.documents qname = cdk:name:topic:pdf.documents
+fact pdf.own origin = named
+fact pdf.own qname = cdk:name:topic:pdf.own
+fact two origin = named
+fact two qname = cdk:name:topic:two
+field BaseEvents.sender: Sender  :3
+field Envelope.value: T  :3
+field Multi.mapper: ObjectMapper  :7
+field Multi.sender: Sender  :7
+field Multi.snsClient: SnsClient  :7
 field OrderEvent.id: String  :3
+field OrderService.sender: Sender  :3
+field PdfMessage.name: String  :3
+field Sender.mapper: ObjectMapper  :7
+field Sender.snsClient: SnsClient  :7
 field SnsPublisher.configuration: SnsConfiguration  :7
 field SnsPublisher.mapper: ObjectMapper  :7
 field SnsPublisher.snsClient: SnsClient  :7
 field StepPublisher.client: SnsClient  :8
 field StepPublisher.mapper: ObjectMapper  :8
+file Archive.java  -:0  [com.example.sns]
+file BaseEvents.java  -:0  [com.example.sns]
+file Cache.java  -:0  [com.example.sns]
+file CacheUser.java  -:0  [com.example.sns]
+file Envelope.java  -:0  [com.example.sns]
+file Multi.java  -:0  [com.example.sns]
 file OrderEvent.java  -:0  [com.example.sns]
+file OrderEvents.java  -:0  [com.example.sns]
+file OrderService.java  -:0  [com.example.sns]
+file PdfMessage.java  -:0  [com.example.sns]
+file Sender.java  -:0  [com.example.sns]
 file SnsConfiguration.java  -:0  [com.example.sns]
 file SnsPublisher.java  -:0  [com.example.sns]
 file StepPublisher.java  -:0  [com.example.sns]
+function Archive.keep  com/example/sns/Archive.java:8  [OrderEvent]
+function Archive.store  com/example/sns/Archive.java:4  [Envelope<T>]
+function BaseEvents.BaseEvents  com/example/sns/BaseEvents.java:6  [Sender]
+function BaseEvents.publish  com/example/sns/BaseEvents.java:10  [Envelope<T>]
+function BaseEvents.publishOther  com/example/sns/BaseEvents.java:14  [Envelope<T>]
+function Cache.keep  com/example/sns/Cache.java:4  [Envelope<T>]
+function CacheUser.deferred  com/example/sns/CacheUser.java:10  [Cache;OrderEvent]
+function CacheUser.display  com/example/sns/CacheUser.java:18  [ObjectMapper;OrderEvent]
+function CacheUser.remember  com/example/sns/CacheUser.java:6  [Cache;OrderEvent]
+function Envelope.Envelope  com/example/sns/Envelope.java:6  [T]
+function Envelope.value  com/example/sns/Envelope.java:10
+function Multi.either  com/example/sns/Multi.java:17  [boolean;PdfMessage;OrderEvent]
+function Multi.sendBoth  com/example/sns/Multi.java:12  [Envelope<PdfMessage>;OrderEvent]
+function Multi.two  com/example/sns/Multi.java:22  [boolean;PdfMessage;OrderEvent]
 function OrderEvent.OrderEvent  com/example/sns/OrderEvent.java:6  [String]
 function OrderEvent.id  com/example/sns/OrderEvent.java:10
+function OrderEvents.OrderEvents  com/example/sns/OrderEvents.java:4  [Sender]
+function OrderEvents.announce  com/example/sns/OrderEvents.java:8  [OrderEvent]
+function OrderEvents.announceOther  com/example/sns/OrderEvents.java:12  [OrderEvent]
+function OrderService.OrderService  com/example/sns/OrderService.java:6  [Sender]
+function OrderService.place  com/example/sns/OrderService.java:10  [OrderEvent]
+function OrderService.placeDirect  com/example/sns/OrderService.java:15  [OrderEvent]
+function OrderService.placeUnknown  com/example/sns/OrderService.java:19  [Envelope<?>]
+function PdfMessage.PdfMessage  com/example/sns/PdfMessage.java:6  [String]
+function PdfMessage.name  com/example/sns/PdfMessage.java:10
+function Sender.Sender  com/example/sns/Sender.java:11  [SnsClient]
+function Sender.send  com/example/sns/Sender.java:15  [Envelope<T>]
+function Sender.sendPdf  com/example/sns/Sender.java:22  [Envelope<PdfMessage>]
+function Sender.sendRaw  com/example/sns/Sender.java:29  [Envelope<?>]
 function SnsConfiguration.getTopic  com/example/sns/SnsConfiguration.java:4
 function SnsPublisher.SnsPublisher  com/example/sns/SnsPublisher.java:12  [SnsClient]
 function SnsPublisher.configured  com/example/sns/SnsPublisher.java:23  [OrderEvent]
@@ -93,14 +232,30 @@ function SnsPublisher.throughHelper  com/example/sns/SnsPublisher.java:32  [Orde
 function SnsPublisher.unknown  com/example/sns/SnsPublisher.java:44  [String;String]
 function StepPublisher.ping  com/example/sns/StepPublisher.java:19  [OrderEvent]
 function StepPublisher.publish  com/example/sns/StepPublisher.java:12  [OrderEvent]
+topic either  -:0
 topic orders  -:0
 topic orders.configured  -:0
+topic orders.envelope  -:0
 topic orders.helper  -:0
 topic orders.local  -:0
 topic orders.ping  -:0
 topic orders.plain  -:0
+topic orders.raw  -:0
 topic orders.steps  -:0
+topic pdf.documents  -:0
+topic pdf.own  -:0
+topic two  -:0
+type Archive  com/example/sns/Archive.java:3
+type BaseEvents  com/example/sns/BaseEvents.java:3
+type Cache  com/example/sns/Cache.java:3
+type CacheUser  com/example/sns/CacheUser.java:5
+type Envelope  com/example/sns/Envelope.java:3
+type Multi  com/example/sns/Multi.java:7
 type OrderEvent  com/example/sns/OrderEvent.java:3
+type OrderEvents  com/example/sns/OrderEvents.java:3
+type OrderService  com/example/sns/OrderService.java:3
+type PdfMessage  com/example/sns/PdfMessage.java:3
+type Sender  com/example/sns/Sender.java:7
 type SnsConfiguration  com/example/sns/SnsConfiguration.java:3
 type SnsPublisher  com/example/sns/SnsPublisher.java:7
 type StepPublisher  com/example/sns/StepPublisher.java:8

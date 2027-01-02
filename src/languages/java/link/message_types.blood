@@ -5,6 +5,48 @@ struct PubRule { types: Vec<str>, methods: Vec<str>, body_calls: Vec<str>, body_
 struct ListenRule { ann: str, from: Vec<str>, id: str }
 struct MsgCfg { json_write: Vec<str>, json_read: Vec<str>, pubs: Vec<PubRule>, listens: Vec<ListenRule> }
 
+// Shared with the small world and topic display to identify a forwarding call's TAKES link.
+pub const MSG_FORWARD: u8 = 2
+
+/// A generic parameter can change message links owned by callers outside the small world.
+pub fn message_parameters(frame: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let _ = grafel.wire.get_str(frame, mut at)?
+    let vars: Map<(u32, u32), Vec<str>> = []
+    let methods: Vec<grafel.wire.Row> = []
+    let types: Vec<(u32, u32)> = []
+    while at < frame.len() {
+        let row = grafel.wire.get_row(frame, mut at)?
+        if row.k == 'G' { vars.push_entry((row.s, row.e), text(row.a)) }
+        if row.k == 'T' { types.push((row.s, row.e)) }
+        if row.k == 'M' && row.c.contains('<') { methods.push(move row) }
+    }
+    if vars.len() == 0 { return false }
+    types.sort_by { a, b => a.0.cmp(b.0) }
+    methods.sort_by { a, b => a.s.cmp(b.s) }
+    let scope: Vec<(u32, u32)> = []
+    let next: u64 = 0
+    for m in methods.view_of() {
+        while next < types.len() && types[next].0 <= m.s {
+            let t = types[next]
+            while scope.len() > 0 && scope[scope.len() - 1].1 <= t.0 { scope.truncate(scope.len() - 1) }
+            scope.push(t)
+            next += 1
+        }
+        while scope.len() > 0 && scope[scope.len() - 1].1 <= m.s { scope.truncate(scope.len() - 1) }
+        for param in text(m.c).split(";") {
+            if !param.ends_with(">") { continue }
+            let .Some(open) = grafel.extract.common.byte_at(param, '<') else { continue }
+            let arg = param[open + 1..param.len() - 1].trim().clone()
+            if vars.get_view((m.s, m.e)) is .Some(names) && names.contains(arg.clone()) { return true }
+            for t in scope.view_of() {
+                if vars.get_view(t) is .Some(names) && names.contains(arg.clone()) { return true }
+            }
+        }
+    }
+    false
+}
+
 priv fn msg_num(s: str) -> Option<u64> {
     if s == "" { return .None }
     let v: u64 = 0
@@ -68,7 +110,19 @@ fn message_cfg(rules: [grafel.rules.Rule]) -> MsgCfg {
     cfg
 }
 
-fn msg_type_of_expr(r: R, mut w: W, e: [u8], pos: u32, rows: [grafel.wire.Row], cfg: MsgCfg, depth: u32, mut out: Vec<u32>)
+priv fn msg_push_type(mut out: Vec<u32>, mut inner: Vec<u32>, p: u32, in_p: u32) {
+    for i in 0..out.len() {
+        if out[i] == p {
+            // Two branches with different inner types: neither is named.
+            if inner[i] != in_p { inner[i] = grafel.types.NONE }
+            return
+        }
+    }
+    out.push(p)
+    inner.push(in_p)
+}
+
+fn msg_type_of_expr(r: R, mut w: W, e: [u8], pos: u32, rows: [grafel.wire.Row], cfg: MsgCfg, depth: u32, mut out: Vec<u32>, mut inner: Vec<u32>)
     fails { grafel.wire.Corrupt }
 {
     if depth > 8 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
@@ -81,11 +135,19 @@ fn msg_type_of_expr(r: R, mut w: W, e: [u8], pos: u32, rows: [grafel.wire.Row], 
             if grafel.text.in_list(cfg.json_write, name.clone()) {
                 if p.len() > 2 {
                     let a = p.at(2)
-                    msg_type_of_expr(r, mut w, e[a.from..a.to], pos, rows, cfg, depth + 1, mut out)?
+                    msg_type_of_expr(r, mut w, e[a.from..a.to], pos, rows, cfg, depth + 1, mut out, mut inner)?
                 }
                 return
             }
         }
+    }
+    if tag == '|' {
+        let p = grafel.wire.split(e)?
+        for i in 0..p.len() {
+            let a = p.at(i)
+            msg_type_of_expr(r, mut w, e[a.from..a.to], pos, rows, cfg, depth + 1, mut out, mut inner)?
+        }
+        return
     }
     if tag == 'v' {
         let p = grafel.wire.split(e)?
@@ -95,10 +157,13 @@ fn msg_type_of_expr(r: R, mut w: W, e: [u8], pos: u32, rows: [grafel.wire.Row], 
             match wire_local_visible(w.locals, name, pos) {
                 .Some(row) => {
                     let before = out.len()
-                    if row.c.len() > 0 { msg_type_of_expr(r, mut w, row.c, row.s, rows, cfg, depth + 1, mut out)? }
+                    if row.c.len() > 0 { msg_type_of_expr(r, mut w, row.c, row.s, rows, cfg, depth + 1, mut out, mut inner)? }
                     if out.len() > before { return }
-                    msg_helper_param_types(r, mut w, row, rows, cfg, depth + 1, mut out)?
-                    if out.len() > before { return }
+                    let declared = infer(r, mut w, e, pos)?
+                    if declared.p == grafel.types.NONE || declared.a.len() != 1 {
+                        msg_helper_param_types(r, mut w, row, rows, cfg, depth + 1, mut out, mut inner)?
+                        if out.len() > before { return }
+                    }
                 },
                 .None => {},
             }
@@ -106,11 +171,14 @@ fn msg_type_of_expr(r: R, mut w: W, e: [u8], pos: u32, rows: [grafel.wire.Row], 
     }
     let t = infer(r, mut w, e, pos)?
     if t.p != grafel.types.NONE && t.dim == 0 {
-        if r.types[t.p.to_u64()].simple != 0 && !out.contains(t.p) { out.push(t.p) }
+        if r.types[t.p.to_u64()].simple != 0 {
+            let in_p = if t.a.len() == 1 && t.a[0].p != grafel.types.NONE && t.a[0].dim == 0 && r.types[t.a[0].p.to_u64()].simple != 0 { t.a[0].p } else { grafel.types.NONE }
+            msg_push_type(mut out, mut inner, t.p, in_p)
+        }
     }
 }
 
-priv fn msg_helper_param_types(r: R, mut w: W, row: grafel.wire.Row, rows: [grafel.wire.Row], cfg: MsgCfg, depth: u32, mut out: Vec<u32>)
+priv fn msg_helper_param_types(r: R, mut w: W, row: grafel.wire.Row, rows: [grafel.wire.Row], cfg: MsgCfg, depth: u32, mut out: Vec<u32>, mut inner: Vec<u32>)
     fails { grafel.wire.Corrupt }
 {
     if row.k != 'V' || depth > 8 { return }
@@ -118,10 +186,7 @@ priv fn msg_helper_param_types(r: R, mut w: W, row: grafel.wire.Row, rows: [graf
     if t == grafel.types.NONE || m == grafel.types.NONE { return }
     let ti = t.to_u64()
     let mi = m.to_u64()
-    let npar = m_row(r, ti, mi).npar.to_u64()
-    let idx: Option<u64> = .None
-    for j in 0..npar { if m_par_s(r, ti, mi, j) == row.s { idx = .Some(j) } }
-    let .Some(j) = idx else { return }
+    let .Some(j) = msg_param_at(r, ti, mi, row.s) else { return }
     let mname = get(r.texts, m_row(r, ti, mi).name)
     for i in 0..rows.len() {
         let c = rows[i]
@@ -133,9 +198,16 @@ priv fn msg_helper_param_types(r: R, mut w: W, row: grafel.wire.Row, rows: [graf
         if h.t != t || h.m != m { continue }
         if 2 + j < cp.len() {
             let a = cp.at(2 + j)
-            msg_type_of_expr(r, mut w, c.b[a.from..a.to], c.s, rows, cfg, depth + 1, mut out)?
+            msg_type_of_expr(r, mut w, c.b[a.from..a.to], c.s, rows, cfg, depth + 1, mut out, mut inner)?
         }
     }
+}
+
+priv fn msg_param_at(r: R, t: u64, m: u64, pos: u32) -> Option<u64> {
+    for j in 0..m_par_count(r, t, m) {
+        if m_par_s(r, t, m, j) == pos { return .Some(j) }
+    }
+    .None
 }
 
 /// The project types a listener method reads: its parameters, and the X of `readValue(text, X.class)` in its body.
@@ -242,12 +314,17 @@ priv fn msg_cfg_publish(r: R, mut w: W, plan: LPlan, rows: [grafel.wire.Row], me
             if !rule.methods.contains(name.clone()) { continue }
             if !msg_type_matches(r, w, rt.clone(), rule.types.view_of()) { continue }
             let types: Vec<u32> = []
-            if msg_pub_body(rule, e_args.view_of()) is .Some(b) { msg_type_of_expr(r, mut w, b.view_of(), row.s, rows, cfg, 0, mut types)? }
+            let inners: Vec<u32> = []
+            if msg_pub_body(rule, e_args.view_of()) is .Some(b) { msg_type_of_expr(r, mut w, b.view_of(), row.s, rows, cfg, 0, mut types, mut inners)? }
             let (t, m) = method_at(r, w, row.s, false)
             if t == grafel.types.NONE || m == grafel.types.NONE { continue }
-            if rule.body_calls.len() > 0 { msg_body_calls(r, mut w, t, m, rows, cfg, rule.body_calls.view_of(), mut types)? }
+            if rule.body_calls.len() > 0 { msg_body_calls(r, mut w, t, m, rows, cfg, rule.body_calls.view_of(), mut types, mut inners)? }
             if types.len() != 1 { continue }
             msg_link(plan, mut o, t, m, types[0], 23, row.l, "sent".clone())
+            if types[0] != grafel.types.NONE && inners.len() == 1 && inners[0] != grafel.types.NONE {
+                let outer = get(r.texts, r.types[types[0].to_u64()].simple)
+                msg_link(plan, mut o, t, m, inners[0], 23, row.l, "sent in $outer".clone())
+            }
             grafel.linkrules.hit_rule(mut counts, rule.id.clone())
         }
     }
@@ -255,7 +332,7 @@ priv fn msg_cfg_publish(r: R, mut w: W, plan: LPlan, rows: [grafel.wire.Row], me
 
 /// What a request object is given as its message, in the method that sends it: the argument of `.message(x)`.
 /// The object is built in steps or in one line; text, or anything that is no project type, gives nothing.
-priv fn msg_body_calls(r: R, mut w: W, t: u32, m: u32, rows: [grafel.wire.Row], cfg: MsgCfg, names: [str], mut out: Vec<u32>)
+priv fn msg_body_calls(r: R, mut w: W, t: u32, m: u32, rows: [grafel.wire.Row], cfg: MsgCfg, names: [str], mut out: Vec<u32>, mut inner: Vec<u32>)
     fails { grafel.wire.Corrupt }
 {
     let x = m_row(r, t.to_u64(), m.to_u64())
@@ -268,9 +345,9 @@ priv fn msg_body_calls(r: R, mut w: W, t: u32, m: u32, rows: [grafel.wire.Row], 
         if !grafel.text.in_list(names, text(row.b[ns.from..ns.to])) { continue }
         let a = p.at(2)
         let before = out.len()
-        msg_type_of_expr(r, mut w, row.b[a.from..a.to], row.s, rows, cfg, 0, mut out)?
+        msg_type_of_expr(r, mut w, row.b[a.from..a.to], row.s, rows, cfg, 0, mut out, mut inner)?
         // Two messages in one method, one of them unknown: which call sends which is not known either.
-        if out.len() == before { out.push(grafel.types.NONE) }
+        if out.len() == before { out.push(grafel.types.NONE); inner.push(grafel.types.NONE) }
     }
 }
 
@@ -303,6 +380,92 @@ priv fn msg_cfg_listeners(r: R, mut w: W, plan: LPlan, rows: [grafel.wire.Row], 
             grafel.linkrules.hit_rule(mut counts, lr.id.clone())
         }
     }
+}
+
+// With no concrete inner type, the caller passes on its own envelope.
+@derive(Copy)
+struct MsgPending { callee: u32, outer: u32, inner: u32, caller: u32, line: u32 }
+
+/// The callers of a sender that takes a generic envelope: the inner type they pass gets its own TAKES link once
+/// the called method is known to send that envelope.
+fn msg_cfg_callers(r: R, mut w: W, plan: LPlan, row: grafel.wire.Row, p: grafel.wire.Parts, h: Found, mut pending: Vec<MsgPending>)
+    fails { grafel.wire.Corrupt }
+{
+    let argc = grafel.resolve.java.args_of(p)
+    if argc == 0 || h.ambiguous || row.b[0] != 'c' { return }
+    // A library or anonymous type has no methods in the plan.
+    if h.m.to_u64() >= plan.method[h.t.to_u64()].len() { return }
+    let mr = m_row(r, h.t.to_u64(), h.m.to_u64())
+    if mr.ntp == 0 {
+        let owner = h.t
+        while owner != NONE && t_at(r, owner).ntp == 0 { owner = t_at(r, owner).parent }
+        if owner == NONE { return }
+    }
+    let (ct, cm) = method_at(r, w, row.s, false)
+    if ct == NONE || cm.to_u64() >= plan.method[ct.to_u64()].len() { return }
+    let callee = plan.method[h.t.to_u64()][h.m.to_u64()]
+    let caller = plan.method[ct.to_u64()][cm.to_u64()]
+    for j in 0..mr.npar.to_u64() {
+        if j >= argc { break }
+        if !get(r.texts, m_param(r, mr, j)).contains("<") { continue }
+        let pt = param_type(r, mut w, h.t, h.m, j)
+        if pt.p == NONE || pt.dim != 0 || plan.typ[pt.p.to_u64()] == NONE { continue }
+        if pt.a.len() != 1 || pt.a[0].v == "" || pt.a[0].dim != 0 { continue }
+        let a = p.at(2 + j)
+        let arg = row.b[a.from..a.to]
+        let at = infer(r, mut w, arg, row.s)?
+        if at.p != pt.p || at.dim != 0 || at.a.len() != 1 || at.a[0].dim != 0 { continue }
+        let inner = at.a[0].p
+        if inner == NONE {
+            if at.a[0].v == "" || arg.len() == 0 || arg[0] != 'v' { continue }
+            let name = grafel.wire.split(arg)?.at(0)
+            let .Some(local) = wire_local_visible(w.locals, text(arg[name.from..name.to]), row.s) else { continue }
+            if msg_param_at(r, ct.to_u64(), cm.to_u64(), local.s) is .None { continue }
+        } else if plan.typ[inner.to_u64()] == NONE {
+            continue
+        }
+        pending.push(MsgPending { callee, outer: pt.p, inner, caller, line: row.l })
+    }
+}
+
+/// Writes the pending caller links for the senders found in all files of the run.
+pub fn msg_write_pending(mut t: Texts, mut w: LW, plan: LPlan, types: [TRow], pending: [MsgPending]) fails { grafel.emit.BadEmit } {
+    let by_sender: Map<(u32, u32), Vec<MsgPending>> = []
+    for p in pending {
+        if p.inner == NONE { by_sender.push_entry((p.callee, plan.typ[p.outer.to_u64()]), p) }
+    }
+    let senders: Vec<(u32, u32)> = []
+    for key in w.senders.keys_view() { senders.push(key) }
+    let i: u64 = 0
+    while i < senders.len() {
+        if by_sender.get_view(senders[i]) is .Some(callers) {
+            for p in callers.view_of() {
+                let key = (p.caller, plan.typ[p.outer.to_u64()])
+                if w.senders.contains(key) { continue }
+                w.senders.insert(key, true)
+                senders.push(key)
+                msg_write_take(mut w, p, key.1, MSG_FORWARD.to_u64())
+            }
+        }
+        i += 1
+    }
+    let seen: Set<(u32, u32, u32)> = Set.new()
+    for p in pending {
+        if p.inner == NONE || !w.senders.contains((p.callee, plan.typ[p.outer.to_u64()])) { continue }
+        if !seen.insert((p.caller, p.inner, p.outer)) { continue }
+        let outer = get(t, types[p.outer.to_u64()].simple)
+        let bound: u64 = 16 + lw_rule(mut t, mut w, "sent in $outer".clone())?.to_u64()
+        msg_write_take(mut w, p, plan.typ[p.inner.to_u64()], bound)
+    }
+}
+
+priv fn msg_write_take(mut w: LW, p: MsgPending, to: u32, bound: u64) {
+    w.buf.push_byte('L')
+    grafel.wire.put_uvarint(mut w.buf, p.caller.to_u64())
+    grafel.wire.put_uvarint(mut w.buf, 23)
+    grafel.wire.put_uvarint(mut w.buf, bound)
+    grafel.wire.put_uvarint(mut w.buf, to.to_u64() * 2)
+    grafel.wire.put_uvarint(mut w.buf, p.line.to_u64())
 }
 
 pub fn message_type_links(r: R, mut w: W, plan: LPlan, rows: [grafel.wire.Row], meta: Meta,

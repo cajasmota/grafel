@@ -32,7 +32,7 @@ priv fn lean_imports(r: R, w: W, plan: LPlan, fid: u32, mut o: grafel.linkout.LO
     }
 }
 
-priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafel.rules.Rule], meta: Meta, mut o: grafel.linkout.LOut, mut st: grafel.resolve.java.Stats, mut cfacts: Map<u32, Vec<str>>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafel.rules.Rule], meta: Meta, mut o: grafel.linkout.LOut, mut st: grafel.resolve.java.Stats, mut cfacts: Map<u32, Vec<str>>, mut pending: Vec<MsgPending>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let .Some(from) = lean_owner(r, w, plan, x.s) else { return }
     if x.b.len() > 0 && x.b[0] == 'r' {
         lean_ref(r, mut w, plan, x, from, mut o, mut st)?
@@ -57,6 +57,7 @@ priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafe
     st.calls += 1
     let c = call(r, mut w, x.b, p, x.s)?
     if c.hit is .Some(h) {
+        if meta.msg.pubs.len() > 0 { msg_cfg_callers(r, mut w, plan, x, p, h, mut pending)? }
         if anonymous(r, h.t) { return }
         if meta.client_built.contains(h.t) {
             let cw = empty_w()

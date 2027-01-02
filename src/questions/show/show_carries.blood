@@ -1,10 +1,30 @@
 /// The message types of a topic or queue in `show`: what its senders send and its receivers read.
 namespace grafel.questions
 
-/// One line per type and function: `carries OrderEvent  (sent by OrderPublisher.publish)`.
-priv fn show_carries_lines(db: bloody.sqlite.Db, id: i64, into: str, tk: u8, word: str) -> Vec<str>
+struct CarriesRow { sender: i64, outer: i64, ty: str, fname: str, via: str }
+
+/// The rule texts of the graph, by their bound code less 16.
+priv fn show_carries_rules(db: bloody.sqlite.Db) -> Vec<str>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<str> = []
+    let s = db.prepare("select value from meta where key = 'rules'")?
+    defer s.finalize()?
+    if s.step()? {
+        for p in s.column_text(0)?.split("\n") { out.push(p.clone()) }
+    }
+    out
+}
+
+priv fn show_carries_word(rules: [str], bound: i64) -> str {
+    if bound < 16 { return "" }
+    let idx = (bound - 16).to_u64()
+    if idx < rules.len() { rules[idx].clone() } else { "" }
+}
+
+/// The sender functions of the topic or queue with the type they send with `word`.
+priv fn show_carries_outer(db: bloody.sqlite.Db, id: i64, into: str, tk: u8, rules: [str]) -> Vec<CarriesRow>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<CarriesRow> = []
     let s = db.prepare("with
         entry(id) as (
             select r.dst from link q join link r on r.src = q.dst and r.kind = 11
@@ -26,21 +46,85 @@ priv fn show_carries_lines(db: bloody.sqlite.Db, id: i64, into: str, tk: u8, wor
             select c.dst, h.id from handler h join link c on c.src = h.id and c.kind = 1
             where c.dst > 0 and c.dst != h.id
         )
-        select distinct d.name, coalesce(o.name || '.', '') || n.name,
-            coalesce(' through ' || coalesce(v.name || '.', '') || h.name, '')
+        select distinct n.id, d.name, coalesce(o.name || '.', '') || n.name,
+             coalesce(' through ' || coalesce(v.name || '.', '') || h.name, ''), t.bound, d.id
         from reader p join link t on t.src = p.id and t.kind = ?2 and t.dst > 0
         join node d on d.id = t.dst and d.kind = 3
         join node n on n.id = p.id left join node o on o.id = n.owner and o.kind = 3
         left join node h on h.id = p.via left join node v on v.id = h.owner and v.kind = 3
-        order by 1, 2, 3")?
+        order by 2, 3, 4")?
     defer s.finalize()?
     s.bind_i64(1, id)?
     s.bind_i64(2, tk.to_i64())?
     while s.step()? {
-        let ty = s.column_text(0)?.clone()
-        let fname = s.column_text(1)?.clone()
-        let via = s.column_text(2)?.clone()
-        out.push("carries $ty  ($word by $fname$via)".clone())
+        if tk == 23 && show_carries_word(rules, s.column_i64(4)).starts_with("sent in ") { continue }
+        out.push(CarriesRow { sender: s.column_i64(0), outer: s.column_i64(5), ty: s.column_text(1)?.clone(), fname: s.column_text(2)?.clone(), via: s.column_text(3)?.clone() })
+    }
+    out
+}
+
+/// The inner types of the envelope: of the send itself, and of the calls that lead to it. The line tells two messages of one method apart.
+priv fn show_carries_inner(db: bloody.sqlite.Db, sender: i64, outer: i64, want: str, rules: [str]) -> Vec<(str, str)>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<(str, str)> = []
+    let s = db.prepare("with recursive
+        forwarding(id, depth) as (
+            select ?1, 0
+            union
+            select c.src, f.depth + 1 from forwarding f
+            join link c on c.dst = f.id and c.kind = 1
+            join link t on t.src = c.src and t.kind = 23 and t.dst = ?2 and t.line = c.line and t.bound = ?3
+            where f.depth < 3
+        ),
+        message(src, dst, bound) as (
+            select i.src, i.dst, i.bound from link i join link s on s.src = i.src and s.kind = 23 and s.dst = ?2 and s.line = i.line
+            where i.src = ?1 and i.kind = 23
+            union
+            select u.src, u.dst, u.bound from forwarding f
+            join link c on c.dst = f.id and c.kind = 1
+            join link u on u.src = c.src and u.kind = 23 and u.line = c.line
+        )
+        select distinct coalesce(o.name || '.', '') || n.name, d.name, u.bound
+        from message u join node d on d.id = u.dst and d.kind = 3
+        join node n on n.id = u.src left join node o on o.id = n.owner")?
+    defer s.finalize()?
+    s.bind_i64(1, sender)?
+    s.bind_i64(2, outer)?
+    s.bind_i64(3, grafel.resolve.jlean.MSG_FORWARD.to_i64())?
+    while s.step()? {
+        if show_carries_word(rules, s.column_i64(2)) != want { continue }
+        out.push((s.column_text(0)?.clone(), s.column_text(1)?.clone()))
+    }
+    out
+}
+
+/// One line per type and function: `carries OrderEvent  (sent by OrderPublisher.publish)`;
+/// an envelope adds the inner type, with its caller when one names it: `carries Envelope of OrderEvent`.
+priv fn show_carries_lines(db: bloody.sqlite.Db, id: i64, into: str, tk: u8, word: str) -> Vec<str>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let rules = show_carries_rules(db)?
+    let out: Vec<str> = []
+    let seen: Map<str, bool> = []
+    for r in show_carries_outer(db, id, into, tk, rules.view_of())? {
+        let want = "$word in ${r.ty}"
+        let lines: Vec<str> = []
+        let inner_types = if tk == 23 { show_carries_inner(db, r.sender, r.outer, want, rules.view_of())? } else { [] }
+        for (caller, inner) in inner_types {
+            if caller == r.fname {
+                lines.push("carries ${r.ty} of $inner  ($word by ${r.fname}${r.via})".clone())
+            } else {
+                lines.push("carries ${r.ty} of $inner  ($word by $caller through ${r.fname})".clone())
+            }
+        }
+        if lines.len() == 0 {
+            lines.push("carries ${r.ty}  ($word by ${r.fname}${r.via})".clone())
+        }
+        lines.sort()
+        for line in lines {
+            if seen.contains(line.clone()) { continue }
+            seen.insert(line.clone(), true)
+            out.push(line.clone())
+        }
     }
     out
 }

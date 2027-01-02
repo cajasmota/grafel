@@ -10,6 +10,7 @@ priv struct LW {
     strings: u32
     nodes: u32
     rules: Map<str, u8>
+    senders: Map<(u32, u32), bool> = []
 }
 
 priv struct LPlan { file: Vec<u32>, typ: Vec<u32>, method: Vec<Vec<u32>> }
@@ -42,7 +43,7 @@ priv fn chunk_end(r: R, from: u64) -> u64 {
     end
 }
 
-priv struct LSlot { w: W, out: Vec<grafel.linkout.LOut>, sink: grafel.emit.Sink, ents: std.bytes.Bytes, links: std.bytes.Bytes, st: grafel.resolve.java.Stats, from: u64, end: u64, fault: Fault, cfacts: Map<u32, Vec<str>> = [] }
+priv struct LSlot { pending: Vec<MsgPending> = [], w: W, out: Vec<grafel.linkout.LOut>, sink: grafel.emit.Sink, ents: std.bytes.Bytes, links: std.bytes.Bytes, st: grafel.resolve.java.Stats, from: u64, end: u64, fault: Fault, cfacts: Map<u32, Vec<str>> = [] }
 
 priv fn lw_id(t: Texts, mut w: LW, id: u32) -> u32 {
     let i = id.to_u64()
@@ -156,7 +157,7 @@ priv fn lean_links_of(r: R, plan: LPlan, mut slot: LSlot, facts: str, rules: [gr
         if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { fail grafel.wire.Corrupt { at } }
         slot.w.fi = fi.to_u32()
         let o = grafel.linkout.LOut { links: [], ents: [], texts: [] }
-        lean_frame(r, mut slot.w, plan, buf.view_of(), mut rows, mut spare, rules, plain.view_of(), meta, mut o, mut slot.st, mut cfacts)?
+        lean_frame(r, mut slot.w, plan, buf.view_of(), mut rows, mut spare, rules, plain.view_of(), meta, mut o, mut slot.st, mut cfacts, mut slot.pending)?
         slot.out.push(move o)
     }
     slot.cfacts = cfacts
@@ -252,6 +253,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let seen: Map<(u64, u64), u32> = []
     let ep_nodes: Map<u32, SecEndpoint> = []
     let client_facts: Map<u32, Vec<str>> = []
+    let pending: Vec<MsgPending> = []
     let next: u64 = 0
     let n = r.files.len()
     while next < n {
@@ -263,6 +265,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         std.tasks.par_for_chunks_mut(mut slots, 1, { _, one => lean_chunk(r, plan, mut one[0], facts, use_rules.view_of(), meta) })
         for i in 0..slots.len() {
             check_fault(slots[i].fault)?
+            for item in move std.mem.take(mut slots[i].pending) { pending.push(item) }
             for node in slots[i].cfacts.keys_view() {
                 let vals = slots[i].cfacts.get_cloned(node) ?? []
                 for v in vals { caller_http_add(mut client_facts, node, v) }
@@ -274,6 +277,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         }
         if w.buf.len() >= 262144 { out_pos = append_tmp(out, out_pos, mut w)? }
     }
+    msg_write_pending(mut r.texts, mut w, plan, r.types.view_of(), pending.view_of())?
     if grafel.lean.Unknowns.has_left(unk) {
         let (new_strs, blocks) = lw_insert_facts(mut r.texts, mut w, unk)
         out_pos = lw_insert_records(out, out_pos, tmp.clone(), mut w, new_strs, blocks)?

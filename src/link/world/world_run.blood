@@ -299,6 +299,10 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
         let .Some(old) = olds.get_cloned(p.clone()) else { fail Stop { why: "no old frame of $p" } }
         let .Some(place) = at_of.get_cloned(p.clone()) else { fail Stop { why: "$p is not in syntax.index" } }
         let new = read_frame(fd, place, p.clone())?
+        if grafel.resolve.jlean.security_has_rules(lang.clone()) &&
+            (grafel.resolve.jlean.message_parameters(old.view_of())? || grafel.resolve.jlean.message_parameters(new.view_of())?) {
+            fail Stop { why: "$p has generic parameters that can change callers' message types" }
+        }
         if grafel.resolve.jlean.security_imports_whole(sec_rules, old.view_of(), new.view_of())? {
             fail Stop { why: "$p has rules for other files" }
         }

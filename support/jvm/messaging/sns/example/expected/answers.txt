@@ -22,10 +22,55 @@ SnsPublisher.configured  com/example/sns/SnsPublisher.java:23
 26  
 receivers:
   none
+$ show orders.envelope
+orders.envelope
+carries Envelope of OrderEvent  (sent by Multi.sendBoth through Sender.send)
+carries Envelope of OrderEvent  (sent by OrderEvents.announce through Sender.send)
+carries Envelope of OrderEvent  (sent by OrderService.place through Sender.send)
+carries Envelope of OrderEvent  (sent by OrderService.placeDirect through Sender.send)
+carries Envelope of PdfMessage  (sent by BaseEvents.publishOther through Sender.send)
+senders:
+Sender.send  com/example/sns/Sender.java:15
+14  
+15      public <T> void send(Envelope<T> envelope) {
+16          snsClient.publish(PublishRequest.builder()
+17              .topicArn("orders.envelope")
+18              .message(mapper.writeValueAsString(envelope))
+receivers:
+  none
+$ show pdf.documents
+pdf.documents
+carries Envelope of PdfMessage  (sent by Sender.sendPdf)
+senders:
+Sender.sendPdf  com/example/sns/Sender.java:22
+21  
+22      public void sendPdf(Envelope<PdfMessage> m) {
+23          snsClient.publish(PublishRequest.builder()
+24              .topicArn("pdf.documents")
+25              .message(mapper.writeValueAsString(m))
+receivers:
+  none
+$ show orders.raw
+orders.raw
+carries Envelope  (sent by Sender.sendRaw)
+senders:
+Sender.sendRaw  com/example/sns/Sender.java:29
+28  
+29      public void sendRaw(Envelope<?> envelope) {
+30          snsClient.publish(PublishRequest.builder()
+31              .topicArn("orders.raw")
+32              .message(mapper.writeValueAsString(envelope))
+receivers:
+  none
 $ show OrderEvent
 OrderEvent  com/example/sns/OrderEvent.java:3
 fields:
   id: String  com/example/sns/OrderEvent.java:4
+taken by:
+  Multi.sendBoth  to pdf.own  com/example/sns/Multi.java:12
+  OrderEvents.announce  com/example/sns/OrderEvents.java:8
+  OrderService.place  com/example/sns/OrderService.java:10
+  OrderService.placeDirect  com/example/sns/OrderService.java:15
 sent by:
   SnsPublisher.configured  to orders.configured  com/example/sns/SnsPublisher.java:23
   SnsPublisher.local  to orders.local  com/example/sns/SnsPublisher.java:27
@@ -41,6 +86,10 @@ OrderEvent.id  com/example/sns/OrderEvent.java:10
 ... 2 of 3 lines not shown; read com/example/sns/OrderEvent.java:11-12 (sampled body)
 $ impact OrderEvent
 OrderEvent  com/example/sns/OrderEvent.java:3
+  mapped by Multi.sendBoth  com/example/sns/Multi.java:12
+  mapped by OrderEvents.announce  com/example/sns/OrderEvents.java:8
+  mapped by OrderService.place  com/example/sns/OrderService.java:10
+  mapped by OrderService.placeDirect  com/example/sns/OrderService.java:15
   mapped by SnsPublisher.publish  com/example/sns/SnsPublisher.java:16
   mapped by SnsPublisher.configured  com/example/sns/SnsPublisher.java:23
   mapped by SnsPublisher.local  com/example/sns/SnsPublisher.java:27
@@ -57,7 +106,9 @@ OrderEvent  com/example/sns/OrderEvent.java:3
     sent by SnsPublisher.local  com/example/sns/SnsPublisher.java:27 (above)
   receives from topic orders.steps
     sent by StepPublisher.publish  com/example/sns/StepPublisher.java:12 (above)
-reached from: 0 endpoints, 5 queues, 0 schedules; 2 files; 0 tests
+  receives from topic pdf.own
+    sent by Multi.sendBoth  com/example/sns/Multi.java:12 (above)
+reached from: 0 endpoints, 6 queues, 0 schedules; 5 files; 0 tests
 $ show StepPublisher.publish
 StepPublisher.publish  com/example/sns/StepPublisher.java:12
 called by none
@@ -77,5 +128,40 @@ StepPublisher.ping  com/example/sns/StepPublisher.java:19
 22          client.publish(request);
 23      }
 24  }
+receivers:
+  none
+$ show pdf.own
+pdf.own
+carries Envelope of PdfMessage  (sent by Multi.sendBoth)
+senders:
+Multi.sendBoth  com/example/sns/Multi.java:12
+11  
+12      public void sendBoth(Envelope<PdfMessage> m, OrderEvent event) {
+13          snsClient.publish(PublishRequest.builder().topicArn("pdf.own").message(mapper.writeValueAsString(m)).build());
+14          sender.send(new Envelope<OrderEvent>(event));
+15      }
+receivers:
+  none
+$ show either
+either
+carries Envelope  (sent by Multi.either)
+senders:
+Multi.either  com/example/sns/Multi.java:17
+16  
+17      public void either(boolean pdf, PdfMessage m, OrderEvent event) {
+18          snsClient.publish(PublishRequest.builder().topicArn("either")
+19              .message(mapper.writeValueAsString(pdf ? new Envelope<PdfMessage>(m) : new Envelope<OrderEvent>(event))).build());
+20      }
+receivers:
+  none
+$ show two
+two
+senders:
+Multi.two  com/example/sns/Multi.java:22
+21  
+22      public void two(boolean pdf, PdfMessage m, OrderEvent event) {
+23          snsClient.publish(PublishRequest.builder().topicArn("two").message(mapper.writeValueAsString(pdf ? m : event)).build());
+24      }
+25  }
 receivers:
   none
