@@ -1,0 +1,36 @@
+namespace grafel.steps
+
+/// A link only proves a call outside when its name and place match a call row. Missing links must still count.
+priv fn outside_gains(db: bloody.sqlite.Db, path: str, p: FramePair, called: Set<str>, rules: Set<str>) -> Set<str>
+    needs { bloody.sqlite.DbFlat } fails { grafel.wire.Corrupt, bloody.sqlite.DbError } {
+    let names: Set<str> = Set.new()
+    for name in added_names(p.before.view_of(), p.after.view_of(), "C")? {
+        if called.contains(name.clone()) && !rules.contains(name.clone()) { let _ = names.insert(name.clone()) }
+    }
+    if names.len() == 0 { return names }
+    let places: Map<(str, i64), i64> = []
+    each_row_placed(p.after.view_of(), { tag, _, _, line, _, a, _, _ =>
+        if tag == "C" {
+            let name = std.text.from_utf8_lossy(a)
+            if names.contains(name.clone()) {
+                let key = (name, line.to_i64())
+                if !places.modify(key.clone(), { count => count += 1 }) { places.insert(key, 1) }
+            }
+        }
+    })?
+    let q = db.prepare("select o.name, n.line + l.line, l.n from file f join node n on n.file = f.node
+        join link l on l.src = n.id and l.kind = 1 join outside o on o.id = -l.dst
+        where f.path = ?1 and l.dst < 0 and l.bound = 4 and substr(o.name, 1, 4) = 'ext:'")?
+    defer q.finalize()?
+    q.bind_text(1, path)?
+    while q.step()? {
+        let name = grafel.text.after_last(q.column_text(0)?, '.')
+        let key = (name, q.column_i64(1))
+        let count = q.column_i64(2)
+        let _ = places.modify(key, { left => left -= count })
+    }
+    for place in places.keys_view() {
+        if places.get_cloned(place.clone()) != .Some(0) { let _ = names.remove(place.0.clone()) }
+    }
+    names
+}

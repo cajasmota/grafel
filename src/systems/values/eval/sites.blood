@@ -13,6 +13,7 @@ fn passed_of(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32) -> Vec<(u32, u32, u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Vec<(u32, u32, u32, u32)> = []
     let name = at(mut ld, ix, gsi).fns[gfi.to_u64()].name.clone()
+    if name != "" { let _ = ld.called.insert(name.clone()) }
     if name == "" { return out }
     let files: Vec<u32> = [gsi]
     for f2 in rev.get_cloned(gsi) ?? [] {

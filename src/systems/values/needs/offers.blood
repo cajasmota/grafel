@@ -378,9 +378,9 @@ fn offer_mount_once(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, s
 fn offer_file_relevant(ix: Index, mut ld: Loaded, fid: u32, rids: [u32], of: OfferTable) -> bool {
     for ri in rids {
         let rule = of.rules[ri.to_u64()]
-        for m in rule.methods { if ix_has_callname(ix, mut ld, fid, m.0.clone()) { return true } }
-        if rule.mount_method != "" && ix_has_callname(ix, mut ld, fid, rule.mount_method.clone()) { return true }
-        for g in rule.groups { if ix_has_callname(ix, mut ld, fid, g.method.clone()) { return true } }
+        for m in rule.methods { if ix_rule_callname(ix, mut ld, fid, m.0.clone()) { return true } }
+        if rule.mount_method != "" && ix_rule_callname(ix, mut ld, fid, rule.mount_method.clone()) { return true }
+        for g in rule.groups { if ix_rule_callname(ix, mut ld, fid, g.method.clone()) { return true } }
     }
     false
 }

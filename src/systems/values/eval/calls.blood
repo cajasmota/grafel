@@ -44,6 +44,7 @@ fn call_sites(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     let seen: Map<(u32, u32, u32), bool> = []
     let gtest = is_side_path(ix, at(mut ld, ix, gsi).path.clone())
     let name = at(mut ld, ix, gsi).fns[gfi.to_u64()].name.clone()
+    if name != "" { let _ = ld.called.insert(name.clone()) }
     let gcls = at(mut ld, ix, gsi).fns[gfi.to_u64()].cls
     let ggid = at(mut ld, ix, gsi).fns[gfi.to_u64()].gid
     let gborrowed = at(mut ld, ix, gsi).fns[gfi.to_u64()].borrowed

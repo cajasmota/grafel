@@ -106,6 +106,21 @@ pub fn ix_name(ix: Index, id: u32) -> str { ix.names[id.to_u64()].clone() }
 
 pub fn ix_has_callname(ix: Index, mut ld: Loaded, fid: u32, name: str) -> bool {
     let _ = ld.called.insert(name.clone())
+    has_callname(ix, fid, name)
+}
+
+fn note_called(mut ld: Loaded, name: str) {
+    if name == "" { return }
+    let _ = ld.called.insert(name.clone())
+    let _ = ld.called_rules.insert(name.clone())
+}
+
+fn ix_rule_callname(ix: Index, mut ld: Loaded, fid: u32, name: str) -> bool {
+    note_called(mut ld, name)
+    has_callname(ix, fid, name)
+}
+
+priv fn has_callname(ix: Index, fid: u32, name: str) -> bool {
     let list = ix.callnames[fid.to_u64()]
     for i in 0..list.len() {
         if ix.names[list[i].to_u64()] == name { return true }

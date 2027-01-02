@@ -626,7 +626,7 @@ pub fn queue_near(qr: QueueRules, ix: Index, mut ld: Loaded, rev: Map<u32, Vec<u
 }
 
 fn q_requires(ix: Index, mut ld: Loaded, fid: u32, qr: QueueRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    if !ix_has_callname(ix, mut ld, fid, "require") { return false }
+    if !ix_rule_callname(ix, mut ld, fid, "require") { return false }
     let m = at(mut ld, ix, fid)
     for fun in m.fns {
         for n in fun.calls {

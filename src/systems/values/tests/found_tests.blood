@@ -17,7 +17,7 @@ priv fn tst_empty() -> Stored {
     let starts: Vec<str> = []
     let reads: Vec<(str, str)> = []
     Stored { part: Part { start: "src/a/*", facts: facts, lost_order: lost_order, lost_direct: lost_direct,
-        lost_keys: lost_keys, files: files, asked: asked, typed: typed, called: called }, starts: starts, reads: reads, offered: [] }
+        lost_keys: lost_keys, files: files, asked: asked, typed: typed, called: called, called_rules: Set.new() }, starts: starts, reads: reads, offered: [] }
 }
 
 priv fn tst_full() -> Stored {
@@ -46,7 +46,7 @@ priv fn tst_full() -> Stored {
     let offered: Vec<OfferFound> = [OfferFound { name: "GET /a", file: "src/b/x.ts", language: "typescript", line: 7,
         verb: "GET", path: "/a", route_path: "/a", handler: .Some(-3) }]
     Stored { part: Part { start: "src/b/x.ts", facts: facts, lost_order: lost_order, lost_direct: lost_direct,
-        lost_keys: lost_keys, files: files, asked: asked, typed: typed, called: called }, starts: starts, reads: reads, offered: offered }
+        lost_keys: lost_keys, files: files, asked: asked, typed: typed, called: called.clone(), called_rules: called }, starts: starts, reads: reads, offered: offered }
 }
 
 // Every field of a group, as text, so that a field lost on the way shows up.
@@ -77,6 +77,9 @@ priv fn tst_lines(s: Stored) -> Vec<str> {
     for c in s.part.called.items_view() { cs.push(c.clone()) }
     cs.sort_by { a, b => a.cmp(b) }
     for c in cs { out.push("called $c") }
+    let rules = s.part.called_rules.items()
+    rules.sort_by { a, b => a.cmp(b) }
+    for c in rules { out.push("called rule $c") }
     for x in s.starts { out.push("starts $x") }
     for r in s.reads { out.push("reads ${r.0} ${r.1}") }
     for o in s.offered { out.push("offer ${o.name} ${o.file} ${o.language} ${o.line} ${o.verb} ${o.path} ${o.route_path} ${o.handler}") }

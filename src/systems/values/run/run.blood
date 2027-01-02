@@ -43,9 +43,6 @@ fn value_rev(ix: Index, tails: Map<(str, str), Vec<Tail>>) -> Map<u32, Vec<u32>>
     }
     rev
 }
-fn note_called(mut ld: Loaded, name: str) {
-    if name != "" { let _ = ld.called.insert(name.clone()) }
-}
 fn snake_of(s: str) -> str {
     let out = std.bytes.Bytes.new()
     for i in 0..s.len() {
@@ -70,8 +67,9 @@ fn rule_called_names(aws: AwsRules, hr: HttpRules, qr: QueueRules, of: OfferTabl
         if c.request != "" { note_called(mut ld, c.request.clone()) }
     }
     for k in hr.rest.keys_view() { note_called(mut ld, k.clone()) }
-    for x in hr.string_keep { note_called(mut ld, x.clone()) }
-    for x in hr.string_arg { note_called(mut ld, x.clone()) }
+    // These helpers only affect expressions in files the evaluator reads.
+    for x in hr.string_keep { let _ = ld.called.insert(x.clone()) }
+    for x in hr.string_arg { let _ = ld.called.insert(x.clone()) }
     for x in hr.env_calls { note_called(mut ld, x.clone()) }
     for x in hr.encode { note_called(mut ld, x.clone()) }
     for m in qr.methods { note_called(mut ld, m.method.clone()) }
@@ -121,13 +119,13 @@ fn ts_client_seed(ix: Index, mut ld: Loaded, fid: u32, hr: HttpRules, tails: Map
                 && (c.factories.contains(local.clone()) || lib_client_default_factory(ix, mut ld, tails, fid, modn.clone(), c.clone())))
             if !named { continue }
             if !lib_client_module_ok(ix, fid, modn.clone(), c.packages.view_of(), tails) { continue }
-            if ix_has_callname(ix, mut ld, fid, local.clone()) { return true }
+            if ix_rule_callname(ix, mut ld, fid, local.clone()) { return true }
         }
     }
     for c in hr.clients {
         for f in c.factories {
             if imported.contains(f.clone()) { continue }
-            if ix_has_callname(ix, mut ld, fid, f.clone()) { return true }
+            if ix_rule_callname(ix, mut ld, fid, f.clone()) { return true }
         }
     }
     false
@@ -155,7 +153,7 @@ fn seed_files(ix: Index, mut ld: Loaded, aws: AwsRules, hr: HttpRules, tails: Ma
         }
         if lang == "typescript" {
             if near.get_cloned(si.to_u32()) ?? false { hit = true }
-            if fetch_name != "" && ix_has_callname(ix, mut ld, si.to_u32(), fetch_name.clone()) { hit = true }
+            if fetch_name != "" && ix_rule_callname(ix, mut ld, si.to_u32(), fetch_name.clone()) { hit = true }
             if !hit && ts_client_seed(ix, mut ld, si.to_u32(), hr, tails) { hit = true }
         }
         if lib_websocket_file(ix, mut ld, si.to_u32()) { hit = true }

@@ -1,0 +1,96 @@
+namespace grafel.steps
+
+priv fn call_edit(lab: grafel.testkit.Lab, path: str, text: str) -> (str, str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    lab.write(path, text)?
+    let log = lab.index()?
+    std.sys.Fs.remove("${lab.fresh}/graph.db") ?? ()
+    lab.same_as_fresh()?
+    (log, lab.dump()?)
+}
+
+test "adding a Java library call does not follow project callers" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("library-java")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("java", tmp)?
+        lab.write("Queues.java", "import software.amazon.awssdk.services.sqs.SqsClient;
+import software.amazon.awssdk.services.sqs.model.SendMessageRequest;
+class Queues {
+    private final SqsClient sqs = SqsClient.create();
+    void valueOf(String name) {
+        sqs.sendMessage(SendMessageRequest.builder().queueUrl(name).messageBody(\"x\").build());
+    }
+}
+")?
+        let source = "class Probe {
+    void run(Queues queues) {
+        int number = 1;
+    }
+}
+"
+        lab.write("Probe.java", source)?
+        for i in 0..28 { lab.write("F$i.java", "class F$i { int f() { return $i; } }\n")? }
+        lab.save("first")?
+        let _ = lab.index()?
+        let first = lab.dump()?
+        let seen_path = "${lab.idx}/cross/needs/seen"
+        let seen = grafel.testkit.read_file(seen_path)?
+        assert seen.contains("called\tvalueOf\n") && !seen.contains("called-rule\tvalueOf\n") && !seen.contains("\tProbe.java\n")
+        let library = source.replace("int number = 1;", "String t = String.valueOf(1);")
+        let (quiet, external) = call_edit(lab, "Probe.java", library)?
+        assert !quiet.contains("needs: run") && external.contains("outside ext:java.lang.String.valueOf")
+        let (_, back) = call_edit(lab, "Probe.java", source)?
+        assert back == first
+
+        let project = source.replace("int number = 1;", "queues.valueOf(\"orders\");")
+        let (ran, local) = call_edit(lab, "Probe.java", project)?
+        assert ran.contains("needs: run") && local.contains("Probe.run -CALLS-> Queues.valueOf") && local.contains("-SENDS_TO-> orders")
+        let (_, reverted) = call_edit(lab, "Probe.java", source)?
+        assert reverted == first
+
+        let old: Vec<str> = []
+        for line in grafel.testkit.read_file(seen_path)?.split("\n") {
+            if !line.starts_with("called-rule\t") { old.push(line.clone()) }
+        }
+        std.sys.Fs.write(seen_path, std.bytes.of_str(std.text.join(old, "\n")))?
+        let (refreshed, _) = call_edit(lab, "Probe.java", library)?
+        assert refreshed.contains("the record of the last run has another form") && refreshed.contains("followed 2 of 2 groups")
+        let (kept, restored) = call_edit(lab, "Probe.java", source)?
+        assert !kept.contains("needs: run") && restored == first
+    }
+}
+
+test "TypeScript call edits keep external calls apart from unresolved and rule calls" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("library-ts")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("ts", tmp)?
+        lab.write("Values.ts", "import axios from 'axios';\nexport function stringify(x: string) { return axios.get(x); }\n")?
+        let source = "import * as yaml from 'yaml';
+import client from 'node:process';
+export function probe(x: string) { return x; }
+"
+        lab.write("Probe.ts", source)?
+        lab.fillers(12)?
+        lab.save("first")?
+        let _ = lab.index()?
+        let first = lab.dump()?
+        let library = source.replace("return x;", "return yaml.stringify(x);")
+        let (quiet, external) = call_edit(lab, "Probe.ts", library)?
+        assert !quiet.contains("needs: run") && external.contains("outside ext:yaml.stringify")
+        let (_, back) = call_edit(lab, "Probe.ts", source)?
+        assert back == first
+
+        let mixed = source.replace("return x;", "yaml.stringify(x); return JSON.stringify(x);")
+        let (ran, unresolved) = call_edit(lab, "Probe.ts", mixed)?
+        assert ran.contains("needs: run: a called name that was looked up came") && unresolved.contains("outside ?stringify")
+        let (_, reverted) = call_edit(lab, "Probe.ts", source)?
+        assert reverted == first
+
+        let by_rule = source.replace("return x;", "return client.send(x);")
+        let (rule_log, rule_graph) = call_edit(lab, "Probe.ts", by_rule)?
+        assert rule_log.contains("needs: run: a called name that was looked up came") && rule_graph.contains("outside ext:node:process.default.send")
+        let (_, restored) = call_edit(lab, "Probe.ts", source)?
+        assert restored == first
+    }
+}
