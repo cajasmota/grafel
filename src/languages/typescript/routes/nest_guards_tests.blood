@@ -23,6 +23,15 @@ test "nested TypeScript parameters and assignments keep the small world" {
         let log = lab.index()?
         assert log.contains("typescript: linked 1 files in a world of 1") && !log.contains("linked whole")
         lab.same_as_fresh()?
+        let promised = rest.replace("  function", "  Promise.resolve('first').then(() => {});\n  function")
+        lab.write("service.ts", promised.clone())?
+        lab.save("callback candidate")?
+        let _ = lab.index()?
+        lab.write("service.ts", promised.replace("'first'", "'second'"))?
+        lab.save("callback receiver argument")?
+        let log = lab.index()?
+        assert log.contains("typescript: linked 1 files in a world of 1") && !log.contains("linked whole")
+        lab.same_as_fresh()?
         lab.write("service.ts", rest.replace("  function", "  let a = 1; a = 2;\n  function"))?
         lab.save("body assignment")?
         let log = lab.index()?

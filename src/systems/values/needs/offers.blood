@@ -319,7 +319,7 @@ fn offer_route(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         }
     }
 }
-fn offer_mount(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+fn offer_mount_once(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     of: OfferRule, ri: u32, si: u32, fi: u32, n: u32, mut state: OfferState)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let kids = tree_kids(at(mut ld, ix, si).tree, n)

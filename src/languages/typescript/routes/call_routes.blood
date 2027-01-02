@@ -478,7 +478,7 @@ fn route_join_prefix(prefix: str, path: str) -> str {
 fn route_handler_span(rows: [grafel.wire.Row], x: grafel.wire.Row) -> Option<(u32, u32)> {
     for i in 0..rows.len() {
         let r = rows[i]
-        if r.k != 'K' || std.text.from_utf8_lossy(r.a) != "handler" { continue }
+        if (r.k != 'K' && r.k != 'H') || std.text.from_utf8_lossy(r.a) != "handler" { continue }
         if r.s >= x.s && r.e <= x.e { return .Some((r.s, r.e)) }
     }
     .None

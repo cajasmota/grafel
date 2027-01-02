@@ -18,6 +18,8 @@ pub struct Eval {
     pub lookup_cache: Map<(u32, u32, str, (u32, bool)), u32>,
     pub argcache: Map<(u32, u32, u32, bool), (Vec<u32>, Vec<(str, u32)>)>,
     pub keep_lists: bool = false,
+    pub mount_scope: bool = false,
+    pub iteration_items: Vec<(u32, u32, u32)> = [],
     pub unsafe_n: u64,
     pub cycle_n: u64,
     pub field_busy: Map<(u32, u32, str), bool>,
@@ -44,10 +46,10 @@ pub fn ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Ta
     if n == NO_KID { return undef(mut st.vs) }
     if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
     let key = (fsi, fi, n, st.keep_lists)
-    if st.evcache.contains(key.clone()) { return st.evcache.get_cloned(key) ?? 0 }
+    if !st.mount_scope && st.evcache.contains(key.clone()) { return st.evcache.get_cloned(key) ?? 0 }
     let before = st.unsafe_n
     let r = ev_inner(mut st, ix, mut ld, tails, n, fsi, fi, d)
-    if st.unsafe_n == before {
+    if !st.mount_scope && st.unsafe_n == before {
         if st.evcache.len() >= 4096 { st.evcache.clear() }
         st.evcache.insert(key, r)
     }
@@ -85,12 +87,12 @@ pub fn lookup(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     let bkey = (fsi, fi, name.clone())
     let key = (fsi, fi, name.clone(), (anchor, st.keep_lists))
     if st.busy.contains(bkey.clone()) || d > 30 { st.unsafe_n += 1; return u(mut st.vs, "circle") }
-    if st.lookup_cache.contains(key.clone()) { return st.lookup_cache.get_cloned(key) ?? 0 }
+    if !st.mount_scope && st.lookup_cache.contains(key.clone()) { return st.lookup_cache.get_cloned(key) ?? 0 }
     let before = st.unsafe_n
     st.busy.insert(bkey.clone(), true)
     let r = lookup_walk(mut st, ix, mut ld, tails, name, fsi, fi, d, anchor)
     let _ = st.busy.remove(bkey)
-    if st.unsafe_n == before {
+    if !st.mount_scope && st.unsafe_n == before {
         if st.lookup_cache.len() >= 4096 { st.lookup_cache.clear() }
         st.lookup_cache.insert(key, r)
     }
@@ -481,22 +483,26 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
     let ai = fi
     loop {
         need(mut ld, ix, fsi)
-        let anode = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].node
-        if anode != NO_KID {
+        let slot = ld.slot[fsi.to_u64()].to_u64()
+        let anode = ld.ms[slot].fns[ai.to_u64()].node
+        let declared = ld.ms[slot].fns[ai.to_u64()].locals.contains(name)
+        let all = ld.ms[slot].fns[ai.to_u64()].locals.get_cloned(name) ?? []
+        let (block, locals) = if st.mount_scope {
+            visible_local_defs(ld.ms[slot].tree, move all, anchor)
+        } else {
+            (NO_KID, move all)
+        }
+        if anode != NO_KID && block == NO_KID {
             let plen = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].params.len()
             for i in 0..plen {
                 need(mut ld, ix, fsi)
                 let pn = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].params[i].name.clone()
                 if pn == name {
-                    let v0 = p(mut st.vs, fsi, ai, i.to_u32(), [])
-                    need(mut ld, ix, fsi)
-                    let has_loc = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.contains(name)
-                    if has_loc {
+                    let v0 = eval_param(mut st, fsi, ai, anode, i.to_u32(), [])
+                    if locals.len() != 0 {
                         if !grafel.languages.assignments_overwrite(ix.files[fsi.to_u64()].lang.clone()) {
-                            let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.get_cloned(name) ?? []
                             let vals: Vec<u32> = [v0]
-                            for j in 0..defs.len() {
-                                let def = defs[j]
+                            for def in locals {
                                 if def.node == NO_KID { continue }
                                 need(mut ld, ix, fsi)
                                 let tr = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
@@ -508,12 +514,11 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                             }
                             return alt(mut st.vs, vals.view_of())
                         }
-                        let all = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.get_cloned(name) ?? []
                         need(mut ld, ix, fsi)
                         let tr = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
                         let loops = ld.ms[ld.slot[fsi.to_u64()].to_u64()].loops.view_of()
                         let seed = LocalDef { node: NO_KID, path: [], scope: ai, body: NO_KID, branch: NO_KID, block: NO_KID }
-                        let use = defs_in_effect(tr, loops, all, anchor, .Some(seed), anchor_branch(tr, anchor), ai)
+                        let use = defs_in_effect(tr, loops, locals, anchor, .Some(seed), anchor_branch(tr, anchor), ai)
                         let selfs: Vec<bool> = []
                         for j in 0..use.len() {
                             let def = use[j].clone()
@@ -534,7 +539,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                     for pat in pats {
                         let (nm, path, df) = pat
                         if nm == name {
-                            let v0 = p(mut st.vs, fsi, ai, i.to_u32(), path.view_of())
+                            let v0 = eval_param(mut st, fsi, ai, anode, i.to_u32(), path.view_of())
                             let v = v0
                             if df is .Some(ds) && ds.len() >= 1 {
                                 let b0 = ds.byte(0)
@@ -549,18 +554,14 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 }
             }
         }
-        need(mut ld, ix, fsi)
-        let has_loc = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.contains(name)
-        if has_loc {
-            let all = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.get_cloned(name) ?? []
+        if locals.len() != 0 || (!st.mount_scope && declared) {
             // Which block of a loop the name stands in, looked for only when a loop binds it.
-            let use_node = if all.any({ x => x.body != NO_KID }) { anchor } else { NO_KID }
+            let use_node = if locals.any({ x => x.body != NO_KID }) { anchor } else { NO_KID }
             let cand: Vec<LocalDef> = []
-            for j in 0..all.len() {
-                let def = all[j].clone()
+            for def in move locals {
                 if def.body != NO_KID && use_node != NO_KID
                     && !tree_has_node(ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree, def.body, use_node) { continue }
-                cand.push(def)
+                cand.push(move def)
             }
             let defs: Vec<LocalDef> = []
             for j in 0..cand.len() {
@@ -593,7 +594,9 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                     let ek = tree_kind(tr, e)
                     let is_b = is_builder_new(tr, e)
                     if ek != KIND_FUNCTION && ek != KIND_CLASS && !before_or_loop(tr, loops, e, anchor) { continue }
-                    if ek == KIND_FUNCTION && ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree.nodes[e.to_u64()].x < 0 {
+                    if iteration_item(st, fsi, def.body) is .Some(item) {
+                        v = item
+                    } else if ek == KIND_FUNCTION && ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree.nodes[e.to_u64()].x < 0 {
                         let xi = 0 - ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree.nodes[e.to_u64()].x.to_i64() - 1
                         v = fnv(mut st.vs, fsi, xi.to_u32())
                     } else if ek == KIND_CLASS {
@@ -668,7 +671,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 }
             }
             if vals.len() == 0 {
-                if ai == 0 || ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].node == NO_KID {
+                if block == NO_KID && (ai == 0 || ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].node == NO_KID) {
                     let pk = package_assigns(mut st, ix, mut ld, tails, fsi, name.clone(), d)
                     if pk.len() > 0 { return alt(mut st.vs, pk.view_of()) }
                 }
@@ -688,7 +691,8 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
             let v = alt(mut st.vs, vals.view_of())
             need(mut ld, ix, fsi)
             let slang_here = ld.ms[ld.slot[fsi.to_u64()].to_u64()].lang.clone()
-            if (val_kind(st.vs, v) == K_UNDEF || val_kind(st.vs, v) == K_U) && (ai == 0 || ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].node == NO_KID) {
+            if block == NO_KID && (val_kind(st.vs, v) == K_UNDEF || val_kind(st.vs, v) == K_U)
+                && (ai == 0 || ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].node == NO_KID) {
                 let pk = package_assigns(mut st, ix, mut ld, tails, fsi, name.clone(), d)
                 if pk.len() > 0 {
                     let nv = alt(mut st.vs, pk.view_of())

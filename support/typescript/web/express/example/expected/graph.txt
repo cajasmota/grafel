@@ -1,22 +1,72 @@
-checkStatus -IMPLEMENTS-> http:ANY:/status  :16
-endpoint http:ANY:/status  server.js:16
+auth.route.js -CALLS-> outside ext:express.Router  :2
+auth.route.js -CALLS-> validate  :7
+auth.route.js -IMPORTS-> outside ext:express  :1
+auth.route.js -MAY_CALL-> login  :6
+checkStatus -IMPLEMENTS-> http:ANY:/status  :17
+endpoint http:ANY:/status  server.js:17
 endpoint http:DELETE:/api/users/{id}  users.ts:18
+endpoint http:DELETE:/custom/{id}  users.ts:18
+endpoint http:DELETE:/destructured/users/{id}  users.ts:18
+endpoint http:DELETE:/loop/users/{id}  users.ts:18
+endpoint http:DELETE:/shadow/users/{id}  users.ts:18
+endpoint http:DELETE:/v1/users/{id}  users.ts:18
 endpoint http:GET:/api/users/books  users.ts:21
 endpoint http:GET:/api/users/{id}  users.ts:16
-endpoint http:GET:/orders/{id}  server.js:10
-endpoint http:GET:/status  server.js:16
+endpoint http:GET:/custom/books  users.ts:21
+endpoint http:GET:/custom/{id}  users.ts:16
+endpoint http:GET:/destructured/users/books  users.ts:21
+endpoint http:GET:/destructured/users/{id}  users.ts:16
+endpoint http:GET:/loop/users/books  users.ts:21
+endpoint http:GET:/loop/users/{id}  users.ts:16
+endpoint http:GET:/orders/{id}  server.js:11
+endpoint http:GET:/shadow/users/books  users.ts:21
+endpoint http:GET:/shadow/users/{id}  users.ts:16
+endpoint http:GET:/status  server.js:17
+endpoint http:GET:/v1/users/books  users.ts:21
+endpoint http:GET:/v1/users/{id}  users.ts:16
+endpoint http:GET:/x  server.js:19
 endpoint http:PATCH:/api/users/{id}  users.ts:17
-endpoint http:POST:/admin/orders  server.js:11
+endpoint http:PATCH:/custom/{id}  users.ts:17
+endpoint http:PATCH:/destructured/users/{id}  users.ts:17
+endpoint http:PATCH:/loop/users/{id}  users.ts:17
+endpoint http:PATCH:/shadow/users/{id}  users.ts:17
+endpoint http:PATCH:/v1/users/{id}  users.ts:17
+endpoint http:POST:/admin/orders  server.js:12
+endpoint http:POST:/destructured/auth/login  auth.route.js:7
+endpoint http:POST:/loop/auth/login  auth.route.js:7
+endpoint http:POST:/shadow/auth/login  auth.route.js:7
+endpoint http:POST:/v1/auth/login  auth.route.js:7
+endpoint http:POST:/x  server.js:20
+fact Runner.forEach calls left out = 1
+fact auth.route.js calls left out = 1
 fact checkStatus calls left out = 1
 fact getStatus calls left out = 1
 fact handler of GET /orders/{id} calls left out = 1
+fact handler of GET /x calls left out = 1
+fact handler of POST /x calls left out = 1
 fact listOrders calls left out = 1
-fact server.js calls left out = 4
+fact login calls left out = 1
+fact mountShadowed calls left out = 3
+fact routes.js calls left out = 2
+fact server.js calls left out = 13
 fact users.ts calls left out = 2
+field auth.route.js.c: -  :0
+field auth.route.js.express: -  :0
+field auth.route.js.router: -  :0
+field routes.js.authRoute: -  :0
+field routes.js.defaultRoutes: -  :0
+field routes.js.userRoute: -  :0
+field row.path: -  :39
+field row.route: -  :39
 field server.js.admin: -  :0
 field server.js.app: -  :0
 field server.js.cache: -  :0
+field server.js.defaultRoutes: -  :0
+field server.js.destructured: -  :0
 field server.js.express: -  :0
+field server.js.loopRouter: -  :0
+field server.js.router: -  :0
+field server.js.row: -  :0
 field server.js.users: -  :0
 field users.ts.books: -  :0
 field users.ts.c: -  :0
@@ -24,46 +74,91 @@ field users.ts.key: -  :0
 field users.ts.map: -  :0
 field users.ts.other: -  :0
 field users.ts.router: -  :0
+file auth.route.js  -:0
+file routes.js  -:0
 file server.js  -:0
 file users.ts  -:0
+function Runner.forEach  server.js:54
 function auth  users.ts:7
-function cache.get  server.js:6
-function checkStatus  server.js:18
+function cache.get  server.js:7
+function checkStatus  server.js:22
 function getOne  users.ts:6
-function getStatus  server.js:19
-function handler of GET /lookalike  server.js:13
-function handler of GET /orders/{id}  server.js:10
+function getStatus  server.js:23
+function handler of GET /lookalike  server.js:14
+function handler of GET /orders/{id}  server.js:11
+function handler of GET /x  server.js:19
+function handler of POST /x  server.js:20
 function ignored  users.ts:12
 function list  users.ts:10
-function listOrders  server.js:8
+function listOrders  server.js:9
+function login  auth.route.js:4
+function mountShadowed  server.js:40
 function other.route  users.ts:27
 function register  users.ts:23
 function remove  users.ts:9
 function update  users.ts:8
+function validate  auth.route.js:5
 function validate  users.ts:11
 getOne -IMPLEMENTS-> http:GET:/api/users/{id}  :16
-getStatus -IMPLEMENTS-> http:GET:/status  :16
-handler of GET /orders/{id} -IMPLEMENTS-> http:GET:/orders/{id}  :10
+getOne -IMPLEMENTS-> http:GET:/custom/{id}  :16
+getOne -IMPLEMENTS-> http:GET:/destructured/users/{id}  :16
+getOne -IMPLEMENTS-> http:GET:/loop/users/{id}  :16
+getOne -IMPLEMENTS-> http:GET:/shadow/users/{id}  :16
+getOne -IMPLEMENTS-> http:GET:/v1/users/{id}  :16
+getStatus -IMPLEMENTS-> http:GET:/status  :17
+handler of GET /orders/{id} -IMPLEMENTS-> http:GET:/orders/{id}  :11
+handler of GET /x -IMPLEMENTS-> http:GET:/x  :19
+handler of POST /x -IMPLEMENTS-> http:POST:/x  :20
 list -IMPLEMENTS-> http:GET:/api/users/books  :21
-listOrders -IMPLEMENTS-> http:POST:/admin/orders  :11
+list -IMPLEMENTS-> http:GET:/custom/books  :21
+list -IMPLEMENTS-> http:GET:/destructured/users/books  :21
+list -IMPLEMENTS-> http:GET:/loop/users/books  :21
+list -IMPLEMENTS-> http:GET:/shadow/users/books  :21
+list -IMPLEMENTS-> http:GET:/v1/users/books  :21
+listOrders -IMPLEMENTS-> http:POST:/admin/orders  :12
+login -IMPLEMENTS-> http:POST:/destructured/auth/login  :7
+login -IMPLEMENTS-> http:POST:/loop/auth/login  :7
+login -IMPLEMENTS-> http:POST:/shadow/auth/login  :7
+login -IMPLEMENTS-> http:POST:/v1/auth/login  :7
+mountShadowed -CALLS-> outside ext:express.Router  :42
 register -CALLS-> outside ?get  :24
 register -CALLS-> outside ?route  :24
 register -MAY_CALL-> ignored  :24
 remove -IMPLEMENTS-> http:DELETE:/api/users/{id}  :18
-server.js -CALLS-> cache.get  :13
-server.js -CALLS-> outside ?get  :10
-server.js -CALLS-> outside ?route  :16
-server.js -CALLS-> outside ext:express  :4
-server.js -CALLS-> outside ext:express.Router  :5
+remove -IMPLEMENTS-> http:DELETE:/custom/{id}  :18
+remove -IMPLEMENTS-> http:DELETE:/destructured/users/{id}  :18
+remove -IMPLEMENTS-> http:DELETE:/loop/users/{id}  :18
+remove -IMPLEMENTS-> http:DELETE:/shadow/users/{id}  :18
+remove -IMPLEMENTS-> http:DELETE:/v1/users/{id}  :18
+routes.js -IMPORTS-> auth.route.js  :1
+routes.js -IMPORTS-> users.ts  :1
+server.js -CALLS-> Runner.forEach  :56
+server.js -CALLS-> cache.get  :14
+server.js -CALLS-> mountShadowed  :51
+server.js -CALLS-> outside ?forEach  :26
+server.js -CALLS-> outside ?get  :11
+server.js -CALLS-> outside ?route  :17
+server.js -CALLS-> outside ext:express  :5
+server.js -CALLS-> outside ext:express.Router  :6
+server.js -CREATES-> Runner  :56
 server.js -IMPORTS-> outside ext:express  :1
+server.js -IMPORTS-> routes.js  :1
 server.js -IMPORTS-> users.ts  :1
-server.js -MAY_CALL-> checkStatus  :16
-server.js -MAY_CALL-> getStatus  :16
-server.js -MAY_CALL-> listOrders  :11
+server.js -MAY_CALL-> checkStatus  :17
+server.js -MAY_CALL-> getStatus  :17
+server.js -MAY_CALL-> listOrders  :12
+type Runner  server.js:53
+type c  auth.route.js:6
 type c  users.ts:13
-type cache  server.js:6
+type cache  server.js:7
 type other  users.ts:27
+type row  server.js:39
 update -IMPLEMENTS-> http:PATCH:/api/users/{id}  :17
+update -IMPLEMENTS-> http:PATCH:/custom/{id}  :17
+update -IMPLEMENTS-> http:PATCH:/destructured/users/{id}  :17
+update -IMPLEMENTS-> http:PATCH:/loop/users/{id}  :17
+update -IMPLEMENTS-> http:PATCH:/shadow/users/{id}  :17
+update -IMPLEMENTS-> http:PATCH:/v1/users/{id}  :17
 users.ts -CALLS-> other.route  :28
 users.ts -CALLS-> outside ?get  :16
 users.ts -CALLS-> outside ?route  :15

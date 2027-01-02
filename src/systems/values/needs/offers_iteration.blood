@@ -1,0 +1,115 @@
+namespace grafel.values
+
+@derive(Copy)
+struct OfferIteration { binding: u32, list: u32, fi: u32, callback: bool }
+
+fn iteration_item(st: Eval, fid: u32, scope: u32) -> Option<u32> {
+    if scope == NO_KID { return .None }
+    for item in st.iteration_items {
+        if item.0 == fid && item.1 == scope { return .Some(item.2) }
+    }
+    .None
+}
+
+fn eval_param(mut st: Eval, fid: u32, fi: u32, node: u32, i: u32, path: [str]) -> u32 {
+    if i == 0 && iteration_item(st, fid, node) is .Some(item) {
+        let v = item
+        for field in path { v = member(mut st.vs, v, field.clone()) }
+        return v
+    }
+    p(mut st.vs, fid, fi, i, path)
+}
+
+fn offer_iterations(t: Tree, m: FileModel, n: u32, fi: u32) -> Vec<OfferIteration> {
+    let out: Vec<OfferIteration> = []
+    let child = n
+    let parent = t.nodes[n.to_u64()].parent
+    let scope = fi
+    while parent != NO_KID {
+        let nd = t.nodes[parent.to_u64()]
+        if nd.k == KIND_OTHER && tree_aux(t, parent) == "for of" {
+            let kids = tree_kids(t, parent)
+            if kids.len() == 3 && kids[2] == child {
+                out.push(OfferIteration { binding: kids[2], list: kids[1], fi: scope, callback: false })
+            }
+        } else if nd.k == KIND_FUNCTION {
+            scope = m.fns[scope.to_u64()].parent
+            if scope == NONE { break }
+            let call = nd.parent
+            if tree_kind(t, call) == KIND_CALL && tree_name(t, call) == "forEach"
+                && offer_call_arg_node(t, call, 0) == parent {
+                let kids = tree_kids(t, call)
+                if kids[0] == NO_KID { break }
+                out.push(OfferIteration { binding: parent, list: kids[0], fi: scope, callback: true })
+            } else {
+                break
+            }
+        }
+        child = parent
+        parent = nd.parent
+    }
+    out
+}
+
+fn offer_iteration_items(vs: Values, v: u32, d: u32, mut items: Vec<u32>) -> bool {
+    if d > 30 { return false }
+    let kind = val_kind(vs, v)
+    if kind == K_LIST {
+        for i in 0..val_len(vs, v) {
+            items.push(val_child(vs, v, i))
+        }
+        return true
+    }
+    let known = false
+    if kind == K_ALT || kind == K_CH {
+        for i in 0..val_len(vs, v) {
+            if offer_iteration_items(vs, val_child(vs, v, i), d + 1, mut items) { known = true }
+        }
+    }
+    known
+}
+
+fn offer_mount_iterations(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    of: OfferRule, ri: u32, si: u32, fi: u32, n: u32, iterations: [OfferIteration], mut state: OfferState)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    if iterations.len() == 0 {
+        offer_mount_once(mut e, ix, mut ld, tails, of, ri, si, fi, n, mut state)?
+        return
+    }
+    let i = iterations.len() - 1
+    let each = iterations[i]
+    let keep = e.st.keep_lists
+    let scope = e.st.mount_scope
+    e.st.keep_lists = true
+    e.st.mount_scope = true
+    let list = ev(mut e.st, ix, mut ld, tails, each.list, si, each.fi, 0)
+    let value = offer_module_value(mut e.st, ix, mut ld, tails, list, 0)
+    e.st.keep_lists = keep
+    e.st.mount_scope = scope
+    let items: Vec<u32> = []
+    let known = offer_iteration_items(e.st.vs, value, 0, mut items)
+    if !known && each.callback {
+        offer_mount_iterations(mut e, ix, mut ld, tails, of, ri, si, fi, n, iterations[0..i], mut state)?
+        return
+    }
+    // Every argument of the mount must see the same item.
+    for item in items {
+        e.st.mount_scope = true
+        e.st.iteration_items.push((si, each.binding, item))
+        let result = try offer_mount_iterations(mut e, ix, mut ld, tails, of.clone(), ri, si, fi, n, iterations[0..i], mut state)
+        let _ = e.st.iteration_items.pop() ?? (0, 0, 0)
+        e.st.mount_scope = scope
+        result?
+    }
+}
+
+fn offer_mount(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    of: OfferRule, ri: u32, si: u32, fi: u32, n: u32, mut state: OfferState)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let iterations: Vec<OfferIteration> = []
+    if grafel.syntax.by_name(of.language.clone()) is .Some(lang) && lang.full_syntax {
+        let m = at(mut ld, ix, si)
+        iterations = offer_iterations(m.tree, m, n, fi)
+    }
+    offer_mount_iterations(mut e, ix, mut ld, tails, of, ri, si, fi, n, iterations.view_of(), mut state)?
+}

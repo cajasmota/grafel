@@ -24,6 +24,7 @@ pub const KIND_ANNOT: u8 = 22
 pub const KIND_OTHER: u8 = 23
 pub const KIND_SPREAD: u8 = 24
 pub const NO_KID: u32 = 4294967295
+const LEXICAL_VAR: i32 = -1
 @derive(Copy)
 pub struct TreeNode {
     pub k: u8,
@@ -154,6 +155,7 @@ fn decode_node(b: [u8], mut at: u64, mut tree: Tree, mut line: u32, keep: bool, 
         if m & 8 != 0 { literal = grafel.wire.get_uvarint_fast(b, mut at)? }
         if m & 16 != 0 {
             if at >= b.len() { fail grafel.wire.Corrupt { at } }
+            if b[at] & 32 != 0 { x = LEXICAL_VAR }
             at += 1
         }
         if m & 32 != 0 { let _ = grafel.wire.get_uvarint_fast(b, mut at)? }
@@ -169,7 +171,7 @@ fn decode_node(b: [u8], mut at: u64, mut tree: Tree, mut line: u32, keep: bool, 
         if j >= tree.names.len() { fail grafel.wire.Corrupt { at } }
         name = j.to_u32()
     }
-    if x == 30 && literal < tree.names.len() { name = literal.to_u32() }
+    if (x == 30 || x == 61 || x == 62) && literal != 0 && literal < tree.names.len() { name = literal.to_u32() }
     if h & 64 != 0 {
         let j = grafel.wire.get_uvarint_fast(b, mut at)?
         if j >= tree.names.len() { fail grafel.wire.Corrupt { at } }

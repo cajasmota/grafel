@@ -223,6 +223,20 @@ fn model_path_text(m: FileModel, n: u32, fi: u32, d: u32) -> str needs { bloody.
     ""
 }
 
+fn model_chain_path(t: Tree, recv: u32, rule: OfferRule) -> u32 {
+    if rule.chain_method == "" { return NO_KID }
+    let node = recv
+    while tree_kind(t, node) == KIND_CALL {
+        let method = tree_name(t, node)
+        if method == rule.chain_method { return offer_call_arg_node(t, node, rule.chain_path_arg) }
+        if !(offer_verb(rule, method) is .Some(verb) && verb != "") { break }
+        let kids = tree_kids(t, node)
+        if kids.len() == 0 { break }
+        node = kids[0]
+    }
+    NO_KID
+}
+
 /// The name the linker gave each unnamed handler; which calls register a route is in the offers table.
 fn handler_labels(m: FileModel, of: OfferTable, rids: Vec<u32>, ix: Index) -> Map<u32, str>
     needs { bloody.sqlite.DbFlat, std.sys.Fs } {
@@ -235,7 +249,7 @@ fn handler_labels(m: FileModel, of: OfferTable, rids: Vec<u32>, ix: Index) -> Ma
             let method = tree_name(m.tree, n)
             if method == "" { continue }
             let kids = tree_kids(m.tree, n)
-            if kids.len() < 3 { continue }
+            if kids.len() < 2 { continue }
             let route_verb = false
             for ri in rids.clone() {
                 let rule = of.rules[ri.to_u64()]
@@ -244,7 +258,13 @@ fn handler_labels(m: FileModel, of: OfferTable, rids: Vec<u32>, ix: Index) -> Ma
                 let handler = rule.handler_arg
                 let handler_last = rule.handler_last
                 let path_at: u64 = 1
-                if offer_route_args(rule, method.clone()) is .Some(a) {
+                let chain_path = model_chain_path(m.tree, kids[0], rule)
+                if chain_path != NO_KID {
+                    handler = 0
+                    handler_last = true
+                } else if kids.len() < 3 {
+                    continue
+                } else if offer_route_args(rule, method.clone()) is .Some(a) {
                     handler = a.handler
                     handler_last = a.handler_last
                     path_at = a.path.to_u64() + 1
@@ -261,7 +281,8 @@ fn handler_labels(m: FileModel, of: OfferTable, rids: Vec<u32>, ix: Index) -> Ma
                 if m.tree.nodes[last.to_u64()].x >= 0 { continue }
                 let fi = (0 - m.tree.nodes[last.to_u64()].x.to_i64() - 1).to_u32()
                 if fi.to_u64() >= m.fns.len() || m.fns[fi.to_u64()].name != "" { continue }
-                let raw = model_path_text(m, kids[path_at], fn_i.to_u32(), 0)
+                let path_node = if chain_path != NO_KID { chain_path } else { kids[path_at] }
+                let raw = model_path_text(m, path_node, fn_i.to_u32(), 0)
                 if raw == "" {
                     out.insert(fi, "");
                     break

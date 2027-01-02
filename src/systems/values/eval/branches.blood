@@ -70,6 +70,26 @@ fn block_allows(t: Tree, block: u32, anchor: u32) -> bool needs { bloody.sqlite.
     tree_has_node(t, block, anchor)
 }
 
+fn assigned_block(t: Tree, defs: [LocalDef], anchor: u32) -> u32 {
+    if !defs.any({ def => def.block != NO_KID }) { return NO_KID }
+    let n = anchor
+    while n != NO_KID {
+        if defs.any({ def => def.block == n }) { return n }
+        n = t.nodes[n.to_u64()].parent
+    }
+    NO_KID
+}
+
+fn visible_local_defs(t: Tree, move defs: Vec<LocalDef>, anchor: u32) -> (u32, Vec<LocalDef>) {
+    if !defs.any({ def => def.block != NO_KID }) { return (NO_KID, move defs) }
+    let block = assigned_block(t, defs.view_of(), anchor)
+    let out: Vec<LocalDef> = []
+    for def in move defs {
+        if def.block == block { out.push(move def) }
+    }
+    (block, out)
+}
+
 fn same_group_other_arm(t: Tree, a: u32, b: u32) -> bool {
     if a == b || a == NO_KID || b == NO_KID { return false }
     if a.to_u64() >= t.nodes.len() || b.to_u64() >= t.nodes.len() { return false }

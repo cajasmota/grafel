@@ -136,6 +136,38 @@ fn cand_router_expr(e: [u8], imports: Map<str, (str, str)>, inits: Map<str, Vec<
     false
 }
 
+fn candidate_chain_route(pack: [u8], of: grafel.values.OfferRule) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let _direct = grafel.wire.get_str(pack, mut at)?
+    let _receiver = grafel.wire.get_str(pack, mut at)?
+    if at == pack.len() { return .None }
+    let start = grafel.wire.get_str(pack, mut at)?
+    let rest = grafel.wire.get_str(pack, mut at)?
+    let args = pack[start.from..start.to]
+    let methods = pack[rest.from..rest.to]
+    let cur: u64 = 0
+    while cur < methods.len() {
+        let p = grafel.wire.get_str(methods, mut cur)?
+        let method = std.text.from_utf8_lossy(methods[p.from..p.to])
+        if !(grafel.values.offer_verb(of, method) is .Some(v) && v != "") { return .None }
+    }
+    cur = 0
+    let recv = grafel.wire.get_str(args, mut cur)?
+    let callee = grafel.wire.get_str(args, mut cur)?
+    if std.text.from_utf8_lossy(args[callee.from..callee.to]) != of.chain_method { return .None }
+    for i in 0..of.chain_path_arg.to_u64() + 1 {
+        if cur == args.len() { return .None }
+        let path = grafel.wire.get_str(args, mut cur)?
+        if i != of.chain_path_arg.to_u64() { continue }
+        if path.from == path.to { return .None }
+        let out = std.bytes.Bytes.new()
+        grafel.wire.put_str(mut out, args[path.from..path.to])
+        grafel.wire.put_str(mut out, args[recv.from..recv.to])
+        return .Some(out.into_vec())
+    }
+    .None
+}
+
 /// The receiver names of candidate handler calls that stand on an app or router value of the offers table.
 pub fn candidate_router_names(rows: [grafel.wire.Row], of: grafel.values.OfferRule) -> Map<str, bool>
     fails { grafel.wire.Corrupt } {
@@ -143,8 +175,9 @@ pub fn candidate_router_names(rows: [grafel.wire.Row], of: grafel.values.OfferRu
     let imports = cand_imports(rows)
     let inits = cand_inits(rows)
     for r in rows {
-        if r.k != 'K' { continue }
-        if std.text.from_utf8_lossy(r.a) != "handler" { continue }
+        if r.k != 'K' && r.k != 'H' { continue }
+        let action = std.text.from_utf8_lossy(r.a)
+        if action != "handler" && action != "chain-handler" { continue }
         let hat: u64 = 0
         let hp = grafel.wire.get_str(r.c, mut hat)?
         let hr = grafel.wire.get_str(r.c, mut hat)?

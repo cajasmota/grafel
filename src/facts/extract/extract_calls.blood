@@ -154,15 +154,17 @@ priv fn write(ir: Ir, n: u32, unseen: bool, dead: bool, full: bool, mut out: std
     if kids > 0 { h += 128 }
     let mark = x.vis != 0 || x.syn != 0 || x.stext != 0 || x.flags != 0 || x.sline != 0
     let m: u8 = 0
-    if full && mark && !dead {
-        m = x.vis
-        if x.syn != 0 { m += 4 }
-        if x.stext != 0 { m += 8 }
+    if (full && mark && !dead) || (x.k == VAR && x.flags == 32) {
+        if full && !dead {
+            m = x.vis
+            if x.syn != 0 { m += 4 }
+            if x.stext != 0 { m += 8 }
+            if x.sline != 0 { m += 32 }
+        }
         if x.flags != 0 { m += 16 }
-        if x.sline != 0 { m += 32 }
         out.push_byte(31)
         out.push_byte(m)
-        if x.syn != 0 { out.push_byte(x.syn) }
+        if m & 4 != 0 { out.push_byte(x.syn) }
     }
     // The names are numbered in the order of name, aux, syntax text; the text is written before them.
     let name = if x.name != 0 { number(mut used, mut order, ir, x.name) } else { 0 }
@@ -293,23 +295,6 @@ priv fn bare_type_node(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, s
     bare_type(text_of(t, src, n))
 }
 
-/// The text with each run of spaces, tabs and line breaks made one space, and none at the ends.
-priv fn fold_spaces(s: str) -> str {
-    let out = std.bytes.Bytes.new()
-    let space = false
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
-            space = true
-        } else {
-            if space && out.len() > 0 { out.push_byte(' ') }
-            space = false
-            out.push_byte(c)
-        }
-    }
-    out.into_str_lossy()
-}
-
 priv fn each(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], ns: [u32]) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in ns { out.push(lower(mut ir, g, t, src, c)) }
@@ -320,6 +305,7 @@ priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree
     if n == NIL { return NIL }
     let kd = kind_of(g, t, n)
     let line = t.line(n)
+    if kd == "for_in_statement" && for_of(g, t, n) { return plain_block_statement(mut ir, g, t, src, n) }
     match kd {
         "comment" => NIL,
         "identifier" | "property_identifier" | "field_identifier" | "type_identifier" | "package_identifier" | "shorthand_property_identifier"
@@ -572,10 +558,11 @@ priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree
         }
         "import_statement" | "import_from_statement" | "import_declaration" => lower_import(mut ir, g, t, src, n),
         _ => {
+            if kd == "lexical_declaration" || kd == "statement_block" { return plain_block_statement(mut ir, g, t, src, n) }
             let ks = each(mut ir, g, t, src, named_of(g, t, n))
             if ks.len() == 1 && kd == "decorated_definition" { return ks[0] }
             // A block with one statement, or none, says nothing by itself.
-            if ks.len() < 2 && (kd == "block" || kd == "statement_list" || kd == "statement_block") {
+            if ks.len() < 2 && (kd == "block" || kd == "statement_list") {
                 return if ks.len() == 1 { ks[0] } else { NIL }
             }
             mk(mut ir, g, OTHER, "", "", line, ks)

@@ -27,3 +27,32 @@ test "an edit of a gin mount prefix in the calling file gives a fresh graph" {
         lab.same_as_fresh()?
     }
 }
+
+test "an edit of an exported route list gives the same mounts as a fresh graph" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("route-list-edit")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("route-list-edit", tmp)?
+        let example = "support/typescript/web/express/example"
+        for file in ["server.js", "routes.js", "auth.route.js", "users.ts"] {
+            lab.write(file, grafel.testkit.read_file("$example/$file")?)?
+        }
+        lab.fillers(26)?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("login -IMPLEMENTS-> http:POST:/v1/auth/login")
+        assert before.contains("login -IMPLEMENTS-> http:POST:/shadow/auth/login")
+        assert !before.contains("http:GET:/shadow/auth/")
+        assert before.contains("getOne -IMPLEMENTS-> http:GET:/custom/{id}")
+        let routes = grafel.testkit.read_file("$example/routes.js")?
+        lab.write("routes.js", routes.replace("'/auth'", "'/session'"))?
+        lab.save("change one mount prefix")?
+        let _ = lab.index()?
+        let after = lab.dump()?
+        assert after.contains("login -IMPLEMENTS-> http:POST:/v1/session/login")
+        assert after.contains("login -IMPLEMENTS-> http:POST:/shadow/session/login")
+        assert !after.contains("http:POST:/v1/auth/login") && !after.contains("http:POST:/shadow/auth/login")
+        lab.same_as_fresh()?
+    }
+}

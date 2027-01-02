@@ -293,8 +293,12 @@ fn loop_var(m: FileModel, line: u32) -> str {
 }
 
 fn loop_node_parts(m: FileModel, n: u32) -> Option<(u32, u32, str)> {
-    if tree_aux(m.tree, n) != "" { return .None }
+    let aux = tree_aux(m.tree, n)
+    if aux != "" && aux != "for of" { return .None }
     let kids = tree_kids(m.tree, n)
+    if aux == "for of" && kids.len() == 3 {
+        return .Some((kids[1], kids[2], tree_name(m.tree, kids[0])))
+    }
     if kids.len() == 3 && kids[0] != NO_KID && kids[1] != NO_KID && kids[2] != NO_KID {
         let vk = tree_kind(m.tree, kids[0])
         let lk = tree_kind(m.tree, kids[1])
@@ -337,7 +341,7 @@ fn enclosing_block(t: Tree, n: u32) -> u32 {
         if k == KIND_CLASS || k == KIND_FUNCTION { return p }
         if k == KIND_OTHER {
             let aux = tree_aux(t, p)
-            if aux == "body" || aux == "case" || aux.starts_with("if ") { return p }
+            if aux == "body" || aux == "block" || aux == "case" || aux.starts_with("if ") { return p }
             if aux == "" && !is_decl_wrapper(t, p) { return p }
         }
         p = t.nodes[p.to_u64()].parent
@@ -374,14 +378,20 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32, branch: u32) {
     if k == KIND_NAME && branch != NO_KID { m.tree.nodes[n.to_u64()].x = (branch + 1).to_i32() }
     let body_branch: u32 = NO_KID
     // What is a loop, the grammar says (B rows); the tree only shows which of its parts is the list and the body.
-    if k == KIND_OTHER && starts_loop(m, n) {
+    let for_of = k == KIND_OTHER && tree_aux(m.tree, n) == "for of"
+    if for_of || (k == KIND_OTHER && starts_loop(m, n)) {
         match loop_node_parts(m, n) {
             .Some(parts) => {
                 body_branch = parts.1
                 let mut_nm = parts.2.clone()
                 if mut_nm == "" { mut_nm = loop_var(m, m.tree.nodes[n.to_u64()].line) }
-                if mut_nm != "" {
-                    put_local(mut m, f, mut_nm, LocalDef { node: parts.0, path: [], scope: f, body: parts.1, branch: parts.1, block: NO_KID })
+                if mut_nm.starts_with("{") || mut_nm.starts_with("[") {
+                    for part in move pattern_names(mut_nm) {
+                        put_local(mut m, f, part.0, LocalDef { node: parts.0, path: part.1, scope: f, body: parts.1, branch: parts.1, block: parts.1 })
+                    }
+                } else if mut_nm != "" {
+                    let block = if for_of { parts.1 } else { NO_KID }
+                    put_local(mut m, f, mut_nm, LocalDef { node: parts.0, path: [], scope: f, body: parts.1, branch: parts.1, block })
                 }
             },
             .None => {}
@@ -417,7 +427,8 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32, branch: u32) {
         let vk0: u32 = if vkids.len() > 0 { vkids[0] } else { NO_KID }
         let v = if vk0 != NO_KID { list_item(m.tree, vk0) } else { vk0 }
         let nname = tree_name(m.tree, n)
-        let blk = if grafel.languages.block_scoped_declarations(m.lang.clone()) { enclosing_block(m.tree, n) } else { NO_KID }
+        let lexical = m.tree.nodes[n.to_u64()].x == LEXICAL_VAR || grafel.languages.block_scoped_declarations(m.lang.clone())
+        let blk = if lexical { enclosing_block(m.tree, n) } else { NO_KID }
         if nname.starts_with("{") || nname.starts_with("[") {
             let pats = pattern_names(nname.clone())
             for pat in move pats {
@@ -484,8 +495,12 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32, branch: u32) {
                 let lname = tree_name(m.tree, l)
                 let a = f
                 let target: u32 = NONE
+                let block: u32 = NO_KID
+                let overwrite = grafel.languages.assignments_overwrite(m.lang.clone())
                 loop {
-                    if m.fns[a.to_u64()].locals.contains(lname) || fn_has_param(m.fns[a.to_u64()], lname) {
+                    let defs = m.fns[a.to_u64()].locals.get_cloned(lname) ?? []
+                    if !overwrite { block = assigned_block(m.tree, defs.view_of(), l) }
+                    if block != NO_KID || defs.any({ def => overwrite || def.block == NO_KID }) || fn_has_param(m.fns[a.to_u64()], lname) {
                         target = a
                         break
                     }
@@ -493,7 +508,7 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32, branch: u32) {
                     a = m.fns[a.to_u64()].parent
                 }
                 if target != NONE {
-                    put_local(mut m, target, lname.clone(), LocalDef { node: r, path: [], scope: f, body: NO_KID, branch: branch, block: NO_KID })
+                    put_local(mut m, target, lname.clone(), LocalDef { node: r, path: [], scope: f, body: NO_KID, branch, block })
                 } else {
                     put_local(mut m, f, lname.clone(), LocalDef { node: r, path: [], scope: f, body: NO_KID, branch: branch, block: NO_KID })
                 }

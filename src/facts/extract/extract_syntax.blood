@@ -8,7 +8,50 @@ priv fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     t.named(n)
 }
 
+priv fn for_of(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, n: u32) -> bool {
+    t.children(n).any({ c => kind_of(g, t, c) == "of" })
+}
+
+priv fn plain_block_statement(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
+    let kind = kind_of(g, t, n)
+    if kind == "for_in_statement" {
+        let left = by_field(g, t, n, ["left"])
+        let list = lower(mut ir, g, t, src, by_field(g, t, n, ["right"]))
+        let body = by_field(g, t, n, ["body"])
+        let binding = mk(mut ir, g, NAME, text_of(t, src, left), "", t.line(n), [])
+        let kids = if kind_of(g, t, body) == "statement_block" { each(mut ir, g, t, src, named_of(g, t, body)) }
+            else { each(mut ir, g, t, src, [body]) }
+        let block = mk(mut ir, g, OTHER, "", "block", t.line(body), kids.view_of())
+        return mk(mut ir, g, OTHER, "", "for of", t.line(n), [binding, list, block])
+    }
+    let kids = each(mut ir, g, t, src, named_of(g, t, n))
+    if kind == "lexical_declaration" {
+        for id in kids { if id != NIL && ir.nodes[id.to_u64()].k == VAR { ir.nodes[id.to_u64()].flags = 32 } }
+        return mk(mut ir, g, OTHER, "", "", t.line(n), kids.view_of())
+    }
+    let binding = named_of(g, t, n).any({ c => kind_of(g, t, c) == "lexical_declaration" })
+    if kids.len() < 2 && !binding { return first_of(kids.view_of()) }
+    mk(mut ir, g, OTHER, "", if binding { "block" } else { "" }, t.line(n), kids.view_of())
+}
+
 priv fn first_of(v: [u32]) -> u32 { if v.len() == 0 { NIL } else { v[0] } }
+
+/// The text with each run of spaces, tabs and line breaks made one space, and none at the ends.
+priv fn fold_spaces(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let space = false
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+            space = true
+        } else {
+            if space && out.len() > 0 { out.push_byte(' ') }
+            space = false
+            out.push_byte(c)
+        }
+    }
+    out.into_str_lossy()
+}
 
 priv fn mark(mut ir: Ir, id: u32, syn: u8) -> u32 {
     if id != NIL { ir.nodes[id.to_u64()].syn = syn }
@@ -90,8 +133,9 @@ priv fn blk(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, 
     if kind_of(g, t, n) == "statement_block" {
         let c = named_of(g, t, n)
         let ks = sts(mut ir, g, t, src, c)
-        // A block with one statement, or none, says nothing by itself.
-        return if c.len() < 2 { wrap(mut ir, g, 1, line, "", ks) } else { other(mut ir, g, 1, line, "", ks) }
+        let binding = c.any({ x => kind_of(g, t, x) == "lexical_declaration" })
+        if c.len() < 2 && !binding { return wrap(mut ir, g, 1, line, "", ks) }
+        return mark(mut ir, mk(mut ir, g, OTHER, "", if binding { "block" } else { "" }, line, ks), 1)
     }
     let ks = sts(mut ir, g, t, src, [n])
     wrap(mut ir, g, 1, line, "", ks)
@@ -118,15 +162,28 @@ priv fn st(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, s
             let left = by_field(g, t, n, ["left"])
             let right = by_field(g, t, n, ["right"])
             let body = by_field(g, t, n, ["body"])
-            let of = text_of(t, src, by_field(g, t, n, ["operator"])) == "of"
+            let of = for_of(g, t, n)
             let ks: Vec<u32> = []
             for c in named_of(g, t, n) {
-                if c == left { ks.push(pat(mut ir, g, t, src, c)) }
+                if c == left {
+                    let binding = pat(mut ir, g, t, src, c)
+                    if of && (kind_of(g, t, c) == "object_pattern" || kind_of(g, t, c) == "array_pattern") {
+                        say(mut ir, binding, text_of(t, src, c))
+                    }
+                    ks.push(binding)
+                }
                 else if c == right { ks.push(ex(mut ir, g, t, src, c)) }
+                else if c == body && of {
+                    let single: Vec<u32> = [c]
+                    let parts = if kind_of(g, t, c) == "statement_block" { named_of(g, t, c) } else { move single }
+                    let body = mk(mut ir, g, OTHER, "", "block", t.line(c), sts(mut ir, g, t, src, parts.view_of()))
+                    ks.push(mark(mut ir, body, 1))
+                }
                 else if c == body { ks.push(blk(mut ir, g, t, src, c)) }
                 else { ks.push(skip(mut ir, g, t, src, c)) }
             }
-            out.push(other(mut ir, g, if of { 5 } else { 6 }, line, "", ks))
+            let id = mk(mut ir, g, OTHER, "", if of { "for of" } else { "" }, line, ks)
+            out.push(mark(mut ir, id, if of { 5 } else { 6 }))
         }
         "for_statement" => out.push(for_(mut ir, g, t, src, n)),
         "while_statement" | "do_statement" => {

@@ -288,6 +288,10 @@ fn offer_merge(mut r: OfferRule, o: OfferRule) {
         r.mount_prefix_arg = o.mount_prefix_arg
         r.mount_router_arg = o.mount_router_arg
     }
+    if o.chain_method != "" {
+        r.chain_method = o.chain_method.clone()
+        r.chain_path_arg = o.chain_path_arg
+    }
     for g in o.groups {
         let has = offer_get_group(r.clone(), g.method.clone())
         if has is .None { r.groups.push(g.clone()) }

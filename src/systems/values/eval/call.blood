@@ -62,13 +62,13 @@ fn obj_of_args(mut vs: Values, pos: [u32], kw: [(str, u32)]) -> u32 needs { bloo
 pub fn args(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> (Vec<u32>, Vec<(str, u32)>) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let key = (fsi, fi, n, st.keep_lists)
-    if st.argcache.contains(key.clone()) {
+    if !st.mount_scope && st.argcache.contains(key.clone()) {
         let empty: (Vec<u32>, Vec<(str, u32)>) = ([], [])
         return st.argcache.get_cloned(key) ?? empty
     }
     let before = st.unsafe_n
     let r = args_inner(mut st, ix, mut ld, tails, n, fsi, fi, d)
-    if st.unsafe_n == before {
+    if !st.mount_scope && st.unsafe_n == before {
         if st.argcache.len() >= 2048 { st.argcache.clear() }
         st.argcache.insert(key, r.clone())
     }
@@ -102,10 +102,10 @@ fn args_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
 pub fn callee(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let key = (fsi, fi, n, st.keep_lists)
-    if st.callee_cache.contains(key.clone()) { return st.callee_cache.get_cloned(key) ?? 0 }
+    if !st.mount_scope && st.callee_cache.contains(key.clone()) { return st.callee_cache.get_cloned(key) ?? 0 }
     let before = st.unsafe_n
     let r = callee_inner(mut st, ix, mut ld, tails, n, fsi, fi, d)
-    if st.unsafe_n == before {
+    if !st.mount_scope && st.unsafe_n == before {
         if st.callee_cache.len() >= 4096 { st.callee_cache.clear() }
         st.callee_cache.insert(key, r)
     }

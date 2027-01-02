@@ -20,7 +20,7 @@ struct FileMeta {
     members: Vec<(str, str)>
     statics: Vec<(str, str, Vec<u8>)>
     lazies: Vec<(str, str)>
-    handlers: Vec<(u32, u32, str, str, str)>
+    handlers: Vec<(u32, u32, str, str, str, bool)>
     cjs: Vec<(str, str)>
     /// Exported values that are no name: the name and the value expression.
     export_values: Vec<(str, Vec<u8>)>
@@ -209,14 +209,21 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, handlers: [str], verbs: [st
             }
         }
     }
+    let has_offer = rows_import_offer(rows.view_of(), of)
     let fm = FileMeta { aliases: [], members: [], statics: [], lazies: [], handlers: [], cjs: [], export_values: [], export_value_lines: [], values: [], exported: [], defer: [] }
     for i in 0..rows.len() {
-        if rows[i].k == 'K' {
+        if rows[i].k == 'K' || (rows[i].k == 'H' && std.text.from_utf8_lossy(rows[i].a) == "handler") {
+            if has_offer && of.chain_method != "" && std.text.from_utf8_lossy(rows[i].a) == "handler" {
+                let chain = candidate_chain_route(rows[i].c, of)?
+                if chain is .Some(pack) {
+                    rows[i].a = b"chain-handler".to_vec()
+                    rows[i].c = pack
+                }
+            }
             parse_meta(mut fm, rows[i].s, rows[i].e, rows[i].a, rows[i].b, rows[i].c, rows[i].l)?
         }
     }
     for i in 0..rows.len() { if rows[i].k == 'E' { fm.exported.push((std.text.from_utf8_lossy(rows[i].a), rows[i].l)) } }
-    let has_offer = rows_import_offer(rows.view_of(), of)
     let route_active = grafel.resolve.typescript.route_project_active(r.root.clone(), path.clone(), route_pkgs, mut pcache)
     let router_names: Map<str, bool> = []
     if has_offer && fm.handlers.len() > 0 {
@@ -237,23 +244,25 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, handlers: [str], verbs: [st
     let kept: Vec<grafel.wire.Row> = []
     for i in 0..rows.len() {
         let x = rows[i].clone()
-        if x.k == 'M' && std.text.from_utf8_lossy(x.a) == "grafel:handler" {
+        if (x.k == 'M' || x.k == 'H') && std.text.from_utf8_lossy(x.a) == "grafel:handler" {
             if !has_offer && !route_active { continue }
             let method = ""
             let raw = ""
             let recv = ""
+            let chain = false
             for h in fm.handlers {
-                if h.0 == x.s && h.1 == x.e { method = h.2.clone(); raw = h.3.clone(); recv = h.4.clone(); break }
+                if h.0 == x.s && h.1 == x.e { method = h.2.clone(); raw = h.3.clone(); recv = h.4.clone(); chain = h.5; break }
             }
             if has_offer {
                 let allowed = router_names.contains(recv.clone())
-                let deferred = !allowed && grafel.resolve.typescript.candidate_may_import(rows.view_of(), recv.clone())
+                let deferred = !allowed && (chain || grafel.resolve.typescript.candidate_may_import(rows.view_of(), recv.clone()))
                 let other = !allowed && !deferred && grafel.resolve.typescript.candidate_known_other(rows.view_of(), recv.clone(), of.clone())?
                 if raw == "" || (!allowed && !deferred && other) { continue }
                 match grafel.values.offer_handler_name(of, method, raw) {
                     .Some(label) => {
                         if deferred { fm.defer.push((x.s, x.e, recv, label.clone())) }
                         let y = x
+                        y.k = 'M'
                         y.a = std.bytes.of_str(label)
                         kept.push(y)
                     },
@@ -281,6 +290,7 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, handlers: [str], verbs: [st
                 }
                 r.route_handlers.push(RouteHandler { fi, s: x.s, e: x.e, method: method.clone(), expr: cand_expr, pos: cand_pos })
                 let y = x
+                y.k = 'M'
                 y.a = std.bytes.of_str(label)
                 kept.push(y)
             }
@@ -318,11 +328,11 @@ fn parse_meta(mut fm: FileMeta, s: u32, e: u32, action: [u8], b: [u8], c: [u8], 
         let p = grafel.wire.get_str(c, mut at)?
         let t = grafel.wire.get_str(c, mut at)?
         fm.statics.push((std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c[p.from..p.to]), c[t.from..t.to].to_vec()))
-    } else if a == "handler" {
+    } else if a == "handler" || a == "chain-handler" {
         let hat: u64 = 0
         let hp = grafel.wire.get_str(c, mut hat)?
         let hr = grafel.wire.get_str(c, mut hat)?
-        fm.handlers.push((s, e, std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c[hp.from..hp.to]), std.text.from_utf8_lossy(c[hr.from..hr.to])))
+        fm.handlers.push((s, e, std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c[hp.from..hp.to]), std.text.from_utf8_lossy(c[hr.from..hr.to]), a == "chain-handler"))
     } else if a == "cjs" {
         fm.cjs.push((std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c)))
     } else if a == "export_value" {

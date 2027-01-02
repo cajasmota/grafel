@@ -12,6 +12,7 @@ priv fn decl(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree,
     let up = t.parent(n)
     let ty = if tn != NIL { bare_type(text_of(t, src, tn)) } else { bare_type(text_of(t, src, by_field(g, t, up, ["type"]))) }
     let id = mk(mut ir, g, VAR, name, ty, t.line(n), [p, v])
+    if kind_of(g, t, up) == "lexical_declaration" { ir.nodes[id.to_u64()].flags = 32 }
     mark(mut ir, id, 2)
 }
 

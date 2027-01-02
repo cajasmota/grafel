@@ -438,7 +438,7 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         let args = grafel.extract.common.field_child(t, n, ids.f_arguments)
         if args == bloody.treesitter.NONE || t.kind(args) != ids.arguments { continue }
         let items = named_of(t, args)
-        if items.len() < 2 || t.kind(items[0]) != ids.string_lit { continue }
+        if items.len() == 0 { continue }
         let lv = unwrap_expr(ids, t, items[items.len() - 1])
         if lv != bloody.treesitter.NONE && t.kind(lv) == ids.array {
             let elems = named_of(t, lv)
@@ -446,12 +446,18 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
             lv = unwrap_expr(ids, t, elems[elems.len() - 1])
         }
         if lv == bloody.treesitter.NONE || !is_fn(ids, t, lv) { continue }
-        let hpath = key_text(t, src, items[0])
-        if hpath.len() == 0 { continue }
-        let hpack: Vec<Vec<u8>> = [hpath, txt(t, src, obj)]
-        out.push(grafel.wire.Row { k: 'K', s: t.start(lv), e: t.end(lv), l: line_of(t, lv), el: 0,
+        let direct = if items.len() >= 2 && t.kind(items[0]) == ids.string_lit { key_text(t, src, items[0]) } else { [] }
+        let hpack: Vec<Vec<u8>> = [direct, txt(t, src, obj)]
+        if okind == ids.call {
+            let chain = candidate_handler_chain(ids, t, src, obj)
+            for part in move chain { hpack.push(part) }
+        }
+        if hpack[0].len() == 0 && hpack.len() == 2 { continue }
+        out.push(grafel.wire.Row { k: 'H', s: t.start(lv), e: t.end(lv), l: line_of(t, lv), el: 0,
             a: b"handler".to_vec(), b: key_text(t, src, prop), c: pack_strs(hpack) })
-        out.push(fn_row(ids, t, src, lv, lv, b"grafel:handler".to_vec()))
+        let row = fn_row(ids, t, src, lv, lv, b"grafel:handler".to_vec())
+        row.k = 'H'
+        out.push(row)
     }
     for j in 0..total {
         let n = j.to_u32()
@@ -476,6 +482,32 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
     }
     extra_exports(ids, t, src, mut out)
     enum_text_rows(ids, t, src, mut out)
+}
+
+priv fn candidate_handler_chain(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<Vec<u8>> {
+    let call = n
+    let methods: Vec<Vec<u8>> = []
+    while t.kind(call) == ids.call {
+        let f = grafel.extract.common.field_child(t, call, ids.f_function)
+        if f == bloody.treesitter.NONE || t.kind(f) != ids.member { break }
+        let obj = grafel.extract.common.field_child(t, f, ids.f_object)
+        let prop = grafel.extract.common.field_child(t, f, ids.f_property)
+        if obj == bloody.treesitter.NONE || prop == bloody.treesitter.NONE { break }
+        let method = key_text(t, src, prop)
+        if t.kind(obj) == ids.identifier {
+            let args = grafel.extract.common.field_child(t, call, ids.f_arguments)
+            if args == bloody.treesitter.NONE || t.kind(args) != ids.arguments { break }
+            let out: Vec<Vec<u8>> = [txt(t, src, obj), method]
+            for arg in named_of(t, args) {
+                out.push(if t.kind(arg) == ids.string_lit { key_text(t, src, arg) } else { [] })
+            }
+            let pack: Vec<Vec<u8>> = [pack_strs(out), pack_strs(methods)]
+            return pack
+        }
+        methods.push(method)
+        call = obj
+    }
+    []
 }
 
 /// The string values of each enum member, for the value follower, which has no source here.
