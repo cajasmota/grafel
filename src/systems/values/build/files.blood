@@ -211,7 +211,7 @@ fn fv_funcs(db: bloody.sqlite.Db, node: i64) -> Vec<FnRow> needs { bloody.sqlite
     out
 }
 fn fv_callers(db: bloody.sqlite.Db, id: i64) -> u64 needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
-    let s = db.prepare("select count(*) from link where dst=?1 and kind in (1,10)")?
+    let s = db.prepare("select count(*) from link where dst=?1 and (kind in (1,10) or (kind = 11 and exists (select 1 from node r where r.id = link.src and r.kind = 4)))")?
     defer s.finalize()?
     s.bind_i64(1, id)?
     if s.step()? { s.column_i64(0).to_u64() } else { 0 }

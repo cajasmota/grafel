@@ -1,3 +1,4 @@
+BackfillQueue -TRIGGERS-> OrdersFn  :26
 HandleEmpty -CALLS-> ignore  :97
 HandleEmpty -CALLS-> outside ext:encoding/json.Unmarshal  :98
 HandleEmpty -CALLS-> parse  :96
@@ -5,20 +6,29 @@ HandleEnvelopes -CALLS-> outside ext:encoding/json.Unmarshal  :39
 HandleEnvelopes -GIVES-> OrderEvent  :43
 HandleNotifications -CALLS-> outside ext:encoding/json.Unmarshal  :29
 HandleNotifications -GIVES-> OrderEvent  :29
-HandleOrders -CALLS-> outside ext:encoding/json.Unmarshal  :17
-HandleOrders -GIVES-> OrderEvent  :17
+HandleOrders -CALLS-> decode  :52
+HandleOther -CALLS-> outside ext:encoding/json.Unmarshal  :17
+HandleOther -GIVES-> OrderEvent  :17
 HandleRequest -CALLS-> outside ext:encoding/json.Unmarshal  :103
 HandleUntyped -CALLS-> outside ext:encoding/json.Unmarshal  :109
-HandleWithHelper -CALLS-> decode  :52
+OrdersFn -RUNS-> main  :13
+OrdersQueue -TRIGGERS-> OrdersFn  :22
 Worker.Handle -CALLS-> Worker.decode  :68
 Worker.decode -CALLS-> outside ext:encoding/json.Unmarshal  :63
 Worker.decode -GIVES-> OrderEvent  :63
 decode -CALLS-> outside ext:encoding/json.Unmarshal  :7
 decode -GIVES-> OrderEvent  :7
 decode.go -IMPORTS-> outside ext:encoding/json  :1
+fact BackfillQueue app = template.yaml
+fact BackfillQueue physical = backfill-orders
+fact OrdersFn app = template.yaml
+fact OrdersFn note = handler=template.yaml:16
+fact OrdersQueue app = template.yaml
+fact OrdersQueue physical = orders
 field OrderEvent.OrderID: string  :11
 file decode.go  -:0  [example.com/orders]
 file main.go  -:0  [example.com/orders]
+file template.yaml  -:0
 fromMessage -CALLS-> outside ext:encoding/json.Unmarshal  :76
 fromMessage -GIVES-> OrderEvent  :76
 fromRecord -CALLS-> outside ext:encoding/json.Unmarshal  :81
@@ -26,10 +36,10 @@ fromRecord -GIVES-> OrderEvent  :81
 function HandleEmpty  main.go:94
 function HandleEnvelopes  main.go:36
 function HandleNotifications  main.go:24
-function HandleOrders  main.go:14
+function HandleOrders  main.go:50
+function HandleOther  main.go:14
 function HandleRequest  main.go:101
 function HandleUntyped  main.go:106
-function HandleWithHelper  main.go:50
 function Worker.Handle  main.go:66
 function Worker.decode  main.go:61
 function decode  decode.go:5
@@ -38,11 +48,17 @@ function fromRecord  main.go:80
 function ignore  main.go:92
 function main  main.go:116
 function parse  main.go:86
-main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :117
-main -MAY_CALL-> HandleOrders  :117
+function retry  main.go:121
+job OrdersFn  template.yaml:13
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :118
+main -CALLS-> retry  :117
+main -MAY_CALL-> HandleOther  :117
+main -RUNS-> HandleOrders  :118
 main.go -IMPORTS-> outside ext:encoding/json  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/events  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
 parse -CALLS-> outside ext:encoding/json.Unmarshal  :88
+topic BackfillQueue  template.yaml:9
+topic OrdersQueue  template.yaml:5
 type OrderEvent  main.go:10
 type Worker  main.go:59

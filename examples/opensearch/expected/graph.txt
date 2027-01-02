@@ -97,8 +97,8 @@ job Fill  infra/app.ts:10
 job Search  infra/app.ts:9
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :19
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :19
-main -MAY_CALL-> Handler  :19
-main -MAY_CALL-> Handler  :19
+main -RUNS-> Handler  :19
+main -RUNS-> Handler  :19
 main.go -IMPORTS-> outside ext:context  :1
 main.go -IMPORTS-> outside ext:context  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1

@@ -5,14 +5,42 @@ namespace grafel.questions
 priv fn show_carries_lines(db: bloody.sqlite.Db, id: i64, into: str, tk: u8, word: str) -> Vec<str>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<str> = []
-    let s = db.prepare("select distinct d.name, case when n.owner > 0 then (select o.name from node o where o.id = n.owner) || '.' || n.name else n.name end from link p join node n on n.id = p.src join link t on t.src = p.src and t.kind = ?2 join node d on d.id = t.dst where p.dst = ?1 and p.src > 0 and p.kind in ($into) and t.dst > 0 and d.kind = 3 order by 1, 2")?
+    let s = db.prepare("with
+        entry(id) as (
+            select r.dst from link q join link r on r.src = q.dst and r.kind = 11
+            join node job on job.id = q.dst and job.kind = 10
+            where ?2 = 24 and q.src = ?1 and q.kind = 18 and q.dst > 0 and r.dst > 0
+        ),
+        handler(id) as (
+            select id from entry e where not exists (
+                select 1 from link where src = e.id and kind = 11 and dst > 0
+            )
+            union
+            select r.dst from entry e join link r on r.src = e.id and r.kind = 11 where r.dst > 0
+        ),
+        reader(id, via) as (
+            select src, null from link where dst = ?1 and kind in ($into) and src > 0
+            union all
+            select id, null from handler
+            union all
+            select c.dst, h.id from handler h join link c on c.src = h.id and c.kind = 1
+            where c.dst > 0 and c.dst != h.id
+        )
+        select distinct d.name, coalesce(o.name || '.', '') || n.name,
+            coalesce(' through ' || coalesce(v.name || '.', '') || h.name, '')
+        from reader p join link t on t.src = p.id and t.kind = ?2 and t.dst > 0
+        join node d on d.id = t.dst and d.kind = 3
+        join node n on n.id = p.id left join node o on o.id = n.owner and o.kind = 3
+        left join node h on h.id = p.via left join node v on v.id = h.owner and v.kind = 3
+        order by 1, 2, 3")?
     defer s.finalize()?
     s.bind_i64(1, id)?
     s.bind_i64(2, tk.to_i64())?
     while s.step()? {
         let ty = s.column_text(0)?.clone()
         let fname = s.column_text(1)?.clone()
-        out.push("carries $ty  ($word by $fname)".clone())
+        let via = s.column_text(2)?.clone()
+        out.push("carries $ty  ($word by $fname$via)".clone())
     }
     out
 }

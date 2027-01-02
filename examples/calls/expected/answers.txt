@@ -34,7 +34,7 @@ NewOrders  function  go/repo/repo.go:16
   creates Orders  go/repo/repo.go:11
 handle  function  go/cmd/a/main.go:24
   sends to queue sqs:${MISSING}, and 1 more
-  may be called by main  go/cmd/a/main.go:45
+  run by main  go/cmd/a/main.go:45
   and 8 more
 Orders  queue  infra/app.ts:14
   sent by Publisher.Send  go/publisher/publisher.go:20, and 1 more
@@ -87,7 +87,7 @@ NewOrders  function  go/repo/repo.go:16
   creates Orders  go/repo/repo.go:11
 handle  function  go/cmd/a/main.go:24
   sends to queue sqs:${MISSING}, and 1 more
-  may be called by main  go/cmd/a/main.go:45
+  run by main  go/cmd/a/main.go:45
   and 8 more
 Orders  queue  infra/app.ts:14
   sent by Publisher.Send  go/publisher/publisher.go:20, and 1 more
@@ -116,7 +116,7 @@ handler  function  ts/send.ts:18
   and 7 more
 handle  function  go/cmd/a/main.go:24
   sends to queue sqs:${MISSING}, and 1 more
-  may be called by main  go/cmd/a/main.go:45
+  run by main  go/cmd/a/main.go:45
   and 8 more
 TsSend  function in AWS  infra/app.ts:27
   runs handler  ts/send.ts:18
@@ -211,7 +211,7 @@ $ impact Table
 Table  infra/app.ts:18
   written by Orders.Put  go/repo/repo.go:21
     called by handle  go/cmd/a/main.go:24
-      may be called by main  go/cmd/a/main.go:45
+      run by main  go/cmd/a/main.go:45
         run by GoA  infra/app.ts:25
   written by Orders.PutAll  go/repo/repo.go:26
     called by handle  go/cmd/a/main.go:24 (above)
@@ -225,17 +225,17 @@ $ impact Listener.on
 Listener.on  java/src/main/java/com/acme/Listener.java:16
   receives from queue legacy-queue
     sent by handle  go/cmd/a/main.go:24
-      may be called by main  go/cmd/a/main.go:45
+      run by main  go/cmd/a/main.go:45
         run by GoA  infra/app.ts:25
 reached from: 0 endpoints, 1 queue, 0 schedules; 2 files; 0 tests
 $ search handle listener
 Listener  type  java/src/main/java/com/acme/Listener.java:7
 handle  function  go/cmd/b/main.go:12
-  may be called by main  go/cmd/b/main.go:17
+  run by main  go/cmd/b/main.go:17
   calls New  go/publisher/publisher.go:15, and 1 more
 main  function  go/cmd/a/main.go:45
   run by GoA  infra/app.ts:25
-  may call handle  go/cmd/a/main.go:24
+  runs handle  go/cmd/a/main.go:24
 OrderHandler.handleRequest  function  java/src/main/java/com/acme/OrderHandler.java:20
   reads bucket s3:${BUCKET}
   sends to queue Orders  infra/app.ts:14
@@ -290,11 +290,11 @@ handler  function  ts/send.ts:18
   and 7 more
 handle  function  go/cmd/a/main.go:24
   sends to queue sqs:${MISSING}, and 1 more
-  may be called by main  go/cmd/a/main.go:45
+  run by main  go/cmd/a/main.go:45
   and 8 more
 main  function  go/cmd/b/main.go:17
   run by GoB  infra/app.ts:26
-  may call handle  go/cmd/b/main.go:12
+  runs handle  go/cmd/b/main.go:12
 OrderRepo.save  function  py/repo.py:12
   writes table Table  infra/app.ts:18
   called by main  py/handler.py:13
@@ -351,7 +351,7 @@ OrderHandler.handleRequest  function  java/src/main/java/com/acme/OrderHandler.j
   writes table orders-archive
 handle  function  go/cmd/a/main.go:24
   sends to queue sqs:${MISSING}, and 1 more
-  may be called by main  go/cmd/a/main.go:45
+  run by main  go/cmd/a/main.go:45
   and 8 more
 Publisher.Send  function  go/publisher/publisher.go:20
   sends to queue Orders  infra/app.ts:14, and 1 more
@@ -367,7 +367,7 @@ handler  function  ts/send.ts:18
   run by TsSend  infra/app.ts:27
   and 7 more
 handle  function  go/cmd/b/main.go:12
-  may be called by main  go/cmd/b/main.go:17
+  run by main  go/cmd/b/main.go:17
   calls New  go/publisher/publisher.go:15, and 1 more
 Listener.on  function  java/src/main/java/com/acme/Listener.java:16
   receives from queue legacy-queue  infra/app.ts:16

@@ -8,3 +8,11 @@
     - {fact: __message-source, value: "github.com/aws/aws-lambda-go/events.SNSEntity | | Message"}
     - {fact: __message-source, value: "github.com/aws/aws-lambda-go/events.SQSMessage | | Body"}
     - {fact: __message-source, value: "github.com/aws/aws-lambda-go/events.SNSEventRecord | | SNS.Message"}
+
+- id: aws-lambda-start
+  on: call
+  type: github.com/aws/aws-lambda-go/lambda
+  method: Start
+  handler_arg: 0
+  emit:
+    - {fact: __handler-registration, value: "true"}

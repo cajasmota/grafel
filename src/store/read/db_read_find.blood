@@ -194,7 +194,7 @@ priv fn link_call_src(kind: u8) -> CallSrc {
 
 priv fn note_incoming(db: bloody.sqlite.Db, dst: i64, kinds: str, mut m: Map<i64, CallSrc>)
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = db.prepare("select distinct src, kind from link where dst = ?1 and src > 0 and kind in ($kinds)")?
+    let s = db.prepare("select distinct src, kind from link where dst = ?1 and src > 0 and (kind in ($kinds) or (kind = 11 and exists (select 1 from node r where r.id = link.src and r.kind = 4)))")?
     defer s.finalize()?
     s.bind_i64(1, dst)?
     while s.step()? {
@@ -368,7 +368,7 @@ fn library_users(db: bloody.sqlite.Db, want: str) -> Vec<Ent> needs { bloody.sql
 }
 
 pub fn callees(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = db.prepare("select distinct dst, kind from link where src = ?1 and kind in (1, 10) and dst > 0")?
+    let s = db.prepare("select distinct dst, kind from link where src = ?1 and (kind in (1, 10) or (kind = 11 and exists (select 1 from node r where r.id = link.src and r.kind = 4))) and dst > 0")?
     defer s.finalize()?
     s.bind_i64(1, id)?
     let m: Map<i64, CallSrc> = []

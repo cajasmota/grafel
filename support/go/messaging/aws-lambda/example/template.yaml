@@ -1,0 +1,26 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  OrdersQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: orders
+  BackfillQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: backfill-orders
+  OrdersFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: bootstrap
+      Runtime: provided.al2023
+      Events:
+        Orders:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt OrdersQueue.Arn
+        Backfill:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt BackfillQueue.Arn

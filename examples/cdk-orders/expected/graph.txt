@@ -860,17 +860,17 @@ main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :37
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :38
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :42
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :72
-main -MAY_CALL-> handle  :24
-main -MAY_CALL-> handle  :30
-main -MAY_CALL-> handle  :31
-main -MAY_CALL-> handle  :32
-main -MAY_CALL-> handle  :33
-main -MAY_CALL-> handle  :35
-main -MAY_CALL-> handle  :35
-main -MAY_CALL-> handle  :37
-main -MAY_CALL-> handle  :38
-main -MAY_CALL-> handle  :42
-main -MAY_CALL-> handle  :72
+main -RUNS-> handle  :24
+main -RUNS-> handle  :30
+main -RUNS-> handle  :31
+main -RUNS-> handle  :32
+main -RUNS-> handle  :33
+main -RUNS-> handle  :35
+main -RUNS-> handle  :35
+main -RUNS-> handle  :37
+main -RUNS-> handle  :38
+main -RUNS-> handle  :42
+main -RUNS-> handle  :72
 main -WRITES-> Uploads  :13
 main.go -IMPORTS-> outside ext:context  :1
 main.go -IMPORTS-> outside ext:context  :1

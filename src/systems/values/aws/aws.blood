@@ -323,7 +323,7 @@ fn aws_reach(db: bloody.sqlite.Db, c: Cloud, facts: [AwsFact], mut look: grafel.
     defer by_file.finalize()?
     let by_folder = db.prepare("select n.id from node n join file f on f.node = n.file where f.path like ?1 and +n.id < 1000000000")?
     defer by_folder.finalize()?
-    let next_q = db.prepare("select dst from link where src = ?1 and kind in (1, 10) and dst > 0")?
+    let next_q = db.prepare("select dst from link where src = ?1 and (kind in (1, 10) or (kind = 11 and exists (select 1 from node r where r.id = link.src and r.kind = 4))) and dst > 0")?
     defer next_q.finalize()?
     let main_q = db.prepare("select n.file from node n join file f on f.node = n.file where n.id = ?1 and n.kind = 4 and n.name = 'main' and f.lang = 'go'")?
     defer main_q.finalize()?

@@ -191,7 +191,18 @@ priv fn callback_var_call(mut r: R, p: LeanPlan, e: [u8], fi: u32, line: u32, fr
     callback_value(mut r, p, callee.view_of(), fi, grafel.types.NONE, line, from, mut f, mut seen, vd)?
 }
 
-priv fn callback_call(mut r: R, p: LeanPlan, x: grafel.wire.Lent, fi: u32, mut f: grafel.lean.Facts) fails { grafel.wire.Corrupt } {
+priv fn callback_registrations(rules: [grafel.rules.Rule]) -> Map<str, u64> {
+    let registrations: Map<str, u64> = []
+    for rule in rules {
+        if rule.on != "call" || !rule.has_handler_arg || rule.call_type == "" || rule.call_method == "" { continue }
+        if rule.emit.len() == 1 && rule.emit[0].fact == "__handler-registration" {
+            registrations.insert("ext:${rule.call_type}.${rule.call_method}", rule.handler_arg.to_u64())
+        }
+    }
+    registrations
+}
+
+priv fn callback_call(mut r: R, p: LeanPlan, x: grafel.wire.Lent, fi: u32, registration: Option<u64>, mut f: grafel.lean.Facts) fails { grafel.wire.Corrupt } {
     let whole = bytes_of(r, x.b)
     if whole.len() == 0 { return }
     let outer = grafel.wire.split(whole)?
@@ -214,7 +225,16 @@ priv fn callback_call(mut r: R, p: LeanPlan, x: grafel.wire.Lent, fi: u32, mut f
     let i: u64 = 2
     while i < parts.len() {
         let s = parts.at(i)
-        callback_value(mut r, p, e[s.from..s.to], fi, x.s, x.l, from, mut f, mut seen, 0)?
+        let arg = e[s.from..s.to]
+        if registration == .Some(i - 2) {
+            if callback_func_value(mut r, arg, fi, x.s, 0)? is .Some(fid) {
+                let node = p.fun[fid.to_u64()]
+                if node != grafel.types.NONE { grafel.extract.common.link_node(mut f, from, node, 11, 2, x.l) }
+                i += 1
+                continue
+            }
+        }
+        callback_value(mut r, p, arg, fi, x.s, x.l, from, mut f, mut seen, 0)?
         i += 1
     }
 }

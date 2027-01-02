@@ -120,7 +120,7 @@ init -CALLS-> Search  :19
 init -MAY_CALL-> Other  :19
 library -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :74
 localKnown -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :57
-localKnown -MAY_CALL-> Handler  :57
+localKnown -RUNS-> Handler  :57
 localList -MAY_CALL-> runB  :82
 localShadow -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :62
 main -CALLS-> Config  :20
@@ -153,7 +153,7 @@ messageTopic -SENDS_TO-> audit  :19
 missingTopic -CALLS-> outside ext:kafka.TCP  :60
 missingTopic -CALLS-> outside ext:kafka.Writer.WriteMessages  :61
 other -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :42
-other -MAY_CALL-> Handler  :42
+other -RUNS-> Handler  :42
 ownBoss -CALLS-> PgBoss.send  :51
 ownBoss -CREATES-> PgBoss  :50
 projectWriter -CALLS-> ProjectWriter.WriteMessages  :42
@@ -180,6 +180,7 @@ topic orders  -:0
 tpl.go -IMPORTS-> outside ext:context  :1
 twice -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :78
 twice -MAY_CALL-> Handler  :78
+twice -RUNS-> Handler  :78
 type Dao  c/lib/data/repo.go:10
 type Event  a/main.go:13
 type PgBoss  d/main.go:45

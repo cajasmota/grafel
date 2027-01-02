@@ -97,7 +97,7 @@ priv fn node_at(d: bloody.sqlite.Db, id: i64) -> NodeAt needs { bloody.sqlite.Db
 
 /// The functions one step away over CALLS and MAY_CALL, each once, in the order of `seq`.
 priv fn callees_ids(d: bloody.sqlite.Db, id: i64) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = d.prepare("select dst from link where src = ?1 and kind in (1, 10) and dst > 0 order by seq")?
+    let s = d.prepare("select dst from link where src = ?1 and (kind in (1, 10) or (kind = 11 and exists (select 1 from node r where r.id = link.src and r.kind = 4))) and dst > 0 order by seq")?
     defer s.finalize()?
     s.bind_i64(1, id)?
     let seen: Set<i64> = Set.new()
@@ -113,7 +113,7 @@ priv fn callees_ids(d: bloody.sqlite.Db, id: i64) -> Vec<i64> needs { bloody.sql
 }
 
 priv fn callers_ids(d: bloody.sqlite.Db, id: i64) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = d.prepare("select distinct src from link where dst = ?1 and kind in (1, 10) and src > 0")?
+    let s = d.prepare("select distinct src from link where dst = ?1 and (kind in (1, 10) or (kind = 11 and exists (select 1 from node r where r.id = link.src and r.kind = 4))) and src > 0")?
     defer s.finalize()?
     s.bind_i64(1, id)?
     let out: Vec<i64> = []

@@ -2,5 +2,5 @@ $ flow http:POST:/orders/search
 http:POST:/orders/search  specs/orders.yaml:9
   shop-orders-search  infra/app.ts:25
     main  services/search/main.go:7
-      may call handler  services/search/main.go:5
+      handler  services/search/main.go:5
 not in this repository: github.com/aws/aws-lambda-go/lambda (1)

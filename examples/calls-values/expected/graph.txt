@@ -881,23 +881,23 @@ main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :35
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :38
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :55
 main -CREATES-> UsersDao  :17
-main -MAY_CALL-> Handler  :119
-main -MAY_CALL-> handle  :107
-main -MAY_CALL-> handle  :16
-main -MAY_CALL-> handle  :16
-main -MAY_CALL-> handle  :17
-main -MAY_CALL-> handle  :17
-main -MAY_CALL-> handle  :18
-main -MAY_CALL-> handle  :18
-main -MAY_CALL-> handle  :18
-main -MAY_CALL-> handle  :22
-main -MAY_CALL-> handle  :23
-main -MAY_CALL-> handle  :24
-main -MAY_CALL-> handle  :24
-main -MAY_CALL-> handle  :28
-main -MAY_CALL-> handle  :35
-main -MAY_CALL-> handle  :38
-main -MAY_CALL-> handle  :55
+main -RUNS-> Handler  :119
+main -RUNS-> handle  :107
+main -RUNS-> handle  :16
+main -RUNS-> handle  :16
+main -RUNS-> handle  :17
+main -RUNS-> handle  :17
+main -RUNS-> handle  :18
+main -RUNS-> handle  :18
+main -RUNS-> handle  :18
+main -RUNS-> handle  :22
+main -RUNS-> handle  :23
+main -RUNS-> handle  :24
+main -RUNS-> handle  :24
+main -RUNS-> handle  :28
+main -RUNS-> handle  :35
+main -RUNS-> handle  :38
+main -RUNS-> handle  :55
 main.go -IMPORTS-> outside ext:context  :1
 main.go -IMPORTS-> outside ext:context  :1
 main.go -IMPORTS-> outside ext:context  :1

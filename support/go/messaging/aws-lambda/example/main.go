@@ -11,7 +11,7 @@ type OrderEvent struct {
 	OrderID string `json:"orderId"`
 }
 
-func HandleOrders(event events.SQSEvent) error {
+func HandleOther(event events.SQSEvent) error {
 	for _, record := range event.Records {
 		var msg OrderEvent
 		if err := json.Unmarshal([]byte(record.Body), &msg); err != nil {
@@ -47,7 +47,7 @@ func HandleEnvelopes(event events.SQSEvent) error {
 	return nil
 }
 
-func HandleWithHelper(event events.SQSEvent) error {
+func HandleOrders(event events.SQSEvent) error {
 	for _, record := range event.Records {
 		if err := decode(record.Body); err != nil {
 			return err
@@ -114,5 +114,8 @@ func HandleUntyped(event events.SQSEvent) error {
 }
 
 func main() {
+	retry(HandleOther)
 	lambda.Start(HandleOrders)
 }
+
+func retry(handler func(events.SQSEvent) error) {}

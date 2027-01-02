@@ -1,0 +1,22 @@
+$ show OrdersQueue
+OrdersQueue  template.yaml:5
+carries OrderEvent  (read by decode through HandleOrders)
+senders:
+  none
+receivers:
+OrdersFn  template.yaml:13
+20            Type: SQS
+21            Properties:
+22              Queue: !GetAtt OrdersQueue.Arn
+23          Backfill:
+24            Type: SQS
+$ show BackfillQueue
+BackfillQueue  template.yaml:9
+carries OrderEvent  (read by decode through HandleOrders)
+senders:
+  none
+receivers:
+OrdersFn  template.yaml:13
+24            Type: SQS
+25            Properties:
+26              Queue: !GetAtt BackfillQueue.Arn
