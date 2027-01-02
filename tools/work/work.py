@@ -175,7 +175,7 @@ def worktree(cf, L, key):
     git(cf["tree"], "branch", "-f", b, cf["branch"])
     if host:
         sh(host, f"test -d {base}/repo.git || git init -q --bare {base}/repo.git", ok=True)
-        with SENDING: git(cf["tree"], "push", "-q", "--force", f"ssh://{host}{base}/repo.git", b)
+        with SENDING: git(cf["tree"], "push", "-q", "--force", f"ssh://{host}{base}/repo.git", f"refs/heads/{b}:refs/heads/{b}")
         sh(host, f"git --git-dir={base}/repo.git worktree add -q {wt} {b}", ok=True)
     else:
         git(cf["tree"], "worktree", "add", "-q", wt, b)
@@ -302,6 +302,7 @@ def run(key, lane):
         proof = lambda: sh(host, d["proof"], wt, 15)
         if not d.get("starts_green") and proof().returncode == 0: result = "bad ticket"; raise Refused("the proof passes before the change")
         text = prefix(cf, epic); s = warm(L, lane, epic, text); body = ticket(item, wt, minutes, epic)
+        if L.get("say"): body += "\n\n" + L["say"]
         # The change of the last run, whose proof failed, is not lost: the next one goes on from it.
         old = d.get("patch", "")
         if old and os.path.exists(old) and sh(host, "git apply --3way && git reset -q", wt, stdin=open(old).read()).returncode == 0:
@@ -329,7 +330,7 @@ def run(key, lane):
         if not changed: raise Refused(f"nothing changed. It said: {say[-300:]}")
         q = proof()
         # A failed proof goes back to the same session, twice at most: most of the work is there, often only a file is missing.
-        for n in range(2):
+        for n in range(L.get("send_back", 2)):
             left = minutes - (time.time() - t0) / 60
             if not q.returncode or L["kind"] != "opencode" or not session or left < 5: break
             part = [l for l in sh(host, "set -x; " + d["proof"], wt, 15).stderr.splitlines() if l.startswith("+ ")]
@@ -338,7 +339,7 @@ def run(key, lane):
         changed = [l[3:].strip('"') for l in sh(host, "git status --porcelain -uall", wt, ok=True).stdout.splitlines()]
         outside = [f for f in changed if not allowed(f, d["change"]) and not re.match(r"(examples|support)/.+/expected/|tools/limits\.json$", f)]
         if outside: raise Refused("changed outside of the ticket: " + ", ".join(outside[:5]))
-        if q.returncode: raise Refused(f"the proof fails: {(q.stdout + q.stderr).strip()[-400:]}")
+        if q.returncode: raise Refused(f"the proof fails: {(q.stdout + q.stderr).strip()[-400:]} It said: {say[-400:]}")
         who = " ".join(f"-c user.{k}={shlex.quote(v)}" for k, v in cf["author"].items())
         sh(host, f"git add -A && {EXAMPLES_TOO} && git {who} commit -q -m {shlex.quote(key + ': ' + item['title'])}", wt, ok=True)
         if host: git(cf["tree"], "fetch", "-q", f"ssh://{host}{os.path.dirname(os.path.dirname(wt))}/repo.git", f"+task/{key}:refs/task/{key}")
