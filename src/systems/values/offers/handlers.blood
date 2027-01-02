@@ -236,15 +236,21 @@ fn handler_labels(m: FileModel, of: OfferTable, rids: Vec<u32>, ix: Index) -> Ma
             if method == "" { continue }
             let kids = tree_kids(m.tree, n)
             if kids.len() < 3 { continue }
-            let a1 = kids[1]
-            let raw = ""
-            let raw_ready = false
             let route_verb = false
             for ri in rids.clone() {
                 let rule = of.rules[ri.to_u64()]
                 if offer_verb(rule, method.clone()) is .None { continue }
                 route_verb = true
-                let last = offer_handler_arg_node(m.tree, n, rule)
+                let handler = rule.handler_arg
+                let handler_last = rule.handler_last
+                let path_at: u64 = 1
+                if offer_route_args(rule, method.clone()) is .Some(a) {
+                    handler = a.handler
+                    handler_last = a.handler_last
+                    path_at = a.path.to_u64() + 1
+                    if kids.len() <= a.handler.to_u64() + 1 || path_at >= kids.len() { continue }
+                }
+                let last = offer_handler_arg_node(m.tree, n, handler, handler_last)
                 if last != NO_KID && tree_kind(m.tree, last) != KIND_FUNCTION {
                     match grafel.values.offer_handler_conv_arg(ix, m.tree, m.imports, last) {
                         .Some(inner) => last = inner,
@@ -255,10 +261,7 @@ fn handler_labels(m: FileModel, of: OfferTable, rids: Vec<u32>, ix: Index) -> Ma
                 if m.tree.nodes[last.to_u64()].x >= 0 { continue }
                 let fi = (0 - m.tree.nodes[last.to_u64()].x.to_i64() - 1).to_u32()
                 if fi.to_u64() >= m.fns.len() || m.fns[fi.to_u64()].name != "" { continue }
-                if !raw_ready {
-                    raw = model_path_text(m, a1, fn_i.to_u32(), 0)
-                    raw_ready = true
-                }
+                let raw = model_path_text(m, kids[path_at], fn_i.to_u32(), 0)
                 if raw == "" {
                     out.insert(fi, "");
                     break

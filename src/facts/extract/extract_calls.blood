@@ -5,7 +5,6 @@ namespace grafel.extract.calls
 const NIL: u32 = 4294967295
 /// The one node that stands for "no receiver" in every bare call.
 const NO_RECEIVER: u32 = 0
-
 const FILE: u8 = 1
 const IMPORT: u8 = 2
 const CLASS: u8 = 3
@@ -357,9 +356,10 @@ priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree
             mk(mut ir, g, NEW, ty, "", line, ks)
         }
         "composite_literal" => {
-            let ty = bare_type_node(g, t, src, by_field(g, t, n, ["type"]))
-            let body = by_field(g, t, n, ["body"])
-            let ks = each(mut ir, g, t, src, named_of(g, t, body))
+            let ty_node = by_field(g, t, n, ["type"])
+            let ty = bare_type_node(g, t, src, ty_node)
+            let ks = each(mut ir, g, t, src, named_of(g, t, by_field(g, t, n, ["body"])))
+            if ty == "string" && kind_of(g, t, ty_node) == "slice_type" { return mk(mut ir, g, LIST, "", "", line, ks) }
             mk(mut ir, g, OBJ, ty, "", line, ks)
         }
         "if_statement" => {

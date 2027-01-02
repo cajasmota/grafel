@@ -1,6 +1,8 @@
 package main
 
 import (
+	"sync"
+
 	"github.com/labstack/echo/v4"
 
 	"example.com/echoweb/factory"
@@ -51,6 +53,7 @@ func main() {
 
 	Install(v1, h)
 	crossCases(r)
+	argumentRoutes(r)
 	r.Start(":8080")
 }
 
@@ -113,4 +116,24 @@ func init() {
 	initR.GET("/anon", func(c echo.Context) error { return nil })
 	h := handler.NewHandler()
 	initR.GET("/named", h.CurrentUser)
+}
+
+type routeList struct{}
+
+func (routeList) Add(verb, path string, h echo.HandlerFunc) {}
+
+const removeVerb = "DELETE"
+
+func argumentRoutes(e *echo.Echo) {
+	e.Add(removeVerb, "/remove", copiedHandler)
+	e.Group("/batch").Match([]string{"GET", "POST"}, "/items", func(c echo.Context) error { return nil })
+	list := routeList{}
+	list.Add("DELETE", "/not-an-endpoint", copiedHandler)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	wg.Done()
+}
+
+func unknownVerbRoute(e *echo.Echo, verb string) {
+	e.Add(verb, "/unknown-verb", copiedHandler)
 }

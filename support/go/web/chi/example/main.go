@@ -58,6 +58,7 @@ func main() {
 	cache := Cache{}
 	cache.Get("/not-a-route", index)
 
+	orderRoutes(r)
 	http.ListenAndServe(":3333", r)
 }
 
@@ -82,5 +83,17 @@ func adminRouter() chi.Router {
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {})
 	r.Get("/accounts", adminAccounts)
 	r.Get("/users/{userId}", adminUser)
+	r.MethodFunc(http.MethodDelete, "/drafts", adminAccounts)
 	return r
 }
+
+func orderRoutes(r chi.Router) {
+	r.Method("DELETE", "/orders/{id}", http.HandlerFunc(deleteOrder))
+	r.Route("/orders", func(r chi.Router) {
+		r.Group(func(r chi.Router) {
+			r.MethodFunc(http.MethodDelete, "/drafts/{id}", deleteItem)
+		})
+	})
+}
+
+func deleteOrder(w http.ResponseWriter, r *http.Request) {}

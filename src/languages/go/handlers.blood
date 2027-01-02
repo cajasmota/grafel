@@ -20,6 +20,10 @@ fn add_handler_fn(mut r: R, fi: u32, pkg: u32, b: [u8], x: grafel.wire.Lent, off
     let ps = bp.at(1)
     let recv_expr = b[x.b.from + rs.from..x.b.from + rs.to].to_vec()
     let path_expr = b[x.b.from + ps.from..x.b.from + ps.to].to_vec()
+    let call_expr: Vec<u8> = if bp.len() > 4 {
+        let cs = bp.at(4)
+        b[x.b.from + cs.from..x.b.from + cs.to].to_vec()
+    } else { [] }
     let handler_name = if marker != "" { marker.clone() } else {
         let out = ""
         if bp.len() > 2 {
@@ -54,7 +58,7 @@ fn add_handler_fn(mut r: R, fi: u32, pkg: u32, b: [u8], x: grafel.wire.Lent, off
         if rest != "" { split_go(rest, ';') } else { [] }
     } else { [] }
     r.pending.push(PendingHandler {
-        fi, pkg, name: handler_name, method, path_expr, recv_expr, ret, params, arg, total, s: x.s, e: x.e, l: x.l, el: x.el,
+        fi, pkg, name: handler_name, method, path_expr, call_expr, recv_expr, ret, params, arg, total, s: x.s, e: x.e, l: x.l, el: x.el,
     })
 }
 
@@ -242,21 +246,34 @@ fn go_router_receiver(mut r: R, fi: u32, pos: u32, e: [u8], rule: grafel.values.
 }
 
 fn pending_label(mut r: R, offers: [grafel.values.OfferRule], pids: Vec<u32>, pfi: u32, method: str,
-    path_expr: [u8], recv_expr: [u8], ps: u32, arg: u32, total: u32) -> Option<str> fails { grafel.wire.Corrupt } {
-    if pids.len() == 0 { return .None }
-    let .Some(vs) = const_strings(r, path_expr, pfi, ps, 0)? else { return .None }
-    if vs.len() != 1 { return .None }
-    let raw = vs[0].clone()
+    path_expr: [u8], call_expr: [u8], recv_expr: [u8], ps: u32, arg: u32, total: u32) -> Option<str> fails { grafel.wire.Corrupt } {
     for ri in pids {
         let rule = offers[ri.to_u64()]
         if grafel.values.offer_verb(rule, method.clone()) is .None { continue }
-        if rule.handler_last {
+        let positions = grafel.values.offer_route_args(rule, method.clone())
+        let handler = rule.handler_arg
+        let last = rule.handler_last
+        let path = path_expr
+        if positions is .Some(a) {
+            if call_expr.len() == 0 || call_expr[0] != 'c' { continue }
+            let args = grafel.wire.split(call_expr)?
+            let p = a.path.to_u64() + 2
+            if p >= args.len() { continue }
+            let s = args.at(p)
+            path = call_expr[s.from..s.to]
+            handler = a.handler
+            last = a.handler_last
+            if arg < handler { continue }
+        }
+        if last {
             if arg + 1 != total { continue }
-        } else if arg != rule.handler_arg {
+        } else if arg != handler {
             continue
         }
+        let .Some(vs) = const_strings(r, path, pfi, ps, 0)? else { continue }
+        if vs.len() != 1 { continue }
         if !go_router_receiver(mut r, pfi, ps, recv_expr, rule.clone(), 0)? { continue }
-        match grafel.values.offer_handler_name(rule, method.clone(), raw.clone()) {
+        match grafel.values.offer_handler_name(rule, method.clone(), vs[0].clone()) {
             .Some(l) => return .Some(l),
             .None => {}
         }
@@ -370,11 +387,12 @@ fn flush_handlers(mut r: R, offers: Vec<grafel.values.OfferRule>, fd: std.os.Fd)
         if pids.len() == 0 { continue }
         let method = r.pending[k].method.clone()
         let path_expr = r.pending[k].path_expr.clone()
+        let call_expr = r.pending[k].call_expr.clone()
         let recv_expr = r.pending[k].recv_expr.clone()
         let ps = r.pending[k].s
         let arg = r.pending[k].arg
         let total = r.pending[k].total
-        match pending_label(mut r, offers.view_of(), pids, pfi, method, path_expr.view_of(), recv_expr.view_of(), ps, arg, total)? {
+        match pending_label(mut r, offers.view_of(), pids, pfi, method, path_expr.view_of(), call_expr.view_of(), recv_expr.view_of(), ps, arg, total)? {
             .Some(label) => {
                 let fname = ""
                 for j in 0..r.files[pfi.to_u64()].fns.len() {
@@ -429,9 +447,10 @@ fn flush_handlers(mut r: R, offers: Vec<grafel.values.OfferRule>, fd: std.os.Fd)
             let folder = r.pkgs[pkg.to_u64()].dir.clone()
             let pids = folder_rules.get_cloned(folder) ?? []
             let path_expr = r.pending[k].path_expr.clone()
+            let call_expr = r.pending[k].call_expr.clone()
             let recv_expr = r.pending[k].recv_expr.clone()
             let total = r.pending[k].total
-            match pending_label(mut r, offers.view_of(), pids, pfi, method.clone(), path_expr.view_of(), recv_expr.view_of(), ps, arg, total)? {
+            match pending_label(mut r, offers.view_of(), pids, pfi, method.clone(), path_expr.view_of(), call_expr.view_of(), recv_expr.view_of(), ps, arg, total)? {
                 .Some(l) => l,
                 .None => continue,
             }

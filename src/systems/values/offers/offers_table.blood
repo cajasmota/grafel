@@ -8,12 +8,19 @@ pub struct OfferGroup {
     pub callback_arg: u32,
     pub has_callback: bool,
 }
+pub struct OfferArgs {
+    pub verbs: u32,
+    pub path: u32,
+    pub handler: u32,
+    pub handler_last: bool,
+}
 pub struct OfferRule {
     pub language: str,
     pub modules: Vec<str>,
     pub apps: Vec<str>,
     pub routers: Vec<str>,
     pub methods: Vec<(str, str)>,
+    pub method_args: Vec<(str, OfferArgs)>,
     pub handler_args: Vec<(str, u32)>,
     pub path_arg: u32,
     pub handler_arg: u32,
@@ -37,7 +44,7 @@ pub struct OfferTable {
 }
 pub fn no_offers() -> OfferRule {
     OfferRule {
-        language: "", modules: [], apps: [], routers: [], methods: [], handler_args: [], path_arg: 0, handler_arg: 1,
+        language: "", modules: [], apps: [], routers: [], methods: [], method_args: [], handler_args: [], path_arg: 0, handler_arg: 1,
         handler_last: false, verb_in_path: false, has_verbs_arg: false, verbs_arg: 0,
         mount_method: "", mount_prefix_arg: 0, mount_router_arg: 1,
         group_method: "", group_prefix_arg: 0, groups: [], params: [], root_mode: "", on_module: false, library: "",
@@ -161,6 +168,16 @@ fn offer_parse_one(c: std.json.Cursor) -> OfferRule needs { std.sys.Fs } fails {
                                     let k = std.text.from_utf8_slice(g.key_raw) ?? ""
                                     if g.value.kind()? == std.json.Kind.Str {
                                         r.methods.push((k, g.value.as_str()?.clone()))
+                                    } else if g.value.kind()? == std.json.Kind.Object {
+                                        let verbs = offer_num_field(g.value, "verbs", 0)?
+                                        let path = offer_num_field(g.value, "path", 1)?
+                                        let handler = offer_i64_field(g.value, "handler", 2)?
+                                        let last = handler < 0
+                                        let first_handler = if verbs > path { verbs + 1 } else { path + 1 }
+                                        r.method_args.push((k.clone(), OfferArgs {
+                                            verbs, path, handler: if last { first_handler } else { handler.to_u32() }, handler_last: last,
+                                        }))
+                                        r.methods.push((k, ""))
                                     }
                                 }
                             }
@@ -243,7 +260,10 @@ fn offer_merge(mut r: OfferRule, o: OfferRule) {
     offer_add_list(mut r.params, o.params.view_of())
     for m in o.methods {
         let has = offer_verb(r.clone(), m.0.clone())
-        if has is .None { r.methods.push(m.clone()) }
+        if has is .None {
+            r.methods.push(m.clone())
+            if offer_route_args(o, m.0.clone()) is .Some(a) { r.method_args.push((m.0.clone(), a)) }
+        }
     }
     for h in o.handler_args {
         let seen = false
@@ -343,6 +363,12 @@ pub fn offer_verb(of: OfferRule, method: str) -> Option<str> {
     }
     .None
 }
+pub fn offer_route_args(of: OfferRule, method: str) -> Option<OfferArgs> {
+    for row in of.method_args {
+        if row.0 == method { return .Some(row.1.clone()) }
+    }
+    .None
+}
 pub fn offer_handler_arg(of: OfferRule, method: str, dflt: u32) -> u32 {
     for h in of.handler_args {
         if h.0 == method { return h.1 }
@@ -386,7 +412,7 @@ fn offer_file_has(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32) -> bool nee
 pub fn offer_handler_name(of: OfferRule, method: str, raw: str) -> Option<str> {
     match offer_verb(of, method) {
         .Some(verb0) => {
-            let verb = verb0
+            let verb = if verb0 == "" { "?" } else { verb0 }
             let path = raw.clone()
             if of.verb_in_path && verb == "ANY" {
                 let (mv, rest) = offer_split_method(raw)

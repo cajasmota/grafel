@@ -227,10 +227,17 @@ func main() {
 	extraRegressions(r)
 	crossCases(r)
 	Install(v1, h)
+	argumentRoutes(r)
 }
 
 func makeHandler() gin.HandlerFunc {
 	return func(c *gin.Context) {}
+}
+
+func argumentRoutes(r *gin.Engine) {
+	g := r.Group("/batch")
+	g.Handle("PATCH", "/update", auth, ping)
+	g.Match([]string{"GET", "POST"}, "/items", auth, ping)
 }
 
 func crossCases(r *gin.RouterGroup) {

@@ -52,10 +52,10 @@ H.Show -IMPLEMENTS-> http:GET:/type-assert  :183
 H.Show -IMPLEMENTS-> http:GET:/v2/show  :39
 Handler -IMPLEMENTS-> http:GET:/pkgvar-other  :23
 Handler.Show -IMPLEMENTS-> http:GET:/deep-c/pkgvar-method  :88
-Handler.Show -IMPLEMENTS-> http:GET:/dot-factory  :250
-Handler.Show -IMPLEMENTS-> http:GET:/factory-alias  :238
-Handler.Show -IMPLEMENTS-> http:GET:/handler-direct  :240
-Handler.Show -IMPLEMENTS-> http:GET:/other-handler  :242
+Handler.Show -IMPLEMENTS-> http:GET:/dot-factory  :257
+Handler.Show -IMPLEMENTS-> http:GET:/factory-alias  :245
+Handler.Show -IMPLEMENTS-> http:GET:/handler-direct  :247
+Handler.Show -IMPLEMENTS-> http:GET:/other-handler  :249
 HandlerSrv.Routes -CALLS-> outside ext:github.com/gin-gonic/gin.Engine.GET  :44
 HandlerSrv.Routes -MAY_CALL-> H.Show  :44
 Install -CALLS-> NewGroup  :6
@@ -100,6 +100,11 @@ aliasGroup -MAY_CALL-> ping  :96
 aliasNotRouter -CALLS-> Cache.GET  :100
 aliasNotRouter -MAY_CALL-> ping  :100
 anonHandler -IMPLEMENTS-> http:GET:/var/h  :16
+argumentRoutes -CALLS-> outside ext:?.Handle  :239
+argumentRoutes -CALLS-> outside ext:?.Match  :240
+argumentRoutes -CALLS-> outside ext:github.com/gin-gonic/gin.Engine.Group  :238
+argumentRoutes -MAY_CALL-> auth  :239
+argumentRoutes -MAY_CALL-> ping  :239
 auth -IMPLEMENTS-> http:GET:/deep-b/x/in  :52
 auth -IMPLEMENTS-> http:GET:/deep-c/shadow-blk/q  :72
 auth -IMPLEMENTS-> http:GET:/deep-c/shadow/p  :65
@@ -113,21 +118,21 @@ auth -IMPLEMENTS-> http:GET:/two/h  :16
 auth -IMPLEMENTS-> http:GET:/wpre2/wrap  :156
 auth -IMPLEMENTS-> http:GET:/wpre2/wrapgroup/route  :158
 bl -IMPLEMENTS-> http:GET:/branch-lit  :31
-crossCases -CALLS-> A.Reg  :252
-crossCases -CALLS-> B.Reg  :254
-crossCases -CALLS-> H.Reg  :248
-crossCases -CALLS-> New  :237
-crossCases -CALLS-> NewDot  :249
-crossCases -CALLS-> NewUnknown  :243
-crossCases -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :238
-crossCases -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.Group  :248
-crossCases -CREATES-> A  :251
-crossCases -CREATES-> B  :253
-crossCases -CREATES-> H  :247
-crossCases -CREATES-> Handler  :239
-crossCases -CREATES-> Handler  :241
-crossCases -MAY_CALL-> Handler.Show  :238
-crossCases -MAY_CALL-> Handler.Show  :242
+crossCases -CALLS-> A.Reg  :259
+crossCases -CALLS-> B.Reg  :261
+crossCases -CALLS-> H.Reg  :255
+crossCases -CALLS-> New  :244
+crossCases -CALLS-> NewDot  :256
+crossCases -CALLS-> NewUnknown  :250
+crossCases -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :245
+crossCases -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.Group  :255
+crossCases -CREATES-> A  :258
+crossCases -CREATES-> B  :260
+crossCases -CREATES-> H  :254
+crossCases -CREATES-> Handler  :246
+crossCases -CREATES-> Handler  :248
+crossCases -MAY_CALL-> Handler.Show  :245
+crossCases -MAY_CALL-> Handler.Show  :249
 directForward -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :104
 dot.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1
 dotGin -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.GET  :6
@@ -145,6 +150,7 @@ endpoint http:GET:/api/show  main.go:39
 endpoint http:GET:/api/x  alias.go:6
 endpoint http:GET:/assigned-lit  extra.go:41
 endpoint http:GET:/b/pkgvar  main.go:106
+endpoint http:GET:/batch/items  main.go:240
 endpoint http:GET:/bb/from-b  receiver/receiver.go:20
 endpoint http:GET:/before-reassign  main.go:203
 endpoint http:GET:/block/b/z  main.go:148
@@ -172,21 +178,21 @@ endpoint http:GET:/deep-c/shadow/outer  extra.go:79
 endpoint http:GET:/deep-c/shadow/p  extra.go:65
 endpoint http:GET:/direct-a/x  extra.go:104
 endpoint http:GET:/direct-b/x  extra.go:104
-endpoint http:GET:/dot-factory  main.go:250
+endpoint http:GET:/dot-factory  main.go:257
 endpoint http:GET:/dotpre/dot  dot.go:6
 endpoint http:GET:/elseif/x/z  main.go:114
 endpoint http:GET:/elseif/y/z  main.go:114
 endpoint http:GET:/elseif/z  main.go:114
 endpoint http:GET:/embed-e  main.go:66
 endpoint http:GET:/factory  main.go:225
-endpoint http:GET:/factory-alias  main.go:238
+endpoint http:GET:/factory-alias  main.go:245
 endpoint http:GET:/first-type  main.go:174
 endpoint http:GET:/first/a  srv.go:72
 endpoint http:GET:/fn3  main.go:171
 endpoint http:GET:/fwd/in/x  extra.go:104
 endpoint http:GET:/g/g-embed  extra.go:167
 endpoint http:GET:/handled/show  srv.go:88
-endpoint http:GET:/handler-direct  main.go:240
+endpoint http:GET:/handler-direct  main.go:247
 endpoint http:GET:/handler-field  srv.go:44
 endpoint http:GET:/health  main.go:59
 endpoint http:GET:/index-map  main.go:181
@@ -201,7 +207,7 @@ endpoint http:GET:/lit  main.go:62
 endpoint http:GET:/method-return  extra.go:181
 endpoint http:GET:/mg1/g  extra.go:142
 endpoint http:GET:/mg2/g  extra.go:143
-endpoint http:GET:/missing-handler  main.go:246
+endpoint http:GET:/missing-handler  main.go:253
 endpoint http:GET:/mixed/g  extra.go:146
 endpoint http:GET:/nested/b/z  main.go:125
 endpoint http:GET:/nested/c/d/z  main.go:125
@@ -214,7 +220,7 @@ endpoint http:GET:/next/y  srv.go:65
 endpoint http:GET:/one  extra.go:133
 endpoint http:GET:/one/h  extra.go:16
 endpoint http:GET:/orphan  main.go:48
-endpoint http:GET:/other-handler  main.go:242
+endpoint http:GET:/other-handler  main.go:249
 endpoint http:GET:/path-before  main.go:207
 endpoint http:GET:/pkg/constpath  main.go:104
 endpoint http:GET:/pkgroot/p  extra.go:163
@@ -248,7 +254,7 @@ endpoint http:GET:/two/registered  receiver/receiver.go:8
 endpoint http:GET:/type-assert  main.go:183
 endpoint http:GET:/typed  srv.go:14
 endpoint http:GET:/typed-group/route  srv.go:16
-endpoint http:GET:/unknown-return  main.go:244
+endpoint http:GET:/unknown-return  main.go:251
 endpoint http:GET:/v2/show  main.go:39
 endpoint http:GET:/var/h  extra.go:16
 endpoint http:GET:/varlit  main.go:101
@@ -260,7 +266,9 @@ endpoint http:GET:/wpre/wrapgroup/route  extra.go:158
 endpoint http:GET:/wpre2/wrap  extra.go:156
 endpoint http:GET:/wpre2/wrapgroup/route  extra.go:158
 endpoint http:GET:/wrapped/from-wrapper  consumer/routes.go:7
+endpoint http:PATCH:/batch/update  main.go:239
 endpoint http:POST:/api/users/login  users/routers.go:6
+endpoint http:POST:/batch/items  main.go:240
 endpoint http:POST:/v2/users/login  users/routers.go:6
 extra -CALLS-> outside ext:?.GET  :21
 extra -CALLS-> outside ext:?.Group  :45
@@ -369,9 +377,10 @@ function XSrv.Setup  x_a.go:7
 function aliasGroup  extra.go:95
 function aliasNotRouter  extra.go:99
 function anonHandler  extra.go:36
+function argumentRoutes  main.go:237
 function auth  main.go:36
 function bl  extra.go:27
-function crossCases  main.go:236
+function crossCases  main.go:243
 function directForward  extra.go:103
 function dotGin  dot.go:5
 function extra  extra.go:19
@@ -383,23 +392,23 @@ function h1  extra.go:132
 function h2  extra.go:132
 function handler of GET /a1/h  main.go:223
 function handler of GET /a2/h  main.go:224
-function handler of GET /aa/from-a  main.go:252
+function handler of GET /aa/from-a  main.go:259
 function handler of GET /anon/h  extra.go:35
-function handler of GET /bb/from-b  main.go:254
+function handler of GET /bb/from-b  main.go:261
 function handler of GET /copy-anon/copied  extra.go:171
 function handler of GET /g/g-embed  extra.go:167
 function handler of GET /health  main.go:59
 function handler of GET /init/anon  extra.go:193
 function handler of GET /path-before  main.go:207
 function handler of GET /pkg/constpath  main.go:104
-function handler of GET /two/registered  main.go:248
+function handler of GET /two/registered  main.go:255
 function handler of GET /w2/wx  extra.go:164
 function handler of GET /wrapped/from-wrapper  consumer/routes.go:7
 function init  extra.go:191
 function innerDeep  extra.go:51
 function leftForward  extra.go:111
 function main  main.go:51
-function makeHandler  main.go:232
+function makeHandler  main.go:233
 function methodReturn  extra.go:178
 function mount  main.go:38
 function multiCases  extra.go:131
@@ -452,6 +461,7 @@ main -CALLS-> NewH  :63
 main -CALLS-> UsersRegister  :55
 main -CALLS-> aliasGroup  :215
 main -CALLS-> aliasNotRouter  :216
+main -CALLS-> argumentRoutes  :230
 main -CALLS-> crossCases  :228
 main -CALLS-> directForward  :217
 main -CALLS-> dotGin  :226
@@ -508,6 +518,7 @@ outerDeep -CALLS-> outside ext:github.com/gin-gonic/gin.RouterGroup.Group  :56
 ping -IMPLEMENTS-> http:GET:/a/b  :44
 ping -IMPLEMENTS-> http:GET:/alias-group/alias  :96
 ping -IMPLEMENTS-> http:GET:/api/ping/{id}  :57
+ping -IMPLEMENTS-> http:GET:/batch/items  :240
 ping -IMPLEMENTS-> http:GET:/block/b/z  :148
 ping -IMPLEMENTS-> http:GET:/block/c/z  :148
 ping -IMPLEMENTS-> http:GET:/block/d/z  :148
@@ -561,6 +572,8 @@ ping -IMPLEMENTS-> http:GET:/w/fnparam  :12
 ping -IMPLEMENTS-> http:GET:/w3/wx  :8
 ping -IMPLEMENTS-> http:GET:/wpre/wrap  :156
 ping -IMPLEMENTS-> http:GET:/wpre/wrapgroup/route  :158
+ping -IMPLEMENTS-> http:PATCH:/batch/update  :239
+ping -IMPLEMENTS-> http:POST:/batch/items  :240
 pkgHandler -CALLS-> ping  :32
 pkgHandler -IMPLEMENTS-> http:GET:/b/pkgvar  :106
 pkgvar.go -IMPORTS-> outside ext:github.com/gin-gonic/gin  :1

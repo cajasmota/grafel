@@ -147,7 +147,7 @@ pub struct OfferFound {
     pub route_path: str,
     pub handler: Option<i64>,
 }
-pub fn offer_handler_arg_node(t: Tree, n: u32, of: OfferRule) -> u32 {
+pub fn offer_handler_arg_node(t: Tree, n: u32, handler: u32, last: bool) -> u32 {
     let kids = tree_kids(t, n)
     let start: u64 = if tree_kind(t, n) == KIND_NEW { 0 } else { 1 }
     let nodes: Vec<u32> = []
@@ -159,10 +159,10 @@ pub fn offer_handler_arg_node(t: Tree, n: u32, of: OfferRule) -> u32 {
         if tree_kind(t, c) == KIND_KW { continue }
         nodes.push(c)
     }
-    let chosen = if of.handler_last {
+    let chosen = if last {
         if nodes.len() == 0 { NO_KID } else { nodes[nodes.len() - 1] }
-    } else if of.handler_arg.to_u64() < nodes.len() {
-        nodes[of.handler_arg.to_u64()]
+    } else if handler.to_u64() < nodes.len() {
+        nodes[handler.to_u64()]
     } else { NO_KID }
     if chosen != NO_KID && tree_kind(t, chosen) == KIND_LIST {
         let items = tree_kids(t, chosen)
@@ -171,7 +171,7 @@ pub fn offer_handler_arg_node(t: Tree, n: u32, of: OfferRule) -> u32 {
     chosen
 }
 fn offer_route(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    of: OfferRule, ri: u32, si: u32, fi: u32, n: u32, verb: str, mut state: OfferState)
+    of: OfferRule, ri: u32, si: u32, fi: u32, n: u32, method: str, verb: str, mut state: OfferState)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let kids = tree_kids(at(mut ld, ix, si).tree, n)
     if kids.len() == 0 { return }
@@ -200,13 +200,29 @@ fn offer_route(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     }
     if refs.len() == 0 { return }
     let (pos, _) = args(mut e.st, ix, mut ld, tails, n, si, fi, 0)
-    if of.path_arg.to_u64() >= pos.len() { return }
-    if pos.len() <= of.handler_arg.to_u64() { return }
+    let path_arg = of.path_arg
+    let handler_arg = of.handler_arg
+    let handler_last = of.handler_last
+    let verbs: Vec<str> = []
+    if offer_route_args(of, method.clone()) is .Some(a) {
+        if a.verbs.to_u64() >= pos.len() { return }
+        path_arg = a.path
+        handler_arg = a.handler
+        handler_last = a.handler_last
+        for toks in expand(mut e.st.vs, pos[a.verbs.to_u64()]) {
+            if !toks.all({ t => t.kind == TOK_TEXT }) { continue }
+            let text = std.text.join(toks.map({ t => t.text.clone() }), "")
+            if text != "" && !verbs.contains(text.clone()) { verbs.push(text) }
+        }
+        if verbs.len() == 0 { return }
+    } else { verbs.push(verb.clone()) }
+    if path_arg.to_u64() >= pos.len() { return }
+    if pos.len() <= handler_arg.to_u64() { return }
     let method_prefix = of.verb_in_path && verb == "ANY"
-    let paths = offer_raw_route_paths(mut e.st.vs, pos[of.path_arg.to_u64()],
+    let paths = offer_raw_route_paths(mut e.st.vs, pos[path_arg.to_u64()],
         grafel.languages.package_level_names(of.language.clone()), method_prefix)
     if paths.len() == 0 { return }
-    let hnode = offer_handler_arg_node(at(mut ld, ix, si).tree, n, of.clone())
+    let hnode = offer_handler_arg_node(at(mut ld, ix, si).tree, n, handler_arg, handler_last)
     let hval = if hnode != NO_KID {
         ev(mut e.st, ix, mut ld, tails, hnode, si, fi, 0)
     } else { undef(mut e.st.vs) }
@@ -245,21 +261,24 @@ fn offer_route(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         offer_note_kind(mut state, refs[pi].1.clone(), refs[pi].0.clone())
     }
     for item in paths {
-        let route_verb = if item.0 != "" { item.0.clone() } else { verb.clone() }
+        let split_verbs: Vec<str> = [item.0.clone()]
+        let route_verbs = if item.0 != "" { split_verbs.view_of() } else { verbs.view_of() }
         let full = offer_join_paths("", item.1.clone())
         for pi in 0..refs.len() {
             let inst = refs[pi]
-            if hgids.len() == 0 {
-                state.routes.push(OfferRoute {
-                    recv: inst.1.clone(), recv_kind: inst.0.clone(), file: path.clone(), language: lang.clone(),
-                    line, verb: route_verb.clone(), path: full.clone(), handler: .None, handler_param: hparam.clone(),
-                })
-            } else {
-                for hi in 0..hgids.len() {
+            for route_verb in route_verbs {
+                if hgids.len() == 0 {
                     state.routes.push(OfferRoute {
                         recv: inst.1.clone(), recv_kind: inst.0.clone(), file: path.clone(), language: lang.clone(),
-                        line, verb: route_verb.clone(), path: full.clone(), handler: .Some(hgids[hi]), handler_param: "".clone(),
+                        line, verb: route_verb.clone(), path: full.clone(), handler: .None, handler_param: hparam.clone(),
                     })
+                } else {
+                    for hi in 0..hgids.len() {
+                        state.routes.push(OfferRoute {
+                            recv: inst.1.clone(), recv_kind: inst.0.clone(), file: path.clone(), language: lang.clone(),
+                            line, verb: route_verb.clone(), path: full.clone(), handler: .Some(hgids[hi]), handler_param: "".clone(),
+                        })
+                    }
                 }
             }
         }
@@ -368,7 +387,7 @@ pub fn offers_scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, st
                         match offer_get_group(rule.clone(), method.clone()) {
                             .Some(g) => offer_group(mut e, ix, mut ld, tails, rule, ri, fid, fi.to_u32(), n, g, mut state)?,
                             .None => match offer_verb(rule, method.clone()) {
-                                .Some(verb) => offer_route(mut e, ix, mut ld, tails, rule, ri, fid, fi.to_u32(), n, verb, mut state)?,
+                                 .Some(verb) => offer_route(mut e, ix, mut ld, tails, rule, ri, fid, fi.to_u32(), n, method.clone(), verb, mut state)?,
                                 .None => {}
                             },
                         }
@@ -499,8 +518,18 @@ pub fn offer_same_handler(full: str, local: str) -> bool {
     if full == local { return true }
     let l = local.split(" ")
     let f = full.split(" ")
-    if l.len() != 4 || f.len() != 4 || !full.starts_with("handler of ") || l[2] != f[2] { return false }
+    if l.len() != 4 || f.len() != 4 || !full.starts_with("handler of ") || (l[2] != "?" && l[2] != f[2]) { return false }
     l[3] == "/" || f[3].ends_with(l[3])
+}
+
+fn offer_handler_names(db: bloody.sqlite.Db) -> bloody.sqlite.Stmt
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    db.prepare("select f.path, n.line, coalesce(m.value, n.name) from node n join file f on f.node = n.file left join meta m on m.key = 'handler_local:' || n.id where n.id = ?1 and n.name like 'handler of %'")?
+}
+
+fn offer_handler_local(name: str, o: OfferFound) -> str {
+    if name.starts_with("handler of ? ") { return offer_handler_temp_local(name.clone()) ?? name.clone() }
+    "handler of ${o.verb} ${o.route_path}"
 }
 
 /// The anonymous handlers that have an endpoint, one line each: file, line, name in the file, name with the mounts.
@@ -509,7 +538,7 @@ pub fn offer_handler_list(db: bloody.sqlite.Db, offered: Vec<OfferFound>) -> str
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<str> = []
     let seen: Map<i64, bool> = []
-    let q = db.prepare("select f.path, n.line from node n join file f on f.node = n.file where n.id = ?1 and n.name like 'handler of %'")?
+    let q = offer_handler_names(db)?
     defer q.finalize()?
     for o in offered {
         let .Some(g) = o.handler else { continue }
@@ -517,7 +546,8 @@ pub fn offer_handler_list(db: bloody.sqlite.Db, offered: Vec<OfferFound>) -> str
         seen.insert(g, true)
         q.bind_i64(1, g)?
         if q.step()? {
-            out.push("${q.column_text(0)?}\t${q.column_i64(1)}\thandler of ${o.verb} ${o.route_path}\thandler of ${o.verb} ${o.path}\n")
+            let local = offer_handler_local(q.column_text(2)?, o)
+            out.push("${q.column_text(0)?}\t${q.column_i64(1)}\t$local\thandler of ${o.verb} ${o.path}\n")
         }
         q.reset()?
     }

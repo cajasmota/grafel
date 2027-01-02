@@ -68,7 +68,7 @@ struct Fi {
 struct PendingHandler {
     fi: u32, pkg: u32, name: str,
     method: str,
-    path_expr: Vec<u8>,
+    path_expr: Vec<u8>, call_expr: Vec<u8>,
     recv_expr: Vec<u8>,
     ret: str,
     params: Vec<str>,

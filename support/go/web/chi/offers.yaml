@@ -19,6 +19,8 @@ methods:
   Query: QUERY
   Handle: ANY
   HandleFunc: ANY
+  Method: {verbs: 0, path: 1, handler: 2}
+  MethodFunc: {verbs: 0, path: 1, handler: 2}
 route: {path: 0, handler: 1, verb_in_path: true}
 mount: {method: Mount, prefix: 0, router: 1}
 groups:

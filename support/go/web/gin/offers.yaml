@@ -12,6 +12,8 @@ methods:
   HEAD: HEAD
   OPTIONS: OPTIONS
   Any: ANY
+  Handle: {verbs: 0, path: 1, handler: -1}
+  Match: {verbs: 0, path: 1, handler: -1}
 route: {path: 0, handler: -1}
 group: {method: Group, prefix: 0}
 params:

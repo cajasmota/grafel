@@ -38,7 +38,7 @@ pub fn parse_offers(rel: str, language: str, bytes: [u8]) -> OfferEntry fails { 
     let library = grafel.documents.get(t, top, "library")
     if library != grafel.documents.NONE { parts.push(pair("library", jstr(text_at(file.clone(), t, library, "library")?))) }
     let methods = field(file.clone(), t, top, "methods")?
-    parts.push(pair("methods", text_map_json(file.clone(), t, methods, "methods")?))
+    parts.push(pair("methods", offer_methods_json(file.clone(), t, methods)?))
     let handler_args = grafel.documents.get(t, top, "handler_args")
     if handler_args != grafel.documents.NONE { parts.push(pair("handler_args", int_map_json(file.clone(), t, handler_args, "handler_args")?)) }
     let route = field(file.clone(), t, top, "route")?
@@ -76,16 +76,29 @@ fn int_json(file: str, t: grafel.documents.Tree, n: u32, what: str) -> str fails
     s
 }
 
-fn text_map_json(file: str, t: grafel.documents.Tree, n: u32, what: str) -> str fails { BadSupport } {
+fn offer_methods_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
     if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
         let line = grafel.documents.line_at(t, n)
-        fail BadSupport { why: "$file:$line: $what must be a map of texts" }
+        fail BadSupport { why: "$file:$line: methods must be a map of verbs or argument positions" }
     }
     let parts: Vec<str> = []
     for c in grafel.documents.children(t, n) {
         let k = grafel.documents.child_key(t, c)
-        let v = text_at(file.clone(), t, c, "method '$k' of $what")?
-        parts.push(pair(k.clone(), jstr(v)))
+        let v = if grafel.documents.kind_at(t, c) == grafel.documents.MAP {
+            known_keys(file.clone(), t, c, ["verbs", "path", "handler"])?
+            let args: Vec<str> = []
+            for key in ["verbs", "path", "handler"] {
+                let a = field(file.clone(), t, c, key.clone())?
+                let pos = int_json(file.clone(), t, a, key.clone())?
+                if pos.starts_with("-") && (key != "handler" || pos != "-1") {
+                    let line = grafel.documents.line_at(t, a)
+                    fail BadSupport { why: "$file:$line: $key must be a zero-based argument position, found $pos" }
+                }
+                args.push(pair(key.clone(), pos))
+            }
+            "{${std.text.join(args, ", ")}}"
+        } else { jstr(text_at(file.clone(), t, c, "method '$k' of methods")?) }
+        parts.push(pair(k, v))
     }
     "{${std.text.join(parts, ", ")}}"
 }

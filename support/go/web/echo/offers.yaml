@@ -12,6 +12,8 @@ methods:
   CONNECT: CONNECT
   TRACE: TRACE
   Any: ANY
+  Add: {verbs: 0, path: 1, handler: 2}
+  Match: {verbs: 0, path: 1, handler: 2}
 route: {path: 0, handler: 1}
 group: {method: Group, prefix: 0}
 params:

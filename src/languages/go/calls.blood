@@ -6,8 +6,9 @@ priv fn call_fact(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, vars
     let nm = call_name(ids, t, src, callee)
     let at = if nm == bloody.treesitter.NONE { n } else { nm }
     let name = txt(t, src, nm)
-    handler_candidate(ids, t, src, n, name.view_of(), vars, mut out)
-    out.push(grafel.wire.Row { k: 'C', s: t.start(at), e: t.end(n), l: t.line(at), el: 0, a: name, b: expr(ids, t, src, n, 0), c: flag })
+    let call = expr(ids, t, src, n, 0)
+    handler_candidate(ids, t, src, n, name.view_of(), vars, call.view_of(), mut out)
+    out.push(grafel.wire.Row { k: 'C', s: t.start(at), e: t.end(n), l: t.line(at), el: 0, a: name, b: call, c: flag })
     let core = core_callee(ids, t, src, callee)
     if core != bloody.treesitter.NONE && t.kind(core) == ids.identifier && grafel.extract.common.bytes_eq(txt(t, src, core), b"new") {
         let args = call_args(ids, t, n)
@@ -241,7 +242,7 @@ priv fn param_index_at(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], use: u3
 }
 
 priv fn handler_candidate(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, method: [u8], vars: Map<str, bool>,
-    mut out: Vec<grafel.wire.Row>) {
+    call: [u8], mut out: Vec<grafel.wire.Row>) {
     if method.len() == 0 { return }
     let args = call_args(ids, t, n)
     if args.len() < 2 { return }
@@ -278,12 +279,15 @@ priv fn handler_candidate(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u
             }
         }
         for lit in lits {
-            let is_param = match pidx { .Some(_) => true, .None => false }
-            let pair = match pidx {
-                .Some(pi) => grafel.wire.op('[', [recv_e.clone(), path_e.clone(), expr(ids, t, src, target, 0), std.bytes.of_str("param:$pi")]),
-                .None => if is_lit { grafel.wire.op('[', [recv_e.clone(), path_e.clone()])
-                    } else { grafel.wire.op('[', [recv_e.clone(), path_e.clone(), expr(ids, t, src, target, 0)]) },
+            let is_param = pidx.is_some()
+            let held: Vec<Vec<u8>> = [recv_e.clone(), path_e.clone()]
+            if !is_lit || args.len() >= 3 {
+                held.push(if is_lit { [] } else { expr(ids, t, src, target, 0) })
             }
+            if pidx is .Some(pi) { held.push(std.bytes.of_str("param:$pi")) }
+            else if args.len() >= 3 { held.push([]) }
+            if args.len() >= 3 { held.push(call.to_vec()) }
+            let pair = grafel.wire.op('[', held)
             let params: Vec<Vec<u8>> = if is_param { [] } else {
                 param_types(ids, t, src, grafel.extract.common.field_child(t, lit, ids.f_parameters))
             }
