@@ -124,11 +124,43 @@ priv fn emit_param(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8],
     if prop { out.push(add(ids, t, n, 'F', txt(t, src, vn), ty, nothing())) }
     let inp: Vec<u8> = b"?".to_vec()
     let v = grafel.extract.common.field_child(t, n, ids.f_value)
+    if (v != bloody.treesitter.NONE || t.kind(vn) == ids.rest_pattern) &&
+        grafel.extract.common.up(t, par(t, fnode), ids.fn_kinds) == bloody.treesitter.NONE {
+        if v != bloody.treesitter.NONE && t.kind(vn) == ids.identifier {
+            let value = grafel.wire.op('=', [txt(t, src, v), expr(ids, t, src, v, 0)])
+            out.push(add(ids, t, fnode, 'K', b"param-default", txt(t, src, vn), value))
+        } else if t.kind(vn) == ids.rest_pattern {
+            let name = first_or(named_of(t, vn))
+            if name != bloody.treesitter.NONE && t.kind(name) == ids.identifier {
+                out.push(add(ids, t, fnode, 'K', b"param-rest", txt(t, src, name), nothing()))
+            }
+        }
+    }
     if v != bloody.treesitter.NONE && ty.len() == 0 { inp = expr(ids, t, src, v, 0) }
     if ty.len() == 0 && grafel.extract.common.bytes_eq(inp, b"?") && is_fn(ids, t, fnode) {
         inp = callback(ids, t, src, fnode, named_before(t, n))
     }
     bind_names(ids, t, src, vn, byte_start(t, fnode).to_u32(), byte_end(t, fnode).to_u32(), ty, inp, mut out)
+}
+
+priv fn emit_write(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    emit_write_target(ids, t, src, n, grafel.extract.common.field_child(t, n, ids.f_left), mut out)
+}
+
+priv fn emit_write_target(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, target: u32, mut out: Vec<grafel.wire.Row>) {
+    if target == bloody.treesitter.NONE { return }
+    let k = t.kind(target)
+    if k == ids.identifier || k == ids.shorthand_pattern {
+        out.push(add(ids, t, n, 'J', txt(t, src, target), nothing(), nothing()))
+    } else if k == ids.member || k == ids.subscript {
+        emit_write_target(ids, t, src, n, grafel.extract.common.field_child(t, target, ids.f_object), mut out)
+    } else if k == ids.array_pattern || k == ids.object_pattern || k == ids.rest_pattern || k == ids.parenthesized {
+        for child in named_of(t, target) { emit_write_target(ids, t, src, n, child, mut out) }
+    } else if k == ids.assignment_pattern || k == ids.object_assign_pattern {
+        emit_write_target(ids, t, src, n, grafel.extract.common.field_child(t, target, ids.f_left), mut out)
+    } else if k == ids.pair_pattern {
+        emit_write_target(ids, t, src, n, grafel.extract.common.field_child(t, target, ids.f_value), mut out)
+    }
 }
 
 /// Names a top-level object pattern binds are fields of the file, with the member each one reads.

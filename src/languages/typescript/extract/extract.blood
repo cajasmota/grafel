@@ -288,6 +288,7 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
     for j in 0..total {
         let n = j.to_u32()
         if t.kind(n) == ids.return_stmt { emit_return(ids, t, src, n, mut fallthrough, mut out) }
+        if t.kind(n) == ids.assignment || t.kind(n) == ids.augmented_assignment { emit_write(ids, t, src, n, mut out) }
         if t.kind(n) != ids.var_decl { continue }
         if home(ids, t, n) != HOME_TOP { continue }
         let nm = grafel.extract.common.field_child(t, n, ids.f_name)
@@ -298,6 +299,12 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         let vk = t.kind(val)
         if vk == ids.arrow || vk == ids.fn_expr {
             fun_vals.push((val, name.clone(), expr(ids, t, src, val, 0)))
+        } else {
+            let decl = par(t, n)
+            let first = first_or(kids(t, decl))
+            if first != bloody.treesitter.NONE && grafel.extract.common.bytes_eq(txt(t, src, first), b"const") {
+                out.push(add(ids, t, n, 'K', b"const", name.clone(), nothing()))
+            }
         }
         match build_wrap(ids, t, src, n, name, val) {
             .Some(w) => {
@@ -483,14 +490,22 @@ priv fn enum_text_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out
             if t.kind(c) == ids.enum_body { body = c; break }
         }
         if body == bloody.treesitter.NONE { continue }
+        let ename = txt(t, src, grafel.extract.common.field_child(t, n, ids.f_name))
         let pairs: Vec<Vec<u8>> = []
+        let auto_number = true
         for m in named_of(t, body) {
-            if t.kind(m) != ids.enum_assignment { continue }
+            if t.kind(m) == ids.comment { continue }
+            if t.kind(m) != ids.enum_assignment {
+                if auto_number { out.push(add(ids, t, m, 'K', b"enum-member", ename, key_text(t, src, m))) }
+                continue
+            }
+            let member = key_text(t, src, grafel.extract.common.field_child(t, m, ids.f_name))
             let val = grafel.extract.common.field_child(t, m, ids.f_value)
-            if val == bloody.treesitter.NONE { continue }
-            let vk = t.kind(val)
+            let vk = if val == bloody.treesitter.NONE { 0 } else { t.kind(val) }
+            auto_number = vk == ids.number
+            let constant = auto_number || vk == ids.string_lit
             if vk == ids.string_lit {
-                pairs.push(key_text(t, src, grafel.extract.common.field_child(t, m, ids.f_name)))
+                pairs.push(member.clone())
                 pairs.push(string_value(t, src, val))
             } else if vk == ids.template {
                 let dyn = false
@@ -498,13 +513,14 @@ priv fn enum_text_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out
                     if t.kind(c) == ids.template_sub { dyn = true; break }
                 }
                 if !dyn {
-                    pairs.push(key_text(t, src, grafel.extract.common.field_child(t, m, ids.f_name)))
+                    constant = true
+                    pairs.push(member.clone())
                     pairs.push(string_value(t, src, val))
                 }
             }
+            if constant { out.push(add(ids, t, m, 'K', b"enum-member", ename, member)) }
         }
         if pairs.len() == 0 { continue }
-        let ename = txt(t, src, grafel.extract.common.field_child(t, n, ids.f_name))
         out.push(add(ids, t, n, 'K', b"enum_text", ename, pack_strs(pairs)))
     }
 }

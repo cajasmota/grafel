@@ -1,6 +1,7 @@
 import { SetMetadata, UseGuards, applyDecorators } from '@nestjs/common';
 import { AUDIT_KEY, MERGE_KEY, PAGE_KEY, ROLES_KEY, Merge, Page, Role } from '../keys';
 import { AuditGuard, AlphaGuard, BetaGuard } from './guards';
+import { IMPORTED_PARTS } from './guard-parts';
 
 export const RequirePage = (p: Page) => SetMetadata(PAGE_KEY, p);
 export const NeedMerge = (m: Merge) => SetMetadata(MERGE_KEY, m);
@@ -68,3 +69,61 @@ export function Checked(x: boolean) {
   if (!x) throw new Error();
   return UseGuards(AlphaGuard);
 }
+
+export const Alias = Composed;
+export const WithDefault = (p: Page = Page.Admin) => RequirePage(p);
+export const FromFirst = (a: Page, b = a) => RequirePage(b);
+
+declare function pick(): Page;
+export const DynamicDefault = (p: Page = pick()) => RequirePage(p);
+
+export function Outer() {
+  const inner = () => { return UseGuards(AlphaGuard); };
+  inner();
+}
+
+const PARTS = [UseGuards(AlphaGuard)];
+export const FromParts = () => applyDecorators(...PARTS);
+export const ImportedList = () => applyDecorators(...IMPORTED_PARTS);
+export const EmptyRest = (...parts: MethodDecorator[]) => applyDecorators(UseGuards(AlphaGuard), ...parts);
+
+export function Var(off: boolean) {
+  let d = UseGuards(AlphaGuard);
+  if (off) { d = UseGuards(BetaGuard); }
+  return d;
+}
+
+export function OnceLocal() {
+  const d = UseGuards(AlphaGuard);
+  return d;
+}
+
+export function Reassigned() {
+  let parts = [UseGuards(AlphaGuard)];
+  parts = [UseGuards(BetaGuard)];
+  return applyDecorators(...parts);
+}
+
+export function Pushed() {
+  const parts = [];
+  parts.push(UseGuards(AlphaGuard));
+  return applyDecorators(...parts);
+}
+
+export function Destructured() {
+  let d = UseGuards(AlphaGuard);
+  [d] = [UseGuards(BetaGuard)];
+  return d;
+}
+
+export function Copied() {
+  const parts = [UseGuards(AlphaGuard), UseGuards(BetaGuard)];
+  parts.copyWithin(0, 1);
+  return applyDecorators(...parts);
+}
+
+declare function chooseNum(): number;
+enum NumericPage { Fixed = 1, Runtime = chooseNum() }
+const NUM = 123;
+export const EnumDefault = (p: number = NumericPage.Runtime) => SetMetadata(PAGE_KEY, p);
+export const NumberDefault = (p: number = NUM) => SetMetadata(PAGE_KEY, p);

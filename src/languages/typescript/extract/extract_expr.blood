@@ -102,6 +102,8 @@ pub struct Kinds {
     f_source: u32
     f_constraint: u32
     assignment: u32
+    augmented_assignment: u32
+    undefined_kw: u32
     expr_stmt: u32
     return_stmt: u32
     throw_stmt: u32
@@ -215,6 +217,8 @@ pub fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoS
         f_source: p.field_or_none("source")?,
         f_constraint: p.field_or_none("constraint")?,
         assignment: p.kind_or_none("assignment_expression")?,
+        augmented_assignment: p.kind_or_none("augmented_assignment_expression")?,
+        undefined_kw: p.kind_if_any("undefined"),
         expr_stmt: p.kind_or_none("expression_statement")?,
         return_stmt: p.kind_or_none("return_statement")?,
         throw_stmt: p.kind_if_any("throw_statement"),
@@ -358,7 +362,7 @@ pub fn byte_end(t: bloody.treesitter.Tree, n: u32) -> u64 {
 pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     if n == bloody.treesitter.NONE || d > 40 { return b"?".to_vec() }
     let k = t.kind(n)
-    if k == ids.identifier || k == ids.shorthand { return grafel.wire.op('v', [txt(t, src, n)]) }
+    if k == ids.identifier || k == ids.shorthand || k == ids.undefined_kw { return grafel.wire.op('v', [txt(t, src, n)]) }
     if k == ids.this_kw { return b"t".to_vec() }
     if k == ids.super_kw { return b"s".to_vec() }
     if k == ids.meta_property { return grafel.wire.op('v', [txt(t, src, n)]) }

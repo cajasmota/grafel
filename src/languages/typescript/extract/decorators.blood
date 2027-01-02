@@ -6,12 +6,12 @@ priv fn emit_annotation(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32
         tn = next_named(t, n)
         while tn != bloody.treesitter.NONE && t.kind(tn) == ids.decorator { tn = next_named(t, tn) }
     }
-    let d = first_or(grafel.extract.common.named_all(t, n))
+    let d = unwrap_expr(ids, t, first_or(named_of(t, n)))
     if tn == bloody.treesitter.NONE || d == bloody.treesitter.NONE { return }
     let name = txt(t, src, d)
     let args = std.bytes.Bytes.new()
     if t.kind(d) == ids.call {
-        name = txt(t, src, grafel.extract.common.field_child(t, d, ids.f_function))
+        name = txt(t, src, unwrap_expr(ids, t, grafel.extract.common.field_child(t, d, ids.f_function)))
         let ar = named_of(t, grafel.extract.common.field_child(t, d, ids.f_arguments))
         for i in 0..ar.len() {
             let a = ar[i]

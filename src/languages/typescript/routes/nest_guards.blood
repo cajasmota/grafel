@@ -8,14 +8,20 @@ struct NestGuardVocab {
 }
 
 struct NestDef {
-    file: u32, kind: str, start: u32, end: u32, bodies: Vec<Vec<u8>>, line: u32, params: Vec<str>,
+    file: u32, kind: str, start: u32, end: u32, bodies: Vec<(u32, Vec<u8>)>, params: Vec<NestParam>,
 }
+
+struct NestParam { name: str, default_value: Vec<u8>, rest: bool }
+struct NestArg { name: str, text: str, empty_rest: bool = false }
 
 pub struct NestGuardCtx {
     active: bool,
     keys: Map<str, bool>,
     globals: Vec<str>,
     defs: Map<str, NestDef>,
+    writes: Map<str, Vec<u32>>,
+    enum_members: Map<(u32, str, str), bool>,
+    constants: Set<(u32, str)>,
     guard_names: Map<str, bool>,
     vocab: NestGuardVocab,
 }
@@ -83,7 +89,7 @@ fn nest_call_parts(e: [u8]) -> Option<(str, Vec<Vec<u8>>)> fails { grafel.wire.C
     .Some((name, args))
 }
 
-fn nest_expr_text_env(e: [u8], env: [(str, str)]) -> str fails { grafel.wire.Corrupt } {
+fn nest_expr_text_env(e: [u8], env: [NestArg], guard: bool) -> str fails { grafel.wire.Corrupt } {
     let x = nest_strip(e)?
     if x.len() == 0 || (x.len() == 1 && x[0] == '?') { return "not known".clone() }
     let p = grafel.wire.split(x.view_of())?
@@ -93,7 +99,7 @@ fn nest_expr_text_env(e: [u8], env: [(str, str)]) -> str fails { grafel.wire.Cor
             let s = p.at(0)
             let nm = std.text.from_utf8_lossy(x[s.from..s.to])
             for i in 0..env.len() {
-                if env[i].0 == nm { return env[i].1.clone() }
+                if env[i].name == nm { return env[i].text.clone() }
             }
             nm
         }
@@ -101,7 +107,8 @@ fn nest_expr_text_env(e: [u8], env: [(str, str)]) -> str fails { grafel.wire.Cor
             if p.len() < 2 { return "" }
             let a = p.at(0)
             let b = p.at(1)
-            let obj = nest_expr_text_env(x[a.from..a.to], env)?
+            let obj = nest_expr_text_env(x[a.from..a.to], env, guard)?
+            if guard && obj == "not known" { return obj }
             let prop = std.text.from_utf8_lossy(x[b.from..b.to])
             "$obj.$prop"
         }
@@ -126,12 +133,12 @@ fn nest_expr_text_env(e: [u8], env: [(str, str)]) -> str fails { grafel.wire.Cor
             let parts: Vec<str> = []
             for i in 2..p.len() {
                 let s = p.at(i)
-                parts.push(nest_expr_text_env(x[s.from..s.to], env)?)
+                parts.push(nest_expr_text_env(x[s.from..s.to], env, guard)?)
             }
             let args = std.text.join(parts, ", ")
             let r0 = p.at(0)
             if r0.from != r0.to {
-                let recv = nest_expr_text_env(x[r0.from..r0.to], env)?
+                let recv = nest_expr_text_env(x[r0.from..r0.to], env, guard)?
                 return "$recv.$name($args)"
             }
             "$name($args)"
@@ -140,7 +147,7 @@ fn nest_expr_text_env(e: [u8], env: [(str, str)]) -> str fails { grafel.wire.Cor
             let parts: Vec<str> = []
             for i in 0..p.len() {
                 let s = p.at(i)
-                parts.push(nest_expr_text_env(x[s.from..s.to], env)?)
+                parts.push(nest_expr_text_env(x[s.from..s.to], env, guard)?)
             }
             "[${std.text.join(parts, ", ")}]"
         }
@@ -148,21 +155,31 @@ fn nest_expr_text_env(e: [u8], env: [(str, str)]) -> str fails { grafel.wire.Cor
             if p.len() < 2 { return "not known".clone() }
             let a = p.at(0)
             let b = p.at(1)
-            "${nest_expr_text_env(x[a.from..a.to], env)?} + ${nest_expr_text_env(x[b.from..b.to], env)?}"
+            let left = nest_expr_text_env(x[a.from..a.to], env, guard)?
+            let right = nest_expr_text_env(x[b.from..b.to], env, guard)?
+            if guard && (left == "not known" || right == "not known") { return "not known" }
+            "$left + $right"
         }
         '|' => {
-            if p.len() < 2 { return "not known".clone() }
-            let a = p.at(0)
-            let b = p.at(1)
-            "${nest_expr_text_env(x[a.from..a.to], env)?} ?? ${nest_expr_text_env(x[b.from..b.to], env)?}"
+            if p.len() < 2 { return "not known" }
+            let first = p.at(0)
+            let text = nest_expr_text_env(x[first.from..first.to], env, guard)?
+            if !guard {
+                let s = p.at(1)
+                return "$text ?? ${nest_expr_text_env(x[s.from..s.to], env, guard)?}"
+            }
+            for i in 1..p.len() {
+                let s = p.at(i)
+                if nest_expr_text_env(x[s.from..s.to], env, guard)? != text { return "not known" }
+            }
+            text
         }
         _ => "not known".clone(),
     }
 }
 
 fn nest_expr_text(e: [u8]) -> str fails { grafel.wire.Corrupt } {
-    let none: Vec<(str, str)> = []
-    nest_expr_text_env(e, none.view_of())?
+    nest_expr_text_env(e, [], false)?
 }
 
 fn nest_arg_raw(b: [u8]) -> str fails { grafel.wire.Corrupt } {
@@ -212,87 +229,61 @@ fn nest_key_of(mut r: R, file: u32, e: [u8], pos: u32) -> str fails { grafel.wir
     "?${nest_expr_text(e)?}"
 }
 
-struct NestCallSpan { s: u32, e: u32, expr: Vec<u8> }
-
-fn nest_target_calls(r: R, fi: u32, rows: [grafel.wire.Row], vocab: NestGuardVocab) -> Vec<NestCallSpan> fails { grafel.wire.Corrupt } {
-    let out: Vec<NestCallSpan> = []
-    for i in 0..rows.len() {
-        let row = rows[i]
-        if row.k != 'C' { continue }
-        let nm = std.text.from_utf8_lossy(row.a)
-        if !nest_name_is(r, fi, nm.clone(), vocab.set_metadata.clone())
-            && !nest_name_is(r, fi, nm.clone(), vocab.apply_decorators.clone())
-            && !nest_name_is(r, fi, nm.clone(), vocab.use_guards.clone()) { continue }
-        let ce = nest_strip(row.b)?
-        if ce.len() == 0 || ce[0] != 'c' { continue }
-        out.push(NestCallSpan { s: row.s, e: row.e, expr: ce })
-    }
-    out
-}
-
-fn nest_def_params(rows: [grafel.wire.Row], start: u32, end: u32) -> Vec<str> {
-    let out: Vec<str> = []
-    for i in 0..rows.len() {
-        let row = rows[i]
-        if row.k == 'V' && row.s == start && row.e == end && row.a.len() > 0 {
-            out.push(std.text.from_utf8_lossy(row.a))
-        }
-    }
-    out
-}
-
-fn nest_arrow_body(c: [u8]) -> Vec<u8> fails { grafel.wire.Corrupt } {
+fn nest_arrow_body(c: [u8]) -> Option<(u32, Vec<u8>)> fails { grafel.wire.Corrupt } {
     let x = nest_strip(c)?
-    if x.len() == 0 { return [] }
-    if x[0] == 'L' {
-        let p = grafel.wire.split(x.view_of())?
-        if p.len() >= 2 {
-            let s = p.at(1)
-            if s.from < s.to { return nest_strip(x[s.from..s.to])? }
-        }
-        return []
-    }
-    if x[0] == 'c' { return x.clone() }
-    []
-}
-
-fn nest_def_returns(returns: Map<u32, Vec<Vec<u8>>>, start: u32, s: u32, e: u32, calls: [NestCallSpan]) -> Vec<Vec<u8>> {
-    if returns.get_cloned(start) is .Some(bodies) { return bodies }
-    let best: Vec<u8> = []
-    let best_len: u32 = 0
-    for i in 0..calls.len() {
-        let c = calls[i]
-        if c.s < s || c.e > e { continue }
-        let len = c.e - c.s
-        if best.len() == 0 || len >= best_len {
-            best = c.expr.clone()
-            best_len = len
-        }
-    }
-    if best.len() > 0 { [move best] } else { [] }
+    if x.len() == 0 || x[0] != 'L' { return .None }
+    let p = grafel.wire.split(x.view_of())?
+    if p.len() < 2 || p.at(1).from == p.at(1).to { return .None }
+    .Some((number(x[p.at(0).from..p.at(0).to]).to_u32(), nest_strip(x[p.at(1).from..p.at(1).to])?))
 }
 
 fn nest_build_defs_file(r: R, fid: u32, rows: [grafel.wire.Row], mut ctx: NestGuardCtx) fails { grafel.wire.Corrupt } {
-    let calls = nest_target_calls(r, fid, rows, ctx.vocab.clone())?
-    let returns: Map<u32, Vec<Vec<u8>>> = []
+    let returns: Map<u32, Vec<(u32, Vec<u8>)>> = []
     let fallthrough: Map<u32, bool> = []
+    let defaults: Map<(u32, str), Vec<u8>> = []
+    let rest: Set<(u32, str)> = Set.new()
+    let params: Map<(u32, u32), Vec<NestParam>> = []
     for i in 0..rows.len() {
         let row = rows[i]
-        if row.k != 'R' { continue }
-        let start = number(row.a).to_u32()
-        returns.push_entry(start, nest_strip(row.b)?)
-        if row.c == b"fallthrough".to_vec() { fallthrough.insert(start, true) }
+        if row.k == 'R' {
+            let start = number(row.a).to_u32()
+            returns.push_entry(start, (row.s, nest_strip(row.b)?))
+            if row.c == b"fallthrough".to_vec() { fallthrough.insert(start, true) }
+        } else if row.k == 'K' && row.a == b"param-default".to_vec() {
+            defaults.insert((row.s, std.text.from_utf8_lossy(row.b)), row.c.clone())
+        } else if row.k == 'K' && row.a == b"param-rest".to_vec() {
+            let _ = rest.insert((row.s, std.text.from_utf8_lossy(row.b)))
+        } else if row.k == 'J' {
+            ctx.writes.push_entry(nest_def_key(fid, std.text.from_utf8_lossy(row.a)), row.s)
+        } else if row.k == 'K' && row.a == b"enum-member".to_vec() {
+            ctx.enum_members.insert((fid, std.text.from_utf8_lossy(row.b), std.text.from_utf8_lossy(row.c)), true)
+        } else if row.k == 'K' && row.a == b"const".to_vec() {
+            let _ = ctx.constants.insert((fid, std.text.from_utf8_lossy(row.b)))
+        } else if row.k == 'C' {
+            if row.a != b"push".to_vec() && row.a != b"pop".to_vec() && row.a != b"splice".to_vec()
+                && row.a != b"shift".to_vec() && row.a != b"unshift".to_vec() && row.a != b"sort".to_vec()
+                && row.a != b"reverse".to_vec() && row.a != b"fill".to_vec() && row.a != b"copyWithin".to_vec() { continue }
+            let .Some(call) = nest_call_of(row.b)? else { continue }
+            let name = nest_var_name(call.recv)?
+            if name != "" { ctx.writes.push_entry(nest_def_key(fid, name), row.s) }
+        }
     }
-    for start in fallthrough.keys_view() { returns.push_entry(start, []) }
+    for start in fallthrough.keys_view() { returns.push_entry(start, (start, [])) }
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if row.k != 'V' || row.a.len() == 0 { continue }
+        let name = std.text.from_utf8_lossy(row.a)
+        let default_value = defaults.get_cloned((row.s, name.clone())) ?? []
+        params.push_entry((row.s, row.e), NestParam { name: name.clone(), default_value, rest: rest.contains((row.s, name)) })
+    }
     let mo = mod_of(r, fid).to_u64()
     for m in 0..r.p.types[mo].methods.len() {
         let meth = r.p.types[mo].methods[m].clone()
         if meth.name == "" { continue }
         let start = if meth.fn_at != 0 { meth.fn_at } else { meth.s }
-        let bodies = nest_def_returns(returns, start, meth.s, meth.e, calls.view_of())
+        let bodies = returns.get_cloned(start) ?? []
         if bodies.len() == 0 { continue }
-        let params = nest_def_params(rows, start, meth.e)
-        let d = NestDef { file: fid, kind: "fn".clone(), start: meth.s, end: meth.e, bodies, line: meth.l, params }
+        let d = NestDef { file: fid, kind: "fn", start, end: meth.e, bodies, params: params.get_cloned((start, meth.e)) ?? [] }
         ctx.defs.insert(nest_def_key(fid, meth.name.clone()), d)
     }
     for i in 0..rows.len() {
@@ -302,16 +293,17 @@ fn nest_build_defs_file(r: R, fid: u32, rows: [grafel.wire.Row], mut ctx: NestGu
         let name = std.text.from_utf8_lossy(row.b)
         if name == "" { continue }
         if action == "value" {
-            let body = nest_arrow_body(row.c.view_of())?
-            let bodies: Vec<Vec<u8>> = if body.len() > 0 { [move body] } else { nest_def_returns(returns, row.s, row.s, row.e, calls.view_of()) }
+            let bodies: Vec<(u32, Vec<u8>)> = match nest_arrow_body(row.c.view_of())? {
+                .Some(body) => [move body],
+                .None => returns.get_cloned(row.s) ?? [],
+            }
             if bodies.len() == 0 { continue }
-            let params = nest_def_params(rows, row.s, row.e)
-            let d = NestDef { file: fid, kind: "fn".clone(), start: row.s, end: row.e, bodies, line: row.l, params }
+            let d = NestDef { file: fid, kind: "fn", start: row.s, end: row.e, bodies, params: params.get_cloned((row.s, row.e)) ?? [] }
             ctx.defs.insert(nest_def_key(fid, name.clone()), d)
         } else if action == "alias" {
             let target = nest_strip(row.c.view_of())?
             if target.len() == 0 { continue }
-            let d = NestDef { file: fid, kind: "alias".clone(), start: row.s, end: row.e, bodies: [move target], line: row.l, params: [] }
+            let d = NestDef { file: fid, kind: "alias", start: row.s, end: row.e, bodies: [(row.s, move target)], params: [] }
             ctx.defs.insert(nest_def_key(fid, name.clone()), d)
         }
     }
@@ -322,7 +314,7 @@ fn nest_build_defs_file(r: R, fid: u32, rows: [grafel.wire.Row], mut ctx: NestGu
         if ctx.defs.contains(key.clone()) { continue }
         let expr = nest_strip(fld.init.view_of())?
         if expr.len() == 0 || expr[0] != 'c' { continue }
-        let d = NestDef { file: fid, kind: "fn".clone(), start: fld.s, end: fld.s, bodies: [move expr], line: 0, params: [] }
+        let d = NestDef { file: fid, kind: "fn", start: fld.s, end: fld.s, bodies: [(fld.s, move expr)], params: [] }
         ctx.defs.insert(key, d)
     }
 }
@@ -618,7 +610,7 @@ fn nest_uses_common(r: R) -> bool {
 
 pub fn nest_guard_ctx(mut r: R, rules: [grafel.rules.Rule]) -> NestGuardCtx fails { grafel.wire.Corrupt } {
     let vocab = nest_guard_vocab(rules)
-    let ctx = NestGuardCtx { active: false, keys: [], globals: [], defs: [], guard_names: [], vocab: vocab.clone() }
+    let ctx = NestGuardCtx { active: false, keys: [], globals: [], defs: [], writes: [], enum_members: [], constants: Set.new(), guard_names: [], vocab: vocab.clone() }
     if !nest_uses_common(r) || vocab.can_activate == "" { return ctx }
     ctx.active = true
     let scan: Map<u32, bool> = []
