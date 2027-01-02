@@ -1,5 +1,30 @@
 namespace grafel.resolve.typescript
 
+test "a nested decorator reference follows edits of its target and its field" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("relations")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("relations", tmp)?
+        let source = "import { Schema, Prop } from '@nestjs/mongoose';\nimport { Types } from 'mongoose';\n@Schema() export class Post {\n  @Prop({ type: [{ tag: { type: Types.ObjectId, ref: 'Label' } }] }) tags: unknown;\n}\n"
+        let target = "import { Schema } from '@nestjs/mongoose';\n@Schema() export class Label {}\n"
+        lab.write("post.ts", source)?
+        lab.write("labels.ts", target)?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("Post -REFERENCES-> Label")
+        lab.write("labels.ts", target.replace("Label", "Topic"))?
+        lab.save("rename target")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        assert !lab.dump()?.contains("Post -REFERENCES-> Label")
+        lab.write("post.ts", source.replace("Label", "Topic"))?
+        lab.save("edit reference")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        assert lab.dump()?.contains("Post -REFERENCES-> Topic")
+    }
+}
+
 test "a schema edit moves the references of its model in another file" {
     provide { std.sys.Host } {
         let tmp = std.test.TempDir.with_prefix("models")?

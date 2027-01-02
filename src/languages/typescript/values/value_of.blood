@@ -32,6 +32,11 @@ fn line_text(s: str) -> bool {
 }
 
 fn object_field(e: [u8], key: str) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
+    let .Some(v) = object_field_span(e, key)? else { return .None }
+    .Some(e[v.from..v.to].to_vec())
+}
+
+fn object_field_span(e: [u8], key: str) -> Option<grafel.wire.Span> fails { grafel.wire.Corrupt } {
     let p = grafel.wire.split(e)?
     let end = p.len()
     if end > 0 {
@@ -42,7 +47,7 @@ fn object_field(e: [u8], key: str) -> Option<Vec<u8>> fails { grafel.wire.Corrup
     while i + 1 < end {
         let ks = p.at(i)
         let vs = p.at(i + 1)
-        if std.text.from_utf8_lossy(e[ks.from..ks.to]) == key { return .Some(e[vs.from..vs.to].to_vec()) }
+        if std.text.from_utf8_lossy(e[ks.from..ks.to]) == key { return .Some(vs) }
         i += 2
     }
     .None

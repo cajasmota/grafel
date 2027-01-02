@@ -5,9 +5,7 @@ struct RelTrigger { ann: str, role: str, marker: str }
 struct RelCfg {
     packages: Vec<str>
     triggers: Vec<RelTrigger>
-    ref_keys: Vec<str>
-    ref_path_keys: Vec<str>
-    type_keys: Vec<str>
+    keys: SchemaRefKeys
 }
 pub struct RelMeta {
     cfgs: Vec<RelCfg>
@@ -51,7 +49,7 @@ fn cfg_of(rules: [grafel.rules.Rule]) -> Vec<RelCfg> {
                 triggers.push(RelTrigger { ann: tr.annotation.clone(), role, marker })
             }
         }
-        out.push(RelCfg { packages, triggers, ref_keys, ref_path_keys, type_keys })
+        out.push(RelCfg { packages, triggers, keys: SchemaRefKeys { refs: ref_keys, paths: ref_path_keys, types: type_keys } })
     }
     out
 }
@@ -124,12 +122,6 @@ fn class_entity_cfg(r: R, fi: u32, owner: u32, notes_by: Map<(u32, u32), Vec<gra
     let t = r.p.types[owner.to_u64()]
     let notes: Vec<grafel.emit.Note> = notes_by.get_cloned((t.s, t.e)) ?? []
     rel_marker_cfg(r, fi, notes.view_of())
-}
-fn rel_note_has(note: grafel.emit.Note, key: str) -> bool {
-    for i in 0..note.args.len() {
-        if note.args[i].0 == key { return true }
-    }
-    false
 }
 fn add_name(mut names: Map<str, Vec<u32>>, name: str, tid: u32) {
     if name == "" { return }
@@ -231,45 +223,37 @@ pub fn build_relations(mut r: R, rules: [grafel.rules.Rule]) fails { grafel.wire
         add_name(mut r.rel.names, t.name.clone(), ti.to_u32())
     }
 }
-fn type_is_array(mut r: R, cfg: RelCfg, note: grafel.emit.Note, field_type: [u8]) -> bool {
-    for k in 0..cfg.type_keys.len() {
-        match grafel.resolve.jlean.note_arg(note.clone(), cfg.type_keys[k].clone()) {
-            .Some(e) => if e.len() > 0 && e[0] == '[' { return true },
-            .None => {}
-        }
-    }
-    let _ = r
-    if field_type.len() >= 2 && field_type[field_type.len() - 2] == '[' && field_type[field_type.len() - 1] == ']' { return true }
-    match grafel.resolve.jlean.note_arg(note, "$$type".clone()) {
-        .Some(t) => t.len() >= 2 && t[t.len() - 2] == '[' && t[t.len() - 1] == ']',
-        .None => false,
-    }
+fn relation_field_is_array(note: grafel.emit.Note, field_type: [u8]) -> bool {
+    if std.text.from_utf8_lossy(field_type).ends_with("[]") { return true }
+    let t = grafel.resolve.jlean.note_arg(note, "$$type") ?? []
+    std.text.from_utf8_lossy(t).ends_with("[]")
 }
-fn relation_links_for_prop(mut r: R, cfg: RelCfg, source: u32, note: grafel.emit.Note, role: str, field_type: [u8], p: Plan, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
-    for k in 0..cfg.ref_path_keys.len() {
-        if rel_note_has(note.clone(), cfg.ref_path_keys[k].clone()) { return }
-    }
-    let ref_expr: Vec<u8> = []
-    let have = false
-    for k in 0..cfg.ref_keys.len() {
-        match grafel.resolve.jlean.note_arg(note.clone(), cfg.ref_keys[k].clone()) {
-            .Some(v) => { ref_expr = v; have = true; break },
-            .None => {}
-        }
-    }
-    if !have { return }
-    let rl = role.clone()
-    if type_is_array(mut r, cfg.clone(), note.clone(), field_type) { rl = "to many" }
-    match target_from_expr(mut r, ref_expr.view_of(), note.s)? {
-        .Some(t) => emit_ref(mut o, p, r, source, t, note.line, rl),
-        .None => {}
+fn prop_argument(note: grafel.emit.Note, rows: [grafel.wire.Row], calls: Map<u32, u64>) -> Vec<u8> fails { grafel.wire.Corrupt } {
+    let .Some(raw) = grafel.resolve.jlean.note_arg(note, "$$raw") else { return [] }
+    let .Some(at) = grafel.resolve.jlean.note_arg(note, "$$at") else { return [] }
+    let start = val_parse_u64(at.view_of())
+    // The note flattens object arguments; the call ends at the same byte and keeps their shape.
+    let .Some(i) = calls.get_cloned((start + raw.len()).to_u32()) else { return [] }
+    if rows[i].s.to_u64() <= start || std.text.from_utf8_lossy(rows[i].a) != note.name { return [] }
+    form_call_arg(call_expr_of(rows[i].b.view_of())?, 2)?
+}
+fn prop_targets(mut r: R, keys: SchemaRefKeys, note: grafel.emit.Note, field_type: [u8], arg: [u8], mut targets: Map<u32, bool>) fails { grafel.wire.Corrupt } {
+    // `refPath` on the decorator itself: the target is a value of the document, also for what is nested.
+    if schema_option(arg, keys.paths.view_of())? is .Some(_) { return }
+    let refs: Vec<(Vec<u8>, bool)> = []
+    schema_field_refs(arg, keys, relation_field_is_array(note, field_type), .Options, mut refs)?
+    for (value, many) in move refs {
+        let .Some(target) = target_from_expr(mut r, value.view_of(), note.s)? else { continue }
+        if many || !targets.contains(target) { targets.insert(target, many) }
     }
 }
 /// Adds the REFERENCES links of the relation decorators on fields of one file.
 pub fn relation_links(mut r: R, p: Plan, fi: u32, rows: [grafel.wire.Row], mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
     if r.rel.cfgs.len() == 0 { return }
     let notes_by: Map<(u32, u32), Vec<grafel.emit.Note>> = []
+    let calls: Map<u32, u64> = []
     for i in 0..rows.len() {
+        if rows[i].k == 'C' { calls.insert(rows[i].e, i) }
         if rows[i].k != 'A' { continue }
         let n = grafel.extract.common.note_of(rows[i].clone())?
         notes_by.push_entry((n.s, n.e), move n)
@@ -284,13 +268,17 @@ pub fn relation_links(mut r: R, p: Plan, fi: u32, rows: [grafel.wire.Row], mut o
         let ci = class_entity_cfg(r, fi, owner, notes_by)
         if ci < 0 { continue }
         let cfg = r.rel.cfgs[ci.to_u64()].clone()
+        let targets: Map<u32, bool> = []
+        let role = ""
         for ni in 0..notes.len() {
             let note = notes[ni].clone()
             match trigger_for(r, fi, note.clone(), cfg.clone()) {
                 .Some(tr) => {
                     if tr.role == "" { continue }
-                    if cfg.ref_keys.len() > 0 {
-                        relation_links_for_prop(mut r, cfg.clone(), owner, note.clone(), tr.role.clone(), row.b.view_of(), p, mut o)?
+                    if cfg.keys.refs.len() > 0 {
+                        let arg = prop_argument(note, rows, calls)?
+                        role = tr.role.clone()
+                        prop_targets(mut r, cfg.keys, note, row.b.view_of(), arg.view_of(), mut targets)?
                     } else {
                         match grafel.resolve.jlean.note_arg(note.clone(), "value".clone()) {
                             .Some(e) => match target_from_expr(mut r, e.view_of(), note.s)? {
@@ -303,6 +291,10 @@ pub fn relation_links(mut r: R, p: Plan, fi: u32, rows: [grafel.wire.Row], mut o
                 },
                 .None => {}
             }
+        }
+        for target in targets.keys_view() {
+            let many = targets.get_cloned(target) ?? false
+            emit_ref(mut o, p, r, owner, target, row.l, if many { "to many" } else { role.clone() })
         }
     }
 }

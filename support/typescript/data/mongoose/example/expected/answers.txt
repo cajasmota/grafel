@@ -1,17 +1,32 @@
 $ show Owner
-Owner  src/owners.ts:6
-refers to Cat (to one)  src/owners.ts:8 cat
-refers to Cat (to one)  src/owners.ts:9 mainCat
-refers to Cat (to many)  src/owners.ts:11 many
-refers to Cat (to one)  src/owners.ts:12 namedRef
+Owner  src/owners.ts:7
+refers to Cat (to one)  src/owners.ts:9 cat
+refers to Cat (to one)  src/owners.ts:10 mainCat
+refers to Cat (to many)  src/owners.ts:12 many
+refers to Cat (to one)  src/owners.ts:13 namedRef
+refers to User (to many)  src/owners.ts:17 visits
+refers to User (to one)  src/owners.ts:18 details
+refers to User (to many)  src/owners.ts:19 mixed
+refers to Label (to many)  src/owners.ts:15 labels
+refers to Label (to many)  src/owners.ts:16 directList
+refers to Label (to one)  src/owners.ts:19 mixed
 fields:
-  name: -  src/owners.ts:7
-  cat: -  src/owners.ts:8
-  mainCat: -  src/owners.ts:9
-  dynamicCat: -  src/owners.ts:10
-  many: -  src/owners.ts:11
-  namedRef: -  src/owners.ts:12
-  dup: -  src/owners.ts:13
+  name: -  src/owners.ts:8
+  cat: -  src/owners.ts:9
+  mainCat: -  src/owners.ts:10
+  dynamicCat: -  src/owners.ts:11
+  many: -  src/owners.ts:12
+  namedRef: -  src/owners.ts:13
+  dup: -  src/owners.ts:14
+  labels: -  src/owners.ts:15
+  directList: -  src/owners.ts:16
+  visits: -  src/owners.ts:17
+  details: -  src/owners.ts:18
+  mixed: -  src/owners.ts:19
+  unknownRef: -  src/owners.ts:25
+  missing: -  src/owners.ts:26
+  kindList: -  src/owners.ts:27
+  options: -  src/owners.ts:28
 functions:
   none
 $ show Ticket

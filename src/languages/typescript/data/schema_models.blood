@@ -1,22 +1,23 @@
 namespace grafel.resolve.typescript
 
-struct SchemaModelRule { package: str, method: str, constructor: str, ref_key: str, path_key: str, type_key: str }
+struct SchemaModelRule { package: str, method: str, constructor: str, keys: SchemaRefKeys }
+struct SchemaRefKeys { refs: Vec<str>, paths: Vec<str>, types: Vec<str> }
 struct SchemaModels { rules: Vec<SchemaModelRule>, calls: Vec<(u32, grafel.wire.Row)>, files: Set<u32>, fields: Set<(u32, u32)> }
 struct SchemaModel { rule: u64, file: u32, name: str, line: u32, node: u32, refs: Vec<(str, str)> }
 
 fn schema_model_rule(rule: grafel.rules.Rule) -> Option<SchemaModelRule> {
-    let cfg = SchemaModelRule { package: "", method: rule.call_method.clone(), constructor: "", ref_key: "", path_key: "", type_key: "" }
+    let cfg = SchemaModelRule { package: "", method: rule.call_method.clone(), constructor: "", keys: SchemaRefKeys { refs: [], paths: [], types: [] } }
     for em in rule.emit.view_of() {
         match em.fact {
             "schema-model-package" => cfg.package = em.value.clone(),
             "schema-model-constructor" => cfg.constructor = em.value.clone(),
-            "schema-model-ref-key" => cfg.ref_key = em.value.clone(),
-            "schema-model-ref-path-key" => cfg.path_key = em.value.clone(),
-            "schema-model-type-key" => cfg.type_key = em.value.clone(),
+            "schema-model-ref-key" => cfg.keys.refs = [em.value.clone()],
+            "schema-model-ref-path-key" => cfg.keys.paths = if em.value == "" { [] } else { [em.value.clone()] },
+            "schema-model-type-key" => cfg.keys.types = [em.value.clone()],
             _ => {},
         }
     }
-    if cfg.package == "" || cfg.method == "" || cfg.constructor == "" || cfg.ref_key == "" { return .None }
+    if cfg.package == "" || cfg.method == "" || cfg.constructor == "" || cfg.keys.refs.len() == 0 || cfg.keys.refs[0] == "" { return .None }
     .Some(cfg)
 }
 
@@ -95,39 +96,44 @@ priv fn schema_constructor_from(r: R, text: str, pos: u32, cfg: SchemaModelRule)
     parts.len() == 2 && parts[1] == cfg.constructor && schema_name_from(r, parts[0], pos, cfg.package, "", 0)?
 }
 
-priv fn schema_field_refs(e: [u8], cfg: SchemaModelRule, many: bool, root: bool, mut out: Vec<(str, str)>) fails { grafel.wire.Corrupt } {
+fn schema_option(e: [u8], keys: [str]) -> Option<grafel.wire.Span> fails { grafel.wire.Corrupt } {
+    for key in keys {
+        if object_field_span(e, key)? is .Some(value) { return .Some(value) }
+    }
+    .None
+}
+
+enum SchemaShape { Fields, Field, Options }
+
+fn schema_field_refs(e: [u8], keys: SchemaRefKeys, many: bool, shape: SchemaShape, mut out: Vec<(Vec<u8>, bool)>) fails { grafel.wire.Corrupt } {
     if e.len() == 0 { return }
     if e[0] == '[' {
         let p = grafel.wire.split(e)?
         for i in 0..p.len() {
             let a = p.at(i)
-            schema_field_refs(e[a.from..a.to], cfg, true, false, mut out)?
+            schema_field_refs(e[a.from..a.to], keys, true, .Field, mut out)?
         }
         return
     }
     if e[0] != 'o' { return }
-    let ty = object_field(e, cfg.type_key)? ?? []
-    // A field with a type is a definition: its other keys are options and values. A field that is itself called `type` is none.
-    let defined = !root && ty.len() > 0 && !(ty[0] == 'o' && object_field(ty.view_of(), cfg.type_key)? is .Some(_))
+    let span = schema_option(e, keys.types.view_of())? ?? grafel.wire.Span { from: 0, to: 0 }
+    let ty = e[span.from..span.to]
+    // A field called `type` can itself have a definition.
+    let defined = shape is .Options || (shape is .Field && ty.len() > 0 && !(ty[0] == 'o' && schema_option(ty, keys.types.view_of())? is .Some(_)))
     if defined {
-        if cfg.path_key == "" || object_field(e, cfg.path_key)? is .None {
-            if object_field(e, cfg.ref_key)? is .Some(ref_value) {
-                let target = cand_string_lit(ref_value.view_of())? ?? ""
-                if target != "" {
-                    let role = if many || ty[0] == '[' { "to many" } else { "to one" }
-                    let ref = (target, role)
-                    if !out.contains(ref) { out.push(move ref) }
-                }
+        if schema_option(e, keys.paths.view_of())? is .None {
+            if schema_option(e, keys.refs.view_of())? is .Some(ref_value) {
+                out.push((e[ref_value.from..ref_value.to].to_vec(), many || (ty.len() > 0 && ty[0] == '[')))
             }
         }
-        schema_field_refs(ty.view_of(), cfg, many, false, mut out)?
+        schema_field_refs(ty, keys, many, .Field, mut out)?
         return
     }
     let p = grafel.wire.split(e)?
     let i: u64 = 1
     while i < p.len() {
         let value = p.at(i)
-        schema_field_refs(e[value.from..value.to], cfg, many, false, mut out)?
+        schema_field_refs(e[value.from..value.to], keys, many, .Field, mut out)?
         i += 2
     }
 }
@@ -149,7 +155,14 @@ priv fn schema_refs(mut r: R, e: [u8], pos: u32, cfg: SchemaModelRule) -> Vec<(s
     let obj = if schema.e[0] == 'k' { form_new_arg(schema.e.view_of(), 0)? }
         else { form_call_arg(schema.e.view_of(), 2)? }
     if obj.len() == 0 || obj[0] != 'o' { return out }
-    schema_field_refs(obj.view_of(), cfg, false, true, mut out)?
+    let refs: Vec<(Vec<u8>, bool)> = []
+    schema_field_refs(obj.view_of(), cfg.keys, false, .Fields, mut refs)?
+    for (value, many) in move refs {
+        let target = cand_string_lit(value.view_of())? ?? ""
+        if target == "" { continue }
+        let ref = (target, if many { "to many" } else { "to one" })
+        if !out.contains(ref) { out.push(move ref) }
+    }
     out
 }
 

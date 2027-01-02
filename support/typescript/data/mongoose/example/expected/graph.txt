@@ -8,11 +8,18 @@ CatsService.rename -CALLS-> outside ext:mongoose.Model.findByIdAndUpdate  :21
 CatsService.rename -WRITES-> collection:cats  :21
 Dup -MAPS_TO-> collection:dups  :4
 Dup -MAPS_TO-> collection:dups  :4
-Owner -MAPS_TO-> collection:owners  :6
-Owner -REFERENCES-> Cat  :11
+Label -MAPS_TO-> collection:labels  :7
+Owner -MAPS_TO-> collection:owners  :7
+Owner -REFERENCES-> Cat  :10
 Owner -REFERENCES-> Cat  :12
-Owner -REFERENCES-> Cat  :8
+Owner -REFERENCES-> Cat  :13
 Owner -REFERENCES-> Cat  :9
+Owner -REFERENCES-> Label  :15
+Owner -REFERENCES-> Label  :16
+Owner -REFERENCES-> Label  :19
+Owner -REFERENCES-> User  :17
+Owner -REFERENCES-> User  :18
+Owner -REFERENCES-> User  :19
 Post -REFERENCES-> Customer  :16
 Post -REFERENCES-> Product  :16
 Post -REFERENCES-> Tag  :16
@@ -20,6 +27,7 @@ Settings -REFERENCES-> Product  :12
 Tag -REFERENCES-> Tag  :6
 Ticket -REFERENCES-> Customer  :4
 Ticket -REFERENCES-> Tag  :4
+User -MAPS_TO-> collection:users  :4
 cats.ts -CALLS-> outside ext:@nestjs/mongoose.SchemaFactory.createForClass  :10
 cats.ts -IMPORTS-> outside ext:@nestjs/common  :1
 cats.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
@@ -32,13 +40,23 @@ field Cat.name: -  :6
 field CatsService.catModel: -  :13
 field Dup.id: -  :4
 field Dup.id: -  :4
-field Owner.cat: -  :6
-field Owner.dup: -  :6
-field Owner.dynamicCat: -  :6
-field Owner.mainCat: -  :6
-field Owner.many: -  :6
-field Owner.name: -  :6
-field Owner.namedRef: -  :6
+field ForeignProp.labels: -  :13
+field Owner.cat: -  :7
+field Owner.details: -  :7
+field Owner.directList: -  :7
+field Owner.dup: -  :7
+field Owner.dynamicCat: -  :7
+field Owner.kindList: -  :7
+field Owner.labels: -  :7
+field Owner.mainCat: -  :7
+field Owner.many: -  :7
+field Owner.missing: -  :7
+field Owner.mixed: -  :7
+field Owner.name: -  :7
+field Owner.namedRef: -  :7
+field Owner.options: -  :7
+field Owner.unknownRef: -  :7
+field Owner.visits: -  :7
 field cats.ts.CatSchema: -  :0
 field options.ts.r: -  :0
 field options.ts.settings: -  :0
@@ -59,27 +77,32 @@ file owners.ts  -:0
 file targets.js  -:0
 file ticket-schema.ts  -:0
 file ticket.ts  -:0
+file users.ts  -:0
 function CatsService.add  src/cats.ts:16
 function CatsService.constructor  src/cats.ts:14
 function CatsService.count  src/cats.ts:24
 function CatsService.rename  src/cats.ts:20
 function fake.model  src/ticket.ts:6
-function local  src/other.ts:6
+function local  src/other.ts:7
 function postSchema  src/ticket.ts:10
 function postSchema.ref  src/ticket.ts:13
-local -CALLS-> outside ext:mongoose.default.model  :8
+local -CALLS-> outside ext:mongoose.default.model  :9
 options.ts -CALLS-> outside ext:mongoose.default.model  :12
 options.ts -IMPORTS-> outside ext:mongoose  :1
-other.ts -CALLS-> outside ext:mongoose.default.model  :4
-other.ts -CALLS-> outside ext:other.Schema.Schema  :4
+other.ts -CALLS-> outside ext:mongoose.default.model  :5
+other.ts -CALLS-> outside ext:other.Schema.Schema  :5
+other.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
 other.ts -IMPORTS-> outside ext:mongoose  :1
 other.ts -IMPORTS-> outside ext:other  :1
 owners.ts -IMPORTS-> cats.ts  :1
 owners.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
 owners.ts -IMPORTS-> outside ext:mongoose  :1
+owners.ts -IMPORTS-> users.ts  :1
 table collection:cats  -:6  [mongoose-collection]
 table collection:dups  -:4  [mongoose-collection]
-table collection:owners  -:6  [mongoose-collection]
+table collection:labels  -:7  [mongoose-collection]
+table collection:owners  -:7  [mongoose-collection]
+table collection:users  -:4  [mongoose-collection]
 targets.js -CALLS-> outside ext:mongoose.Schema  :7
 targets.js -CALLS-> outside ext:mongoose.Schema.S  :6
 targets.js -CALLS-> outside ext:mongoose.model  :5
@@ -97,14 +120,18 @@ type Dup  src/dup-a.ts:4
 type Dup  src/dup-b.ts:4
 type Duplicate  src/targets.js:8
 type Duplicate  src/targets.js:9
-type Local  src/other.ts:8
-type Other  src/other.ts:4
-type Owner  src/owners.ts:6
+type ForeignProp  src/other.ts:13
+type Label  src/users.ts:7
+type Local  src/other.ts:9
+type Other  src/other.ts:5
+type Owner  src/owners.ts:7
 type Post  src/ticket.ts:16
 type Product  src/targets.js:7
 type Settings  src/options.ts:12
 type Tag  src/targets.js:6
 type Ticket  src/ticket.ts:4
+type User  src/users.ts:4
 type fake  src/ticket.ts:6
 type plain  src/ticket.ts:17
 type reactProps  src/ticket.ts:18
+users.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
