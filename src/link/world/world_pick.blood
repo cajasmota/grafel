@@ -57,6 +57,12 @@ const SQL_COUNT: str = "select count(*) from file where path = ?1 and lang = ?2"
 const SQL_GLOBAL: str = "select path from file where lang = ?1 and stem = ?2 order by path"
 const SQL_GUARDED: str = "select distinct f.path from fact x join node n on n.id = x.subject join file f on f.node = n.file where x.key = 'guard' and f.lang = ?1 order by f.path"
 const SQL_ROUTES: str = "select distinct f.path from node n join file f on f.node = n.file where n.kind = 6 and f.lang = ?1 order by f.path"
+const SQL_REGISTRATIONS: str = "select distinct registration.path from file handler
+    cross join node fn on fn.file = handler.node and fn.kind = 4
+    cross join link l on l.src = fn.id and l.kind = 4 and l.seq < 1000000 and l.dst > 0
+    cross join node ep on ep.id = l.dst and ep.kind = 7
+    cross join file registration on registration.node = ep.file and registration.lang = handler.lang
+    where handler.path = ?1 and handler.lang = ?2 and registration.node <> handler.node order by registration.path"
 /// An unchanged forwarding method needs its sender in the world to prove the message type of a changed caller.
 const SQL_LINKED: str = "select distinct pf.path from file f
     cross join node n on n.id in (select f.node union all select m.id from node m where m.file = f.node)
@@ -71,7 +77,10 @@ const SQL_SUPERS: str = "select l.dst from link l where l.src = ?1 and l.kind in
 const SQL_FIELDS: str = "select f.path, fd.type from field fd join node n on n.id = fd.owner join file f on f.node = coalesce(n.file, n.id) where fd.owner = ?1 and fd.name = ?2 and f.lang = ?3"
 
 /// The statements of one walk, each prepared once; each is reset before its use. `finish_queries` ends them all.
-pub linear struct Queries { count: bloody.sqlite.Stmt, global: bloody.sqlite.Stmt, routes: bloody.sqlite.Stmt, guarded: bloody.sqlite.Stmt, package: bloody.sqlite.Stmt, types: bloody.sqlite.Stmt, funs: bloody.sqlite.Stmt, extending: bloody.sqlite.Stmt, imports: bloody.sqlite.Stmt, importers: bloody.sqlite.Stmt, method: bloody.sqlite.Stmt, callers: bloody.sqlite.Stmt, declared: bloody.sqlite.Stmt, linked: bloody.sqlite.Stmt, methods: bloody.sqlite.Stmt, supers: bloody.sqlite.Stmt, fields: bloody.sqlite.Stmt }
+pub linear struct Queries { count: bloody.sqlite.Stmt, global: bloody.sqlite.Stmt, routes: bloody.sqlite.Stmt, registrations: bloody.sqlite.Stmt,
+    guarded: bloody.sqlite.Stmt, package: bloody.sqlite.Stmt, types: bloody.sqlite.Stmt, funs: bloody.sqlite.Stmt, extending: bloody.sqlite.Stmt,
+    imports: bloody.sqlite.Stmt, importers: bloody.sqlite.Stmt, method: bloody.sqlite.Stmt, callers: bloody.sqlite.Stmt, declared: bloody.sqlite.Stmt,
+    linked: bloody.sqlite.Stmt, methods: bloody.sqlite.Stmt, supers: bloody.sqlite.Stmt, fields: bloody.sqlite.Stmt }
 
 /// A node a file declares: its id, its name and its kind.
 priv struct Decl { id: i64, name: str, kind: i64 }
@@ -138,6 +147,10 @@ priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> (Vec<str>,
     let seen: Map<str, Vec<Found>> = Map.new()
     for i in 0..changed.len() { add(mut w, changed[i].path.clone())? }
     add_registration_files(dir, lang, mut w)?
+    if ways.by_import {
+        let n = w.order.len()
+        for i in 0..n { add_registrations(q, lang, w.order[i].clone(), mut w)? }
+    }
     let caller_paths: Vec<str> = []
     if ways.sql.len() > 0 && !ways.by_import {
         for p in callers_closed(q, lang.clone(), ways.sql.view_of())? {
@@ -304,7 +317,7 @@ priv fn import_step(q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>
     for w in t.words.view_of() { let _ = words.insert(w.clone()) }
     for i in 0..nbrs.len() {
         let n = nbrs[i].clone()
-        let keep = chg || w.registrations.contains(path) || declares_one_of(q, n.clone(), lang.clone(), words)?
+        let keep = chg || w.registrations.contains(path) || w.again.contains(path.clone()) || declares_one_of(q, n.clone(), lang.clone(), words)?
             || passes_names(fd, at_of, n.clone(), lang.clone(), used, w.unknown.contains(n.clone()))?
         if keep { add(mut w, n)? }
     }
@@ -350,6 +363,17 @@ priv fn import_step(q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>
     }
     if chg && ways.importers {
         for p in importers_of(q, path, lang)? { add(mut w, p.clone())? }
+    }
+}
+
+priv fn add_registrations(q: Queries, lang: str, path: str, mut w: Walk) needs { bloody.sqlite.DbFlat } fails { Stop, bloody.sqlite.DbError } {
+    q.registrations.reset()?
+    q.registrations.bind_text(1, path)?
+    q.registrations.bind_text(2, lang)?
+    while q.registrations.step()? {
+        let p = q.registrations.column_text(0)?.clone()
+        add(mut w, p.clone())?
+        let _ = w.again.insert(p)
     }
 }
 
@@ -581,7 +605,8 @@ pub fn read_frame(fd: std.os.Fd, p: Place, path: str) -> Vec<u8> needs { std.sys
 }
 
 priv fn open_queries(db: bloody.sqlite.Db) -> Queries needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    Queries { count: db.prepare(SQL_COUNT)?, global: db.prepare(SQL_GLOBAL)?, routes: db.prepare(SQL_ROUTES)?, guarded: db.prepare(SQL_GUARDED)?, types: db.prepare(SQL_TYPES)?,
+    Queries { count: db.prepare(SQL_COUNT)?, global: db.prepare(SQL_GLOBAL)?, routes: db.prepare(SQL_ROUTES)?,
+        registrations: db.prepare(SQL_REGISTRATIONS)?, guarded: db.prepare(SQL_GUARDED)?, types: db.prepare(SQL_TYPES)?,
         package: db.prepare(SQL_PACKAGE)?, funs: db.prepare(SQL_FUNS)?, extending: db.prepare(SQL_EXTENDING)?,
         imports: db.prepare(SQL_IMPORTS)?, importers: db.prepare(SQL_IMPORTERS)?, method: db.prepare(SQL_METHOD_NODE)?, callers: db.prepare(SQL_CALLERS)?, declared: db.prepare(SQL_DECLARED)?,
         linked: db.prepare(SQL_LINKED)?, methods: db.prepare(SQL_METHODS)?, supers: db.prepare(SQL_SUPERS)?, fields: db.prepare(SQL_FIELDS)? }
@@ -589,11 +614,12 @@ priv fn open_queries(db: bloody.sqlite.Db) -> Queries needs { bloody.sqlite.DbFl
 
 /// Finalizes every statement, also those after one that fails, and fails when one of them did not finalize.
 priv fn finish_queries(move q: Queries) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let Queries { count, global, routes, guarded, package, types, funs, extending, imports, importers, method, callers, declared, linked, methods, supers, fields } = move q
+    let Queries { count, global, routes, registrations, guarded, package, types, funs, extending, imports, importers, method, callers, declared, linked, methods, supers, fields } = move q
     let a = finish_one(count)
     let b = finish_one(global)
     let r = finish_one(routes)
     let r2 = finish_one(guarded)
+    let rt = finish_one(registrations)
     let c = finish_one(types)
     let d = finish_one(funs)
     let e = finish_one(extending)
@@ -607,7 +633,7 @@ priv fn finish_queries(move q: Queries) needs { bloody.sqlite.DbFlat } fails { b
     let m = finish_one(methods)
     let n = finish_one(supers)
     let o = finish_one(fields)
-    if a || b || r || r2 || c || d || e || f || g || i || j || k || h || l || m || n || o { fail bloody.sqlite.DbError { code: 0, text: "a statement of the small world did not finalize" } }
+    if a || b || r || r2 || rt || c || d || e || f || g || i || j || k || h || l || m || n || o { fail bloody.sqlite.DbError { code: 0, text: "a statement of the small world did not finalize" } }
 }
 
 /// The files of the project that the nodes of a file link to; without `all`, follow only parents and message forwarding.

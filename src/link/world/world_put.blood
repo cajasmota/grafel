@@ -9,6 +9,7 @@ priv struct Lean {
     strs: Vec<str>
     rules: Vec<u32>
     nodes: Vec<WNode>
+    extras: Vec<u32>
     lsrc: Vec<u32>
     lto: Vec<u64>
     lbound: Vec<u64>
@@ -47,7 +48,7 @@ pub fn lean_paths(b: [u8]) -> Set<str> fails { grafel.wire.Corrupt } {
 
 priv fn read_lean(b: [u8]) -> Lean fails { grafel.wire.Corrupt } {
     if b.len() < 8 || !b.starts_with(b"GPLF") { fail grafel.wire.Corrupt { at: 0 } }
-    let lean = Lean { strs: [], rules: [], nodes: [], lsrc: [], lto: [], lbound: [], lkind: [], lline: [], fields: [], beside: [] }
+    let lean = Lean { strs: [], rules: [], nodes: [], extras: [], lsrc: [], lto: [], lbound: [], lkind: [], lline: [], fields: [], beside: [] }
     let at: u64 = 8
     let r = grafel.lean.empty_rec()
     while grafel.lean.next_rec(b, mut at, false, mut r)? {
@@ -57,6 +58,7 @@ priv fn read_lean(b: [u8]) -> Lean fails { grafel.wire.Corrupt } {
         } else if t == 'N' {
             lean.nodes.push(WNode { kind: r.node.kind, form: r.node.form, owner: r.node.owner, file: r.node.file,
                 name: r.node.name, line: r.node.line, length: r.node.length })
+            lean.extras.push(r.node.extra)
         } else if t == 'L' {
             lean.lsrc.push(r.a)
             lean.lto.push(r.to)
@@ -118,25 +120,39 @@ priv fn put_all(old: [u8], world: [u8], paths: Set<str>) -> Vec<u8> fails { graf
     if po.len() != pw.len() {
         fail grafel.world.Stop { why: "the changed files have ${po.len()} nodes in lean.facts and ${pw.len()} in the world" }
     }
-    // The nodes of the changed files are paired in order; each pair has the same text.
+    // Keep each node's number. An endpoint can change address within its file.
     let world_of_old: Vec<u32> = []
     for i in 0..o.nodes.len() { world_of_old.push(grafel.lean.NONE_NODE) }
     let old_of_world: Vec<u32> = []
     for i in 0..w.nodes.len() { old_of_world.push(grafel.lean.NONE_NODE) }
+    let renamed: Set<u32> = Set.new()
     for k in 0..po.len() {
         let a = po[k]
         let b = pw[k]
         let ta = text_of(o.nodes.view_of(), o.strs.view_of(), a.to_u64())
         let tb = text_of(w.nodes.view_of(), w.strs.view_of(), b.to_u64())
-        if ta != tb { fail grafel.world.Stop { why: "a node of a changed file is $ta in lean.facts and $tb in the world" } }
+        if ta != tb {
+            let x = o.nodes[a.to_u64()]
+            let y = w.nodes[b.to_u64()]
+            if x.kind != 7 || y.kind != 7 || x.form != y.form || x.owner != x.file || y.owner != y.file ||
+                path_of(o.nodes, o.strs, a.to_u64()) != path_of(w.nodes, w.strs, b.to_u64()) {
+                fail grafel.world.Stop { why: "a node of a changed file is $ta in lean.facts and $tb in the world" }
+            }
+            let _ = renamed.insert(a)
+        }
         world_of_old[a.to_u64()] = b
         old_of_world[b.to_u64()] = a
     }
-    // A link of the world to a node outside the changed files finds that node by its text, which must be one node.
+    // An endpoint link can also need its handler's node from an unchanged file.
     let want: Set<str> = Set.new()
+    let links_w: Vec<bool> = []
     for j in 0..w.lsrc.len() {
-        if !in_w[w.lsrc[j].to_u64()] { continue }
+        let src = w.lsrc[j].to_u64()
         let t = w.lto[j]
+        let replace = in_w[src] || endpoint_in_paths(w.nodes, in_w, w.lkind[j], t)
+        links_w.push(replace)
+        if !replace { continue }
+        if !in_w[src] { let _ = want.insert(w.strs[w.nodes[src].name.to_u64()].clone()) }
         if t % 2 == 0 && !in_w[(t / 2)] {
             let _ = want.insert(w.strs[w.nodes[(t / 2)].name.to_u64()].clone())
         }
@@ -207,16 +223,25 @@ priv fn put_all(old: [u8], world: [u8], paths: Set<str>) -> Vec<u8> fails { graf
                 p.buf.push_bytes(raw)
             } else {
                 let wid = world_of_old[id].to_u64()
-                put_node(mut p.buf, r, w.nodes[wid].line, w.nodes[wid].length)
+                let name = if renamed.contains(id.to_u32()) { put_str_num(mut p, w.strs[w.nodes[wid].name.to_u64()].clone()) } else { r.node.name }
+                let extra = r.node.extra
+                if r.node.kind == 7 {
+                    let wx = w.extras[wid]
+                    extra = if wx == grafel.lean.NONE_NODE { wx } else { put_str_num(mut p, w.strs[wx.to_u64()].clone()) }
+                }
+                put_node(mut p.buf, r, name, extra, w.nodes[wid].line, w.nodes[wid].length)
                 for q in 0..w.beside.len() {
                     if w.beside[q].0 == wid.to_u32() { put_beside(mut p, 0, w.strs[w.beside[q].1.to_u64()].clone(), w.strs[w.beside[q].2.to_u64()].clone()) }
                 }
             }
         } else if t == 'L' {
-            drop = in_o[r.a.to_u64()]
+            drop = in_o[r.a.to_u64()] || endpoint_in_paths(o.nodes, in_o, r.kind.to_u64(), r.to)
             if !drop {
                 p.buf.push_bytes(raw)
-                if r.to % 2 == 0 && r.to / 2 < o.nodes.len() { inbound_new[(r.to / 2)] += 1 }
+                if r.to % 2 == 0 && r.to / 2 < o.nodes.len() {
+                    if renamed.contains((r.to / 2).to_u32()) { fail grafel.world.Stop { why: "an unchanged link points to a renamed endpoint" } }
+                    inbound_new[(r.to / 2)] += 1
+                }
             }
         } else if t == 'F' {
             if !in_o[r.a.to_u64()] { p.buf.push_bytes(raw) }
@@ -226,9 +251,9 @@ priv fn put_all(old: [u8], world: [u8], paths: Set<str>) -> Vec<u8> fails { graf
             p.buf.push_bytes(raw)
         }
     }
-    // The world's links from the changed files, then its fields of them, at the end.
+    // The world's links and fields of the changed files go at the end.
     for j in 0..w.lsrc.len() {
-        if !in_w[w.lsrc[j].to_u64()] { continue }
+        if !links_w[j] { continue }
         let b = w.lbound[j]
         let bound: u64 = if b >= 16 && b <= grafel.lean.RULE_TOP {
             if b - 16 >= w.rules.len() { fail grafel.world.Stop { why: "a link of the world names rule $b, which the world does not have" } }
@@ -241,17 +266,9 @@ priv fn put_all(old: [u8], world: [u8], paths: Set<str>) -> Vec<u8> fails { graf
         let to: u64 = if t % 2 == 1 {
             put_str_num(mut p, w.strs[((t - 1) / 2)].clone()).to_u64() * 2 + 1
         } else {
-            let node = (t / 2)
-            let oid = if in_w[node] { old_of_world[node] } else {
-                let text = text_of(w.nodes.view_of(), w.strs.view_of(), node)
-                let ids: Vec<u32> = match cand.get_cloned(text.clone()) { .Some(v) => v, .None => [] }
-                let many = many_w.get_cloned(text.clone()) ?? 0
-                if ids.len() == 0 || ids.len() != many { fail grafel.world.Stop { why: "a link of the world goes to $text: ${ids.len()} nodes of lean.facts have that text, $many of the world" } }
-                ids[place_w.get_cloned(node.to_u32()) ?? 0]
-            }
-            oid.to_u64() * 2
+            old_node(w, old_of_world, cand, many_w, place_w, t / 2)?.to_u64() * 2
         }
-        let from = old_of_world[w.lsrc[j].to_u64()]
+        let from = old_node(w, old_of_world, cand, many_w, place_w, w.lsrc[j].to_u64())?
         p.buf.push_byte('L')
         grafel.wire.put_uvarint(mut p.buf, from.to_u64())
         grafel.wire.put_uvarint(mut p.buf, w.lkind[j])
@@ -282,6 +299,16 @@ priv fn put_all(old: [u8], world: [u8], paths: Set<str>) -> Vec<u8> fails { graf
         }
     }
     p.buf.into_vec()
+}
+
+priv fn old_node(w: Lean, old_of_world: [u32], cand: Map<str, Vec<u32>>, many: Map<str, u64>, places: Map<u32, u64>, node: u64) -> u32 fails { grafel.world.Stop } {
+    let id = old_of_world[node]
+    if id != grafel.lean.NONE_NODE { return id }
+    let text = text_of(w.nodes, w.strs, node)
+    let count = many.get_cloned(text.clone()) ?? 0
+    let .Some(ids) = cand.get_view(text.clone()) else { fail grafel.world.Stop { why: "a link of the world names $text, absent from lean.facts" } }
+    if ids.len() != count { fail grafel.world.Stop { why: "a link of the world names $text: ${ids.len()} nodes of lean.facts have that text, $count of the world" } }
+    ids[places.get_cloned(node.to_u32()) ?? 0]
 }
 
 /// The string number of `s`, written as an S record before its first use when it is new.
@@ -320,15 +347,14 @@ priv fn put_beside(mut p: Put, subject: u8, key: str, value: str) {
     grafel.wire.put_uvarint(mut p.buf, v.to_u64())
 }
 
-/// An N record as the old one, with the line and length of the world.
-priv fn put_node(mut out: std.bytes.Bytes, r: grafel.lean.Rec, line: u32, length: u32) {
+priv fn put_node(mut out: std.bytes.Bytes, r: grafel.lean.Rec, name: u32, extra: u32, line: u32, length: u32) {
     out.push_byte('N')
     out.push_byte(r.node.kind)
     out.push_byte(r.node.form)
     put_opt(mut out, r.node.owner)
     put_opt(mut out, r.node.file)
-    grafel.wire.put_uvarint(mut out, r.node.name.to_u64())
-    put_opt(mut out, r.node.extra)
+    grafel.wire.put_uvarint(mut out, name.to_u64())
+    put_opt(mut out, extra)
     grafel.wire.put_uvarint(mut out, line.to_u64())
     grafel.wire.put_uvarint(mut out, length.to_u64())
 }

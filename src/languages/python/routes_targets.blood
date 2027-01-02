@@ -2,6 +2,85 @@ namespace grafel.resolve.python
 
 // Python routes: what a route points at: views, viewsets, routers and includes.
 
+priv fn rt_import_origin(r: R, fi: u32, qualified: str, rule: grafel.rules.Rule, depth: u32) -> Option<(str, str)> fails { grafel.wire.Corrupt } {
+    if depth > 12 { return .None }
+    let (name, tail, dotted) = cut_dot(qualified)
+    let md = module_of(r, fi)
+    if kid(r, md, name) != grafel.types.NONE || has_method(r, md, name) { return .None }
+    if rt_module_field(r, fi, name) is .Some((init, _)) {
+        if init.len() == 0 || (init[0] != 'v' && init[0] != 'f') { return .None }
+        let alias = expr_type_text(init)?
+        let ref = if dotted { "$alias.$tail" } else { alias }
+        return rt_import_origin(r, fi, ref, rule, depth + 1)?
+    }
+    if import_of(r, fi, name) is .Some(i) {
+        if dotted && i.module == name && i.name == "*" {
+            let spec = rt_dotted_import(r, fi, qualified)
+            if spec != "" {
+                let f = module_file(r, fi, spec)
+                if f != grafel.types.NONE {
+                    return rt_import_origin(r, f, qualified[spec.len() + 1..qualified.len()].clone(), rule, depth + 1)?
+                }
+            }
+        }
+        if dotted && follow(r, fi, i, 0) is .Some(target) {
+            if target.name != "*" { return .None }
+            return rt_import_origin(r, target.f, tail, rule, depth + 1)?
+        }
+        let f = module_file(r, fi, i.module)
+        if f != grafel.types.NONE {
+            if i.name == "*" { return .None }
+            let member = if dotted { "${i.name}.$tail" } else { i.name.clone() }
+            return rt_import_origin(r, f, member, rule, depth + 1)?
+        }
+        if !dotted { return .Some((i.name, i.module)) }
+        let base = if i.name == "*" { i.module.clone() } else { "${i.module}.${i.name}" }
+        let (prefix, member) = ref_split_dot(tail)
+        let module = if prefix == "" { base } else { "$base.$prefix" }
+        return .Some((member, module))
+    }
+    if dotted && r.p.files[fi.to_u64()].path.ends_with("__init__.py") {
+        let f = file_at(r, dir_of(r.p.files[fi.to_u64()].path), name)
+        if f != grafel.types.NONE { return rt_import_origin(r, f, tail, rule, depth + 1)? }
+    }
+    if dotted || !rt_rule_method(rule, name) { return .None }
+    for spec in r.p.files[fi.to_u64()].stars.view_of() {
+        let f = module_file(r, fi, spec)
+        if f != grafel.types.NONE {
+            if rt_import_origin(r, f, name, rule, depth + 1)? is .Some(origin) { return .Some(origin) }
+            if export(r, f, name, 0) is .Some(_) { return .None }
+        } else if rt_module_ok(rule, spec) {
+            return .Some((name, spec.clone()))
+        }
+    }
+    .None
+}
+
+priv fn rt_dotted_import(r: R, fi: u32, qualified: str) -> str {
+    let best = ""
+    for spec in r.p.files[fi.to_u64()].dotted.view_of() {
+        if spec.len() > best.len() && qualified.len() > spec.len() && qualified.byte(spec.len()) == '.' && qualified.starts_with(spec) {
+            best = spec.clone()
+        }
+    }
+    best
+}
+
+priv fn rt_constructor_origin(r: R, fi: u32, call: RCall, pos: u32, rule: grafel.rules.Rule) -> Option<(str, str)> fails { grafel.wire.Corrupt } {
+    let qualified = if call.recv.len() == 0 { call.name.clone() } else { "${expr_type_text(call.recv)?}.${call.name}" }
+    let (head, _, _) = cut_dot(qualified)
+    if head == "" || visible(r, head, pos).len() > 0 { return .None }
+    rt_import_origin(r, fi, qualified, rule, 0)?
+}
+
+priv fn rt_add_handler(mut r: R, fi: u32, expr: [u8], pos: u32, strict: bool) -> Option<(u32, u32)> fails { grafel.wire.Corrupt } {
+    if strict && expr.len() > 0 && expr[0] == 'v' {
+        let name = expr_type_text(expr)?
+        if visible(r, name, pos).len() > 0 || has_field(r, module_of(r, fi), name) { return .None }
+    }
+    rt_resolve_function(mut r, fi, expr, pos)?
+}
+
 priv fn rt_resolve_function(mut r: R, fi: u32, e: [u8], pos: u32) -> Option<(u32, u32)> fails { grafel.wire.Corrupt } {
     if e.len() == 0 { return .None }
     let tag = e[0]

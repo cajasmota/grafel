@@ -53,6 +53,7 @@ priv struct Kinds {
     dotted_name: u32
     pattern_list: u32
     list_splat: u32
+    dictionary_splat: u32
     tuple_pattern: u32
     list_pattern: u32
     except_clause: u32
@@ -258,6 +259,7 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         dotted_name: p.kind_id("dotted_name")?,
         pattern_list: p.kind_id("pattern_list")?,
         list_splat: p.kind_id("list_splat")?,
+        dictionary_splat: p.kind_id("dictionary_splat")?,
         tuple_pattern: p.kind_id("tuple_pattern")?,
         list_pattern: p.kind_id("list_pattern")?,
         except_clause: p.kind_id("except_clause")?,
@@ -706,7 +708,12 @@ priv fn call_parts(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], p0: Vec<u8>
     let npos: u64 = 0
     if args != bloody.treesitter.NONE && t.kind(args) == ids.argument_list {
         for a in named_of(t, args) {
-            if t.kind(a) != ids.keyword_arg {
+            if t.kind(a) == ids.dictionary_splat {
+                let value = first_or(named_of(t, a))
+                let known = t.kind(value) == ids.dict_lit && !named_of(t, value).any({ c => t.kind(c) == ids.dictionary_splat })
+                kw.push(b"**".to_vec())
+                kw.push(if known { expr(ids, t, src, value, d + 1) } else { b"?".to_vec() })
+            } else if t.kind(a) != ids.keyword_arg {
                 parts.push(expr(ids, t, src, a, d + 1))
                 npos += 1
             } else {

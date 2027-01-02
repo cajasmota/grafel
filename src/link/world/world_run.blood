@@ -72,6 +72,11 @@ pub fn world_rest(facts: [u8], paths: Set<str>) -> Vec<str> fails { grafel.wire.
     said_of(facts, paths, false)?
 }
 
+// A registered endpoint can live in the changed file while its handler lives elsewhere.
+fn endpoint_in_paths(nodes: [WNode], inside: [bool], kind: u64, to: u64) -> bool {
+    kind == 4 && to % 2 == 0 && inside[to / 2] && nodes[to / 2].kind == 7
+}
+
 /// The texts of `world_said` when `inside`, else those of `world_rest`. S string, N node, L link, F field, P fact beside
 /// (a top-bit subject is a link by its place), R the text of a rule; X is skipped.
 fn said_of(facts: [u8], paths: Set<str>, inside: bool) -> Vec<str> fails { grafel.wire.Corrupt } {
@@ -118,12 +123,22 @@ fn said_of(facts: [u8], paths: Set<str>, inside: bool) -> Vec<str> fails { grafe
             let p = if f == grafel.lean.NONE_NODE { "" } else { chain(ws, strs.view_of(), f) }
             file_in.insert(f, paths.contains(p))
         }
-        own.push((file_in.get_cloned(f) ?? false) == inside)
+        own.push(file_in.get_cloned(f) ?? false)
+    }
+    let own_links: Vec<bool> = []
+    for l in links.view_of() {
+        own_links.push((own[l.src.to_u64()] || endpoint_in_paths(ws, own, l.kind.to_u64(), l.to)) == inside)
     }
     // Texts are made for the own nodes and the targets of their links only: a language has 100,000 nodes and more. The
     // place among nodes of one text is counted in the files of those.
-    let named: Vec<bool> = own.clone()
-    for l in links.view_of() { if own[l.src.to_u64()] && l.to % 2 == 0 { named[l.to / 2] = true } }
+    let named: Vec<bool> = []
+    for value in own.view_of() { named.push(value == inside) }
+    for i in 0..links.len() {
+        if !own_links[i] { continue }
+        let l = links[i]
+        named[l.src.to_u64()] = true
+        if l.to % 2 == 0 { named[l.to / 2] = true }
+    }
     let files: Set<u32> = Set.new()
     for i in 0..nodes.len() { if named[i] { let _ = files.insert(file_of(ws, i)) } }
     // The order is the key, then line and length, so the same nodes give the same `which` whatever their numbers.
@@ -143,7 +158,7 @@ fn said_of(facts: [u8], paths: Set<str>, inside: bool) -> Vec<str> fails { grafe
     let link_lines: Map<u64, str> = []
     for at_link in 0..links.len() {
         let l = links[at_link]
-        if !own[l.src.to_u64()] { continue }
+        if !own_links[at_link] { continue }
         let target = if l.to % 2 == 0 { ident(idents, l.to / 2) } else { strs[(l.to - 1) / 2].clone() }
         let node = l.src.to_u64()
         // From 16 to 239 a link names its rule by the place in this file's list of rules.
@@ -152,29 +167,28 @@ fn said_of(facts: [u8], paths: Set<str>, inside: bool) -> Vec<str> fails { grafe
         link_lines.insert(at_link, "${ident(idents, node)}|${nodes[node].line}|${nodes[node].length} link ${l.kind}|$target|${l.line}|$bound")
     }
     for i in 0..nodes.len() {
-        if !own[i] { continue }
+        if own[i] != inside { continue }
         let text = "${ident(idents, i)}|${nodes[i].line}|${nodes[i].length}"
         out.push(text.clone())
     }
     for f in fields.view_of() {
         let owner = f.owner.to_u64()
-        if own[owner] {
+        if own[owner] == inside {
             out.push("${ident(idents, owner)}|${nodes[owner].line}|${nodes[owner].length} field ${strs[f.name.to_u64()]} ${strs[f.typ.to_u64()]} ${f.line}")
         }
     }
     for k in 0..links.len() {
-        let node = links[k].src.to_u64()
-        if own[node] { out.push(link_lines.get_cloned(k) ?? "") }
+        if own_links[k] { out.push(link_lines.get_cloned(k) ?? "") }
     }
     for x in beside.view_of() {
         let key = strs[x.key.to_u64()].clone()
         let value = strs[x.value.to_u64()].clone()
         if x.subject & 2147483648 != 0 {
             let k = (x.subject & 2147483647).to_u64()
-            if k < links.len() && own[links[k].src.to_u64()] {
+            if k < links.len() && own_links[k] {
                 out.push("${link_lines.get_cloned(k) ?? ""} fact $key $value")
             }
-        } else if own[x.subject.to_u64()] {
+        } else if own[x.subject.to_u64()] == inside {
             out.push("${ident(idents, x.subject.to_u64())}|${nodes[x.subject.to_u64()].line}|${nodes[x.subject.to_u64()].length} fact $key $value")
         }
     }
@@ -347,6 +361,13 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
     let wnew = world_make(index.clone(), lang.clone(), picked.files, Map.new())?
     grafel.world_link(lang.clone(), wnew.clone())?
     if world_registrations(lang, wnew)? != regs_old { fail Stop { why: "a plugin registration changed" } }
+    if std.sys.Fs.exists("$wnew/world.extra")? {
+        let kept: Set<str> = Set.new()
+        for p in grafel.languages.world_extra(lang.clone(), index.clone()) { let _ = kept.insert(p.clone()) }
+        for p in grafel.languages.world_extra(lang.clone(), "$index/world") {
+            if !kept.contains(p) { fail Stop { why: "the edit adds a dependency of the small world" } }
+        }
+    }
     let new_lean = std.sys.Fs.read("$wnew/lean.facts")?
     if world_rest(new_lean.view_of(), paths.clone())? != rest_old {
         fail Stop { why: "the edit changes something outside of its file" }

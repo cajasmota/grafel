@@ -35,8 +35,7 @@ pub fn loader_files(mut r: R) -> Vec<str> fails { grafel.wire.Corrupt } {
             }
         }
     }
-    let out: Vec<str> = []
-    if methods.len() == 0 { return out }
+    if methods.len() == 0 { return [] }
     let found: Vec<u32> = []
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
@@ -57,12 +56,13 @@ pub fn loader_files(mut r: R) -> Vec<str> fails { grafel.wire.Corrupt } {
             }
         }
     }
+    py_import_files(r, found)
+}
+
+fn py_import_files(r: R, roots: [u32]) -> Vec<str> {
     let seen: Set<u32> = Set.new()
     let queue: Vec<u32> = []
-    for fi in found {
-        let _ = seen.insert(fi)
-        queue.push(fi)
-    }
+    for fi in roots { add_loader_file(fi, mut seen, mut queue) }
     let at: u64 = 0
     while at < queue.len() {
         let fi = queue[at]
@@ -90,8 +90,8 @@ pub fn loader_files(mut r: R) -> Vec<str> fails { grafel.wire.Corrupt } {
             add_dotted(r, fi, r.p.files[fi.to_u64()].dotted[k].clone(), mut seen, mut queue)
         }
     }
-    for fi in 0..r.p.files.len() {
-        if seen.contains(fi.to_u32()) { out.push(r.p.files[fi].path.clone()) }
-    }
+    let out: Vec<str> = []
+    for fi in move queue { out.push(r.p.files[fi.to_u64()].path.clone()) }
+    out.sort()
     out
 }

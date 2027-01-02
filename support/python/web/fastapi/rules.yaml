@@ -16,13 +16,34 @@
   emit:
     - {fact: http, value: "{verb} {path}"}
 
+- id: fastapi-websocket-route
+  on: method
+  annotations:
+    websocket: {verb: WS, path: path}
+    websocket_route: {verb: WS, path: path}
+  emit:
+    - {fact: http, value: "{verb} {path}"}
+
 - id: fastapi-router
   on: call
   methods: [APIRouter, FastAPI]
+  modules: [fastapi]
   emit:
     - fact: route-container
       do: group
       prefix: {name: prefix}
+
+- id: fastapi-add-api-route
+  on: call
+  methods: [add_api_route]
+  emit:
+    - {fact: route-call, value: "add path=0:path view=1:endpoint methods=:methods verb=GET"}
+
+- id: fastapi-add-api-websocket-route
+  on: call
+  methods: [add_api_websocket_route]
+  emit:
+    - {fact: route-call, value: "add path=0:path view=1:endpoint verb=WS"}
 
 - id: fastapi-include
   on: call

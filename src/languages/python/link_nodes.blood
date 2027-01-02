@@ -222,7 +222,7 @@ pub fn lean_run(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.
 }
 
 priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.LibType>) -> Stats
-    needs { std.sys.Fs }
+    needs { std.sys.Clock, std.sys.Fs }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     grafel.wire.check_facts(dir)?
@@ -284,8 +284,9 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         lean_file(mut r, p, rules, orm, coll, lit.view_of(), fn_topic, topic_fns, roots, mut rows, mut spare, mut ctx, mut o, mut st)?
         outs.push(move o)
     }
-    rt_resolve_aliases(mut r, mut ctx)?
-    let routes = rt_routes_emit(mut r, p, rules, mut ctx, mut st)?
+    let route_files: Set<u32> = Set.new()
+    rt_resolve_aliases(mut r, mut ctx, mut route_files)?
+    let routes = rt_routes_emit(mut r, p, rules, mut ctx, mut route_files, mut st)?
     let ch = ch_routes_emit(mut r, p, rules, mut st)?
     for e in move ch { routes.push(e) }
     let places: Vec<(u32, u32)> = []
@@ -423,11 +424,15 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     st.left_out += left_out
     grafel.lean.Facts.left_out(mut f, unk)
     grafel.lean.Facts.flush(mut f, out, 1)?
-    if std.sys.Fs.exists("$dir/syntax.index")? {
-        let extra = std.bytes.Bytes.new()
-        for p in loader_files(mut r)? { extra.push_str("$p\n") }
-        for p in ref_files { extra.push_str("$p\n") }
-        std.sys.Fs.write("$dir/world.extra", extra.into_vec())?
-    }
+    let extra: Set<str> = Set.new()
+    for p in loader_files(mut r)? { let _ = extra.insert(p.clone()) }
+    for p in move ref_files { let _ = extra.insert(move p) }
+    let roots: Vec<u32> = []
+    for fi in route_files.items_view() { roots.push(fi) }
+    for p in py_import_files(r, roots) { let _ = extra.insert(p.clone()) }
+    let paths: Vec<str> = []
+    for p in extra.items_view() { paths.push(p.clone()) }
+    paths.sort()
+    grafel.facts.write_publish("$dir/world.extra", std.bytes.of_str(std.text.join(paths, "\n")))?
     st
 }

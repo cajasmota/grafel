@@ -1,0 +1,75 @@
+namespace grafel.resolve.python
+
+test "moving a registered route to another router matches a fresh index" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("route-edit")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("route-edit", tmp)?
+        for i in 0..28 { lab.write("f$i.py", "value = $i\n")? }
+        lab.write("routers.py", "from fastapi import APIRouter\na = APIRouter()\nb = APIRouter()\n")?
+        let app = "from fastapi import FastAPI\nfrom routers import b\napp = FastAPI()\ndef build_router():\n    return b\n"
+        lab.write("app.py", "${app}app.include_router(build_router(), prefix='/api')\n")?
+        lab.write("handler.py", "def added():\n    pass\n")?
+        let imports = "from routers import a, b\nfrom handler import added\n"
+        lab.write("register.py", "${imports}a.add_api_route('/before', added)\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("added -IMPLEMENTS-> http:GET:/before")
+        lab.write("app.py", "${app}app.include_router(b, prefix='/api')\n")?
+        lab.save("include")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        lab.write("register.py", "${imports}b.add_api_route('/before', added)\n")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert lab.dump()?.contains("added -IMPLEMENTS-> http:GET:/api/before")
+        if !log.contains("python: linked 1 files") { std.sys.Stdio.eprintln(log) }
+        assert log.contains("python: linked 1 files")
+    }
+}
+
+test "editing an imported route handler links in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("handler-edit")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("handler-edit", tmp)?
+        for i in 0..28 { lab.write("f$i.py", "value = $i\n")? }
+        lab.write("handler.py", "def added():\n    pass\n")?
+        lab.write("routers.py", "from fastapi import APIRouter\nrouter = APIRouter()\n")?
+        lab.write("app.py", "from fastapi import FastAPI\nfrom routers import router\napp = FastAPI()\napp.include_router(router, prefix='/api')\n")?
+        lab.write("register.py", "from handler import added\ndef install(router):\n    router.add_api_route('/saved', added)\n")?
+        lab.write("setup.py", "from register import install\nfrom routers import router\ninstall(router)\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("added -IMPLEMENTS-> http:GET:/api/saved")
+        lab.write("handler.py", "def added():\n    pass\n    pass\n")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        if !log.contains("python: linked 1 files") { std.sys.Stdio.eprintln(log) }
+        assert log.contains("python: linked 1 files")
+    }
+}
+
+test "a Python route call path edit links one file and matches a fresh index" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("route-edit")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("route-edit", tmp)?
+        for i in 0..28 { lab.write("f$i.py", "value = $i\n")? }
+        lab.write("items.py", "from fastapi import APIRouter\nrouter = APIRouter(prefix='/items')\ndef added():\n    pass\n")?
+        let main = "from fastapi import FastAPI\nfrom items import router, added\napp = FastAPI()\napp.include_router(router)\n"
+        lab.write("main.py", "${main}router.add_api_route('/before', added)\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("http:GET:/items/before")
+        lab.write("main.py", "${main}router.add_api_route('/after', added)\n")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert lab.dump()?.contains("http:GET:/items/after")
+        if !log.contains("python: linked 1 files") { std.sys.Stdio.eprintln(log) }
+        assert log.contains("python: linked 1 files")
+    }
+}
