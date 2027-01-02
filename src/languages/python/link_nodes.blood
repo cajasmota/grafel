@@ -83,7 +83,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, c
     }
     let receiver_expr = e[parts.at(0).from..parts.at(0).to]
     let receiver_name = ""
-    if resolved_name(mut r, receiver_expr, x.s)? is .Some(v) { receiver_name = rt_imported_name(r, r.fi, v) }
+    if resolved_name(mut r, receiver_expr, x.s)? is .Some(v) { receiver_name = v }
     let receiver_topic = ""
     if receiver_expr.len() > 0 && (receiver_expr[0] == 'v' || receiver_expr[0] == 'f') {
         if rt_resolve_function(mut r, r.fi, receiver_expr, x.s)? is .Some(h) {
@@ -218,6 +218,7 @@ pub fn lean_run(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.
 {
     let s = lean_write(dir, rules, move lib)?
     let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
+    if std.sys.Fs.exists("$dir/syntax.index")? { grafel.world.keep_topic_rule_names(dir, rules)? }
     s
 }
 
@@ -319,6 +320,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         let _ = rows_at(r.src, r.p.files[fi].off, mut rows2, mut spare2)?
         endpoint_contract(mut r, p, fi.to_u32(), rules, rows2, mut outs[fi], mut st)?
     }
+    grafel.linkout.expand_topic_subscriptions(mut outs)
     let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)
     for gi in 0..contract.guards.len() {
         let g = contract.guards[gi]

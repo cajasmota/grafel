@@ -1,25 +1,110 @@
+Checkout.complete -CALLS-> outside ext:Signal.send  :16
+Checkout.complete -PUBLISHES_TO-> signal paid __class__  :16
 Order -EXTENDS-> outside ext:models.Model  :4
 Order -MAPS_TO-> shop_order  :4
+announce -CALLS-> outside ext:Signal.send  :24
+announce -PUBLISHES_TO-> signal paid key  :25
+announce -PUBLISHES_TO-> signal paid sentinel  :24
+audit_payment -SUBSCRIBES_TO-> signal paid Book  :31
+audit_payment -SUBSCRIBES_TO-> signal paid __class__  :31
+audit_payment -SUBSCRIBES_TO-> signal paid key  :31
+audit_payment -SUBSCRIBES_TO-> signal paid sender  :31
+audit_payment -SUBSCRIBES_TO-> signal paid sentinel  :31
+fact on_made calls left out = 1
+fact receivers.py calls left out = 2
 field Order.total: -  :4
+field Senders.key: -  :39
+field receivers.py.sentinel: -  :0
 field signals.py.order_paid: -  :0
+field signals.py.paid: -  :0
+field signals.py.payment_pending: -  :0
+field signals.py.refunded: -  :0
 file __init__.py  -:0
 file models.py  -:0
+file payments.py  -:0
+file receivers.py  -:0
 file signals.py  -:0
-function on_order_saved  shop/signals.py:10
-function on_paid  shop/signals.py:14
+function Checkout.complete  shop/payments.py:15
+function announce  shop/payments.py:23
+function audit_payment  shop/receivers.py:27
+function on_author  shop/receivers.py:18
+function on_book  shop/receivers.py:13
+function on_key  shop/receivers.py:52
+function on_made  shop/receivers.py:61
+function on_order_paid  shop/signals.py:17
+function on_order_saved  shop/signals.py:13
+function on_paid  shop/receivers.py:8
+function on_payment_change  shop/receivers.py:23
+function on_pending  shop/receivers.py:35
+function on_sentinel  shop/receivers.py:47
+function pay  shop/payments.py:6
+function refund  shop/payments.py:10
+function retry  shop/payments.py:19
 models.py -CALLS-> outside ext:django.db.models.IntegerField  :5
 models.py -IMPORTS-> outside ext:django.db  :1
-on_order_saved -CALLS-> outside ext:Signal.send  :11
-on_order_saved -CALLS-> outside ext:django.dispatch.receiver.receiver  :9
-on_order_saved -PUBLISHES_TO-> signal order_paid Order  :11
-on_order_saved -SUBSCRIBES_TO-> signal post_save Order  :10
-on_paid -SUBSCRIBES_TO-> signal order_paid Order  :18
-signals.py -CALLS-> outside ext:Signal.connect  :18
+on_author -CALLS-> outside ext:django.dispatch.receiver.receiver  :17
+on_author -SUBSCRIBES_TO-> signal paid Author  :18
+on_book -CALLS-> outside ext:django.dispatch.receiver.receiver  :12
+on_book -SUBSCRIBES_TO-> signal paid Book  :13
+on_key -CALLS-> outside ext:django.dispatch.receiver.receiver  :51
+on_key -SUBSCRIBES_TO-> signal paid key  :52
+on_made -CALLS-> outside ext:django.dispatch.receiver.receiver  :60
+on_made -SUBSCRIBES_TO-> signal paid ?  :61
+on_order_paid -SUBSCRIBES_TO-> signal order_paid Order  :21
+on_order_saved -CALLS-> outside ext:Signal.send  :14
+on_order_saved -CALLS-> outside ext:django.dispatch.receiver.receiver  :12
+on_order_saved -PUBLISHES_TO-> signal order_paid Order  :14
+on_order_saved -SUBSCRIBES_TO-> signal post_save Order  :13
+on_paid -CALLS-> outside ext:django.dispatch.receiver.receiver  :7
+on_paid -SUBSCRIBES_TO-> signal paid Book  :8
+on_paid -SUBSCRIBES_TO-> signal paid __class__  :8
+on_paid -SUBSCRIBES_TO-> signal paid key  :8
+on_paid -SUBSCRIBES_TO-> signal paid sender  :8
+on_paid -SUBSCRIBES_TO-> signal paid sentinel  :8
+on_payment_change -CALLS-> outside ext:django.dispatch.receiver.receiver  :22
+on_payment_change -SUBSCRIBES_TO-> signal paid Book  :23
+on_payment_change -SUBSCRIBES_TO-> signal paid __class__  :23
+on_payment_change -SUBSCRIBES_TO-> signal paid key  :23
+on_payment_change -SUBSCRIBES_TO-> signal paid sender  :23
+on_payment_change -SUBSCRIBES_TO-> signal paid sentinel  :23
+on_payment_change -SUBSCRIBES_TO-> signal refunded Book  :23
+on_pending -CALLS-> outside ext:django.dispatch.receiver.receiver  :34
+on_pending -SUBSCRIBES_TO-> signal payment_pending  :35
+on_sentinel -CALLS-> outside ext:django.dispatch.receiver.receiver  :46
+on_sentinel -SUBSCRIBES_TO-> signal paid sentinel  :47
+pay -CALLS-> outside ext:Signal.send  :7
+pay -PUBLISHES_TO-> signal paid Book  :7
+payments.py -IMPORTS-> models.py  :1
+payments.py -IMPORTS-> receivers.py  :1
+payments.py -IMPORTS-> signals.py  :1
+receivers.py -CALLS-> outside ext:Signal.connect  :31
+receivers.py -CALLS-> outside ext:django.dispatch.receiver.receiver  :57
+receivers.py -IMPORTS-> models.py  :1
+receivers.py -IMPORTS-> outside ext:django.dispatch  :1
+receivers.py -IMPORTS-> signals.py  :1
+refund -CALLS-> outside ext:Signal.send_robust  :11
+refund -PUBLISHES_TO-> signal refunded Book  :11
+retry -CALLS-> outside ext:Signal.send  :20
+retry -PUBLISHES_TO-> signal paid sender  :20
+signals.py -CALLS-> outside ext:Signal.connect  :21
 signals.py -CALLS-> outside ext:django.dispatch.Signal.Signal  :6
 signals.py -IMPORTS-> models.py  :1
 signals.py -IMPORTS-> outside ext:django.db.models.signals  :1
 signals.py -IMPORTS-> outside ext:django.dispatch  :1
 table shop_order  -:4  [django-model]
-topic signal order_paid Order  -:11  [django-signal-send]
-topic signal post_save Order  -:10  [django-receiver]
+topic signal order_paid Order  -:14  [django-signal-send]
+topic signal paid ?  -:61  [django-receiver]
+topic signal paid Author  -:18  [django-receiver]
+topic signal paid Book  -:7  [django-signal-send]
+topic signal paid __class__  -:16  [django-signal-send]
+topic signal paid key  -:25  [django-signal-send]
+topic signal paid sender  -:20  [django-signal-send]
+topic signal paid sentinel  -:24  [django-signal-send]
+topic signal payment_pending  -:35  [django-receiver]
+topic signal post_save Order  -:13  [django-receiver]
+topic signal refunded Book  -:11  [django-signal-send]
+type Author  shop/models.py:12
+type Book  shop/models.py:8
+type Checkout  shop/payments.py:14
 type Order  shop/models.py:4
+type Senders  shop/receivers.py:39

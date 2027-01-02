@@ -138,6 +138,16 @@ fn fallback_self(note: grafel.emit.Note, v: grafel.rules.Var, const_of: ([u8], b
     s
 }
 
+/// The last name an expression is written with, or `?`: a value that is there but not known is no missing value.
+priv fn written_name(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if e.len() > 0 && (e[0] == 'v' || e[0] == 'f') {
+        let p = grafel.wire.split(e)?
+        let at = if e[0] == 'f' { 1 } else { 0 }
+        if p.len() > at && p.at(at).to > p.at(at).from { return std.text.from_utf8_lossy(e[p.at(at).from..p.at(at).to]) }
+    }
+    "?"
+}
+
 fn resolve_var<A: AsksValue>(rule: grafel.rules.Rule, ti: u64, note: grafel.emit.Note, mine: [grafel.emit.Note],
     class_notes: [grafel.emit.Note], v: grafel.rules.Var,
     const_of: ([u8], bool, str) -> Option<Vec<str>>, param_type: (u64) -> str, asks: A) -> Option<Vec<str>> fails { grafel.wire.Corrupt }
@@ -161,7 +171,10 @@ fn resolve_var<A: AsksValue>(rule: grafel.rules.Rule, ti: u64, note: grafel.emit
                     let .Some(e) = expr else { continue }
                     found = true
                     let .Some(c) = const_of(e, v.enum_value, v.take.clone()) else {
-                        if v.optional { break }
+                        if v.optional {
+                            if rule.topic != "" { got = [written_name(e)?] }
+                            break
+                        }
                         refused = true; break
                     }
                     if v.take == "sql_reads" || v.take == "sql_writes" {
@@ -206,12 +219,13 @@ fn resolve_var<A: AsksValue>(rule: grafel.rules.Rule, ti: u64, note: grafel.emit
     .Some(vals)
 }
 
-fn emit_rule_link(emit: grafel.rules.Emit, rule_id: str, name: str, self_node: u32, line: u32, mut out: Applied) fails { grafel.emit.BadEmit } {
+fn emit_rule_link(emit: grafel.rules.Emit, rule: grafel.rules.Rule, name: str, values: [(str, str)], self_node: u32, line: u32, mut out: Applied) fails { grafel.emit.BadEmit } {
     let ek = node_kind(emit.kind)?
     let lk = link_kind(emit.link)?
     let pending = 2147483648 + out.ents.len().to_u32()
     let ename = if emit.kind == "SCOPE.Datastore" { table_plain(name) } else { name }
-    out.ents.push(ENode { kind: ek, shared: emit.shared, name: ename, rule: rule_id.clone(), line })
+    let topic = if ek == 8 && emit.shared && rule.topic != "" { template(rule.topic, values).trim().clone() } else { "" }
+    out.ents.push(ENode { kind: ek, shared: emit.shared, name: ename, rule: rule.id.clone(), line, topic })
     if emit.kind == "Schedule" {
         out.links.push(ELink { from: pending, to: self_node, kind: lk, bound: 16, line })
     } else if emit.handler_first {

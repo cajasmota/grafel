@@ -5,7 +5,7 @@ namespace grafel.linkrules
 /// A link a rule makes, with node endpoints as numbers or PENDING + index in `ents`.
 pub struct ELink { from: u32, to: u32, kind: u8, bound: u8, line: u32, text: str = "", route: str = "" }
 
-pub struct ENode { kind: u8, shared: bool, name: str, rule: str, line: u32 }
+pub struct ENode { kind: u8, shared: bool, name: str, rule: str, line: u32, topic: str = "" }
 
 pub struct Applied { links: Vec<ELink>, ents: Vec<ENode>, unresolved: u64 }
 
@@ -179,7 +179,7 @@ pub fn apply_annotation<A: AsksValue>(rules: [grafel.rules.Rule], note: grafel.e
                 let name = template(emit.name, sets[si]).trim().clone()
                 if name == "" { continue }
                 matched = true
-                emit_rule_link(emit, rule.id, name, me, note.line, mut out)?
+                emit_rule_link(emit, rule, name, sets[si], me, note.line, mut out)?
             }
         }
         if matched { hit_rule(mut counts, rule.id.clone()) }
@@ -225,7 +225,7 @@ pub fn apply_method(rules: [grafel.rules.Rule], method_name: str, class_name: st
                 let name = template(emit.name, sets[si]).trim().clone()
                 if name == "" { continue }
                 matched = true
-                emit_rule_link(emit, rule.id, name, me, line, mut out)?
+                emit_rule_link(emit, rule, name, sets[si], me, line, mut out)?
             }
         }
         if matched { hit_rule(mut counts, rule.id.clone()) }
@@ -287,7 +287,7 @@ pub fn apply_call(rules: [grafel.rules.Rule], method: str, libs: [str], arg_type
                 let ename = template(emit.name, sets[si])
                 if ename == "" { continue }
                 matched = true
-                emit_rule_link(emit, rule.id, ename, from, line, mut out)?
+                emit_rule_link(emit, rule, ename, sets[si], from, line, mut out)?
             }
         }
         if matched { hit_rule(mut counts, rule.id.clone()) }
@@ -583,7 +583,7 @@ pub fn apply_call_data<A: AsksValue>(rules: [grafel.rules.Rule], data: CallData,
                 let ename = template(emit.name, sets[si]).trim().clone()
                 if ename == "" { continue }
                 matched = true
-                emit_rule_link(emit, rule.id, ename, source, data.line, mut out)?
+                emit_rule_link(emit, rule, ename, sets[si], source, data.line, mut out)?
             }
         }
         if matched { hit_rule(mut counts, rule.id.clone()) }

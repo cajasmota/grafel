@@ -92,7 +92,7 @@ priv fn message_rule_emit(mut f: grafel.lean.Facts, rule: grafel.rules.Rule, val
     mut shared: Map<(u8, str), u32>, mut counts: Map<str, u64>) -> str fails { grafel.emit.BadEmit } {
     let name = grafel.linkrules.template(rule.emit[0].name, [(rule.vars[0].name.clone(), value.clone())])
     let applied = grafel.linkrules.Applied { links: [], ents: [], unresolved: 0 }
-    grafel.linkrules.emit_rule_link(rule.emit[0], rule.id, name.clone(), source, line, mut applied)?
+    grafel.linkrules.emit_rule_link(rule.emit[0], rule, name.clone(), [(rule.vars[0].name.clone(), value.clone())], source, line, mut applied)?
     write_applied(mut f, applied, NONE, mut shared)?
     grafel.linkrules.hit_rule(mut counts, rule.id.clone())
     name

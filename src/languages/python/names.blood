@@ -47,7 +47,9 @@ priv fn resolved_name(mut r: R, e: [u8], pos: u32) -> Option<str> fails { grafel
         let sp = p.at(0)
         let name = std.text.from_utf8_lossy(e[sp.from..sp.to])
         if !known_name(r, name.clone(), pos) { return .None }
-        return .Some(name)
+        if visible(r, name.clone(), pos).len() > 0 { return .Some(name) }
+        let b = binding(r, r.fi, name.clone())
+        return .Some(if b.name != "" && b.name != "*" { b.name.clone() } else { rt_imported_name(r, r.fi, name) })
     }
     if e[0] == 'f' {
         if p.len() < 2 { return .None }
@@ -120,8 +122,7 @@ priv fn make_call_arg(mut r: R, p: Plan, e: [u8], pos: u32, holes: bool = false)
             .None => {},
         }
     }
-    let name = ""
-    if resolved_name(mut r, e, pos)? is .Some(v) { name = v }
+    let name = call_arg_name(mut r, e, pos, strs.view_of())?
     let node = grafel.linkout.NODE_NONE
     if e.len() > 0 && (e[0] == 'v' || e[0] == 'f') {
         if rt_resolve_function(mut r, r.fi, e, pos)? is .Some(h) {
@@ -129,5 +130,16 @@ priv fn make_call_arg(mut r: R, p: Plan, e: [u8], pos: u32, holes: bool = false)
         }
     }
     grafel.linkrules.CallArg { typ: typ_s, strs, name, node }
+}
+
+priv fn call_arg_name(mut r: R, e: [u8], pos: u32, strs: [str]) -> str fails { grafel.wire.Corrupt } {
+    let cls = expr_class_id(r, e, pos, 0)?
+    if cls != grafel.types.NONE && r.p.types[cls.to_u64()].kind == "class" { return r.p.types[cls.to_u64()].name.clone() }
+    if e.len() > 0 && e[0] == 'S' && strs.len() > 0 { return strs[0].clone() }
+    if e.len() > 0 && e[0] == 'v' {
+        let part = grafel.wire.split(e)?.at(0)
+        return std.text.from_utf8_lossy(e[part.from..part.to])
+    }
+    resolved_name(mut r, e, pos)? ?? ""
 }
 

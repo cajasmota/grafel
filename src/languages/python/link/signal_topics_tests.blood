@@ -1,0 +1,26 @@
+namespace grafel.resolve.python
+
+test "editing a signal publisher updates wildcard receivers in other files" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("signal-topics")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("signal-topics", tmp)?
+        let example = "support/python/django/signals/example/shop"
+        for file in ["__init__.py", "models.py", "signals.py", "receivers.py"] {
+            lab.write("shop/$file", grafel.testkit.read_file("$example/$file")?)?
+        }
+        let payments = grafel.testkit.read_file("$example/payments.py")?
+        let imported = payments.replace("import Book\n", "import Author, Book\n")
+        lab.write("shop/payments.py", imported)?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert !lab.dump()?.contains("on_paid -SUBSCRIBES_TO-> signal paid Author")
+        lab.write("shop/payments.py", imported.replace("paid.send(sender=Book)", "paid.send(sender=Book)\n    paid.send_robust(sender=Author)"))?
+        lab.save("edit")?
+        let _ = lab.index()?
+        let graph = lab.dump()?
+        assert graph.contains("on_paid -SUBSCRIBES_TO-> signal paid Book")
+        assert graph.contains("on_paid -SUBSCRIBES_TO-> signal paid Author")
+        lab.same_as_fresh()?
+    }
+}

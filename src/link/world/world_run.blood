@@ -328,6 +328,10 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
     let importers = false
     let sql_methods: Vec<SqlMethod> = []
     let java_rules: Vec<grafel.rules.Rule> = if grafel.resolve.jlean.security_has_rules(lang.clone()) { grafel.resolve.jlean.world_link_rules()? } else { [] }
+    let topic_file = "$dir/world.topics"
+    let topic_names: Vec<str> = if std.sys.Fs.exists(topic_file.clone())? {
+        std.text.from_utf8_lossy(std.sys.Fs.read(topic_file)?.view_of()).lines()
+    } else { [] }
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     for p in changed.view_of() {
@@ -353,6 +357,9 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
         }
         saids.push(said_kept(old.view_of())?)
         saids.push(said_kept(new.view_of())?)
+        if topic_rules_affected(topic_names, saids[saids.len() - 2], saids[saids.len() - 1]) {
+            fail Stop { why: "$p has topic rules for other files" }
+        }
         let _ = paths.insert(p.clone())
         instead.insert(p.clone(), old)
     }

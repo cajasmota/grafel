@@ -1,0 +1,41 @@
+namespace grafel.linkout
+
+/// A subscription to a family name takes the topics published in that family.
+pub fn expand_topic_subscriptions(mut outs: Vec<LOut>) {
+    let published: Map<str, Set<str>> = []
+    for o in outs.view_of() {
+        for l in o.links.view_of() {
+            if l.kind != 8 || l.to < PENDING { continue }
+            let e = o.ents[(l.to - PENDING).to_u64()]
+            if e.topic == "" { continue }
+            if !published.contains(e.topic.clone()) { published.insert(e.topic.clone(), Set.new()) }
+            let _ = published.modify(e.topic.clone(), { names => { let _ = names.insert(e.name.clone()) } })
+        }
+    }
+    if published.len() == 0 { return }
+    let by_family: Map<str, Vec<str>> = []
+    for family in published.keys_view() {
+        let .Some(names) = published.get_view(family.clone()) else { continue }
+        let sorted: Vec<str> = []
+        for name in names.items_view() { sorted.push(name.clone()) }
+        sorted.sort()
+        by_family.insert(family.clone(), move sorted)
+    }
+    for fi in 0..outs.len() {
+        for li in 0..outs[fi].links.len() {
+            let l = outs[fi].links[li]
+            if l.kind != 7 || l.to < PENDING { continue }
+            let ei = (l.to - PENDING).to_u64()
+            let e = outs[fi].ents[ei]
+            if e.topic == "" || e.name != e.topic { continue }
+            let .Some(names) = by_family.get_view(e.topic.clone()) else { continue }
+            let (kind, shared, rule, line) = (e.kind, e.shared, e.rule.clone(), e.line)
+            outs[fi].ents[ei].name = names[0].clone()
+            for ni in 1..names.len() {
+                let to = PENDING + outs[fi].ents.len().to_u32()
+                outs[fi].ents.push(LEnt { kind, shared, name: names[ni].clone(), rule: rule.clone(), line })
+                outs[fi].links.push(LLink { to, ..l })
+            }
+        }
+    }
+}

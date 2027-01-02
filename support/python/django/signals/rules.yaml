@@ -3,6 +3,7 @@
   on: method
   annotations:
     receiver: {}
+  topic: "signal {signal}"
   vars:
     signal:
       args: [signal, value]
@@ -23,6 +24,7 @@
   methods: [connect]
   receiver_types: ["Signal", "django.db.models.signals.*", "django.core.signals.*", "django.test.signals.*", "django.contrib.*.signals.*"]
   handler_arg: 0
+  topic: "signal {signal}"
   vars:
     signal:
       receiver: true
@@ -41,12 +43,14 @@
 - id: django-signal-send
   on: call
   type: Signal
-  method: send
+  methods: [send, send_robust]
+  topic: "signal {signal}"
   vars:
     signal:
       receiver: true
       take: name
     sender:
+      arg: 0
       keyword: sender
       take: name
       optional: true

@@ -1,0 +1,24 @@
+namespace grafel.world
+
+/// A publish or subscription can change links in a file the small world cannot see.
+pub fn keep_topic_rule_names(dir: str, rules: [grafel.rules.Rule]) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let names: Set<str> = Set.new()
+    for rule in rules {
+        if rule.topic == "" { continue }
+        if !rule.emit.any({ e => e.kind == "SCOPE.MessageTopic" && e.shared }) { continue }
+        if rule.call_method != "" { let _ = names.insert(rule.call_method.clone()) }
+        for method in rule.methods { let _ = names.insert(method.clone()) }
+        for trigger in rule.triggers { let _ = names.insert(trigger.annotation.clone()) }
+    }
+    let sorted: Vec<str> = []
+    for name in names.items_view() { sorted.push(name.clone()) }
+    sorted.sort()
+    grafel.facts.write_publish("$dir/world.topics", std.bytes.of_str(std.text.join(sorted, "\n")))?
+}
+
+fn topic_rules_affected(names: [str], before: Said, after: Said) -> bool {
+    for name in names {
+        if before.names.contains(name.clone()) != after.names.contains(name.clone()) { return true }
+    }
+    false
+}
