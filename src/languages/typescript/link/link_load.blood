@@ -4,6 +4,7 @@ namespace grafel.resolve.typescript
 struct Body {
     locals: Map<str, Vec<grafel.wire.Row>>
     returns: Map<str, Vec<grafel.wire.Row>>
+    writes: Map<str, Vec<u32>>
     memo: Map<Vec<u8>, grafel.types.Typ>
     used: u64
     pins: u32
@@ -30,6 +31,7 @@ struct FileMeta {
     values: Vec<(str, u32, Vec<u8>)>
     /// Names the file exports, with the line of the export or declaration.
     exported: Vec<(str, u32)>
+    enum_texts: Map<(str, str), str>
     /// Candidate handlers kept until all modules are read, with their receiver.
     defer: Vec<(u32, u32, str, str)>
 }
@@ -67,6 +69,8 @@ linear struct R {
     registered: Map<(u32, u32), Vec<str>>
     registration_files: Map<u32, Set<u32>>
     route_project: Map<u32, str>
+    topic_configs: Map<str, Set<str>>
+    topic_config_files: Set<u32>
     autoload_dirs: Vec<(str, str)>
     autoload_projects: Vec<str>
     autoload_sites: Set<u32>
@@ -125,7 +129,7 @@ fn load(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.Li
         fi: 0, cur: grafel.types.NONE, rets: [], depth: 0, root: root, tsconfigs: [], meta: [],
         schema_defs: [], schema_read: [], schema_cands: [], model_resolved: [], nest: [], nest_dirs: [], nest_mounts: [],
         world: world, stores: empty_stores(), component_libs: [], state_get_methods: [], nest_any_methods: [],
-        route_on: [], register_calls: [], registered: [], registration_files: [], route_project: [],
+        route_on: [], register_calls: [], registered: [], registration_files: [], route_project: [], topic_configs: [], topic_config_files: Set.new(),
         autoload_dirs: [], autoload_projects: [], autoload_sites: Set.new(), route_handlers: [], rel: empty_rel(),
         schema_models: SchemaModels { rules: schema_model_rules(rules), calls: [], files: Set.new(), fields: Set.new() },
     }
@@ -137,7 +141,7 @@ fn load(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.Li
     let rr = grafel.resolve.typescript.route_call_rules(rules)
     let registration_methods: Set<str> = Set.new()
     for rule in rules {
-        if rule.on != "call" || !rule.emit.any({ em => em.fact == "http-register" || em.fact == "http-autoload" }) { continue }
+        if rule.on != "call" || !rule.emit.any({ em => em.fact == "http-register" || em.fact == "http-autoload" || em.fact == "topic-list-config" }) { continue }
         if rule.call_method != "" { let _ = registration_methods.insert(rule.call_method.clone()) }
         for method in rule.methods { let _ = registration_methods.insert(method.clone()) }
     }
@@ -155,6 +159,7 @@ fn load(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.Li
     r.autoload_projects = autoload_projects
     r.autoload_sites = autoload_sites
     r.tsconfigs = grafel.resolve.typescript.load_tsconfigs(r.root.clone(), r.p.by_path)
+    collect_topic_configs(mut r, rules)?
     grafel.resolve.typescript.fix_route_handlers(mut r, rr.view_of())?
     grafel.resolve.typescript.candidate_drop_deferred(mut r, offers)?
     load_nest(mut r, r.world)?
@@ -215,7 +220,7 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, handlers: [str], verbs: [st
         }
     }
     let has_offer = rows_import_offer(rows.view_of(), of)
-    let fm = FileMeta { aliases: [], members: [], statics: [], lazies: [], handlers: [], cjs: [], export_values: [], export_value_lines: [], values: [], exported: [], defer: [] }
+    let fm = FileMeta { aliases: [], members: [], statics: [], lazies: [], handlers: [], cjs: [], export_values: [], export_value_lines: [], values: [], exported: [], enum_texts: [], defer: [] }
     for i in 0..rows.len() {
         if rows[i].k == 'K' || (rows[i].k == 'H' && std.text.from_utf8_lossy(rows[i].a) == "handler") {
             if has_offer && of.chain_method != "" && std.text.from_utf8_lossy(rows[i].a) == "handler" {
@@ -347,6 +352,11 @@ fn parse_meta(mut fm: FileMeta, s: u32, e: u32, action: [u8], b: [u8], c: [u8], 
         fm.values.push((std.text.from_utf8_lossy(b), s, c.to_vec()))
     } else if a == "export" {
         fm.exported.push((std.text.from_utf8_lossy(b), line))
+    } else if a == "enum_text" {
+        let owner = std.text.from_utf8_lossy(b)
+        for (member, text) in move grafel.extract.common.parse_note_args(c)? {
+            fm.enum_texts.insert((owner.clone(), member), std.text.from_utf8_lossy(text.view_of()))
+        }
     }
 }
 

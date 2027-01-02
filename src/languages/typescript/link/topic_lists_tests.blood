@@ -1,0 +1,33 @@
+namespace grafel.resolve.typescript
+
+test "editing a static return changes its event on publishers and listeners" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("topics")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("topics", tmp)?
+        let names = "export class OrderEvent { public static getName() { return 'order.created'; } }\n"
+        lab.write("names.ts", names)?
+        lab.write("publish.ts", "import { EventEmitter2 } from '@nestjs/event-emitter';
+import { OrderEvent } from './names';
+export function publish(bus: EventEmitter2) { bus.emit(OrderEvent.getName()); }
+")?
+        lab.write("listen.ts", "import { OnEvent } from '@nestjs/event-emitter';
+import { OrderEvent } from './names';
+export class Handler { @OnEvent(OrderEvent.getName()) on() {} }
+")?
+        lab.fillers(10)?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("publish -PUBLISHES_TO-> event order.created")
+        assert before.contains("Handler.on -SUBSCRIBES_TO-> event order.created")
+        lab.write("names.ts", names.replace("order.created", "order.renamed"))?
+        lab.save("new event name")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("publish -PUBLISHES_TO-> event order.renamed")
+        assert after.contains("Handler.on -SUBSCRIBES_TO-> event order.renamed")
+        assert !after.contains("event order.created")
+    }
+}

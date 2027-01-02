@@ -1,22 +1,22 @@
 namespace grafel.resolve.typescript
 
-pub fn consts(mut r: R, e: [u8], pos: u32, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+pub fn consts(mut r: R, e: [u8], pos: u32, d: u32, numeric: bool = false, topic: bool = false) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
     let p = grafel.wire.split(e)?
     let tag = e[0]
     if tag == 'A' {
         match cast_base(mut r, e, pos)? {
-            .Some(b) => return consts(mut r, e[b.from..b.to], pos, d + 1)?,
+            .Some(b) => return consts(mut r, e[b.from..b.to], pos, d + 1, numeric, topic)?,
             .None => return .None,
         }
     }
-    if tag == 'S' {
-        let out: Vec<str> = []
+    if (tag == 'S' && !numeric) || (tag == 'n' && numeric) {
         let x0 = part(p, 0)?
-        out.push(std.text.from_utf8_lossy(e[x0.from..x0.to]))
-        return .Some(out)
+        let text = std.text.from_utf8_lossy(e[x0.from..x0.to])
+        if numeric && text.ends_with("n") { return .None }
+        return .Some([text])
     }
-    if tag == '[' {
+    if tag == '[' && !numeric && !topic {
         let out: Vec<str> = []
         for i in 0..p.len() {
             let .Some(v) = consts(mut r, e[p.at(i).from..p.at(i).to], pos, d + 1)? else { return .None }
@@ -24,11 +24,11 @@ pub fn consts(mut r: R, e: [u8], pos: u32, d: u32) -> Option<Vec<str>> fails { g
         }
         return .Some(out)
     }
-    if tag == '+' {
+    if tag == '+' && !numeric {
         let x0 = part(p, 0)?
-        let a = consts(mut r, e[x0.from..x0.to], pos, d + 1)?
+        let a = consts(mut r, e[x0.from..x0.to], pos, d + 1, false, topic)?
         let x1 = part(p, 1)?
-        let b = consts(mut r, e[x1.from..x1.to], pos, d + 1)?
+        let b = consts(mut r, e[x1.from..x1.to], pos, d + 1, false, topic)?
         if a is .Some(x) {
             if b is .Some(y) {
                 if x.len() == 1 && y.len() == 1 {
@@ -41,15 +41,17 @@ pub fn consts(mut r: R, e: [u8], pos: u32, d: u32) -> Option<Vec<str>> fails { g
         }
         return .None
     }
+    if tag == 'c' && topic && p.len() == 2 && d == 0 { return constant_call(mut r, e, p, pos)? }
     if tag == 'v' {
         let x0 = part(p, 0)?
         let nm = std.text.from_utf8_lossy(e[x0.from..x0.to])
         if is_local(r, nm.clone(), pos) {
-            match visible(r, nm, pos) {
+            match visible_binding(r, nm, pos) {
                 .Some(x) => {
-                    let (s, written, value) = x
-                    if written == "" && value.len() > 0 && !(value.len() == 1 && value[0] == '?') {
-                        return consts(mut r, value.view_of(), s, d + 1)?
+                    let (s, end, written, value) = x
+                    if topic && binding_written(r, nm, s, end) { return .None }
+                    if (written == "" || (numeric && written == "number") || (topic && written == "string")) && value.len() > 0 {
+                        return consts(mut r, value.view_of(), s, d + 1, numeric, topic)?
                     }
                     return .None
                 },
@@ -62,7 +64,15 @@ pub fn consts(mut r: R, e: [u8], pos: u32, d: u32) -> Option<Vec<str>> fails { g
         let x0 = part(p, 0)?
         let recv = infer(mut r, e[x0.from..x0.to], pos)?
         let x1 = part(p, 1)?
-        found = field_of(mut r, recv, std.text.from_utf8_lossy(e[x1.from..x1.to]))?
+        let member = std.text.from_utf8_lossy(e[x1.from..x1.to])
+        if !numeric && recv.p != grafel.types.NONE {
+            let owner = r.p.types[recv.p.to_u64()]
+            if owner.kind == "enum" {
+                let .Some(text) = r.meta[owner.file.to_u64()].enum_texts.get_cloned((owner.simple.clone(), member.clone())) else { return .None }
+                return .Some([text])
+            }
+        }
+        found = field_of(mut r, recv, member)?
     } else if tag == 'v' {
         let x0 = part(p, 0)?
         let b = binding(r, r.fi, std.text.from_utf8_lossy(e[x0.from..x0.to]))
@@ -72,17 +82,54 @@ pub fn consts(mut r: R, e: [u8], pos: u32, d: u32) -> Option<Vec<str>> fails { g
         }
     }
     if found.t == grafel.types.NONE { return .None }
-    field_value(mut r, found.t, found.f, d)?
+    field_value(mut r, found.t, found.f, d, numeric, topic)?
 }
 
-fn field_value(mut r: R, t: u32, f: u64, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+fn field_value(mut r: R, t: u32, f: u64, d: u32, numeric: bool = false, topic: bool = false) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
     let i = t.to_u64()
     let init = r.p.types[i].fields[f].init.clone()
     if init.len() == 0 { return .None }
     let file = r.p.types[i].file
     let s = r.p.types[i].fields[f].s
     let mark = enter(mut r, file)?
-    let v = consts(mut r, init, s, d + 1)?
+    let v = if topic && r.p.types[i].kind == "module" && binding_written(r, r.p.types[i].fields[f].name, s, grafel.types.NONE) { .None }
+        else { consts(mut r, init, s, d + 1, numeric, topic)? }
     leave(mut r, mark)
     v
+}
+
+priv fn constant_call(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    let a = p.at(0)
+    let b = p.at(1)
+    let recv = e[a.from..a.to]
+    let name = std.text.from_utf8_lossy(e[b.from..b.to])
+    let static_method = false
+    if recv.len() == 0 {
+        if binding_written(r, name, 0, grafel.types.NONE) { return .None }
+    } else {
+        if recv[0] != 'v' && recv[0] != 'f' { return .None }
+        let written = nest_expr_text_env(recv, [], true)?
+        if written == "" || is_local(r, written.split(".")[0], pos) { return .None }
+        let origin = val_origin(r, r.fi, written)
+        if origin.kind == 2 {
+            let t = kid(r, mod_of(r, origin.file), origin.name)
+            static_method = t != grafel.types.NONE && r.p.types[t.to_u64()].kind == "class"
+        }
+        if binding_written(r, written.split(".")[0], 0, grafel.types.NONE) { return .None }
+    }
+    let .Some(hit) = call_target(mut r, recv, name, pos, 0)?.hit else { return .None }
+    let owner = r.p.types[hit.t.to_u64()]
+    if recv.len() > 0 && !static_method && owner.kind != "module" && owner.kind != "namespace" { return .None }
+    let start = owner.methods[hit.m.to_u64()].fn_at
+    let mark = enter(mut r, owner.file)?
+    let value = if static_method { constant_return_value(r, start, b"static-return") } else { constant_return_value(r, start, b"constant-return") }
+    let out = if value is .Some((at, expr)) { consts(mut r, expr, at, 1, false, true)? } else { .None }
+    leave(mut r, mark)
+    out
+}
+
+priv fn constant_return_value(r: R, start: u32, required: [u8]) -> Option<(u32, Vec<u8>)> {
+    let .Some(rows) = r.arena[r.cur.to_u64()].returns.get_view("$start") else { return .None }
+    if rows.len() != 1 || !grafel.extract.common.bytes_eq(rows[0].c, required) { return .None }
+    .Some((rows[0].s, rows[0].b.clone()))
 }

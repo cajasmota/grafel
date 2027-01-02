@@ -63,8 +63,26 @@ priv fn emit_return(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
     }
     let value = first_or(named_of(t, n).filter({ child => t.kind(child) != ids.comment }))
     let b = if value == bloody.treesitter.NONE { nothing() } else { expr(ids, t, src, value, 0) }
-    let c = if falls { b"fallthrough".to_vec() } else { nothing() }
+    let c = if falls { b"fallthrough".to_vec() } else if b.len() > 0 && (b[0] == 'S' || b[0] == 'v' || b[0] == 'f' || b[0] == '+' || b[0] == 'A') {
+        constant_return(ids, t, src, f, n)
+    } else { nothing() }
     out.push(add(ids, t, n, 'R', grafel.wire.dec(byte_start(t, f)), b, c))
+}
+
+priv fn constant_return(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], f: u32, ret: u32) -> Vec<u8> {
+    let k = t.kind(f)
+    if k != ids.fn_decl && k != ids.fn_expr && k != ids.arrow && k != ids.method_def { return nothing() }
+    if async_of(ids, t, f).len() > 0 || kids(t, f).any({ n => !t.is_named(n) && txt(t, src, n) == b"*".to_vec() }) { return nothing() }
+    let params = grafel.extract.common.field_child(t, f, ids.f_parameters)
+    if params == bloody.treesitter.NONE || named_of(t, params).any({ n => t.kind(n) != ids.comment }) { return nothing() }
+    let block = par(t, ret)
+    if block == bloody.treesitter.NONE || t.start(block) != byte_start(t, grafel.extract.common.field_child(t, f, ids.f_body)).to_u32() { return nothing() }
+    if named_of(t, block).any({ n => t.start(n) != t.start(ret) && t.kind(n) != ids.comment }) { return nothing() }
+    if k != ids.method_def { return b"constant-return".to_vec() }
+    if t.kind(par(t, f)) == ids.class_body && kids(t, f).any({ n => !t.is_named(n) && txt(t, src, n) == b"static".to_vec() }) {
+        return b"static-return".to_vec()
+    }
+    nothing()
 }
 
 priv fn in_namespace(ids: Kinds, t: bloody.treesitter.Tree, n: u32, ns: u32) -> bool {

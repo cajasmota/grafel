@@ -289,6 +289,7 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         let n = j.to_u32()
         if t.kind(n) == ids.return_stmt { emit_return(ids, t, src, n, mut fallthrough, mut out) }
         if t.kind(n) == ids.assignment || t.kind(n) == ids.augmented_assignment { emit_write(ids, t, src, n, mut out) }
+        if t.kind(n) == ids.update_expression { emit_write_target(ids, t, src, n, first_or(named_of(t, n)), mut out) }
         if t.kind(n) != ids.var_decl { continue }
         if home(ids, t, n) != HOME_TOP { continue }
         let nm = grafel.extract.common.field_child(t, n, ids.f_name)

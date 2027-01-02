@@ -122,7 +122,10 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -
 }
 
 fn is_topic_call_rule(ru: grafel.rules.Rule) -> bool {
-    if ru.on != "call" || ru.call_method == "" { return false }
+    ru.on == "call" && ru.call_method != "" && topic_call_emits(ru)
+}
+
+fn topic_call_emits(ru: grafel.rules.Rule) -> bool {
     for i in 0..ru.emit.len() {
         let k = ru.emit[i].kind.clone()
         if k == "SCOPE.MessageTopic" || k == "Schedule" { return true }

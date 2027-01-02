@@ -27,6 +27,11 @@ fn method_at(r: R, p: u32) -> Mref {
 }
 
 fn visible(r: R, name: str, pos: u32) -> Option<(u32, str, Vec<u8>)> {
+    let .Some((s, _, written, value)) = visible_binding(r, name, pos) else { return .None }
+    .Some((s, written, value))
+}
+
+fn visible_binding(r: R, name: str, pos: u32) -> Option<(u32, u32, str, Vec<u8>)> {
     match r.arena[r.cur.to_u64()].locals.get_view(name) {
         .None => .None,
         .Some(ls) => {
@@ -42,11 +47,24 @@ fn visible(r: R, name: str, pos: u32) -> Option<(u32, str, Vec<u8>)> {
                 }
             }
             match best {
-                .Some(b) => .Some((ls[b].s, std.text.from_utf8_lossy(ls[b].b), ls[b].c.clone())),
+                .Some(b) => .Some((ls[b].s, ls[b].e, std.text.from_utf8_lossy(ls[b].b), ls[b].c.clone())),
                 .None => .None,
             }
         }
     }
+}
+
+fn binding_written(r: R, name: str, start: u32, end: u32) -> bool {
+    let body = r.arena[r.cur.to_u64()]
+    let .Some(writes) = body.writes.get_view(name) else { return false }
+    for at in writes {
+        if at < start || at >= end { continue }
+        if body.locals.get_view(name) is .Some(locals) {
+            if locals.any({ local => local.s > start && local.s <= at && at < local.e }) { continue }
+        }
+        return true
+    }
+    false
 }
 
 fn local_type(mut r: R, name: str, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {

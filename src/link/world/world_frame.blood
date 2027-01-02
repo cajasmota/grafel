@@ -235,8 +235,15 @@ priv fn outside_of(frame: [u8], lang: str) -> [u8; 32] fails { grafel.wire.Corru
     let tag: [u8; 1] = [0]
     h.update(tag)
     let one = std.bytes.Bytes.new()
+    let track_writes = grafel.resolve.typescript.has_pages_lang(lang)
+    let declarations: Set<str> = Set.new()
+    let writes: Set<str> = Set.new()
     while at < frame.len() {
         let r = grafel.wire.get_row(frame, mut at)?
+        if track_writes {
+            if r.k == 'F' || r.k == 'T' || r.k == 'M' { let _ = declarations.insert(std.text.from_utf8_lossy(r.a)) }
+            if r.k == 'J' { let _ = writes.insert(std.text.from_utf8_lossy(r.a)) }
+        }
         if left_out(r.k) || is_sql_row(r, sql_row.clone()) { continue }
         one.clear()
         one.push_byte(r.k)
@@ -246,6 +253,15 @@ priv fn outside_of(frame: [u8], lang: str) -> [u8; 32] fails { grafel.wire.Corru
         let c = grafel.wire.without_places(r.c)
         if r.k == 'M' { c = without_spans(c.view_of()) }
         if !(r.k == 'L' && all_digits(r.c)) { grafel.wire.put_str(mut one, c) }
+        h.update(one.view_of())
+    }
+    let names = writes.items_view().to_vec()
+    names.sort()
+    for name in names {
+        if !declarations.contains(name.clone()) { continue }
+        one.clear()
+        one.push_byte('J')
+        grafel.wire.put_str(mut one, std.bytes.of_str(name))
         h.update(one.view_of())
     }
     h.finish()

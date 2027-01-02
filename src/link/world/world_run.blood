@@ -50,7 +50,7 @@ fn put_frame(mut out: std.bytes.Bytes, record: [u8]) {
 }
 
 /// A node of a lean.facts with its numbers as the record gives them.
-pub struct WNode { kind: u8, form: u8, owner: u32, file: u32, name: u32, line: u32, length: u32 }
+pub struct WNode { kind: u8, form: u8, owner: u32, file: u32, name: u32, line: u32, length: u32, extra: u32 }
 
 /// A link: its source node, kind, bound, target (2 * node, or 2 * string + 1 for an outside name) and line.
 priv struct WLink { src: u32, kind: u8, bound: u8, to: u64, line: u32 }
@@ -95,7 +95,7 @@ fn said_of(facts: [u8], paths: Set<str>, inside: bool) -> Vec<str> fails { grafe
             strs.push(std.text.from_utf8_lossy(facts[r.text.from..r.text.to]))
         } else if t == 'N' {
             nodes.push(WNode { kind: r.node.kind, form: r.node.form, owner: r.node.owner, file: r.node.file,
-                name: r.node.name, line: r.node.line, length: r.node.length })
+                name: r.node.name, line: r.node.line, length: r.node.length, extra: r.node.extra })
         } else if t == 'L' {
             links.push(WLink { src: r.a, kind: r.kind, bound: r.bound, to: r.to, line: r.d })
         } else if t == 'F' {
@@ -170,6 +170,9 @@ fn said_of(facts: [u8], paths: Set<str>, inside: bool) -> Vec<str> fails { grafe
         if own[i] != inside { continue }
         let text = "${ident(idents, i)}|${nodes[i].line}|${nodes[i].length}"
         out.push(text.clone())
+        if !inside && nodes[i].kind == 8 && nodes[i].file == grafel.lean.NONE_NODE && nodes[i].extra != grafel.lean.NONE_NODE {
+            out.push("$text rule ${strs[nodes[i].extra.to_u64()]}")
+        }
     }
     for f in fields.view_of() {
         let owner = f.owner.to_u64()
@@ -337,6 +340,7 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
     }
     if grafel.resolve.typescript.schema_model_change(lang, saids.view_of())? { fail Stop { why: "a model registration can change references in other files" } }
     if grafel.resolve.typescript.nest_mount_change(lang, saids.view_of())? { fail Stop { why: "a module mount can change endpoints in other files" } }
+    if grafel.resolve.typescript.topic_config_change(lang, saids.view_of())? { fail Stop { why: "a topic delimiter can change links in other files" } }
     if !others_same(dir.clone(), std.sys.Env.var("GRAFEL_OPENS") ?? "") { fail Stop { why: "another input of the linker changed" } }
     let callers_use = sql_methods.len() > 0 && !ways.by_import
     let ways_use = if importers || callers_use {

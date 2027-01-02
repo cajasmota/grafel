@@ -158,7 +158,18 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
     let plain_method = std.text.from_utf8_lossy(x.a)
+    if c.hit is .None && bits.len() > 2 {
+        link_topic_list_call(mut r, rules, plain_method, libs.view_of(), x, e, bits, from, mut o, mut st.rules)?
+    }
     if grafel.linkrules.call_rule_named(plain, plain_method.clone()) {
+        let applicable: Vec<grafel.rules.Rule> = []
+        let project_override = c.hit is .Some(_) && libs.len() > 0
+        if project_override {
+            for rule in plain {
+                if rule.on != "call" || (rule.call_method != plain_method && !grafel.text.in_list(rule.methods, plain_method)) { continue }
+                if !topic_call_emits(rule) { applicable.push(rule.clone()) }
+            }
+        }
         let args: Vec<grafel.linkrules.CallArg> = []
         let sql_at = sql_positions(rules, plain_method.clone(), c.libs.view_of())
         let k: u64 = 2
@@ -176,7 +187,8 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
             if coll_receiver(mut r, meta.coll, recv, x.s)? is .Some(v) { receiver_datastore = v }
         }
         let data = grafel.linkrules.CallData { args, kws: [], receiver_name: "", receiver_topic: "", from, line: x.l, method: plain_method, libs, receiver_datastore: receiver_datastore.clone(), receiver_bare: recv.len() == 0 }
-        let applied = grafel.linkrules.apply_call_data(plain, data, grafel.linkrules.no_asks(), mut st.rules)?
+        let call_rules = if project_override { applicable.view_of() } else { plain }
+        let applied = grafel.linkrules.apply_call_data(call_rules, data, grafel.linkrules.no_asks(), mut st.rules)?
         let path = r.p.files[r.fi.to_u64()].path.clone()
         let mapped = map_model_tables(mut r, rules, path, move applied)
         grafel.linkout.apply_applied(mut o, mapped)

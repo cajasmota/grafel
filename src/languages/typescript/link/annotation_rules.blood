@@ -1,0 +1,77 @@
+namespace grafel.resolve.typescript
+
+priv fn imported_annotation_rules(rules: [grafel.rules.Rule], origin: ValOrigin) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for rule in rules {
+        if rule.on != "method" || !grafel.text.in_list(rule.from, origin.pkg) { continue }
+        if grafel.linkrules.trigger_index(rule, origin.name) is .Some(_) { out.push(rule.clone()) }
+    }
+    out
+}
+
+priv fn annotation_rule_value(mut r: R, e: [u8], pos: u32, take: str, symbolic: bool, enums: [str]) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    let known = consts(mut r, e, pos, 0, take == "name")?
+    if known is .Some(_) || !symbolic || enums.len() == 0 || e.len() == 0 || e[0] != 'f' { return known }
+    let p = grafel.wire.split(e)?
+    let base = part(p, 0)?
+    let member = part(p, 1)?
+    let expr = e[base.from..base.to]
+    if expr.len() == 0 || (expr[0] != 'v' && expr[0] != 'f') { return .None }
+    let name = nest_expr_text_env(expr, [], true)?
+    let root = name.split(".")[0].clone()
+    if is_local(r, root, pos) { return .None }
+    let origin = val_origin(r, r.fi, name)
+    if origin.kind != 1 || !grafel.text.in_list(enums, "${origin.pkg}.${origin.name}") { return .None }
+    let value = std.text.from_utf8_lossy(e[member.from..member.to])
+    .Some(["${origin.name}.$value"])
+}
+
+fn apply_imported_annotation(mut r: R, rules: [grafel.rules.Rule], note: grafel.emit.Note, mine: [grafel.emit.Note], class_notes: [grafel.emit.Note],
+    rows: [grafel.wire.Row], calls: Map<u32, u64>, me: u32, names: [str], class_name: str, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let .Some(raw) = grafel.linkrules.arg_of_note(note, "$$raw") else { return }
+    let written = match grafel.linkrules.arg_of_note(note, "$$qual") {
+        .Some(qual) => std.text.from_utf8_lossy(qual.view_of()),
+        .None => note.name.clone(),
+    }
+    let pos = match grafel.linkrules.arg_of_note(note, "$$at") {
+        .Some(at) => number(at.view_of()).to_u32(),
+        .None => note.s,
+    }
+    let root = written.split(".")[0].trim().clone()
+    if is_local(r, root, pos) { return }
+    let origin = val_origin(r, r.fi, written)
+    if origin.kind != 1 { return }
+    let eligible = imported_annotation_rules(rules, origin)
+    if eligible.len() == 0 { return }
+    let .Some(i) = calls.get_cloned(pos + raw.len().to_u32()) else { return }
+    if rows[i].s < pos { return }
+    // Object options on the note are flattened; the call preserves the argument positions.
+    let e = call_expr_of(rows[i].b)?
+    if e.len() == 0 || e[0] != 'c' { return }
+    let bits = grafel.wire.split(e)?
+    let ready = grafel.emit.Note { name: origin.name.clone(), args: [], s: note.s, e: note.e, line: note.line }
+    for j in 2..bits.len() {
+        let key = if j == 2 { "value" } else { "arg${j - 2}" }
+        let span = bits.at(j)
+        ready.args.push((key, e[span.from..span.to].to_vec()))
+    }
+    if bits.len() > 2 {
+        let last = bits.at(bits.len() - 1)
+        ready.args.push(("$$last", e[last.from..last.to].to_vec()))
+    }
+    let enums = grafel.linkrules.emit_values(eligible.view_of(), "enum-type")
+    let separator = grafel.linkrules.emit_values(eligible.view_of(), "topic-list-default")
+    let configs = grafel.linkrules.emit_values(eligible.view_of(), "topic-list-key")
+    let bad: Option<u64> = .None
+    let applied = grafel.linkrules.apply_annotation(eligible.view_of(), ready, mine, class_notes, "method", me, names, class_name,
+        { e, en, take => try {
+            if separator.len() == 1 && configs.len() == 1 { topic_value(mut r, e, pos, separator[0], configs[0])? }
+            else { annotation_rule_value(mut r, e, pos, take, en, enums.view_of())? }
+        }
+            catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
+        { _ => "" }, grafel.linkrules.no_asks(), mut counts)?
+    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    let _ = grafel.linkout.apply_applied(mut o, applied)
+}

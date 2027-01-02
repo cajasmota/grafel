@@ -74,7 +74,7 @@ fn val_origin_from_file(r: R, file: u32, name: str, depth: u32) -> ValOrigin {
         if iname != "*" { return val_origin_from_file(r, m, iname, depth + 1) }
     }
     let mo = mod_of(r, file)
-    if declares(r, mo, name.clone()) || has_alias(r, file, name.clone()) { return val_proj_origin(file, name) }
+    if kid(r, mo, name) != grafel.types.NONE || declares(r, mo, name.clone()) || has_alias(r, file, name.clone()) { return val_proj_origin(file, name) }
     for i in 0..r.p.files[fu].stars.len() {
         let star = r.p.files[fu].stars[i].clone()
         let m = module_file(r, file, star.clone())

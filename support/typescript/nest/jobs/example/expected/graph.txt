@@ -1,0 +1,138 @@
+0 12 * * * -TRIGGERS-> Jobs.noon  :18
+0 3 * * * -TRIGGERS-> Jobs.nightly  :9
+30 3 * * * -TRIGGERS-> Jobs.namedCron  :12
+CronExpression.EVERY_HOUR -TRIGGERS-> Jobs.hourly  :15
+CustomOrders.fireParts -CALLS-> outside ext:@nestjs/event-emitter.EventEmitter2.emit  :5
+CustomOrders.fireParts -PUBLISHES_TO-> event order.customText  :6
+CustomOrders.onParts -CALLS-> outside ext:@nestjs/event-emitter.OnEvent.OnEvent  :9
+CustomOrders.onText -CALLS-> outside ext:@nestjs/event-emitter.OnEvent.OnEvent  :12
+CustomOrders.onText -SUBSCRIBES_TO-> event order.customText  :13
+Jobs.delayedPoll -CALLS-> outside ext:@nestjs/schedule.Interval.Interval  :29
+Jobs.hourly -CALLS-> outside ext:@nestjs/schedule.Cron.Cron  :14
+Jobs.namedCron -CALLS-> outside ext:@nestjs/schedule.Cron.Cron  :11
+Jobs.namedPoll -CALLS-> outside ext:@nestjs/schedule.Interval.Interval  :23
+Jobs.nightly -CALLS-> outside ext:@nestjs/schedule.Cron.Cron  :8
+Jobs.noon -CALLS-> outside ext:@nestjs/schedule.Cron.Cron  :17
+Jobs.poll -CALLS-> outside ext:@nestjs/schedule.Interval.Interval  :20
+Jobs.warmup -CALLS-> outside ext:@nestjs/schedule.Timeout  :26
+Lookalikes.ignored -CALLS-> EventEmitter2.emit  :21
+Lookalikes.ignored -CALLS-> outside ext:node:events.EventEmitter.emit  :22
+Lookalikes.ignored -CALLS-> outside ext:rxjs.Subject.emit  :20
+Lookalikes.ignored -CALLS-> outside ext:socket.io.Socket.emit  :19
+Lookalikes.otherJob -CALLS-> outside ext:other-scheduler.Cron.Cron  :12
+Lookalikes.otherListener -CALLS-> outside ext:other-events.OnEvent.OnEvent  :15
+Orders.audit -CALLS-> outside ext:@nestjs/event-emitter.OnEvent.Listen  :27
+Orders.audit -SUBSCRIBES_TO-> event order.*  :28
+Orders.dynamic -CALLS-> outside ext:@nestjs/event-emitter.EventEmitter2.emit  :31
+Orders.fire -CALLS-> outside ext:@nestjs/event-emitter.EventEmitter2.emit  :9
+Orders.fire -PUBLISHES_TO-> event order.created  :9
+Orders.fire -PUBLISHES_TO-> event order.paid  :10
+Orders.fireAsync -CALLS-> outside ext:eventemitter2.EventEmitter2.emitAsync  :18
+Orders.fireAsync -PUBLISHES_TO-> event order.created  :18
+Orders.fireChanged -CALLS-> outside ext:@nestjs/event-emitter.EventEmitter2.emit  :55
+Orders.fireKnown -CALLS-> outside ext:@nestjs/event-emitter.EventEmitter2.emit  :14
+Orders.fireKnown -PUBLISHES_TO-> event order.created  :14
+Orders.fireParts -CALLS-> outside ext:@nestjs/event-emitter.EventEmitter2.emit  :46
+Orders.fireParts -PUBLISHES_TO-> event order.created  :46
+Orders.firePortfolio -CALLS-> PortfolioChangedEvent.getName  :35
+Orders.firePortfolio -CALLS-> PortfolioChangedEvent.getNameFromInstance  :39
+Orders.firePortfolio -CALLS-> PortfolioChangedEvent.withExtraStatement  :38
+Orders.firePortfolio -CALLS-> PortfolioChangedEvent.withParameter  :37
+Orders.firePortfolio -CALLS-> cancelled  :36
+Orders.firePortfolio -CALLS-> outside ext:@nestjs/event-emitter.EventEmitter2.emit  :35
+Orders.firePortfolio -CREATES-> PortfolioChangedEvent  :35
+Orders.firePortfolio -PUBLISHES_TO-> event order.cancelled  :36
+Orders.firePortfolio -PUBLISHES_TO-> event portfolio.changed  :35
+Orders.on -CALLS-> outside ext:@nestjs/event-emitter.OnEvent.Listen  :21
+Orders.on -SUBSCRIBES_TO-> event order.created  :22
+Orders.onParts -CALLS-> outside ext:@nestjs/event-emitter.OnEvent.Listen  :49
+Orders.onParts -SUBSCRIBES_TO-> event order.created  :50
+Orders.onPortfolio -CALLS-> PortfolioChangedEvent.getName  :42
+Orders.onPortfolio -CALLS-> outside ext:@nestjs/event-emitter.OnEvent.Listen  :42
+Orders.onPortfolio -SUBSCRIBES_TO-> event portfolio.changed  :43
+Orders.paid -CALLS-> outside ext:@nestjs/event-emitter.OnEvent.Listen  :24
+Orders.paid -SUBSCRIBES_TO-> event order.paid  :25
+after 100 ms -TRIGGERS-> Jobs.warmup  :27
+app.ts -CALLS-> outside ext:@nestjs/event-emitter.EventEmitterModule.forRoot  :3
+app.ts -IMPORTS-> outside ext:@nestjs/event-emitter  :1
+every 10000 ms -TRIGGERS-> Jobs.delayedPoll  :30
+every 5000 ms -TRIGGERS-> Jobs.poll  :21
+every 7500 ms -TRIGGERS-> Jobs.namedPoll  :24
+fact PortfolioChangedEvent.withExtraStatement calls left out = 1
+field Orders.asyncEvents: -  :5
+field Orders.events: -  :5
+field app.ts.registration: -  :0
+field jobs.ts.DELAY: -  :0
+field names.ts.CREATED: -  :0
+file app.ts  -:0
+file jobs.ts  -:0
+file lookalikes.ts  -:0
+file names.ts  -:0
+file orders.ts  -:0
+file orders.ts  -:0
+function CustomOrders.fireParts  custom/orders.ts:4
+function CustomOrders.onParts  custom/orders.ts:10
+function CustomOrders.onText  custom/orders.ts:13
+function EventEmitter2.emit  lookalikes.ts:8
+function Jobs.delayedPoll  jobs.ts:30
+function Jobs.hourly  jobs.ts:15
+function Jobs.namedCron  jobs.ts:12
+function Jobs.namedPoll  jobs.ts:24
+function Jobs.nightly  jobs.ts:9
+function Jobs.noon  jobs.ts:18
+function Jobs.poll  jobs.ts:21
+function Jobs.warmup  jobs.ts:27
+function Lookalikes.ignored  lookalikes.ts:18
+function Lookalikes.otherJob  lookalikes.ts:13
+function Lookalikes.otherListener  lookalikes.ts:16
+function Orders.audit  orders.ts:28
+function Orders.constructor  orders.ts:6
+function Orders.dynamic  orders.ts:30
+function Orders.fire  orders.ts:8
+function Orders.fireAsync  orders.ts:17
+function Orders.fireChanged  orders.ts:52
+function Orders.fireKnown  orders.ts:13
+function Orders.fireParts  orders.ts:45
+function Orders.firePortfolio  orders.ts:34
+function Orders.on  orders.ts:22
+function Orders.onParts  orders.ts:50
+function Orders.onPortfolio  orders.ts:43
+function Orders.paid  orders.ts:25
+function PortfolioChangedEvent.getName  names.ts:4
+function PortfolioChangedEvent.getNameFromInstance  names.ts:7
+function PortfolioChangedEvent.withExtraStatement  names.ts:6
+function PortfolioChangedEvent.withParameter  names.ts:5
+function cancelled  names.ts:10
+jobs.ts -IMPORTS-> names.ts  :1
+jobs.ts -IMPORTS-> outside ext:@nestjs/schedule  :1
+lookalikes.ts -IMPORTS-> outside ext:node:events  :1
+lookalikes.ts -IMPORTS-> outside ext:other-events  :1
+lookalikes.ts -IMPORTS-> outside ext:other-scheduler  :1
+lookalikes.ts -IMPORTS-> outside ext:rxjs  :1
+lookalikes.ts -IMPORTS-> outside ext:socket.io  :1
+orders.ts -IMPORTS-> names.ts  :1
+orders.ts -IMPORTS-> outside ext:@nestjs/event-emitter  :1
+orders.ts -IMPORTS-> outside ext:@nestjs/event-emitter  :1
+orders.ts -IMPORTS-> outside ext:eventemitter2  :1
+schedule 0 12 * * *  jobs.ts:18  [nest-cron]
+schedule 0 3 * * *  jobs.ts:9  [nest-cron]
+schedule 30 3 * * *  jobs.ts:12  [nest-cron]
+schedule CronExpression.EVERY_HOUR  jobs.ts:15  [nest-cron]
+schedule after 100 ms  jobs.ts:27  [nest-timeout]
+schedule every 10000 ms  jobs.ts:30  [nest-interval]
+schedule every 5000 ms  jobs.ts:21  [nest-interval]
+schedule every 7500 ms  jobs.ts:24  [nest-interval]
+topic event order.*  -:28  [nest-event-listener]
+topic event order.cancelled  -:36  [nest-event-publish]
+topic event order.created  -:9  [nest-event-publish]
+topic event order.customText  -:6  [nest-event-publish]
+topic event order.paid  -:10  [nest-event-publish]
+topic event portfolio.changed  -:35  [nest-event-publish]
+type CronTimes  names.ts:17
+type CustomOrders  custom/orders.ts:3
+type EventEmitter2  lookalikes.ts:7
+type Events  names.ts:12
+type Jobs  jobs.ts:7
+type Lookalikes  lookalikes.ts:11
+type Orders  orders.ts:5
+type PortfolioChangedEvent  names.ts:3

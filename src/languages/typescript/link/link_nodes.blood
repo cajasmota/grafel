@@ -8,8 +8,8 @@ struct RepoGroup { repos: Vec<(str, u64)>, writes: Vec<str>, neither: Vec<str>, 
 
 struct DataMeta { tables: Map<u32, TableRef>, names: Map<str, TableRef>, repos: Vec<RepoGroup>, classes: Map<str, Vec<u32>>, decorators: Map<u32, Vec<str>>, sql: SqlMeta, repo: RepoWrapMeta, coll: CollMeta }
 
-priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [grafel.wire.Row], annotations: [u64], path: str,
-    cfg: NestCfg, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], unscoped: [grafel.rules.Rule], p: Plan, rows: [grafel.wire.Row], annotations: [u64], path: str,
+    calls: Map<u32, u64>, cfg: NestCfg, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let on: Map<u64, Vec<grafel.emit.Note>> = []
     let notes: Vec<grafel.emit.Note> = []
@@ -19,12 +19,13 @@ priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [gra
         on.push_entry(range_key(n.s, n.e), move n)
     }
     for i in 0..notes.len() {
-        lean_annotated(mut r, rules, p, notes[i].clone(), on, path, cfg.clone(), mut o, mut counts)?
+        lean_annotated(mut r, rules, unscoped, p, notes[i].clone(), on, rows, calls, path, cfg.clone(), mut o, mut counts)?
     }
     endpoint_contract(mut r, rules, p, on, mut o, mut counts)?
 }
 
-priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: grafel.emit.Note, on: Map<u64, Vec<grafel.emit.Note>>, path: str,
+priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], unscoped: [grafel.rules.Rule], p: Plan, note: grafel.emit.Note, on: Map<u64, Vec<grafel.emit.Note>>,
+    rows: [grafel.wire.Row], calls: Map<u32, u64>, path: str,
     cfg: NestCfg, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let t = grafel.extract.common.type_at(r.p, r.fi, note.s)
@@ -59,12 +60,15 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
     let names = grafel.extract.common.class_names(r.p, t)
     let ps: Vec<str> = []
     if kind == "method" && mi != grafel.types.NONE { ps = r.p.types[i].methods[mi.to_u64()].params.clone() }
-    let applied = grafel.linkrules.apply_annotation(rules, ready, mine, class_notes, kind, me, names, r.p.types[i].name.clone(),
+    let applied = grafel.linkrules.apply_annotation(unscoped, ready, mine, class_notes, kind, me, names, r.p.types[i].name.clone(),
         { e, en, take => try { consts(mut r, e, pos, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
         { j => if j < ps.len() { grafel.linkrules.simple_type_name(ps[j].clone()) } else { "" } }, grafel.linkrules.no_asks(), mut counts)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     let applied = nest_apply(mut r, move applied, note.s, mine.view_of(), class_notes.view_of(), cfg, t)?
     grafel.linkout.apply_applied(mut o, applied)
+    if kind == "method" {
+        apply_imported_annotation(mut r, rules, note, mine, class_notes, rows, calls, me, names, r.p.types[i].name.clone(), mut o, mut counts)?
+    }
     let _ = path
 }
 
@@ -97,9 +101,11 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
         if rows[i].k == 'A' { annotations.push(i) }
     }
     let decorators = decorator_calls(rows, annotations)
+    let annotation_calls: Map<u32, u64> = []
     for i in 0..rows.len() {
         let k = rows[i].k
         if k != 'N' && k != 'C' { continue }
+        if k == 'C' && decorators[i] { annotation_calls.insert(rows[i].e, i) }
         let m = method_at(r, rows[i].s)
         let from: u32 = 0
         if m.t != grafel.types.NONE {
@@ -165,7 +171,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
         }
     }
     literal_file_links(mut r, p, lit, rows.view_of(), fi, mut walk.outs[oi], mut st, mut litdeps)?
-    lean_framework(mut r, rules, p, rows, annotations, path, nest, mut walk.outs[oi], mut st.rules)?
+    lean_framework(mut r, rules, plain, p, rows, annotations, path, annotation_calls, nest, mut walk.outs[oi], mut st.rules)?
     nest_guard_file(mut r, gctx, p, rows.view_of(), mut walk)?
     class_facts(mut r, mut f, p, rules, rows, annotations, mut st.rules)?
     relation_links(mut r, p, fi, rows.view_of(), mut walk.outs[oi])?
@@ -220,7 +226,11 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     if ngrx_on { ngrx_add_effects(mut r, nrules)? }
     let plain: Vec<grafel.rules.Rule> = []
     for i in 0..rules.len() {
-        if !is_topic_call_rule(rules[i]) && !grafel.resolve.typescript.is_route_rule(rules[i]) && schema_model_rule(rules[i]) is .None { plain.push(rules[i].clone()) }
+        let rule = rules[i]
+        if rule.from.len() == 0 && !is_topic_call_rule(rule) && !grafel.resolve.typescript.is_route_rule(rule) && schema_model_rule(rule) is .None
+            && !rule.emit.any({ em => em.fact == "topic-list-default" || em.fact == "topic-list-config" }) {
+            plain.push(rule.clone())
+        }
     }
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
@@ -345,6 +355,9 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         write_registration_index(r, dir)?
         for p in vfiles { extra.push_str("$p\n") }
         for fi in r.schema_models.files.items_view() { extra.push_str("${r.p.files[fi.to_u64()].path}\n") }
+        let configs = r.topic_config_files.items_view().to_vec()
+        std.slice.sort_u32(mut configs)
+        for fi in configs { extra.push_str("${r.p.files[fi.to_u64()].path}\n") }
         std.sys.Fs.write("$dir/world.extra", extra.into_vec())?
     }
     st

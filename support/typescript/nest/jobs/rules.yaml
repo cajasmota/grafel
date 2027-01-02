@@ -1,0 +1,51 @@
+- id: nest-cron
+  on: method
+  from: [@nestjs/schedule]
+  annotations: {Cron: {}}
+  vars: {when: {args: [value], take: string, enum: true}}
+  emit:
+    - {fact: enum-type, value: "@nestjs/schedule.CronExpression"}
+    - {kind: Schedule, name: "{when}", in: TRIGGERS}
+
+- id: nest-interval
+  on: method
+  from: [@nestjs/schedule]
+  annotations: {Interval: {}}
+  vars: {when: {args: [$last], take: name}}
+  emit:
+    - {kind: Schedule, name: "every {when} ms", in: TRIGGERS}
+
+- id: nest-timeout
+  on: method
+  from: [@nestjs/schedule]
+  annotations: {Timeout: {}}
+  vars: {when: {args: [$last], take: name}}
+  emit:
+    - {kind: Schedule, name: "after {when} ms", in: TRIGGERS}
+
+- id: nest-event-listener
+  on: method
+  from: [@nestjs/event-emitter]
+  annotations: {OnEvent: {}}
+  vars: {event: {args: [value], take: string}}
+  emit:
+    - {fact: topic-list-default, value: "."}
+    - {fact: topic-list-key, value: delimiter}
+    - {kind: SCOPE.MessageTopic, name: "event {event}", shared: true, in: SUBSCRIBES_TO}
+
+- id: nest-event-publish
+  on: call
+  methods: [emit, emitAsync]
+  receiver_types: ["@nestjs/event-emitter.EventEmitter2", eventemitter2.EventEmitter2]
+  vars: {event: {arg: 0, take: string}}
+  emit:
+    - {fact: topic-list-default, value: "."}
+    - {fact: topic-list-key, value: delimiter}
+    - {kind: SCOPE.MessageTopic, name: "event {event}", shared: true, in: PUBLISHES_TO}
+
+- id: nest-event-config
+  on: call
+  method: forRoot
+  type: "@nestjs/event-emitter.EventEmitterModule"
+  emit:
+    - {fact: topic-list-config, value: delimiter}

@@ -103,6 +103,7 @@ pub struct Kinds {
     f_constraint: u32
     assignment: u32
     augmented_assignment: u32
+    update_expression: u32
     undefined_kw: u32
     expr_stmt: u32
     return_stmt: u32
@@ -218,6 +219,7 @@ pub fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoS
         f_constraint: p.field_or_none("constraint")?,
         assignment: p.kind_or_none("assignment_expression")?,
         augmented_assignment: p.kind_or_none("augmented_assignment_expression")?,
+        update_expression: p.kind_or_none("update_expression")?,
         undefined_kw: p.kind_if_any("undefined"),
         expr_stmt: p.kind_or_none("expression_statement")?,
         return_stmt: p.kind_or_none("return_statement")?,

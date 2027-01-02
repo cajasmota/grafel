@@ -22,7 +22,7 @@ fn leave(mut r: R, mark: Mark) {
     if left != mark.cur { release(mut r, left) }
 }
 
-fn empty_body() -> Body { Body { locals: [], returns: [], memo: [], used: 0, pins: 0, live: false } }
+fn empty_body() -> Body { Body { locals: [], returns: [], writes: [], memo: [], used: 0, pins: 0, live: false } }
 
 fn release(mut r: R, slot: u32) {
     let i = slot.to_u64()
@@ -83,7 +83,7 @@ fn read_body(facts: [u8], off: u64) -> Body fails { grafel.wire.Corrupt } {
     let _ = grafel.wire.get_str(rec, mut k)?
     let rows: Vec<grafel.wire.Row> = []
     while k < rec.len() {
-        if rec[k] == 'V' || rec[k] == 'R' { rows.push(grafel.wire.get_row(rec, mut k)?) }
+        if rec[k] == 'V' || rec[k] == 'R' || rec[k] == 'J' { rows.push(grafel.wire.get_row(rec, mut k)?) }
         else { grafel.wire.skip_row(rec, mut k)? }
     }
     // Stable, so rows that start together stay in the order written.
@@ -94,7 +94,9 @@ fn read_body(facts: [u8], off: u64) -> Body fails { grafel.wire.Corrupt } {
         // The row is found by name from here on and never read for it: the name's buffer becomes the key.
         let row = x
         let name = std.bytes.Bytes.from_vec(std.mem.replace(mut row.a, [])).into_str_lossy()
-        if row.k == 'V' { body.locals.push_entry(name, row) } else { body.returns.push_entry(name, row) }
+        if row.k == 'V' { body.locals.push_entry(name, row) }
+        else if row.k == 'J' { body.writes.push_entry(name, row.s) }
+        else { body.returns.push_entry(name, row) }
     }
     body
 }

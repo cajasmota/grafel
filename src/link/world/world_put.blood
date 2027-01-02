@@ -9,7 +9,6 @@ priv struct Lean {
     strs: Vec<str>
     rules: Vec<u32>
     nodes: Vec<WNode>
-    extras: Vec<u32>
     lsrc: Vec<u32>
     lto: Vec<u64>
     lbound: Vec<u64>
@@ -48,7 +47,7 @@ pub fn lean_paths(b: [u8]) -> Set<str> fails { grafel.wire.Corrupt } {
 
 priv fn read_lean(b: [u8]) -> Lean fails { grafel.wire.Corrupt } {
     if b.len() < 8 || !b.starts_with(b"GPLF") { fail grafel.wire.Corrupt { at: 0 } }
-    let lean = Lean { strs: [], rules: [], nodes: [], extras: [], lsrc: [], lto: [], lbound: [], lkind: [], lline: [], fields: [], beside: [] }
+    let lean = Lean { strs: [], rules: [], nodes: [], lsrc: [], lto: [], lbound: [], lkind: [], lline: [], fields: [], beside: [] }
     let at: u64 = 8
     let r = grafel.lean.empty_rec()
     while grafel.lean.next_rec(b, mut at, false, mut r)? {
@@ -57,8 +56,7 @@ priv fn read_lean(b: [u8]) -> Lean fails { grafel.wire.Corrupt } {
             lean.strs.push(std.text.from_utf8_lossy(b[r.text.from..r.text.to]))
         } else if t == 'N' {
             lean.nodes.push(WNode { kind: r.node.kind, form: r.node.form, owner: r.node.owner, file: r.node.file,
-                name: r.node.name, line: r.node.line, length: r.node.length })
-            lean.extras.push(r.node.extra)
+                name: r.node.name, line: r.node.line, length: r.node.length, extra: r.node.extra })
         } else if t == 'L' {
             lean.lsrc.push(r.a)
             lean.lto.push(r.to)
@@ -139,6 +137,13 @@ priv fn put_all(old: [u8], world: [u8], paths: Set<str>) -> Vec<u8> fails { graf
                 fail grafel.world.Stop { why: "a node of a changed file is $ta in lean.facts and $tb in the world" }
             }
             let _ = renamed.insert(a)
+        }
+        if o.nodes[a.to_u64()].kind == 12 && o.nodes[a.to_u64()].form == 0 {
+            let old_rule = o.nodes[a.to_u64()].extra
+            let new_rule = w.nodes[b.to_u64()].extra
+            let before = if old_rule == grafel.lean.NONE_NODE { "" } else { o.strs[old_rule.to_u64()].clone() }
+            let after = if new_rule == grafel.lean.NONE_NODE { "" } else { w.strs[new_rule.to_u64()].clone() }
+            if before != after { fail grafel.world.Stop { why: "the schedule $ta has rule '$before' in lean.facts and '$after' in the world" } }
         }
         world_of_old[a.to_u64()] = b
         old_of_world[b.to_u64()] = a
@@ -226,7 +231,7 @@ priv fn put_all(old: [u8], world: [u8], paths: Set<str>) -> Vec<u8> fails { graf
                 let name = if renamed.contains(id.to_u32()) { put_str_num(mut p, w.strs[w.nodes[wid].name.to_u64()].clone()) } else { r.node.name }
                 let extra = r.node.extra
                 if r.node.kind == 7 {
-                    let wx = w.extras[wid]
+                    let wx = w.nodes[wid].extra
                     extra = if wx == grafel.lean.NONE_NODE { wx } else { put_str_num(mut p, w.strs[wx.to_u64()].clone()) }
                 }
                 put_node(mut p.buf, r, name, extra, w.nodes[wid].line, w.nodes[wid].length)

@@ -1,0 +1,5 @@
+name: NestJS schedules and events
+language: typescript
+type: messaging
+packages: [@nestjs/schedule, @nestjs/event-emitter, eventemitter2]
+uses: []
