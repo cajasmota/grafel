@@ -34,6 +34,17 @@
   emit:
     - {kind: SCOPE.MessageTopic, name: "task {task}", shared: true, in: PUBLISHES_TO}
 
+- id: celery-signature
+  on: call
+  method: signature
+  receiver_types: [celery.signature, celery.canvas, celery, celery.Celery]
+  vars:
+    task:
+      arg: 0
+      take: string
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "task {task}", shared: true, in: PUBLISHES_TO}
+
 # The beat schedule is a setting: each entry names a task and how often it runs.
 - id: celery-beat
   on: config

@@ -28,3 +28,11 @@ def imported_name():
 @app.task(name=NOPE)
 def unknown_name():
     return None
+
+
+MAIL_TASK = "mail.send"
+
+
+@shared_task(name=MAIL_TASK)
+def deliver_mail(order_id):
+    return order_id

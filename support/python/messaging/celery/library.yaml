@@ -1,0 +1,3 @@
+celery:
+  methods:
+    Celery: celery.Celery

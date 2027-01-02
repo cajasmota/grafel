@@ -28,3 +28,11 @@ def run_checks():
     sock = socket.socket()
     sock.connect(("localhost", 8000))
     app.send_task(name="orders.extra.sync_orders")
+
+
+def signature(name):
+    return name
+
+
+def by_project_signature():
+    return signature("mail.send")
