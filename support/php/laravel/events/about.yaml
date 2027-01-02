@@ -1,0 +1,5 @@
+name: Laravel events
+language: php
+type: messaging
+packages: [illuminate/events]
+uses: []

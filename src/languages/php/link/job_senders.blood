@@ -17,13 +17,13 @@ priv fn job_receiver_type(recv: [u8], pos: u32, vars: [Local], imports: Map<str,
     resolve_name(clean_type(raw), imports, ns)
 }
 
-priv fn job_helper_type(raw: str, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl) -> str {
+priv fn global_helper(raw: str, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl) -> str {
     if function_node(raw, imports, fn_imports, ns, decl) is .Some(_) { return "" }
     if !raw.contains("\\") && !fn_imports.contains(fn_import_key(ns, raw)) { return raw.clone() }
     resolve_fn(raw, imports, fn_imports, ns)
 }
 
-priv fn job_arg_class(arg: WalkExpr, pos: u32, owner: u32, vars: [Local], types: [Ty], imports: Map<str, str>, ns: str,
+priv fn object_arg_class(arg: WalkExpr, pos: u32, owner: u32, vars: [Local], types: [Ty], imports: Map<str, str>, ns: str,
     decl: Decl) -> Option<u32> fails { grafel.wire.Corrupt } {
     if arg.tag == 'O' && arg.text.starts_with("new ") { return class_node(arg.head, pos, imports, ns, types, decl) }
     if arg.tag != 'v' { return .None }
@@ -35,7 +35,7 @@ priv fn job_arg_class(arg: WalkExpr, pos: u32, owner: u32, vars: [Local], types:
     class_node(text(local.expr[parts.at(0).from..parts.at(0).to]), local.s, imports, ns, types, decl)
 }
 
-priv fn job_argument(args: [WalkExpr], var: grafel.rules.Var) -> Option<WalkExpr> {
+priv fn call_argument(args: [WalkExpr], var: grafel.rules.Var) -> Option<WalkExpr> {
     let positional: Option<WalkExpr> = .None
     let pos: u64 = 0
     for arg in args {
@@ -77,7 +77,7 @@ priv fn job_call(mut f: grafel.lean.Facts, mut jobs: JobTopics, row: grafel.wire
         let recv = row.b[parts.at(0).from..parts.at(0).to]
         bare = recv.len() == 0
         if bare {
-            receiver = job_helper_type(text(row.a), imports, fn_imports, ns, decl)
+            receiver = global_helper(text(row.a), imports, fn_imports, ns, decl)
             if receiver == "" { return }
             method = grafel.syntax.ascii_lower(tail_of(receiver.clone()))
             receiver = grafel.syntax.ascii_lower(receiver)
@@ -97,10 +97,10 @@ priv fn job_call(mut f: grafel.lean.Facts, mut jobs: JobTopics, row: grafel.wire
         if rule.receiver_topic {
             if row.k != 'R' { continue }
             let .Some(cls) = receiver_node else { continue }
-            if !job_reaches(decl, cls, rule.implements.view_of()) { continue }
+            if !class_reaches(decl, cls, rule.implements.view_of()) { continue }
             if find_method(decl, cls, text(row.b)) is .One(_) { continue }
             let topic = job_topic(mut f, mut jobs, cls, decl, mut shared, mut counts)?
-            if topic != "" { let _ = job_rule_emit(mut f, rule, topic, from, row.l, mut shared, mut counts)? }
+            if topic != "" { let _ = message_rule_emit(mut f, rule, topic, from, row.l, mut shared, mut counts)? }
             continue
         }
         if rule.call_type != "" && (receiver != rule.call_type || (row.k != 'R' && !bare)) { continue }
@@ -109,11 +109,11 @@ priv fn job_call(mut f: grafel.lean.Facts, mut jobs: JobTopics, row: grafel.wire
         if rule.implements.len() > 0 {
             if !self_call { continue }
             let .Some(cls) = receiver_node else { continue }
-            if !job_reaches(decl, cls, rule.implements.view_of()) { continue }
+            if !class_reaches(decl, cls, rule.implements.view_of()) { continue }
             if find_method(decl, cls, text(row.a)) is .One(_) { continue }
         }
         let args = read_args(row.c, true)?
-        let .Some(arg) = job_argument(args.view_of(), rule.vars[0]) else { continue }
+        let .Some(arg) = call_argument(args.view_of(), rule.vars[0]) else { continue }
         let values: Vec<WalkExpr> = []
         if has_fact(rule, "job-list") || has_fact(rule, "job-list-nested") {
             if arg.tag != 'A' { continue }
@@ -121,11 +121,11 @@ priv fn job_call(mut f: grafel.lean.Facts, mut jobs: JobTopics, row: grafel.wire
         } else { values.push(arg.clone()) }
         let seen: Set<u32> = Set.new()
         for value in move values {
-            let .Some(cls) = job_arg_class(value, row.s, row.el, vars, types, imports, ns, decl)? else { continue }
+            let .Some(cls) = object_arg_class(value, row.s, row.el, vars, types, imports, ns, decl)? else { continue }
             if !seen.insert(cls) { continue }
             let .Some(handler) = jobs.handlers.get_cloned(cls) else { continue }
             let _ = job_topic(mut f, mut jobs, cls, decl, mut shared, mut counts)?
-            let _ = job_rule_emit(mut f, rule, handler.full, from, row.l, mut shared, mut counts)?
+            let _ = message_rule_emit(mut f, rule, handler.full, from, row.l, mut shared, mut counts)?
         }
     }
 }

@@ -1,0 +1,54 @@
+- id: laravel-event-helper
+  on: call
+  type: event
+  method: event
+  vars: {event: {arg: 0, keyword: event, take: type}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{event}", shared: true, in: PUBLISHES_TO}
+    - {fact: event-object, value: helper}
+- id: laravel-event-dispatch
+  on: call
+  type: Illuminate\Support\Facades\Event
+  method: dispatch
+  vars: {event: {arg: 0, keyword: event, take: type}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{event}", shared: true, in: PUBLISHES_TO}
+    - {fact: event-object, value: static}
+- id: laravel-event-static
+  on: call
+  method: dispatch
+  implements: ['Illuminate\Foundation\Events\Dispatchable']
+  vars: {event: {receiver: true, take: type}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{event}", shared: true, in: PUBLISHES_TO}
+    - {fact: event-receiver, value: static}
+    - {fact: event-dispatch-companion, value: 'Illuminate\Queue\SerializesModels'}
+    - {fact: event-dispatch-companion, value: 'Illuminate\Broadcasting\InteractsWithSockets'}
+- id: laravel-event-listen
+  on: call
+  type: Illuminate\Support\Facades\Event
+  method: listen
+  vars: {event: {arg: 0, keyword: events, take: type}, listener: {arg: 1, keyword: listener, take: name}}
+  emit:
+    - {fact: event-listen, value: callback}
+- id: laravel-event-subscribe
+  on: call
+  type: Illuminate\Support\Facades\Event
+  method: subscribe
+  vars: {subscriber: {arg: 0, keyword: subscriber, take: type}}
+  emit:
+    - {fact: event-subscribe, value: subscriber}
+- id: laravel-event-listener
+  on: method
+  implements: ['Illuminate\Foundation\Support\Providers\EventServiceProvider']
+  method_name: [handle, __invoke]
+  vars: {event: {param: 0, take: type}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{event}", shared: true, in: SUBSCRIBES_TO}
+    - {fact: event-listener, value: listener}
+    - {fact: event-listen-property, value: listen}
+    - {fact: event-subscribe-property, value: subscribe}
+    - {fact: event-subscriber-method, value: subscribe}
+    - {fact: event-discovery-folder, value: app/Listeners/}
+    - {fact: event-discovery-prefix, value: handle}
+    - {fact: event-project-package, value: laravel/framework}

@@ -1,0 +1,103 @@
+ArchiveSong.handle -SUBSCRIBES_TO-> job App\Playback\ArchiveSong  :42
+EventServiceProvider -EXTENDS-> outside ext:Illuminate\Foundation\Support\Providers\EventServiceProvider  :10
+EventServiceProvider.boot -CALLS-> outside ?subscribe  :20
+EventServiceProvider.php -IMPORTS-> PlaybackStarted  :5
+EventServiceProvider.php -IMPORTS-> PlaybackStopped  :5
+EventServiceProvider.php -IMPORTS-> PlaybackSubscriber  :6
+EventServiceProvider.php -IMPORTS-> StopSubscriber  :6
+EventServiceProvider.php -IMPORTS-> UpdateCount  :6
+EventServiceProvider.php -IMPORTS-> outside ext:Illuminate\Foundation\Support\Providers\EventServiceProvider  :7
+EventServiceProvider.php -IMPORTS-> outside ext:Illuminate\Support\Facades\Event  :8
+LogPlayback.__invoke -SUBSCRIBES_TO-> App\Events\PlaybackStopped  :11
+LogPlayback.handlePlayback -SUBSCRIBES_TO-> App\Events\PlaybackStarted  :10
+LogPlayback.handlePlayback -SUBSCRIBES_TO-> App\Events\PlaybackStopped  :10
+LogPlayback.php -IMPORTS-> PlaybackStarted  :5
+LogPlayback.php -IMPORTS-> PlaybackStopped  :5
+LogPlayback.php -IMPORTS-> outside ext:Vendor\MissingEvent  :6
+PlaybackStarted.php -IMPORTS-> outside ext:Illuminate\Foundation\Events\Dispatchable  :5
+PlaybackSubscriber.onStart -SUBSCRIBES_TO-> App\Events\PlaybackStarted  :21
+PlaybackSubscriber.onStop -SUBSCRIBES_TO-> App\Events\PlaybackStopped  :22
+Player.enqueue -PUBLISHES_TO-> job App\Playback\ArchiveSong  :28
+Player.php -IMPORTS-> PlaybackStarted  :5
+Player.php -IMPORTS-> PlaybackStopped  :5
+Player.php -IMPORTS-> outside ext:Illuminate\Foundation\Bus\Dispatchable  :6
+Player.php -IMPORTS-> outside ext:Illuminate\Support\Facades\Event  :7
+Player.report -CREATES-> ArchiveSong  :33
+Player.start -PUBLISHES_TO-> App\Events\PlaybackStarted  :18
+Player.stop -CREATES-> PlaybackStopped  :23
+Player.stop -PUBLISHES_TO-> App\Events\PlaybackStopped  :23
+Player.store -CREATES-> PlaybackStarted  :13
+Player.store -PUBLISHES_TO-> App\Events\PlaybackStarted  :13
+StopSubscriber.record -SUBSCRIBES_TO-> App\Events\PlaybackStopped  :29
+UpdateCount.handle -SUBSCRIBES_TO-> App\Events\PlaybackStarted  :9
+UpdateCount.php -IMPORTS-> PlaybackStarted  :5
+UpdateCount.php -IMPORTS-> PlaybackStopped  :5
+UpdateCount.reset -SUBSCRIBES_TO-> App\Events\PlaybackStopped  :10
+fact ArchiveSong uses = Dispatchable
+fact ArchiveSong.handle return-type = void
+fact EventServiceProvider.boot calls left out = 3
+fact EventServiceProvider.boot return-type = void
+fact LogPlayback.__invoke return-type = void
+fact LogPlayback.handleMissing return-type = void
+fact LogPlayback.handlePlayback return-type = void
+fact LogPlayback.handlePrivate return-type = void
+fact LogPlayback.handleUntyped return-type = void
+fact PlaybackStarted uses = Dispatchable
+fact PlaybackSubscriber.onStart return-type = void
+fact PlaybackSubscriber.onStop return-type = void
+fact PlaybackSubscriber.subscribe return-type = array
+fact Player.enqueue calls left out = 1
+fact Player.enqueue return-type = void
+fact Player.report calls left out = 2
+fact Player.report return-type = void
+fact Player.start calls left out = 1
+fact Player.start return-type = void
+fact Player.stop calls left out = 1
+fact Player.stop return-type = void
+fact Player.store calls left out = 1
+fact Player.store return-type = void
+fact StopSubscriber.record return-type = void
+fact StopSubscriber.subscribe return-type = array
+fact UpdateCount.handle return-type = void
+fact UpdateCount.handleLookalike return-type = void
+fact UpdateCount.reset return-type = void
+field EventServiceProvider.Events: -  :18
+field EventServiceProvider.listen: -  :12
+field EventServiceProvider.subscribe: -  :13
+file EventServiceProvider.php  -:0  [App\Providers]
+file LogPlayback.php  -:0  [App\Listeners]
+file PlaybackStarted.php  -:0  [App\Events]
+file Player.php  -:0  [App\Playback]
+file UpdateCount.php  -:0  [App\Playback]
+function ArchiveSong.handle  app/Playback/Player.php:42
+function EventServiceProvider.boot  app/Providers/EventServiceProvider.php:15
+function LogPlayback.__invoke  app/Listeners/LogPlayback.php:11  [PlaybackStopped]
+function LogPlayback.handleMissing  app/Listeners/LogPlayback.php:12  [MissingEvent]
+function LogPlayback.handlePlayback  app/Listeners/LogPlayback.php:10  [PlaybackStarted|PlaybackStopped]
+function LogPlayback.handlePrivate  app/Listeners/LogPlayback.php:14  [PlaybackStarted]
+function LogPlayback.handleUntyped  app/Listeners/LogPlayback.php:13  [;PlaybackStarted]
+function PlaybackSubscriber.onStart  app/Playback/UpdateCount.php:21  [PlaybackStarted]
+function PlaybackSubscriber.onStop  app/Playback/UpdateCount.php:22  [PlaybackStopped]
+function PlaybackSubscriber.subscribe  app/Playback/UpdateCount.php:16
+function Player.enqueue  app/Playback/Player.php:26
+function Player.report  app/Playback/Player.php:31
+function Player.start  app/Playback/Player.php:16
+function Player.stop  app/Playback/Player.php:21
+function Player.store  app/Playback/Player.php:11
+function StopSubscriber.record  app/Playback/UpdateCount.php:29  [PlaybackStopped]
+function StopSubscriber.subscribe  app/Playback/UpdateCount.php:27
+function UpdateCount.handle  app/Playback/UpdateCount.php:9  [PlaybackStarted]
+function UpdateCount.handleLookalike  app/Playback/UpdateCount.php:11  [PlaybackStarted]
+function UpdateCount.reset  app/Playback/UpdateCount.php:10  [PlaybackStopped]
+topic App\Events\PlaybackStarted  -:13  [laravel-event-helper]
+topic App\Events\PlaybackStopped  -:23  [laravel-event-dispatch]
+topic job App\Playback\ArchiveSong  -:42  [laravel-job-handle]
+type ArchiveSong  app/Playback/Player.php:38
+type EventServiceProvider  app/Providers/EventServiceProvider.php:10
+type LogPlayback  app/Listeners/LogPlayback.php:8
+type PlaybackStarted  app/Events/PlaybackStarted.php:7
+type PlaybackStopped  app/Events/PlaybackStarted.php:12
+type PlaybackSubscriber  app/Playback/UpdateCount.php:14
+type Player  app/Playback/Player.php:9
+type StopSubscriber  app/Playback/UpdateCount.php:25
+type UpdateCount  app/Playback/UpdateCount.php:7

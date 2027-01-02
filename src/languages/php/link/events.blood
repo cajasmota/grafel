@@ -1,0 +1,218 @@
+/// Event classes are shared message topics; registrations identify their actual handler methods.
+namespace grafel.resolve.php
+
+priv struct EventRules {
+    calls: Map<str, Vec<grafel.rules.Rule>>, listener: Option<grafel.rules.Rule>,
+    property: str, subscribers: str, subscribe: str, folder: str, prefix: str, package: str,
+    known_traits: Vec<str>, job_traits: Vec<str>, imports: Set<str>,
+}
+
+priv struct EventTopics {
+    rules: EventRules, names: Map<u32, str>, project: bool, subscribers: Set<u32>,
+    explicit: Vec<(u32, u32)>, discovered: Vec<(u32, u32)>, returned: Vec<(u32, u32, u32)>,
+}
+
+priv fn event_rules(rules: [grafel.rules.Rule], jobs: JobRules) -> EventRules {
+    let out = EventRules { calls: [], listener: .None, property: "", subscribers: "", subscribe: "", folder: "", prefix: "", package: "",
+        known_traits: [], job_traits: jobs.dispatch_traits.clone(), imports: Set.new() }
+    for r in rules {
+        if has_fact(r, "event-listener") {
+            out.listener = .Some(r.clone())
+            for name in r.implements { let _ = out.imports.insert(name.clone()) }
+            for em in r.emit {
+                match em.fact {
+                    "event-listen-property" => out.property = em.value.clone(),
+                    "event-subscribe-property" => out.subscribers = em.value.clone(),
+                    "event-subscriber-method" => out.subscribe = em.value.clone(),
+                    "event-discovery-folder" => out.folder = em.value.clone(),
+                    "event-discovery-prefix" => out.prefix = em.value.clone(),
+                    "event-project-package" => out.package = em.value.clone(),
+                    _ => (),
+                }
+            }
+        } else if has_fact(r, "event-object") || has_fact(r, "event-receiver") || has_fact(r, "event-listen") || has_fact(r, "event-subscribe") {
+            out.calls.push_entry(r.call_method.clone(), r.clone())
+            if r.call_type.contains("\\") { let _ = out.imports.insert(r.call_type.clone()) }
+            for name in r.implements {
+                out.known_traits.push(name.clone())
+                let _ = out.imports.insert(name.clone())
+            }
+            for em in r.emit {
+                if em.fact == "event-dispatch-companion" { out.known_traits.push(em.value.clone()) }
+            }
+        }
+    }
+    out
+}
+
+priv fn event_project(dir: str, root: str, package: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    if package == "" || !run_names(dir, root, "composer.json")?.contains("composer.json") { return false }
+    let raw = try { std.sys.Fs.read("$root/composer.json")? } catch { std.sys.IoError { .. } => return false }
+    let doc = try { grafel.documents.read("composer.json", raw.view_of())? } catch { grafel.documents.Bad { .. } => return false }
+    let top = grafel.documents.root(doc)
+    let dependencies = grafel.documents.get(doc, top, "require")
+    dependencies != grafel.documents.NONE && grafel.documents.get(doc, dependencies, package) != grafel.documents.NONE
+}
+
+priv fn event_topics(dir: str, root: str, decl: Decl, move rules: EventRules) -> EventTopics
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let project = event_project(dir, root, rules.package)?
+    let names: Map<u32, str> = []
+    if rules.listener is .Some(_) {
+        for name in decl.by_full.keys_view() {
+            let cls = decl.by_full.get_cloned(name.clone()) ?? NONE
+            if (decl.kinds.get_cloned(cls) ?? "") == "class" { names.insert(cls, name.clone()) }
+        }
+    }
+    EventTopics { rules, names, project, subscribers: Set.new(), explicit: [], discovered: [], returned: [] }
+}
+
+priv fn event_name(events: EventTopics, decl: Decl, cls: u32) -> str {
+    if class_reaches(decl, cls, events.rules.job_traits.view_of()) { return "" }
+    events.names.get_cloned(cls) ?? ""
+}
+
+priv fn event_handler(decl: Decl, events: EventTopics, cls: u32, name: str) -> Option<u32> {
+    if !events.names.contains(cls) || decl.non_runnable.contains(cls) { return .None }
+    let .One(method) = find_method(decl, cls, name, events.rules.known_traits.view_of()) else { return .None }
+    if decl.non_runnable.contains(method) { return .None }
+    .Some(method)
+}
+
+priv fn listener_literal(arg: WalkExpr, events: EventTopics, pos: u32, decl: Decl, types: [Ty], imports: Map<str, str>, ns: str) -> Option<u32> {
+    let .Some(listener) = events.rules.listener else { return .None }
+    let name = arg.text.clone()
+    let method = ""
+    if arg.tag == 'A' && arg.elems.len() == 2 && arg.elems[0].tag == 'C' && arg.elems[1].tag == 'S' {
+        name = arg.elems[0].text.clone()
+        method = arg.elems[1].text.clone()
+    } else if arg.tag != 'C' { return .None }
+    let .Some(cls) = class_node(name, pos, imports, ns, types, decl) else { return .None }
+    if method != "" { return event_handler(decl, events, cls, method) }
+    for m in listener.method_name {
+        if event_handler(decl, events, cls, m) is .Some(n) { return .Some(n) }
+    }
+    .None
+}
+
+priv fn event_provider(mut events: EventTopics, row: grafel.wire.Row, decl: Decl, types: [Ty], imports: Map<str, str>, ns: str)
+    fails { grafel.wire.Corrupt } {
+    let .Some(rule) = events.rules.listener else { return }
+    if row.c.len() == 0 || row.c[0] != 'A' { return }
+    let field = text(row.a)
+    if field != events.rules.property && field != events.rules.subscribers { return }
+    let owner = owner_type(types, row.s)
+    if !class_reaches(decl, owner, rule.implements.view_of()) { return }
+    events.project = true
+    let at: u64 = 0
+    let array = read_expr(row.c, 0, mut at)?
+    for entry in array.elems {
+        if field == events.rules.subscribers {
+            if entry.tag == 'C' && class_node(entry.text, row.s, imports, ns, types, decl) is .Some(cls) { let _ = events.subscribers.insert(cls) }
+            continue
+        }
+        if entry.tag != 'K' || entry.elems[0].tag != 'C' || entry.elems[1].tag != 'A' { continue }
+        let .Some(cls) = class_node(entry.elems[0].text, row.s, imports, ns, types, decl) else { continue }
+        for callback in entry.elems[1].elems {
+            if listener_literal(callback, events, row.s, decl, types, imports, ns) is .Some(method) { events.explicit.push((method, cls)) }
+        }
+    }
+}
+
+priv fn event_listener_row(mut events: EventTopics, row: grafel.wire.Row, discover: bool, decl: Decl, types: [Ty], fns: [FnSpan],
+    imports: Map<str, str>, ns: str) fails { grafel.wire.Corrupt } {
+    let .Some(rule) = events.rules.listener else { return }
+    let owner = owner_type(types, row.s)
+    if !events.names.contains(owner) || decl.non_runnable.contains(owner) { return }
+    let method = fn_at_pos(fns, row.s, NONE)
+    if method == NONE || decl.non_runnable.contains(method) { return }
+    let name = decl.names.get_cloned(method) ?? ""
+    if row.k == 'M' {
+        if !discover || (!grafel.text.in_list(rule.method_name, name.clone()) &&
+            (events.rules.prefix == "" || !name.starts_with(events.rules.prefix.clone()))) { return }
+        let params = text(row.c).split(";")
+        if rule.vars[0].param >= params.len() { return }
+        for part in params[rule.vars[0].param].split("|") {
+            let raw = clean_type(part)
+            if class_node(raw, row.s, imports, ns, types, decl) is .Some(cls) { events.discovered.push((method, cls)) }
+        }
+    } else if name == events.rules.subscribe && row.c.len() > 0 && row.c[0] == 'A' {
+        let at: u64 = 0
+        let array = read_expr(row.c, 0, mut at)?
+        for entry in array.elems {
+            if entry.tag != 'K' || entry.elems[0].tag != 'C' || entry.elems[1].tag != 'S' { continue }
+            let .Some(cls) = class_node(entry.elems[0].text, row.s, imports, ns, types, decl) else { continue }
+            if event_handler(decl, events, owner, entry.elems[1].text) is .Some(handler) { events.returned.push((method, handler, cls)) }
+        }
+    }
+}
+
+priv fn emit_event_listeners(mut f: grafel.lean.Facts, events: EventTopics, decl: Decl,
+    mut shared: Map<(u8, str), u32>, mut counts: Map<str, u64>) fails { grafel.emit.BadEmit } {
+    let .Some(rule) = events.rules.listener else { return }
+    let seen: Set<(u32, u32)> = Set.new()
+    let subscribers: Set<u32> = Set.new()
+    for cls in events.subscribers.items_view() {
+        if event_handler(decl, events, cls, events.rules.subscribe) is .Some(method) { let _ = subscribers.insert(method) }
+    }
+    let pairs: Vec<(u32, u32)> = []
+    for pair in events.explicit { pairs.push(pair) }
+    for (subscribe, handler, cls) in events.returned {
+        if subscribers.contains(subscribe) { pairs.push((handler, cls)) }
+    }
+    if events.project { for pair in events.discovered { pairs.push(pair) } }
+    for (method, cls) in move pairs {
+        if !seen.insert((method, cls)) { continue }
+        let full = event_name(events, decl, cls)
+        if full == "" { continue }
+        let _ = message_rule_emit(mut f, rule, full, method, decl.lines.get_cloned(method) ?? 0, mut shared, mut counts)?
+    }
+}
+
+priv fn event_call(mut f: grafel.lean.Facts, mut events: EventTopics, row: grafel.wire.Row, from: u32, file: u32, decl: Decl,
+    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, types: [Ty], vars: [Local],
+    mut shared: Map<(u8, str), u32>, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    if row.c.len() == 0 || row.el == NONE { return }
+    let static_call = row.k == 'R'
+    let raw = text(row.a)
+    let method = grafel.syntax.ascii_lower(if static_call { text(row.b) } else { tail_of(raw.clone()) })
+    if !events.rules.calls.contains(method.clone()) && (static_call || !fn_imports.contains(fn_import_key(ns, method.clone()))) { return }
+    let receiver: Option<u32> = .None
+    let full = ""
+    if static_call {
+        receiver = class_node(raw, row.s, imports, ns, types, decl)
+        if receiver is .None { full = resolve_name(raw, imports, ns) }
+    } else {
+        let parts = grafel.wire.split(row.b)?
+        if parts.len() != 2 || parts.at(0).from != parts.at(0).to { return }
+        full = grafel.syntax.ascii_lower(global_helper(raw, imports, fn_imports, ns, decl))
+        method = tail_of(full.clone())
+    }
+    let .Some(rules) = events.rules.calls.get_view(method) else { return }
+    for r in rules {
+        if has_fact(r, "event-receiver") {
+            let .Some(cls) = receiver else { continue }
+            if from == file || !class_reaches(decl, cls, r.implements.view_of()) ||
+                !(find_method(decl, cls, text(row.b), events.rules.known_traits.view_of()) is .None) { continue }
+            let name = event_name(events, decl, cls)
+            if name != "" { let _ = message_rule_emit(mut f, r, name, from, row.l, mut shared, mut counts)? }
+            continue
+        }
+        if full == "" || full != r.call_type || static_call != r.call_type.contains("\\") { continue }
+        events.project = true
+        let args = read_args(row.c, true)?
+        let .Some(arg) = call_argument(args.view_of(), r.vars[0]) else { continue }
+        if has_fact(r, "event-object") {
+            if from == file { continue }
+            let .Some(cls) = object_arg_class(arg, row.s, row.el, vars, types, imports, ns, decl)? else { continue }
+            let name = event_name(events, decl, cls)
+            if name != "" { let _ = message_rule_emit(mut f, r, name, from, row.l, mut shared, mut counts)? }
+        } else {
+            if arg.tag != 'C' { continue }
+            let .Some(cls) = class_node(arg.text, row.s, imports, ns, types, decl) else { continue }
+            if has_fact(r, "event-subscribe") { let _ = events.subscribers.insert(cls); continue }
+            let .Some(callback) = call_argument(args.view_of(), r.vars[1]) else { continue }
+            if listener_literal(callback, events, row.s, decl, types, imports, ns) is .Some(handler) { events.explicit.push((handler, cls)) }
+        }
+    }
+}
