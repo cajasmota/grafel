@@ -207,7 +207,7 @@ def ticket(i, wt, minutes, epic=None):
     if epic and epic["data"].get("about"): t.append(f"Epic: {epic['title']}. {epic['data']['about']}")
     t += [f"Why: {d['why']}", "Change only these files:\n" + lines(d["change"]), "Leave alone: " + lines(d["leave"]), "Example:\n" + lines(d["example"])]
     if d.get("edges"): t.append("Edge cases:\n" + lines(d["edges"]))
-    t += [f"Test: {d['test']}", f"Proof, must pass: `{d['proof']}`", f"Stop after {minutes} minutes and say what is missing. Do not commit.", f"Work only in the folder {wt} and run every command there."]
+    t += [f"Test: {d['test']}", f"Proof, must pass: `{d['proof']}`", f"Stop after {minutes} minutes and say what is missing. Do not commit.", f"Work only in the folder {wt} and run every command there. This folder was made for you alone."]
     if d.get("tried"): t.append("Tried before:\n" + lines(d["tried"]))
     return "\n\n".join(t)
 
@@ -229,8 +229,10 @@ def numbers(text):
 
 
 def ask(L, folder, text, minutes, session=None):
+    # A lane without a warm session goes on in its own one: GPT takes the notice of a fork as an order to change nothing.
+    fork = " --fork" if L.get("warm", True) else ""
     if L["kind"] == "opencode":
-        cmd = f"opencode run --standalone --auto --format json -m {L['model']}" + (f" --session {session} --fork" if session else "") + ' "$(cat)" < /dev/stdin'
+        cmd = f"opencode run --standalone --auto --format json -m {L['model']}" + (f" --session {session}{fork}" if session else "") + ' "$(cat)" < /dev/stdin'
     else:
         cmd = f"claude -p --model {L['model']} --output-format stream-json --verbose --dangerously-skip-permissions --no-session-persistence --strict-mcp-config --setting-sources ''"
         if config().get("port"): cmd += " --mcp-config " + shlex.quote(json.dumps({"mcpServers": {"backlog": {"type": "http", "url": f"http://127.0.0.1:{config()['port']}/"}}}))
@@ -244,7 +246,7 @@ def ask(L, folder, text, minutes, session=None):
     # The provider cuts off when too many ask at once (20 for one account): the same session goes on after a pause.
     for n in range(6):
         if L["kind"] != "opencode" or (say.strip() and "returned an empty response" not in say) or p.returncode == 142: break
-        time.sleep(45 * (n + 1)); go_on = f" --session {session2}" if session2 else (f" --session {session} --fork" if session else "")
+        time.sleep(45 * (n + 1)); go_on = f" --session {session2}" if session2 else (f" --session {session}{fork}" if session else "")
         t = "You were cut off by a limit of the provider. Go on where you were, and end with your last message." if session2 else text
         sh(L.get("host"), f"cat > {name}", stdin=t, ok=True)
         cmd = f'opencode run --standalone --auto --format json -m {L["model"]}{go_on} "$(cat {name})" < /dev/null'
@@ -263,7 +265,7 @@ SENDING = threading.Lock()   # two uploads at the same moment write the same pac
 
 def warm(L, lane, epic, text):
     """The session that has read the shared texts of an epic; tasks are branches of it."""
-    if L["kind"] != "opencode": return None
+    if L["kind"] != "opencode" or not L.get("warm", True): return None
     digest = hashlib.sha256(text.encode()).hexdigest()
     with WARMING:
         with db() as c: r = c.execute("select * from warm where lane=? and digest=?", (lane, digest)).fetchone()
@@ -319,7 +321,7 @@ def run(key, lane):
             if not q.returncode or L["kind"] != "opencode" or not session or left < 5: break
             part = [l for l in sh(host, "set -x; " + d["proof"], wt, 15).stderr.splitlines() if l.startswith("+ ")]
             body = f"The proof fails (exit {q.returncode}). Its last lines:\n{(q.stdout + q.stderr).strip()[-1500:] or 'nothing printed'}\nThe part that failed: `{(part or ['?'])[-1][2:][:400]}`\nGo on in {wt} until the whole proof passes: `{d['proof']}`\nExpected files of an example are written by `python3 tools/examples.py --write NAME`; read each line of them. Do not commit."
-            s2, old = session, steps; p, session, more, say = ask(L, wt, body, left, session); forget(L, s2); steps = old + more; q = proof()
+            s2, old = session, steps; p, session, more, say = ask(L, wt, body, left, session); s2 == session or forget(L, s2); steps = old + more; q = proof()
         changed = [l[3:].strip('"') for l in sh(host, "git status --porcelain -uall", wt, ok=True).stdout.splitlines()]
         outside = [f for f in changed if not allowed(f, d["change"]) and not re.match(r"(examples|support)/.+/expected/|tools/limits\.json$", f)]
         if outside: raise Refused("changed outside of the ticket: " + ", ".join(outside[:5]))
