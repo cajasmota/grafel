@@ -1,0 +1,28 @@
+namespace grafel.resolve.typescript
+
+test "a schema edit moves the references of its model in another file" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("models")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("models", tmp)?
+        let schema = "import { Schema as S } from 'mongoose';\nexport const ticket = new S({ owner: { type: S.Types.ObjectId, ref: 'Customer' } });\n"
+        lab.write("schema.ts", schema)?
+        lab.write("ticket.ts", "import mongoose from 'mongoose';\nimport { ticket } from './schema';\nexport const Ticket = mongoose.model('Ticket', ticket);\n")?
+        let targets = "import mongoose from 'mongoose';\nconst { Schema } = mongoose;\nconst shape = new Schema({});\nmongoose.model('Customer', shape);\nmongoose.model('Agent', shape);\n"
+        lab.write("targets.ts", targets)?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("Ticket -REFERENCES-> Customer")
+        lab.write("schema.ts", schema.replace("Customer", "Agent"))?
+        lab.save("other owner")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("Ticket -REFERENCES-> Agent") && !after.contains("Ticket -REFERENCES-> Customer")
+        lab.write("targets.ts", "${targets}mongoose.model('Agent', shape);\n")?
+        lab.save("duplicate")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        assert !lab.dump()?.contains("Ticket -REFERENCES-> Agent")
+    }
+}

@@ -1,0 +1,214 @@
+namespace grafel.resolve.typescript
+
+struct SchemaModelRule { package: str, method: str, constructor: str, ref_key: str, path_key: str, type_key: str }
+struct SchemaModels { rules: Vec<SchemaModelRule>, calls: Vec<(u32, grafel.wire.Row)>, files: Set<u32>, fields: Set<(u32, u32)> }
+struct SchemaModel { rule: u64, file: u32, name: str, line: u32, node: u32, refs: Vec<(str, str)> }
+
+fn schema_model_rule(rule: grafel.rules.Rule) -> Option<SchemaModelRule> {
+    let cfg = SchemaModelRule { package: "", method: rule.call_method.clone(), constructor: "", ref_key: "", path_key: "", type_key: "" }
+    for em in rule.emit.view_of() {
+        match em.fact {
+            "schema-model-package" => cfg.package = em.value.clone(),
+            "schema-model-constructor" => cfg.constructor = em.value.clone(),
+            "schema-model-ref-key" => cfg.ref_key = em.value.clone(),
+            "schema-model-ref-path-key" => cfg.path_key = em.value.clone(),
+            "schema-model-type-key" => cfg.type_key = em.value.clone(),
+            _ => {},
+        }
+    }
+    if cfg.package == "" || cfg.method == "" || cfg.constructor == "" || cfg.ref_key == "" { return .None }
+    .Some(cfg)
+}
+
+fn schema_model_rules(rules: [grafel.rules.Rule]) -> Vec<SchemaModelRule> {
+    let out: Vec<SchemaModelRule> = []
+    for rule in rules {
+        if schema_model_rule(rule) is .Some(cfg) { out.push(cfg) }
+    }
+    out
+}
+
+// A new registration can change a link in a file that has no import of the target.
+pub fn schema_model_change(lang: str, changed: [grafel.world.Said]) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    if !has_pages_lang(lang) { return false }
+    let rules = schema_model_rules(world_rules_for_check()?)
+    for file in changed {
+        for cfg in rules.view_of() {
+            if !file.calls.contains(cfg.method.clone()) { continue }
+            if file.names.contains("require") { return true }
+            for im in file.imports.view_of() { if im.1 == cfg.package { return true } }
+        }
+    }
+    false
+}
+
+fn schema_model_calls(mut models: SchemaModels, file: u32, rows: [grafel.wire.Row]) {
+    if models.rules.len() == 0 { return }
+    for row in rows {
+        if row.k != 'C' { continue }
+        let name = std.text.from_utf8_lossy(row.a)
+        for cfg in models.rules.view_of() {
+            if name == cfg.method {
+                models.calls.push((file, row.clone()))
+                break
+            }
+        }
+    }
+}
+
+priv fn schema_name_from(r: R, name: str, pos: u32, pkg: str, member: str, depth: u32) -> bool fails { grafel.wire.Corrupt } {
+    if depth > 12 { return false }
+    if visible(r, name, pos) is .Some((s, _, value)) {
+        return schema_expr_from(r, value.view_of(), s, pkg, member, depth + 1)?
+    }
+    if ref_of(r.p.files[r.fi.to_u64()].imports, name) is .Some((module, imported)) {
+        return module == pkg && if member == "" { imported == "*" || imported == "default" } else { imported == member }
+    }
+    if behind_field(r, r.fi, name) is .Some(b) {
+        return schema_expr_from(r, b.e.view_of(), b.pos, pkg, member, depth + 1)?
+    }
+    false
+}
+
+priv fn schema_expr_from(r: R, e: [u8], pos: u32, pkg: str, member: str, depth: u32) -> bool fails { grafel.wire.Corrupt } {
+    if depth > 12 || e.len() <= 1 { return false }
+    let p = grafel.wire.split(e)?
+    let a = p.at(0)
+    if e[0] == 'v' {
+        return schema_name_from(r, std.text.from_utf8_lossy(e[a.from..a.to]), pos, pkg, member, depth + 1)?
+    }
+    if e[0] == 'f' && p.len() == 2 && member != "" {
+        let m = p.at(1)
+        return std.text.from_utf8_lossy(e[m.from..m.to]) == member && schema_expr_from(r, e[a.from..a.to], pos, pkg, "", depth + 1)?
+    }
+    if e[0] == 'c' && p.len() == 3 && a.from == a.to && member == "" {
+        let m = p.at(1)
+        let arg = p.at(2)
+        return std.text.from_utf8_lossy(e[m.from..m.to]) == "require" && !is_local(r, "require", pos) && (cand_string_lit(e[arg.from..arg.to])? ?? "") == pkg
+    }
+    false
+}
+
+priv fn schema_constructor_from(r: R, text: str, pos: u32, cfg: SchemaModelRule) -> bool fails { grafel.wire.Corrupt } {
+    let parts = text.split(".")
+    if parts.len() == 1 { return schema_name_from(r, text, pos, cfg.package, cfg.constructor, 0)? }
+    parts.len() == 2 && parts[1] == cfg.constructor && schema_name_from(r, parts[0], pos, cfg.package, "", 0)?
+}
+
+priv fn schema_field_refs(e: [u8], cfg: SchemaModelRule, many: bool, root: bool, mut out: Vec<(str, str)>) fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return }
+    if e[0] == '[' {
+        let p = grafel.wire.split(e)?
+        for i in 0..p.len() {
+            let a = p.at(i)
+            schema_field_refs(e[a.from..a.to], cfg, true, false, mut out)?
+        }
+        return
+    }
+    if e[0] != 'o' { return }
+    let ty = object_field(e, cfg.type_key)? ?? []
+    // A field with a type is a definition: its other keys are options and values. A field that is itself called `type` is none.
+    let defined = !root && ty.len() > 0 && !(ty[0] == 'o' && object_field(ty.view_of(), cfg.type_key)? is .Some(_))
+    if defined {
+        if cfg.path_key == "" || object_field(e, cfg.path_key)? is .None {
+            if object_field(e, cfg.ref_key)? is .Some(ref_value) {
+                let target = cand_string_lit(ref_value.view_of())? ?? ""
+                if target != "" {
+                    let role = if many || ty[0] == '[' { "to many" } else { "to one" }
+                    let ref = (target, role)
+                    if !out.contains(ref) { out.push(move ref) }
+                }
+            }
+        }
+        schema_field_refs(ty.view_of(), cfg, many, false, mut out)?
+        return
+    }
+    let p = grafel.wire.split(e)?
+    let i: u64 = 1
+    while i < p.len() {
+        let value = p.at(i)
+        schema_field_refs(e[value.from..value.to], cfg, many, false, mut out)?
+        i += 2
+    }
+}
+
+priv fn schema_refs(mut r: R, e: [u8], pos: u32, cfg: SchemaModelRule) -> Vec<(str, str)> fails { grafel.wire.Corrupt } {
+    let out: Vec<(str, str)> = []
+    let .Some(schema) = behind(mut r, r.fi, e, pos, 0)? else { return out }
+    if schema.e.len() == 0 { return out }
+    let constructor = if schema.e[0] == 'k' { form_new_name(schema.e.view_of())? }
+        else { form_call_name(schema.e.view_of())? }
+    if constructor == "" { return out }
+    let mark = enter(mut r, schema.file)?
+    let receiver = form_call_arg(schema.e.view_of(), 0)?
+    let known = if receiver.len() == 0 { schema_constructor_from(r, constructor, schema.pos, cfg)? }
+        else { constructor == cfg.constructor && schema_expr_from(r, receiver.view_of(), schema.pos, cfg.package, "", 0)? }
+    leave(mut r, mark)
+    if !known { return out }
+    let _ = r.schema_models.files.insert(schema.file)
+    let obj = if schema.e[0] == 'k' { form_new_arg(schema.e.view_of(), 0)? }
+        else { form_call_arg(schema.e.view_of(), 2)? }
+    if obj.len() == 0 || obj[0] != 'o' { return out }
+    schema_field_refs(obj.view_of(), cfg, false, true, mut out)?
+    out
+}
+
+priv fn schema_registration(mut r: R, file: u32, row: grafel.wire.Row) -> Option<SchemaModel> fails { grafel.wire.Corrupt } {
+    let e = call_expr_of(row.b)?
+    if e.len() == 0 || e[0] != 'c' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 4 { return .None }
+    let recv = p.at(0)
+    let method = p.at(1)
+    let name = p.at(2)
+    let schema = p.at(3)
+    let text = cand_string_lit(e[name.from..name.to])? ?? ""
+    if text == "" { return .None }
+    for i in 0..r.schema_models.rules.len() {
+        let cfg = r.schema_models.rules[i].clone()
+        if cfg.method != std.text.from_utf8_lossy(e[method.from..method.to]) { continue }
+        let mark = enter(mut r, file)?
+        let known = if recv.from == recv.to { schema_name_from(r, cfg.method, row.s, cfg.package, cfg.method, 0)? }
+            else { schema_expr_from(r, e[recv.from..recv.to], row.s, cfg.package, "", 0)? }
+        let refs = if known { schema_refs(mut r, e[schema.from..schema.to], row.s, cfg)? } else { [] }
+        leave(mut r, mark)
+        if known { return .Some(SchemaModel { rule: i, file, name: text, line: row.l, node: grafel.linkout.NODE_NONE, refs }) }
+    }
+    .None
+}
+
+fn schema_model_links(mut r: R, p: Plan, mut f: grafel.lean.Facts) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let models: Vec<SchemaModel> = []
+    let names: Map<(u64, str), Vec<u32>> = []
+    let calls = std.mem.replace(mut r.schema_models.calls, [])
+    for (file, row) in move calls {
+        let .Some(model) = schema_registration(mut r, file, row)? else { continue }
+        let _ = r.schema_models.files.insert(file)
+        // A binding of the same name would hide the model in the list of matches for show.
+        let mo = mod_of(r, file)
+        if grafel.extract.common.field_index(r.p, mo, model.name) is .Some(i) {
+            let field = r.p.types[mo.to_u64()].fields[i]
+            let init = call_expr_of(field.init)?
+            let registration = if init.len() > 0 && init[0] == '|' { part(grafel.wire.split(init)?, 1)? }
+                else { grafel.wire.Span { from: 0, to: init.len() } }
+            if field.s < row.s && call_expr_of(init[registration.from..registration.to])? == call_expr_of(row.b)? {
+                let _ = r.schema_models.fields.insert((file, field.s))
+            }
+        }
+        let owner = p.file[model.file.to_u64()]
+        let name = grafel.lean.Facts.str(mut f, model.name)
+        let node = grafel.lean.Facts.node(mut f, 3, 11, owner, owner, name, grafel.linkout.NODE_NONE, model.line, 0)
+        names.push_entry((model.rule, model.name.clone()), node)
+        model.node = node
+        models.push(move model)
+    }
+    for model in move models {
+        let .Some(source) = names.get_view((model.rule, model.name)) else { continue }
+        if source.len() != 1 { continue }
+        for (target, role) in model.refs.view_of() {
+            if names.get_view((model.rule, target.clone())) is .Some(nodes) {
+                if nodes.len() == 1 { grafel.linkref.add_ref(mut f, model.node, nodes[0], model.line, role)? }
+            }
+        }
+    }
+}

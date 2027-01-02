@@ -14,3 +14,20 @@ fields:
   dup: -  src/owners.ts:13
 functions:
   none
+$ show Ticket
+Ticket  src/ticket.ts:4
+refers to Customer (to one)  src/ticket.ts:4 Ticket
+refers to Tag (to many)  src/ticket.ts:4 Ticket
+fields:
+  none
+functions:
+  none
+$ show Post
+Post  src/ticket.ts:16
+refers to Customer (to one)  src/ticket.ts:16 Post
+refers to Tag (to many)  src/ticket.ts:16 Post
+refers to Product (to many)  src/ticket.ts:16 Post
+fields:
+  none
+functions:
+  none

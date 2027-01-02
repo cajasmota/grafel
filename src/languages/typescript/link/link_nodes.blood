@@ -220,13 +220,14 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     if ngrx_on { ngrx_add_effects(mut r, nrules)? }
     let plain: Vec<grafel.rules.Rule> = []
     for i in 0..rules.len() {
-        if !is_topic_call_rule(rules[i]) && !grafel.resolve.typescript.is_route_rule(rules[i]) { plain.push(rules[i].clone()) }
+        if !is_topic_call_rule(rules[i]) && !grafel.resolve.typescript.is_route_rule(rules[i]) && schema_model_rule(rules[i]) is .None { plain.push(rules[i].clone()) }
     }
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
     let f = grafel.lean.facts_new()
     let schemas = grafel.resolve.typescript.prisma_load(mut r, dir.clone())
     let p = declare_nodes(mut r, mut f, schemas.view_of())?
+    schema_model_links(mut r, p, mut f)?
     let ValFields { fields: vfields, forms: vforms, files: vfiles } = validation_fields(mut r, rules)?
     build_stores(mut r, p, rules, mut st.rules)?
     let state = build_state(mut r, p, rules, mut st.rules)?
@@ -316,6 +317,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
                 continue
             }
             for j in 0..r.p.types[t].fields.len() {
+                if is_mod && r.schema_models.fields.contains((fi.to_u32(), r.p.types[t].fields[j].s)) { continue }
                 let fname = r.p.types[t].fields[j].name.clone()
                 let full = if is_mod { fname.clone() } else { "$tn.$fname" }
                 let oldkey = grafel.extract.common.ent_key("SCOPE.Schema", full.clone(), path.clone(), "")
@@ -339,6 +341,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         let extra = std.bytes.Bytes.new()
         for p in grafel.resolve.typescript.autoload_files(r, rules)? { extra.push_str("$p\n") }
         for p in vfiles { extra.push_str("$p\n") }
+        for fi in r.schema_models.files.items_view() { extra.push_str("${r.p.files[fi.to_u64()].path}\n") }
         std.sys.Fs.write("$dir/world.extra", extra.into_vec())?
     }
     st

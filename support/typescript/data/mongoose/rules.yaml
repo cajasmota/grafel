@@ -27,3 +27,13 @@
     - {fact: model-relation-ref-key, value: ref}
     - {fact: model-relation-ref-path-key, value: refPath}
     - {fact: model-relation-type-key, value: type}
+
+- id: mongoose-schema-registration
+  on: call
+  method: model
+  emit:
+    - {fact: schema-model-package, value: mongoose}
+    - {fact: schema-model-constructor, value: Schema}
+    - {fact: schema-model-ref-key, value: ref}
+    - {fact: schema-model-ref-path-key, value: refPath}
+    - {fact: schema-model-type-key, value: type}

@@ -68,6 +68,7 @@ linear struct R {
     autoload_projects: Vec<str>
     route_handlers: Vec<RouteHandler>
     rel: RelMeta
+    schema_models: SchemaModels
 }
 
 fn close_r(move r: R) {
@@ -121,6 +122,7 @@ fn load(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.Li
         schema_defs: [], schema_read: [], schema_cands: [], model_resolved: [], nest: [], nest_dirs: [],
         world: world, stores: empty_stores(), component_libs: [], state_get_methods: [], nest_any_methods: [],
         route_on: [], register_calls: [], route_project: [], autoload_dirs: [], autoload_projects: [], route_handlers: [], rel: empty_rel(),
+        schema_models: SchemaModels { rules: schema_model_rules(rules), calls: [], files: Set.new(), fields: Set.new() },
     }
     errdefer close_r(move r)
     let at: u64 = 0
@@ -211,6 +213,7 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, handlers: [str], verbs: [st
         router_names = grafel.resolve.typescript.candidate_router_names(rows.view_of(), of)?
     }
     let fi = r.p.files.len().to_u32()
+    schema_model_calls(mut r.schema_models, fi, rows.view_of())
     let project = grafel.resolve.typescript.page_project_folder(r.root.clone(), grafel.files.parent(path.clone()), mut pcache)
     r.route_project.insert(fi, project)
     r.route_on.insert(fi, route_active)
