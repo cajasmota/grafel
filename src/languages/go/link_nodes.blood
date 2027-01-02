@@ -269,6 +269,7 @@ priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registrati
                 if tables.nodes.get_cloned(info.table.clone()) is .Some(tn) {
                     grafel.lean.Facts.link(mut f, p.typ[t.to_u64()], 9, tables.rule_bound, tn.to_u64() * 2, info.line)
                 }
+                add_table_relations(mut f, r, p, tables, t)?
             }
         }
     }

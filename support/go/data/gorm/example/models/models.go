@@ -52,7 +52,10 @@ func (Post) TableName() string { return "articles" }
 // Table names by GORM's plural rules: -ta and -ia words stay, -ss and -y take -es and -ies.
 type Data struct{ gorm.Model }
 type Media struct{ gorm.Model }
-type Category struct{ gorm.Model }
+type Category struct {
+	gorm.Model
+	Self *Category
+}
 type Address struct{ gorm.Model }
 type Person struct{ gorm.Model }
 

@@ -4,6 +4,7 @@ struct TableCfg {
     rule: str = "", model_base: str = "", tag: str = "", table_format: str = "",
     table_method: str = "", model_method: str = "",
     assoc_method: str = "", join_key: str = "",
+    relation_skip: Vec<str> = [],
     writes: Vec<str> = [], reads: Vec<str> = [], assoc_writes: Vec<str> = [],
     chains: Vec<str> = [], db_types: Vec<str> = [],
 }
@@ -27,6 +28,7 @@ fn table_cfg(rules: [grafel.rules.Rule]) -> TableCfg {
         c.model_method = grafel.extract.common.rule_var_default(ru.clone(), "model_method")
         c.assoc_method = grafel.extract.common.rule_var_default(ru.clone(), "assoc_method")
         c.join_key = grafel.extract.common.rule_var_default(ru.clone(), "join_key")
+        c.relation_skip = grafel.extract.common.split_list(grafel.extract.common.rule_var_default(ru.clone(), "relation_skip"))
         c.reads = grafel.extract.common.split_list(grafel.extract.common.rule_var_default(ru.clone(), "reads"))
         c.assoc_writes = grafel.extract.common.split_list(grafel.extract.common.rule_var_default(ru.clone(), "assoc_writes"))
         c.chains = grafel.extract.common.split_list(grafel.extract.common.rule_var_default(ru.clone(), "chains"))
@@ -179,6 +181,35 @@ fn tag_option(body: str, key: str) -> str {
 
 fn many2many_table(tag: str, tag_key: str, join_key: str) -> str {
     tag_option(tag_body(tag, tag_key), join_key)
+}
+
+priv fn relation_role(cfg: TableCfg, tag: str, many: bool) -> str {
+    let join = false
+    for option in tag_body(tag, cfg.tag).split(";") {
+        let parts = option.split(":")
+        let key = grafel.syntax.ascii_lower(parts[0].trim().clone())
+        if grafel.text.in_list(cfg.relation_skip, grafel.syntax.ascii_lower(option.trim().clone())) { return "" }
+        if key != "" && key == cfg.join_key { join = true }
+    }
+    if join { return "many to many" }
+    if many { return "to many" }
+    "to one"
+}
+
+fn add_table_relations(mut f: grafel.lean.Facts, r: R, p: LeanPlan, tables: TableData, model: u32) fails { grafel.emit.BadEmit } {
+    let t = model.to_u64()
+    let sc = Scope { names: r.types[t].tparams.clone() }
+    for i in 0..r.types[t].fields.len() {
+        let field = r.types[t].fields[i]
+        // Go libraries see exported fields only.
+        if field.embedded || field.name.byte(0) < 'A' || field.name.byte(0) > 'Z' { continue }
+        let ft = typ(r, field.typ, r.types[t].file, sc, 0)
+        let many = ft.l == "[]" && ft.a.len() == 1
+        let target = if many { ft.a[0].p } else { ft.p }
+        if !tables.models.contains(target) { continue }
+        let role = relation_role(tables.cfg, field.tag, many)
+        if role != "" { grafel.linkref.add_ref(mut f, p.typ[t], p.typ[target.to_u64()], field.l, role)? }
+    }
 }
 
 fn field_named(r: R, t: u32, name: str) -> Option<u32> {

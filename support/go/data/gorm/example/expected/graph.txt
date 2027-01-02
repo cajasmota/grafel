@@ -10,16 +10,20 @@ AddTag -CALLS-> outside ext:gorm.io/gorm.DB.Append  :88
 AddTag -CALLS-> outside ext:gorm.io/gorm.DB.Association  :88
 AddTag -CALLS-> outside ext:gorm.io/gorm.DB.Model  :88
 AddTag -WRITES-> article_tags  :88
-Address -EXTENDS-> outside ext:gorm.io/gorm.Model  :56
-Address -MAPS_TO-> addresses  :56
+Address -EXTENDS-> outside ext:gorm.io/gorm.Model  :59
+Address -MAPS_TO-> addresses  :59
 Article -CREATES-> article_tags  :23
 Article -CREATES-> favorites  :22
 Article -EXTENDS-> outside ext:gorm.io/gorm.Model  :18
 Article -MAPS_TO-> articles  :18
+Article -REFERENCES-> Comment  :21
+Article -REFERENCES-> Tag  :23
+Article -REFERENCES-> User  :22
 ArticleModel -EXTENDS-> outside ext:gorm.io/gorm.Model  :5
 ArticleModel -MAPS_TO-> article_models  :5
 Category -EXTENDS-> outside ext:gorm.io/gorm.Model  :55
 Category -MAPS_TO-> categories  :55
+Category -REFERENCES-> Category  :57
 Comment -EXTENDS-> outside ext:gorm.io/gorm.Model  :26
 Comment -MAPS_TO-> comments  :26
 CountArticleTags -CALLS-> outside ext:gorm.io/gorm.DB.Association  :115
@@ -37,6 +41,7 @@ CreateArticle -CALLS-> outside ext:gorm.io/gorm.DB.Commit  :43
 CreateArticle -CALLS-> outside ext:gorm.io/gorm.DB.Create  :39
 CreateArticle -CALLS-> outside ext:gorm.io/gorm.DB.Rollback  :40
 CreateArticle -WRITES-> article_models  :39
+Customer -MAPS_TO-> customers  :3
 Data -EXTENDS-> outside ext:gorm.io/gorm.Model  :53
 Data -MAPS_TO-> data  :53
 DeleteFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Delete  :55
@@ -69,10 +74,26 @@ MissingAssociation -CALLS-> outside ext:gorm.io/gorm.DB.Append  :120
 MissingAssociation -CALLS-> outside ext:gorm.io/gorm.DB.Association  :120
 MissingAssociation -CALLS-> outside ext:gorm.io/gorm.DB.Model  :120
 New -CREATES-> Store  :16
-Person -EXTENDS-> outside ext:gorm.io/gorm.Model  :57
-Person -MAPS_TO-> people  :57
+Order -CREATES-> order_tags  :17
+Order -EXTENDS-> Address  :11
+Order -EXTENDS-> outside ext:gorm.io/gorm.Model  :11
+Order -MAPS_TO-> orders  :11
+Order -REFERENCES-> Category  :16
+Order -REFERENCES-> Customer  :15
+Order -REFERENCES-> Order  :18
+Order -REFERENCES-> Order  :19
+Order -REFERENCES-> Parcel  :29
+Order -REFERENCES-> Person  :23
+Order -REFERENCES-> Receipt  :28
+Order -REFERENCES-> Tag  :17
+Parcel -EXTENDS-> outside ext:gorm.io/gorm.Model  :40
+Parcel -MAPS_TO-> parcels  :40
+Person -EXTENDS-> outside ext:gorm.io/gorm.Model  :60
+Person -MAPS_TO-> people  :60
 Post -EXTENDS-> outside ext:gorm.io/gorm.Model  :45
 Post -MAPS_TO-> articles  :45
+Receipt -EXTENDS-> outside ext:gorm.io/gorm.Model  :34
+Receipt -MAPS_TO-> receipts  :34
 RemoveFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Association  :96
 RemoveFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Delete  :96
 RemoveFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Model  :96
@@ -94,6 +115,7 @@ SaveNote -CALLS-> outside ext:gorm.io/gorm.DB.Save  :84
 Tag -CREATES-> article_tags  :33
 Tag -EXTENDS-> outside ext:gorm.io/gorm.Model  :31
 Tag -MAPS_TO-> tags  :31
+Tag -REFERENCES-> Article  :33
 TakeCurrent -CALLS-> outside ext:gorm.io/gorm.DB.Take  :71
 TakeCurrent -READS-> favorite_models  :71
 UpdateFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Model  :47
@@ -104,11 +126,13 @@ UpdateFavorite -WRITES-> favorite_models  :47
 User -CREATES-> favorites  :15
 User -EXTENDS-> outside ext:gorm.io/gorm.Model  :11
 User -MAPS_TO-> users  :11
+User -REFERENCES-> Article  :15
+User -REFERENCES-> Follow  :14
 VariableAssociation -CALLS-> outside ext:gorm.io/gorm.DB.Association  :124
 VariableAssociation -CALLS-> outside ext:gorm.io/gorm.DB.Delete  :124
 VariableAssociation -CALLS-> outside ext:gorm.io/gorm.DB.Model  :124
 db.go -IMPORTS-> outside ext:gorm.io/gorm  :1
-field Address.Model: gorm.Model  :56
+field Address.Model: gorm.Model  :59
 field Article.Comments: []Comment  :21
 field Article.Favorites: []User  :22
 field Article.Model: gorm.Model  :19
@@ -117,19 +141,47 @@ field Article.Title: string  :20
 field ArticleModel.Model: gorm.Model  :6
 field ArticleModel.Slug: string  :7
 field ArticleModel.Title: string  :8
-field Category.Model: gorm.Model  :55
+field Category.Model: gorm.Model  :56
+field Category.Self: *Category  :57
 field Comment.Body: string  :28
 field Comment.Model: gorm.Model  :27
+field Customer.ID: uint  :4
 field Data.Model: gorm.Model  :53
 field FavoriteModel.ArticleID: uint  :42
 field FavoriteModel.ID: uint  :41
 field Follow.Model: gorm.Model  :37
 field Media.Model: gorm.Model  :54
 field Note.Text: string  :9
-field Person.Model: gorm.Model  :57
-field Plain.Name: string  :60
+field Order.Address: Address  :13
+field Order.Billing: Address  :20
+field Order.Category: Category  :16
+field Order.Children: []Order  :18
+field Order.Customer: *customers.Customer  :15
+field Order.CustomerID: uint  :14
+field Order.Discount: sql.NullInt64  :27
+field Order.Ignored: *Category  :21
+field Order.IgnoredAll: *Category  :22
+field Order.Model: gorm.Model  :12
+field Order.NoMigrate: *Person  :23
+field Order.Parcels: []*Parcel  :29
+field Order.PlacedAt: time.Time  :26
+field Order.Price: Price  :25
+field Order.Receipt: *Receipt  :28
+field Order.Related: []*Order  :19
+field Order.Tags: []*Tag  :17
+field Order.hidden: *Category  :24
+field OrderView.Orders: []models.Order  :5
+field Parcel.Model: gorm.Model  :41
+field Parcel.OwnerID: uint  :42
+field Parcel.OwnerType: string  :43
+field Person.Model: gorm.Model  :60
+field Plain.Name: string  :63
 field Post.Model: gorm.Model  :46
 field Post.Title: string  :47
+field Price.Cents: uint  :32
+field Receipt.Model: gorm.Model  :35
+field Receipt.OwnerID: uint  :36
+field Receipt.OwnerType: string  :37
 field Store.current: models.FavoriteModel  :13
 field Store.db: *gorm.DB  :12
 field Tag.Articles: []Article  :33
@@ -138,8 +190,11 @@ field User.Favorites: []Article  :15
 field User.Followers: []Follow  :14
 field User.Model: gorm.Model  :12
 field User.Username: string  :13
+file customer.go  -:0  [example.com/go-gorm/customers]
 file db.go  -:0  [example.com/go-gorm/common]
 file models.go  -:0  [example.com/go-gorm/models]
+file order.go  -:0  [example.com/go-gorm/models]
+file order_view.go  -:0  [example.com/go-gorm/store]
 file store.go  -:0  [example.com/go-gorm/store]
 function AddComment  store/store.go:99
 function AddFollower  store/store.go:103
@@ -167,34 +222,48 @@ function TakeCurrent  store/store.go:70
 function UpdateFavorite  store/store.go:46
 function VariableAssociation  store/store.go:123
 models.go -IMPORTS-> outside ext:gorm.io/gorm  :1
+order.go -IMPORTS-> outside ext:database/sql  :1
+order.go -IMPORTS-> outside ext:gorm.io/gorm  :1
+order.go -IMPORTS-> outside ext:time  :1
 store.go -IMPORTS-> outside ext:gorm.io/gorm  :1
-table addresses  -:56  [gorm-model]
+table addresses  -:59  [gorm-model]
 table article_models  -:5  [gorm-model]
 table article_tags  -:23  [gorm-model]
 table articles  -:18  [gorm-model]
 table categories  -:55  [gorm-model]
 table comments  -:26  [gorm-model]
+table customers  -:3  [gorm-model]
 table data  -:53  [gorm-model]
 table favorite_models  -:40  [gorm-model]
 table favorites  -:15  [gorm-model]
 table follows  -:36  [gorm-model]
 table media  -:54  [gorm-model]
-table people  -:57  [gorm-model]
+table order_tags  -:17  [gorm-model]
+table orders  -:11  [gorm-model]
+table parcels  -:40  [gorm-model]
+table people  -:60  [gorm-model]
+table receipts  -:34  [gorm-model]
 table tags  -:31  [gorm-model]
 table users  -:11  [gorm-model]
-type Address  models/models.go:56
+type Address  models/models.go:59
 type Article  models/models.go:18
 type ArticleModel  models/models.go:5
 type Category  models/models.go:55
 type Comment  models/models.go:26
+type Customer  customers/customer.go:3
 type Data  models/models.go:53
 type FavoriteModel  models/models.go:40
 type Follow  models/models.go:36
 type Media  models/models.go:54
 type Note  store/store.go:9
-type Person  models/models.go:57
-type Plain  models/models.go:60
+type Order  models/order.go:11
+type OrderView  store/order_view.go:5
+type Parcel  models/order.go:40
+type Person  models/models.go:60
+type Plain  models/models.go:63
 type Post  models/models.go:45
+type Price  models/order.go:32
+type Receipt  models/order.go:34
 type Store  store/store.go:11
 type Tag  models/models.go:31
 type User  models/models.go:11
