@@ -296,6 +296,7 @@ pub fn param_types(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], f: u32) -> 
     let out = std.bytes.Bytes.new()
     let first = true
     for p in named_of(t, grafel.extract.common.field_child(t, f, ids.f_parameters)) {
+        if this_parameter(ids, t, p) { continue }
         if !first { out.push_byte(31) }
         first = false
         out.push_bytes(grafel.extract.common.type_of(t, src, grafel.extract.common.field_child(t, p, ids.f_type)))
@@ -438,7 +439,9 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
         let parts: Vec<Vec<u8>> = []
         for c in named_of(t, n) {
             if t.kind(c) == ids.pair {
-                parts.push(key_text(t, src, grafel.extract.common.field_child(t, c, ids.f_key)))
+                let key = grafel.extract.common.field_child(t, c, ids.f_key)
+                if t.kind(key) == ids.string_lit { parts.push(string_value(t, src, key)) }
+                else { parts.push(key_text(t, src, key)) }
                 let vn = grafel.extract.common.field_child(t, c, ids.f_value)
                 let v2 = unwrap_expr(ids, t, vn)
                 let k2 = if v2 != bloody.treesitter.NONE { t.kind(v2) } else { 0 }
@@ -449,6 +452,9 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
                 }
             } else if t.kind(c) == ids.shorthand {
                 parts.push(txt(t, src, c))
+                parts.push(expr(ids, t, src, c, d + 1))
+            } else if t.kind(c) == ids.spread {
+                parts.push([])
                 parts.push(expr(ids, t, src, c, d + 1))
             }
         }
@@ -523,6 +529,8 @@ priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u
     } else if fk == ids.member {
         p0 = expr(ids, t, src, grafel.extract.common.field_child(t, fnode, ids.f_object), d + 1)
         p1 = key_text(t, src, grafel.extract.common.field_child(t, fnode, ids.f_property))
+    } else if fk == ids.call {
+        p0 = expr(ids, t, src, fnode, d + 1)
     } else if grafel.extract.common.bytes_eq(txt(t, src, fnode), b"import") {
         p1 = b"import".to_vec()
     } else {

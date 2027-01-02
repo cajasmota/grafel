@@ -107,6 +107,9 @@
   receiver_types: [fastify.FastifyInstance, fastify.FastifyPluginAsync, fastify.FastifyPluginAsyncTypebox, fastify.FastifyPluginCallback, fastify.FastifyPluginCallbackTypebox]
   vars:
     prefix: {default: prefix}
+    plugin_wrapper: {default: fastify-plugin.default}
+    plugin_encapsulate: {default: encapsulate}
+    receiver_passthrough: {default: withTypeProvider}
   emit:
     - {fact: http-register, value: "{prefix}"}
 

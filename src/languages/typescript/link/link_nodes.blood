@@ -197,7 +197,7 @@ pub fn lean_run(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.
 }
 
 priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.LibType>) -> Stats
-    needs { std.sys.Fs }
+    needs { std.sys.Clock, std.sys.Fs }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, grafel.rules.BadRule }
 {
     grafel.wire.check_facts(dir)?
@@ -337,9 +337,12 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     st.left_out += left_out
     grafel.lean.Facts.left_out(mut f, unk)
     grafel.lean.Facts.flush(mut f, out, 1)?
-    if std.sys.Fs.exists("$dir/syntax.index")? {
+    if r.world {
+        write_registration_signature(r, dir)?
+    } else {
         let extra = std.bytes.Bytes.new()
-        for p in grafel.resolve.typescript.autoload_files(r, rules)? { extra.push_str("$p\n") }
+        for p in grafel.resolve.typescript.autoload_files(r) { extra.push_str("$p\n") }
+        write_registration_index(r, dir)?
         for p in vfiles { extra.push_str("$p\n") }
         for fi in r.schema_models.files.items_view() { extra.push_str("${r.p.files[fi.to_u64()].path}\n") }
         std.sys.Fs.write("$dir/world.extra", extra.into_vec())?

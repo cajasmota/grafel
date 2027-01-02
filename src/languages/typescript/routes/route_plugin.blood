@@ -1,9 +1,9 @@
-/// Fastify plugin-typed functions: their server is parameter 0 even when nobody registers them.
+/// A plugin-typed function's first parameter is its server even without a registration.
 namespace grafel.resolve.typescript
 
 pub fn route_type_match(pat: str, name: str) -> bool {
     if pat == "*" { return true }
-    if name == pat || grafel.linkrules.simple_type_name(name.clone()) == grafel.linkrules.simple_type_name(pat.clone()) { return true }
+    if name == pat || !pat.contains(".") && grafel.linkrules.simple_type_name(name.clone()) == pat { return true }
     grafel.linkrules.glob_match(pat, name.clone())
 }
 
@@ -149,7 +149,7 @@ fn route_call_param_plugin(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.w
     false
 }
 
-priv fn route_plugin_span(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], fi: u32, fs: u32, fe: u32,
+fn route_plugin_span(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], fi: u32, fs: u32,
     pos: u32, src: [u8]) -> bool fails { grafel.wire.Corrupt } {
     match route_method_at_fn(r, fi, fs) {
         .Some(mm) => {
@@ -174,52 +174,58 @@ priv fn route_plugin_span(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wi
         }
     }
     if route_call_param_plugin(mut r, rules, rows, fs)? { return true }
-    let _ = fe
     false
 }
 
-fn route_param_fn_span(rows: [grafel.wire.Row], name: str, pos: u32) -> Option<(u32, u32)> {
-    let found = false
-    let bs: u32 = 0
-    let be: u32 = 0
-    let blen: u32 = 4294967295
-    for i in 0..rows.len() {
-        let row = rows[i]
-        if row.k != 'V' || !(row.s <= pos && pos < row.e) { continue }
-        if std.text.from_utf8_lossy(row.a) != name { continue }
-        let ok = match param_index(rows, row.s, name, pos) {
-            .Some(0) => true,
-            _ => false,
-        }
-        if !ok { continue }
-        let len = row.e - row.s
-        if !found || len < blen {
-            blen = len
-            bs = row.s
-            be = row.e
-            found = true
-        }
+fn route_receiver_param(r: R, passthrough: str, recv: [u8], pos: u32,
+    depth: u32 = 0, member: str = "") -> Option<grafel.wire.Row> fails { grafel.wire.Corrupt } {
+    if recv.len() == 0 || depth > 16 { return .None }
+    if recv[0] == 'f' && member == "" {
+        let parts = grafel.wire.split(recv)?
+        if parts.len() < 2 { return .None }
+        let base = parts.at(0)
+        let key = parts.at(1)
+        return route_receiver_param(r, passthrough, recv[base.from..base.to], pos, depth + 1, std.text.from_utf8_lossy(recv[key.from..key.to]))?
     }
-    if found { return .Some((bs, be)) }
-    .None
-}
-
-pub fn route_plugin_function(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], fi: u32, name: str, pos: u32,
-    src: [u8]) -> bool fails { grafel.wire.Corrupt } {
-    let .Some(span) = route_param_fn_span(rows, name, pos) else { return false }
-    let mark = enter(mut r, fi)?
-    let got = route_plugin_span(mut r, rules, rows, fi, span.0, span.1, pos, src)?
-    leave(mut r, mark)
-    got
-}
-
-pub fn route_plugin_function_at(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], fi: u32, pos: u32,
-    src: [u8]) -> bool fails { grafel.wire.Corrupt } {
-    let m = route_method_at(r, fi, pos)
-    if m.t == grafel.types.NONE { return false }
-    let method = r.p.types[m.t.to_u64()].methods[m.i.to_u64()].clone()
-    let mark = enter(mut r, fi)?
-    let got = route_plugin_span(mut r, rules, rows, fi, method.fn_at, method.e, pos, src)?
-    leave(mut r, mark)
-    got
+    if recv[0] == 'o' && member != "" {
+        let .Some(obj) = route_obj_of(recv, 0, pos)? else { return .None }
+        let i = obj.fields.len()
+        while i > 0 {
+            i -= 1
+            let key = obj.fields[i].0
+            if key == "" || key.starts_with("[") { return .None }
+            if key == member { return route_receiver_param(r, passthrough, obj.fields[i].1.view_of(), pos, depth + 1)? }
+        }
+        return .None
+    }
+    if recv[0] == 'A' || recv[0] == 'g' || recv[0] == 'c' {
+        let parts = grafel.wire.split(recv)?
+        let at: u64 = if recv[0] == 'g' { 1 } else { 0 }
+        if parts.len() <= at { return .None }
+        if recv[0] == 'c' {
+            if parts.len() < 2 { return .None }
+            let method = parts.at(1)
+            if passthrough == "" || std.text.from_utf8_lossy(recv[method.from..method.to]) != passthrough { return .None }
+        }
+        let base = parts.at(at)
+        return route_receiver_param(r, passthrough, recv[base.from..base.to], pos, depth + 1, member)?
+    }
+    let name = recv_var_name(recv)?
+    if name == "" { return .None }
+    let .Some(locals) = r.arena[r.cur.to_u64()].locals.get_view(name) else { return .None }
+    let best: Option<u64> = .None
+    for i in 0..locals.len() {
+        let row = locals[i]
+        if !(row.s <= pos && pos < row.e) { continue }
+        if best is .Some(b) {
+            if row.e - row.s > locals[b].e - locals[b].s && row.e >= locals[b].e { continue }
+        }
+        best = .Some(i)
+    }
+    let .Some(i) = best else { return .None }
+    let row = locals[i]
+    if row.el == 1 { return if member == "" { .Some(row.clone()) } else { .None } }
+    if row.el != 0 { return .None }
+    let value = row.c.clone()
+    route_receiver_param(r, passthrough, value.view_of(), row.s, depth + 1, member)?
 }

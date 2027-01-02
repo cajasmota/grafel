@@ -65,3 +65,48 @@ test "a changed autoload folder links TypeScript whole" {
         lab.same_as_fresh()?
     }
 }
+
+test "a body edit keeps the small world beside an unchanged plugin registration" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("registration")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("registration", tmp)?
+        lab.write("package.json", "{\"name\": \"api\", \"dependencies\": {\"fastify\": \"5.0.0\"}}\n")?
+        let app = "import Fastify from 'fastify';\nimport { plugin } from './plugin';\nimport { suffix } from './config';\nconst server = Fastify();\nconst registry = { register() {} };\nfunction wrap(callback: (n: number) => number) {}\nfunction start() {\n  const prefix = '/v1' + suffix;\n  server.register(i => { wrap(() => 1); });\n  server.register(i => {});\n  server.register(plugin, { prefix });\n  LOOKALIKE\n}\n"
+        lab.write("app.ts", app.replace("LOOKALIKE", ""))?
+        lab.write("config.ts", "export const suffix = '';\n")?
+        lab.write("plugin.ts", "import type { FastifyInstance } from 'fastify';\nexport function plugin(server: FastifyInstance) { server.get('/items', list); }\nfunction list() { return []; }\n")?
+        lab.fillers(28)?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("list -IMPLEMENTS-> http:GET:/v1/items")
+
+        let edited = app.replace("wrap(() => 1)", "wrap(n => n)").replace("LOOKALIKE", "registry.register();")
+        lab.write("app.ts", edited)?
+        lab.save("body")?
+        let log = lab.index()?
+        assert log.contains("typescript: linked 1 files in a world of")
+        lab.same_as_fresh()?
+        assert lab.dump()?.contains("start -CALLS-> registry.register")
+
+        lab.write("plugin.ts", "import type { FastifyInstance } from 'fastify';\nexport function plugin(server: FastifyInstance) { list(); server.get('/items', list); }\nfunction list() { return []; }\n")?
+        lab.save("plugin body")?
+        let plugin_log = lab.index()?
+        assert plugin_log.contains("typescript: linked 1 files in a world of")
+        lab.same_as_fresh()?
+
+        lab.write("app.ts", edited.replace("/v1", "/v2"))?
+        lab.save("prefix")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("list -IMPLEMENTS-> http:GET:/v2/items")
+        assert !after.contains("http:GET:/v1/items")
+
+        lab.write("config.ts", "export const suffix = '/new';\n")?
+        lab.save("imported prefix")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        assert lab.dump()?.contains("list -IMPLEMENTS-> http:GET:/v2/new/items")
+    }
+}

@@ -76,6 +76,11 @@ priv fn emit_exports_assign(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n:
     if lhs == bloody.treesitter.NONE || rhs == bloody.treesitter.NONE { return }
     let l = txt(t, src, lhs)
     if l == b"module.exports".to_vec() {
+        let stmt = par(t, n)
+        if t.kind(stmt) == ids.expr_stmt && t.kind(par(t, stmt)) == ids.program {
+            let value = if is_fn(ids, t, unwrap_expr(ids, t, rhs)) || t.kind(rhs) == ids.identifier { expr(ids, t, src, rhs, 0) } else { nothing() }
+            out.push(add(ids, t, rhs, 'K', b"export_value", b"module.exports", value))
+        }
         if t.kind(rhs) != ids.object { return }
         for p in named_of(t, rhs) {
             if t.kind(p) == ids.shorthand {

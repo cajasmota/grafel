@@ -46,13 +46,17 @@ priv fn next_named(t: bloody.treesitter.Tree, n: u32) -> u32 {
     bloody.treesitter.NONE
 }
 
-priv fn named_before(t: bloody.treesitter.Tree, n: u32) -> u32 {
+priv fn named_before(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
     let i: u32 = 0
     for c in kids(t, par(t, n)) {
         if c == n { break }
-        if t.is_named(c) { i += 1 }
+        if t.is_named(c) && t.kind(c) != ids.comment && !this_parameter(ids, t, c) { i += 1 }
     }
     i
+}
+
+priv fn this_parameter(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
+    ids.param_like.contains(t.kind(n)) && t.kind(first_or(named_of(t, n))) == ids.this_kw
 }
 
 priv fn fn_row(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], span: u32, fn_node: u32, name: Vec<u8>) -> grafel.wire.Row {

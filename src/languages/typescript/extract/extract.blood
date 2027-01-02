@@ -227,7 +227,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], p: bl
     } else if kk == caps.c_param {
         emit_param(ids, caps, t, src, slot, n, mut out)
     } else if kk == caps.c_param_bare {
-        out.push(grafel.wire.Row { k: 'V', s: byte_start(t, n).to_u32(), e: byte_end(t, n).to_u32(), l: 0, el: 0, a: txt(t, src, nd(slot, caps.c_var_name)), b: nothing(), c: callback(ids, t, src, n, 0) })
+        out.push(grafel.wire.Row { k: 'V', s: byte_start(t, n).to_u32(), e: byte_end(t, n).to_u32(), l: 0, el: 1, a: txt(t, src, nd(slot, caps.c_var_name)), b: nothing(), c: callback(ids, t, src, n, 0) })
     } else if kk == caps.c_loop {
         let init = if grafel.extract.common.bytes_eq(txt(t, src, grafel.extract.common.field_child(t, n, ids.f_operator)), b"of") {
             grafel.wire.op('a', [expr(ids, t, src, nd(slot, caps.c_each), 0)])

@@ -339,12 +339,14 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
     grafel.world_link(lang.clone(), wold.clone())?
     // Read before the new world is written: world_make empties the folder of the old one.
     let old_lean = std.sys.Fs.read("$wold/lean.facts")?
+    let regs_old = world_registrations(lang, wold)?
     if world_said(old_lean.view_of(), paths.clone())? != said_present {
         fail Stop { why: "the world is too small" }
     }
     let rest_old = world_rest(old_lean.view_of(), paths.clone())?
     let wnew = world_make(index.clone(), lang.clone(), picked.files, Map.new())?
     grafel.world_link(lang.clone(), wnew.clone())?
+    if world_registrations(lang, wnew)? != regs_old { fail Stop { why: "a plugin registration changed" } }
     let new_lean = std.sys.Fs.read("$wnew/lean.facts")?
     if world_rest(new_lean.view_of(), paths.clone())? != rest_old {
         fail Stop { why: "the edit changes something outside of its file" }

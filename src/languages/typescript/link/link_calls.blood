@@ -67,7 +67,20 @@ fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32, explicit: Option
     if is_promise_name(e, p)? { return promise_call(mut r, e, p, pos)? }
     let written = part(p, 1)?
     let v = p.at(0)
-    let c = call_target(mut r, e[v.from..v.to], std.text.from_utf8_lossy(e[written.from..written.to]), pos, 0)?
+    let name = std.text.from_utf8_lossy(e[written.from..written.to])
+    if written.from == written.to && v.from != v.to {
+        let t = infer(mut r, e[v.from..v.to], pos)?
+        if r.p.lib_method(t, "()") is .Some(h) { return lib_result(mut r, e, p, pos, h, explicit)? }
+        if t.l == "fn" && t.a.len() > 0 { return t.a[0].clone() }
+        return grafel.types.unknown()
+    }
+    if name == "require" {
+        if required_module(r, e, pos)? is .Some(spec) {
+            let factory = lib_of("$spec.default", [])
+            if module_file(r, r.fi, spec) == grafel.types.NONE && r.p.lib_method(factory, "()").is_some() { return factory }
+        }
+    }
+    let c = call_target(mut r, e[v.from..v.to], name, pos, 0)?
     if c.hit is .Some(h) {
         let t = returns_of(mut r, h)?
         if explicit is .Some(x) {
@@ -79,23 +92,38 @@ fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32, explicit: Option
         }
         return t
     }
-    let x1 = part(p, 1)?
-    let name = std.text.from_utf8_lossy(e[x1.from..x1.to])
     for i in 0..c.libs.len() {
         if r.p.lib_method(c.libs[i], name) is .Some(h) {
             return lib_result(mut r, e, p, pos, h, explicit)?
         }
+        if v.from == v.to {
+            if r.p.lib_method(c.libs[i], "()") is .Some(h) { return lib_result(mut r, e, p, pos, h, explicit)? }
+        }
     }
     let f = grafel.types.unknown()
-    if e[p.at(0).from..p.at(0).to].len() == 0 {
+    if v.from == v.to {
         if local_type(mut r, name, pos)? is .Some(t) { f = t }
     } else {
-        let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
+        let t = infer(mut r, e[v.from..v.to], pos)?
         let x = field_of(mut r, t, name)?
         f = x.typ.clone()
     }
+    if r.p.lib_method(f, "()") is .Some(h) { return lib_result(mut r, e, p, pos, h, explicit)? }
     if f.l == "fn" && f.a.len() > 0 { return f.a[0].clone() }
     grafel.types.unknown()
+}
+
+fn required_module(r: R, e: [u8], pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'c' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() != 3 || p.at(0).from != p.at(0).to { return .None }
+    let name = p.at(1)
+    if !grafel.extract.common.bytes_eq(e[name.from..name.to], b"require") { return .None }
+    if is_local(r, "require", pos) || r.p.files[r.fi.to_u64()].imports.contains("require") || declares(r, mod_of(r, r.fi), "require") {
+        return .None
+    }
+    let arg = p.at(2)
+    cand_string_lit(e[arg.from..arg.to])?
 }
 
 fn result_of(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {

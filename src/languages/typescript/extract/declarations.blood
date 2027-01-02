@@ -115,6 +115,7 @@ priv fn emit_param(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8],
     let fnode = grafel.extract.common.up(t, n, ids.fn_kinds)
     if fnode == bloody.treesitter.NONE || t.kind(par(t, par(t, n))) == ids.function_type { return }
     let vn = nd(slot, caps.c_var_name)
+    if vn != bloody.treesitter.NONE && t.kind(vn) == ids.this_kw { return }
     let ty = grafel.extract.common.type_of(t, src, grafel.extract.common.field_child(t, n, ids.f_type))
     let prop = false
     for c in kids(t, n) {
@@ -138,7 +139,12 @@ priv fn emit_param(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8],
     }
     if v != bloody.treesitter.NONE && ty.len() == 0 { inp = expr(ids, t, src, v, 0) }
     if ty.len() == 0 && grafel.extract.common.bytes_eq(inp, b"?") && is_fn(ids, t, fnode) {
-        inp = callback(ids, t, src, fnode, named_before(t, n))
+        inp = callback(ids, t, src, fnode, named_before(ids, t, n))
+    }
+    if t.kind(vn) == ids.identifier {
+        out.push(grafel.wire.Row { k: 'V', s: t.start(fnode), e: t.end(fnode), l: 0, el: named_before(ids, t, n) + 1,
+            a: txt(t, src, vn), b: ty, c: inp })
+        return
     }
     bind_names(ids, t, src, vn, byte_start(t, fnode).to_u32(), byte_end(t, fnode).to_u32(), ty, inp, mut out)
 }

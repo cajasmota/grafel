@@ -5,11 +5,19 @@ app -CALLS-> outside ext:any.register  :7
 app -CALLS-> outside ext:any.register  :9
 app -CALLS-> outside ext:node:path.default.join  :10
 app -CALLS-> routesDir  :6
+app.ts -CALLS-> other.register  :56
+app.ts -CALLS-> outside ?get  :13
+app.ts -CALLS-> outside ?register  :16
+app.ts -CALLS-> outside ext:fastify.FastifyInstance.get  :14
 app.ts -CALLS-> outside ext:fastify.FastifyInstance.get  :4
 app.ts -CALLS-> outside ext:fastify.FastifyInstance.get  :6
-app.ts -CALLS-> outside ext:fastify.FastifyInstance.register  :5
+app.ts -CALLS-> outside ext:fastify.FastifyInstance.get  :7
+app.ts -CALLS-> outside ext:fastify.FastifyInstance.register  :6
+app.ts -CALLS-> outside ext:fastify.FastifyInstance.register  :6
+app.ts -CALLS-> outside ext:fastify.FastifyInstance.withTypeProvider  :27
 app.ts -CALLS-> outside ext:fastify.default.Fastify  :3
-app.ts -CALLS-> outside ext:fastify.default.Fastify  :4
+app.ts -CALLS-> outside ext:fastify.default.Fastify  :5
+app.ts -CALLS-> outside ext:fastify.default.Fastify  :5
 app.ts -CALLS-> outside ext:fastify.default.Fastify  :5
 app.ts -IMPORTS-> outside ext:@fastify/autoload  :1
 app.ts -IMPORTS-> outside ext:@fastify/autoload  :1
@@ -17,6 +25,8 @@ app.ts -IMPORTS-> outside ext:@fastify/autoload  :1
 app.ts -IMPORTS-> outside ext:@fastify/autoload  :1
 app.ts -IMPORTS-> outside ext:@fastify/autoload  :1
 app.ts -IMPORTS-> outside ext:@fastify/autoload  :1
+app.ts -IMPORTS-> outside ext:@fastify/autoload  :1
+app.ts -IMPORTS-> outside ext:fastify  :1
 app.ts -IMPORTS-> outside ext:fastify  :1
 app.ts -IMPORTS-> outside ext:fastify  :1
 app.ts -IMPORTS-> outside ext:fastify  :1
@@ -24,10 +34,15 @@ app.ts -IMPORTS-> outside ext:node:path  :1
 app.ts -IMPORTS-> outside ext:node:path  :1
 app.ts -IMPORTS-> outside ext:node:path  :1
 app.ts -IMPORTS-> routes.ts  :1
-app.ts -MAY_CALL-> inlineRoutes  :8
-app.ts -MAY_CALL-> listRoutes  :10
-app.ts -MAY_CALL-> plainRoutes  :7
-app.ts -MAY_CALL-> typedRoutes  :5
+app.ts -IMPORTS-> wrap.ts  :1
+app.ts -MAY_CALL-> importedRoutes  :29
+app.ts -MAY_CALL-> inlineRoutes  :9
+app.ts -MAY_CALL-> list  :13
+app.ts -MAY_CALL-> listRoutes  :11
+app.ts -MAY_CALL-> plainRoutes  :8
+app.ts -MAY_CALL-> pluginThis  :60
+app.ts -MAY_CALL-> typedRoutes  :6
+app.ts -MAY_CALL-> typedWrap  :22
 argumentHandler -IMPLEMENTS-> http:GET:/argument  :14
 cacheTyped -CALLS-> outside ?get  :12
 cacheTyped -MAY_CALL-> lookalikeHandler  :12
@@ -37,14 +52,18 @@ dotApp -CALLS-> outside ext:any.register  :4
 dotRoutes -CALLS-> outside ext:fastify.FastifyInstance.get  :4
 endpoint http:ANY:/all  routes/all.ts:2  [fastify-route-all]
 endpoint http:DELETE:/api/items/{id}  routes/api/items/index.ts:7  [fastify-route-delete]
+endpoint http:GET:/again/items  reg/routes.ts:31  [fastify-route-get]
 endpoint http:GET:/api  commonjs/routes/api/index.js:2  [fastify-route-get]
 endpoint http:GET:/api  routes/api/index.ts:4  [fastify-route-get]
 endpoint http:GET:/api/items/{id}  routes/api/items/index.ts:4  [fastify-route-get]
 endpoint http:GET:/api/ping  dot/routes/api/ping.ts:4  [fastify-route-get]
 endpoint http:GET:/app-health  app.ts:6  [fastify-route-get]
 endpoint http:GET:/argument  reg/typed_context.ts:14  [fastify-route-get]
+endpoint http:GET:/autoload-health  reg/unknown-autoload/app.ts:7  [fastify-route-get]
+endpoint http:GET:/encapsulated/wrap  reg/wrap.ts:6  [fastify-route-get]
 endpoint http:GET:/first-param  routes/params.ts:3  [fastify-route-get]
 endpoint http:GET:/health  bare/app.ts:4  [fastify-route-get]
+endpoint http:GET:/imported/items  reg/routes.ts:31  [fastify-route-get]
 endpoint http:GET:/items  norm/routes/items.ts:4  [fastify-route-get]
 endpoint http:GET:/list-a  routes/lists.ts:2  [fastify-route-get]
 endpoint http:GET:/list-b  routes/lists.ts:2  [fastify-route-get]
@@ -53,13 +72,32 @@ endpoint http:GET:/o1/b  reg/routes.ts:26  [fastify-route-get]
 endpoint http:GET:/o2/a  reg/routes.ts:26  [fastify-route-get]
 endpoint http:GET:/o2/b  reg/routes.ts:26  [fastify-route-get]
 endpoint http:GET:/object  routes/route_object.ts:2  [fastify-route-object]
+endpoint http:GET:/ok  reg/server.js:13  [fastify-route-get]
+endpoint http:GET:/ok/profile  reg/users.js:2  [fastify-route-get]
 endpoint http:GET:/options-inline  routes/options.ts:2  [fastify-route-get]
 endpoint http:GET:/options-named  routes/options.ts:4  [fastify-route-get]
 endpoint http:GET:/orders/{id}  routes/api/server.js:4
+endpoint http:GET:/outer/inner/nested  reg/app.ts:17  [fastify-route-get]
+endpoint http:GET:/outer/typed-wrap  reg/wrap.ts:5  [fastify-route-get]
+endpoint http:GET:/outer/wrap  reg/wrap.ts:4  [fastify-route-get]
+endpoint http:GET:/pre/destructured  reg/app.ts:46  [fastify-route-get]
+endpoint http:GET:/pre/holder  reg/app.ts:44  [fastify-route-get]
+endpoint http:GET:/pre/inline  reg/app.ts:13  [fastify-route-get]
+endpoint http:GET:/real/known-spread  reg/app.ts:36  [fastify-route-get]
+endpoint http:GET:/real/overrides-spread  reg/app.ts:34  [fastify-route-get]
+endpoint http:GET:/real/quoted  reg/app.ts:33  [fastify-route-get]
 endpoint http:GET:/returned  reg/typed_context.ts:5  [fastify-route-get]
+endpoint http:GET:/right/alias  reg/app.ts:26  [fastify-route-get]
+endpoint http:GET:/right/chain  reg/app.ts:27  [fastify-route-get]
 endpoint http:GET:/route-method  routes/options.ts:3  [fastify-route-object]
+endpoint http:GET:/same/same-options  reg/app.ts:41  [fastify-route-get]
+endpoint http:GET:/t/typed  reg/app.ts:14  [fastify-route-get]
+endpoint http:GET:/top  reg/server.js:9  [fastify-route-get]
 endpoint http:GET:/typed-only  reg/typed_only.ts:4  [fastify-route-get]
+endpoint http:GET:/typed/plugin-this  reg/routes.ts:35  [fastify-route-get]
+endpoint http:GET:/users/profile  reg/users.js:2  [fastify-route-get]
 endpoint http:GET:/v1/inline  reg/routes.ts:12  [fastify-route-get]
+endpoint http:GET:/v1/items  reg/server.js:4  [fastify-route-get]
 endpoint http:GET:/v1/x  reg/routes.ts:4  [fastify-route-get]
 endpoint http:GET:/v2/inline  reg/routes.ts:12  [fastify-route-get]
 endpoint http:GET:/v2/x  reg/routes.ts:4  [fastify-route-get]
@@ -71,20 +109,30 @@ endpoint http:POST:/login  routes/home.ts:8  [fastify-route-post]
 endpoint http:POST:/via-factory  routes/variants.ts:17  [fastify-route-post]
 endpoint http:PUT:/via-lower  routes/lower.ts:4  [fastify-route-put]
 fact allRoutes calls left out = 1
+fact app.ts calls left out = 2
 fact handler of GET /orders/{id} calls left out = 1
 fact objectRoutes calls left out = 1
 fact optionRoutes calls left out = 2
 field app.ts.app: -  :0
 field app.ts.app: -  :0
 field app.ts.app: -  :0
+field app.ts.app: -  :0
+field app.ts.conditional: -  :0
+field app.ts.other: -  :0
 field home.ts.cache: -  :0
 field home.ts.registry: -  :0
 field lower.ts.app: -  :0
 field routes.ts.cacheList: -  :0
+field server.js.Fastify: -  :0
+field server.js.app: -  :0
 field server.js.app: -  :0
 field server.js.express: -  :0
+field server.js.f: -  :0
+field unregistered.ts.app: -  :0
 field variants.ts.app: -  :0
+field wrap.ts.encapsulated: -  :0
 file all.ts  -:0
+file app.ts  -:0
 file app.ts  -:0
 file app.ts  -:0
 file app.ts  -:0
@@ -110,9 +158,13 @@ file ping.ts  -:0
 file route_object.ts  -:0
 file routes.ts  -:0
 file server.js  -:0
+file server.js  -:0
 file typed_context.ts  -:0
 file typed_only.ts  -:0
+file unregistered.ts  -:0
+file users.js  -:0
 file variants.ts  -:0
+file wrap.ts  -:0
 function Cache.get  reg/cache.ts:2
 function allHandler  routes/all.ts:5
 function allRoutes  routes/all.ts:1
@@ -133,6 +185,7 @@ function handler of GET /api  routes/api/index.ts:4
 function handler of GET /api/items/{id}  routes/api/items/index.ts:4
 function handler of GET /api/ping  dot/routes/api/ping.ts:4
 function handler of GET /app-health  app.ts:6
+function handler of GET /autoload-health  reg/unknown-autoload/app.ts:7
 function handler of GET /first-param  routes/params.ts:3
 function handler of GET /health  bare/app.ts:4
 function handler of GET /inline  reg/routes.ts:12
@@ -146,9 +199,14 @@ function handler of POST /login  routes/home.ts:8
 function handler of POST /via-factory  routes/variants.ts:17
 function handler of PUT /via-lower  routes/lower.ts:4
 function home  routes/home.ts:7
+function importedRoutes  reg/routes.ts:30
 function inlineRoutes  reg/routes.ts:11
 function itemList  norm/routes/items.ts:3
 function itemRoutes  routes/api/items/index.ts:3
+function items  reg/server.js:3
+function list  reg/app.ts:58
+function list  reg/server.js:16
+function list  reg/wrap.ts:9
 function listHandler  routes/lists.ts:5
 function listRoutes  reg/routes.ts:25
 function lists  routes/lists.ts:1
@@ -159,9 +217,13 @@ function objectHandler  routes/route_object.ts:5
 function objectRoutes  routes/route_object.ts:1
 function optionHandler  routes/options.ts:9
 function optionRoutes  routes/options.ts:1
+function other.register  reg/app.ts:55
 function paramRoutes  routes/params.ts:1
 function plainHandler  reg/routes.ts:19
 function plainRoutes  reg/routes.ts:7
+function plugin  reg/wrap.ts:6
+function pluginThis  reg/routes.ts:34
+function profile  reg/users.js:5
 function registry.get  routes/home.ts:4
 function returnedHandler  reg/typed_context.ts:17
 function routes  plain/routes/api/index.ts:3
@@ -171,6 +233,7 @@ function typedHandler  reg/routes.ts:15
 function typedOnly  reg/typed_only.ts:3
 function typedOnlyHandler  reg/typed_only.ts:7
 function typedRoutes  reg/routes.ts:3
+function typedWrap  reg/wrap.ts:5
 function unregistered  reg/lookalike.ts:3
 function usePlugin  reg/typed_context.ts:9
 function viaInterface  routes/variants.ts:8
@@ -187,6 +250,7 @@ handler of GET /api -IMPLEMENTS-> http:GET:/api  :4
 handler of GET /api/items/{id} -IMPLEMENTS-> http:GET:/api/items/{id}  :4
 handler of GET /api/ping -IMPLEMENTS-> http:GET:/api/ping  :4
 handler of GET /app-health -IMPLEMENTS-> http:GET:/app-health  :6
+handler of GET /autoload-health -IMPLEMENTS-> http:GET:/autoload-health  :7
 handler of GET /first-param -IMPLEMENTS-> http:GET:/first-param  :3
 handler of GET /health -IMPLEMENTS-> http:GET:/health  :4
 handler of GET /inline -IMPLEMENTS-> http:GET:/v1/inline  :12
@@ -205,6 +269,8 @@ home -CALLS-> outside ext:fastify.FastifyInstance.post  :8
 home -CALLS-> registry.get  :10
 home -MAY_CALL-> cacheRead  :9
 home.ts -IMPORTS-> outside ext:fastify  :1
+importedRoutes -CALLS-> outside ?get  :31
+importedRoutes -MAY_CALL-> plainHandler  :31
 index.js -CALLS-> outside ?get  :2
 index.js -MAY_CALL-> commonHandler  :2
 index.ts -IMPORTS-> outside ext:fastify  :1
@@ -215,7 +281,26 @@ inlineRoutes -CALLS-> outside ?get  :12
 itemList -CALLS-> outside ext:fastify.FastifyInstance.get  :4
 itemRoutes -CALLS-> outside ext:fastify.FastifyInstance.delete  :7
 itemRoutes -CALLS-> outside ext:fastify.FastifyInstance.get  :4
+items -CALLS-> outside ?get  :4
+items -MAY_CALL-> list  :4
 items.ts -IMPORTS-> outside ext:fastify  :1
+list -IMPLEMENTS-> http:GET:/encapsulated/wrap  :6
+list -IMPLEMENTS-> http:GET:/ok  :13
+list -IMPLEMENTS-> http:GET:/outer/inner/nested  :17
+list -IMPLEMENTS-> http:GET:/outer/typed-wrap  :5
+list -IMPLEMENTS-> http:GET:/outer/wrap  :4
+list -IMPLEMENTS-> http:GET:/pre/destructured  :46
+list -IMPLEMENTS-> http:GET:/pre/holder  :44
+list -IMPLEMENTS-> http:GET:/pre/inline  :13
+list -IMPLEMENTS-> http:GET:/real/known-spread  :36
+list -IMPLEMENTS-> http:GET:/real/overrides-spread  :34
+list -IMPLEMENTS-> http:GET:/real/quoted  :33
+list -IMPLEMENTS-> http:GET:/right/alias  :26
+list -IMPLEMENTS-> http:GET:/right/chain  :27
+list -IMPLEMENTS-> http:GET:/same/same-options  :41
+list -IMPLEMENTS-> http:GET:/t/typed  :14
+list -IMPLEMENTS-> http:GET:/top  :9
+list -IMPLEMENTS-> http:GET:/v1/items  :4
 listHandler -IMPLEMENTS-> http:GET:/list-a  :2
 listHandler -IMPLEMENTS-> http:GET:/list-b  :2
 listRoutes -CALLS-> cacheList.get  :27
@@ -238,21 +323,37 @@ optionRoutes -CALLS-> outside ?get  :2
 optionRoutes -MAY_CALL-> optionHandler  :4
 paramRoutes -CALLS-> outside ?get  :2
 ping.ts -IMPORTS-> outside ext:fastify  :1
+plainHandler -IMPLEMENTS-> http:GET:/again/items  :31
+plainHandler -IMPLEMENTS-> http:GET:/imported/items  :31
+plainHandler -IMPLEMENTS-> http:GET:/typed/plugin-this  :35
 plainHandler -IMPLEMENTS-> http:GET:/x  :8
 plainRoutes -CALLS-> outside ?get  :8
 plainRoutes -MAY_CALL-> plainHandler  :8
+plugin -CALLS-> outside ?get  :6
+plugin -MAY_CALL-> list  :6
+pluginThis -CALLS-> outside ext:fastify.FastifyInstance.get  :35
+pluginThis -MAY_CALL-> plainHandler  :35
+profile -IMPLEMENTS-> http:GET:/ok/profile  :2
+profile -IMPLEMENTS-> http:GET:/users/profile  :2
 returnedHandler -IMPLEMENTS-> http:GET:/returned  :5
 routes -CALLS-> outside ext:fastify.FastifyInstance.get  :4
 routes -CALLS-> outside ext:fastify.FastifyInstance.get  :4
 routes.ts -IMPORTS-> outside ext:fastify  :1
 server.js -CALLS-> outside ?get  :4
 server.js -CALLS-> outside ext:express  :3
+server.js -CALLS-> outside ext:fastify  :12
+server.js -CALLS-> outside ext:fastify.FastifyInstance.get  :9
+server.js -CALLS-> outside ext:fastify.FastifyInstance.register  :7
 server.js -IMPORTS-> outside ext:express  :1
+server.js -IMPORTS-> outside ext:fastify  :1
+server.js -MAY_CALL-> items  :7
+server.js -MAY_CALL-> list  :9
 type Cache  reg/cache.ts:1
 type MyApp  routes/variants.ts:4
 type X  routes/variants.ts:6
 type cache  routes/home.ts:3
 type cacheList  reg/routes.ts:23
+type other  reg/app.ts:55
 type registry  routes/home.ts:4
 typedHandler -IMPLEMENTS-> http:GET:/v1/x  :4
 typedHandler -IMPLEMENTS-> http:GET:/v2/x  :4
@@ -261,6 +362,8 @@ typedOnly -MAY_CALL-> typedOnlyHandler  :4
 typedOnlyHandler -IMPLEMENTS-> http:GET:/typed-only  :4
 typedRoutes -CALLS-> outside ?get  :4
 typedRoutes -MAY_CALL-> typedHandler  :4
+typedWrap -CALLS-> outside ext:fastify.FastifyInstance.get  :5
+typedWrap -MAY_CALL-> list  :5
 typed_context.ts -CALLS-> outside ?get  :14
 typed_context.ts -CALLS-> usePlugin  :13
 typed_context.ts -IMPORTS-> outside ext:fastify  :1
@@ -268,6 +371,12 @@ typed_context.ts -MAY_CALL-> argumentHandler  :14
 typed_only.ts -IMPORTS-> outside ext:fastify  :1
 unregistered -CALLS-> outside ?get  :4
 unregistered -MAY_CALL-> lookalikeHandler  :4
+unregistered.ts -CALLS-> outside ext:fastify.FastifyInstance.get  :5
+unregistered.ts -CALLS-> outside ext:fastify.FastifyInstance.register  :4
+unregistered.ts -CALLS-> outside ext:fastify.default.Fastify  :3
+unregistered.ts -IMPORTS-> outside ext:fastify  :1
+users.js -CALLS-> outside ?get  :2
+users.js -MAY_CALL-> profile  :2
 variants.ts -CALLS-> outside ext:fastify.FastifyInstance.post  :17
 variants.ts -CALLS-> outside ext:fastify.default.Fastify  :16
 variants.ts -IMPORTS-> outside ext:fastify  :1
@@ -276,6 +385,12 @@ viaTypeProvider -CALLS-> outside ext:fastify.FastifyInstance.get  :13
 viaTypeProvider -CALLS-> outside ext:fastify.FastifyInstance.withTypeProvider  :13
 withCache -CALLS-> Cache.get  :8
 withCache -MAY_CALL-> lookalikeHandler  :8
+wrap.ts -CALLS-> outside ?get  :4
+wrap.ts -CALLS-> outside ext:fastify-plugin.default.fp  :4
+wrap.ts -IMPORTS-> outside ext:fastify  :1
+wrap.ts -IMPORTS-> outside ext:fastify-plugin  :1
+wrap.ts -MAY_CALL-> list  :4
+wrap.ts -MAY_CALL-> plugin  :7
 wrongApp -CALLS-> outside ext:any.register  :5
 wrongApp -CALLS-> outside ext:node:path.default.join  :5
 wrongRoutes -CALLS-> outside ext:fastify.FastifyInstance.get  :4

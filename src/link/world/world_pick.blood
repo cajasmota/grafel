@@ -42,7 +42,7 @@ priv struct Todo { words: Vec<str>, pkgs: Vec<str>, imports: Vec<str> }
 
 /// The walk so far: the files in the order they came, how many are read, and the types found. `again`: the unchanged files that are linked again.
 /// `unknown` names the files whose passed names are not a known list: whole-module imports and exports and what they lead to.
-pub struct Walk { files: Set<str>, order: Vec<str>, next: u64, types: Vec<i64>, typed: Set<i64>, unknown: Set<str>, again: Set<str> }
+pub struct Walk { files: Set<str>, order: Vec<str>, next: u64, types: Vec<i64>, typed: Set<i64>, unknown: Set<str>, again: Set<str>, registrations: Set<str> = Set.new() }
 
 const SQL_TYPES: str = "select n.id, f.path, n2.extra from node n join file f on f.node = n.file join node n2 on n2.id = f.node where n.name = ?1 and n.kind = 3 and f.lang = ?2 and +n.id < 1000000000"
 const SQL_FUNS: str = "select f.path from node n join file f on f.node = n.file where n.name = ?1 and n.kind = 4 and f.lang = ?2 and +n.id < 1000000000 order by f.source, f.path limit 2"
@@ -137,6 +137,7 @@ priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> (Vec<str>,
     let w = Walk { files: Set.new(), order: Vec.new(), next: 0, types: Vec.new(), typed: Set.new(), unknown, again: Set.new() }
     let seen: Map<str, Vec<Found>> = Map.new()
     for i in 0..changed.len() { add(mut w, changed[i].path.clone())? }
+    add_registration_files(dir, lang, mut w)?
     let caller_paths: Vec<str> = []
     if ways.sql.len() > 0 && !ways.by_import {
         for p in callers_closed(q, lang.clone(), ways.sql.view_of())? {
@@ -303,7 +304,7 @@ priv fn import_step(q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>
     for w in t.words.view_of() { let _ = words.insert(w.clone()) }
     for i in 0..nbrs.len() {
         let n = nbrs[i].clone()
-        let keep = chg || declares_one_of(q, n.clone(), lang.clone(), words)?
+        let keep = chg || w.registrations.contains(path) || declares_one_of(q, n.clone(), lang.clone(), words)?
             || passes_names(fd, at_of, n.clone(), lang.clone(), used, w.unknown.contains(n.clone()))?
         if keep { add(mut w, n)? }
     }

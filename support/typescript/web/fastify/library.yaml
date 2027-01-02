@@ -1,10 +1,15 @@
 "fastify.default":
   methods:
+    "()": "fastify.FastifyInstance"
     "Fastify": "fastify.FastifyInstance"
     "fastify": "fastify.FastifyInstance"
 "fastify.fastify":
   methods:
+    "()": "fastify.FastifyInstance"
     "fastify": "fastify.FastifyInstance"
+"fastify.*":
+  methods:
+    "()": "fastify.FastifyInstance"
 "fastify.FastifyInstance":
   methods:
     "withTypeProvider": "fastify.FastifyInstance"

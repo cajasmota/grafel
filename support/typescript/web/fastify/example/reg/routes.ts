@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 
 export const typedRoutes: FastifyPluginAsync = async (app) => {
   app.get('/x', typedHandler);
@@ -26,3 +26,11 @@ export const listRoutes: FastifyPluginAsync = async (app) => {
   app.get(['/a', '/b'], async () => ({ ok: true }));
   cacheList.get(['/a'], async () => ({ ok: false }));
 };
+
+export function importedRoutes(i) {
+  i.get('/items', plainHandler);
+}
+
+export function pluginThis(this: void, i: FastifyInstance) {
+  i.get('/plugin-this', plainHandler);
+}

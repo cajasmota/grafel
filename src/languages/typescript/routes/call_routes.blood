@@ -200,32 +200,31 @@ fn call_autoload_dirs(e: [u8], method_name: str, path: str, imports: Map<str, gr
 }
 
 /// Autoload registrations with a literal folder, as folder paths with their project, and the projects with one.
-pub fn collect_autoload_dirs(r: R, rules: [grafel.rules.Rule]) -> (Vec<(str, str)>, Vec<str>) fails { grafel.wire.Corrupt } {
+pub fn collect_autoload_dirs(r: R, rules: [grafel.rules.Rule]) -> (Vec<(str, str)>, Vec<str>, Set<u32>) fails { grafel.wire.Corrupt } {
     let out: Vec<(str, str)> = []
     let seen: Vec<str> = []
+    let sites: Set<u32> = Set.new()
     let arules = autoload_rules(rules)
-    if arules.len() == 0 { return (out, seen) }
-    for i in 0..r.register_calls.len() {
-        let fi = r.register_calls[i].0
-        let b = r.register_calls[i].1
-        if fi.to_u64() >= r.p.files.len() { continue }
-        let e = call_expr_of(b.view_of())?
-        if e.len() == 0 || e[0] != 'c' { continue }
-        let p = grafel.wire.split(e)?
-        if p.len() < 4 { continue }
-        let method_name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
-        let path = r.p.files[fi.to_u64()].path.clone()
-        let (hit, unknown, ds) = call_autoload_dirs(e, method_name, path, r.p.files[fi.to_u64()].imports, arules.view_of())?
+    if arules.len() == 0 { return (out, seen, sites) }
+    for key in r.register_calls.keys_view() {
+        let fi = key.clone()
+        let .Some(calls) = r.register_calls.get_view(fi) else { continue }
+        let file = r.p.files[fi.to_u64()]
         let project = r.route_project.get_cloned(fi) ?? ""
-        if hit && unknown && !seen.contains(project.clone()) { seen.push(project.clone()) }
-        for k in 0..ds.len() {
-            let d = ds[k].clone()
-            if !out.contains((d.clone(), project.clone())) { out.push((d, project.clone())) }
+        for x in calls {
+            let e = call_expr_of(x.b.view_of())?
+            let method = std.text.from_utf8_lossy(x.a)
+            let (hit, unknown, ds) = call_autoload_dirs(e, method, file.path, file.imports, arules.view_of())?
+            if hit { let _ = sites.insert(fi) }
+            if hit && unknown && !seen.contains(project.clone()) { seen.push(project.clone()) }
+            for d in move ds {
+                if !out.contains((d.clone(), project.clone())) { out.push((d, project.clone())) }
+            }
         }
     }
     out.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
     seen.sort()
-    (out, seen)
+    (out, seen, sites)
 }
 
 fn frame_autoload_dirs(path: str, rows: [grafel.wire.Row], arules: [grafel.rules.Rule]) -> Vec<str> fails { grafel.wire.Corrupt } {
@@ -296,23 +295,9 @@ fn world_rules_for_check() -> Vec<grafel.rules.Rule> needs { std.sys.Fs } fails 
 }
 
 /// Files with an autoload registration, for the small world of their route files.
-pub fn autoload_files(r: R, rules: [grafel.rules.Rule]) -> Vec<str> fails { grafel.wire.Corrupt } {
+pub fn autoload_files(r: R) -> Vec<str> {
     let out: Vec<str> = []
-    let arules = autoload_rules(rules)
-    if arules.len() == 0 { return out }
-    for i in 0..r.register_calls.len() {
-        let fi = r.register_calls[i].0
-        let b = r.register_calls[i].1
-        if fi.to_u64() >= r.p.files.len() { continue }
-        let e = call_expr_of(b.view_of())?
-        if e.len() == 0 || e[0] != 'c' { continue }
-        let p = grafel.wire.split(e)?
-        if p.len() < 4 { continue }
-        let method_name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
-        let path = r.p.files[fi.to_u64()].path.clone()
-        let (hit, _, _) = call_autoload_dirs(e, method_name, path.clone(), r.p.files[fi.to_u64()].imports, arules.view_of())?
-        if hit && !out.contains(path.clone()) { out.push(path) }
-    }
+    for fi in r.autoload_sites.items_view() { out.push(r.p.files[fi.to_u64()].path.clone()) }
     out.sort()
     out
 }
@@ -355,65 +340,33 @@ pub fn autoload_folders_changed(dir: str) -> bool needs { std.sys.Fs }
     false
 }
 
-fn route_prefixes_for(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], src: [u8], fi: u32, path: str,
-    project: str, pos: u32, regs: [RegTarget]) -> Vec<str> fails { grafel.wire.Corrupt } {
-    let best = ""
-    let found = false
-    for i in 0..r.autoload_dirs.len() {
-        let d = r.autoload_dirs[i].0
-        if d.starts_with("\x01reg ") { continue }
-        if r.autoload_dirs[i].1 != project { continue }
-        if d == "" || !path.starts_with("$d/") { continue }
-        if !found || d.len() > best.len() { best = d.clone(); found = true }
+fn route_prefixes_for(r: R, param: Option<grafel.wire.Row>, pos: u32) -> Vec<str> {
+    let fi = r.fi
+    let project = r.route_project.get_cloned(fi) ?? ""
+    let autoload = autoload_folder_prefix(r, fi)
+    let base = autoload ?? "/"
+    let start = grafel.types.NONE
+    if param is .Some(p) { start = p.s }
+    else if r.registered.len() > 0 {
+        let method = route_method_at(r, fi, pos)
+        if method.t != grafel.types.NONE { start = r.p.types[method.t.to_u64()].methods[method.i.to_u64()].fn_at }
     }
-    let base = if found {
-        let rest = path[best.len() + 1..path.len()]
-        let folder = grafel.files.parent(rest)
-        if folder == "" { "/".clone() } else { "/$folder" }
-    } else { "/".clone() }
-    let out: Vec<str> = []
-    let m = route_method_at(r, fi, pos)
-    if m.t != grafel.types.NONE {
-        for i in 0..regs.len() {
-            if regs[i].t != m.t || regs[i].m != m.i { continue }
-            let p = route_join_prefix(base.clone(), regs[i].prefix.clone())
-            if !out.contains(p.clone()) { out.push(p) }
-        }
+    if r.registered.get_view((fi, start)) is .Some(prefixes) {
+        let out: Vec<str> = []
+        for prefix in prefixes { out.push(route_join_prefix(base, prefix.clone())) }
+        out.sort()
+        return out
     }
-    if out.len() > 0 { return out }
-    if found { out.push(base); return out }
-    let self_reg = false
-    for i in 0..r.register_calls.len() { if r.register_calls[i].0 == fi { self_reg = true; break } }
-    if !r.autoload_projects.contains(project.clone()) || self_reg {
-        out.push("/".clone())
-    }
-    out
-}
-
-priv fn drop_route_handler(mut r: R, fi: u32, s: u32, e: u32) {
-    if fi.to_u64() >= r.p.files.len() { return }
-    let types = r.p.files[fi.to_u64()].types.clone()
-    for k in 0..types.len() {
-        let t = types[k].to_u64()
-        let ms = r.p.types[t].methods.clone()
-        let keep: Vec<grafel.types.Method> = []
-        for m in ms {
-            if m.s == s && m.e == e && m.name.starts_with("handler of ") { continue }
-            keep.push(m.clone())
-        }
-        r.p.types[t].methods = keep
-    }
+    if autoload.is_some() || !r.autoload_projects.contains(project) || r.autoload_sites.contains(fi) { return [base.clone()] }
+    []
 }
 
 /// Keeps route handlers only for receivers of the rule's type, then names them after their full address.
 pub fn fix_route_handlers(mut r: R, route_rules: [grafel.rules.Rule]) needs { std.sys.Fs } fails { grafel.wire.Corrupt } {
-    let regs = collect_registered(mut r, route_rules)?
-    let handler_pos: Map<(u32, u32, u32), u32> = []
+    collect_registered(mut r, route_rules)?
     let by_file: Map<u32, Vec<u32>> = []
     for i in 0..r.route_handlers.len() {
         let c = r.route_handlers[i]
-        let key = (c.fi, c.s, c.e)
-        if !handler_pos.contains(key.clone()) { handler_pos.insert(key, c.pos) }
         by_file.push_entry(c.fi, i.to_u32())
     }
     for fi_key in by_file.keys_view() {
@@ -422,49 +375,22 @@ pub fn fix_route_handlers(mut r: R, route_rules: [grafel.rules.Rule]) needs { st
         if fi.to_u64() >= r.p.files.len() { continue }
         let rows = file_rows(r, fi)?
         let src = route_source(r, fi)
-        for k in 0..idxs.len() {
-            let c = r.route_handlers[idxs[k].to_u64()]
-            let allowed = false
-            if c.expr.len() > 0 && c.expr[0] == 'c' {
-                let bits = grafel.wire.split(c.expr.view_of())?
-                if bits.len() >= 4 {
-                    let rv = bits.at(0)
-                    let recv = c.expr[rv.from..rv.to]
-                    let rule: Option<grafel.rules.Rule> = .None
-                    for ri in 0..route_rules.len() {
-                        let ru = route_rules[ri]
-                        if rule_route_kind(ru.clone()) != 1 { continue }
-                        if call_rule_method(ru.clone(), c.method.clone()) { rule = .Some(ru.clone()); break }
-                    }
-                    if rule is .Some(ru) {
-                        let mark = enter(mut r, c.fi)?
-                        allowed = route_receiver_ok(mut r, ru, route_rules, recv, c.pos, regs.view_of(), rows.view_of(), src.view_of())?
-                        leave(mut r, mark)
-                    }
-                }
-            }
-            if !allowed { drop_route_handler(mut r, c.fi, c.s, c.e) }
+        let prefixes: Map<(u32, u32), Vec<str>> = []
+        let mark = enter(mut r, fi)?
+        for idx in move idxs {
+            let c = r.route_handlers[idx.to_u64()].clone()
+            let key = (c.s, c.e)
+            if prefixes.contains(key) { continue }
+            prefixes.insert(key, route_handler_prefixes(mut r, route_rules, rows.view_of(), src.view_of(), c)?)
         }
-    }
-    for fi_key in by_file.keys_view() {
-        let fi = fi_key.clone()
-        let active = match r.route_on.get_cloned(fi) { .Some(v) => v, .None => false }
-        if !active { continue }
-        let path = r.p.files[fi.to_u64()].path.clone()
-        let project = r.route_project.get_cloned(fi) ?? ""
-        let rows = file_rows(r, fi)?
-        let src = route_source(r, fi)
+        leave(mut r, mark)
         let types = r.p.files[fi.to_u64()].types.clone()
         for k in 0..types.len() {
             let t = types[k].to_u64()
-            let old = r.p.types[t].methods.clone()
+            let old = std.mem.replace(mut r.p.types[t].methods, [])
             let keep: Vec<grafel.types.Method> = []
-            for m in old {
-                let key = (fi, m.s, m.e)
-                if m.name.starts_with("handler of ") && handler_pos.contains(key.clone()) {
-                    let pos = handler_pos.get_cloned(key) ?? 0
-                    let prefs = route_prefixes_for(mut r, route_rules, rows.view_of(), src.view_of(), fi, path.clone(),
-                        project.clone(), pos, regs.view_of())?
+            for m in move old {
+                if m.name.starts_with("handler of ") && prefixes.get_view((m.s, m.e)) is .Some(prefs) {
                     if prefs.len() == 0 { continue }
                     let pref = prefs[0].clone()
                     let body = m.name[11..m.name.len()]
@@ -472,21 +398,36 @@ pub fn fix_route_handlers(mut r: R, route_rules: [grafel.rules.Rule]) needs { st
                     for i in 0..body.len() { if body.byte(i) == ' ' { split = i; break } }
                     let verb = body[0..split]
                     let local = body[split + 1..body.len()]
-                    let nm = m.clone()
-                    if prefs.len() > 1 {
-                        nm.name = "handler of ${verb} ${local.clone()}"
+                    let name = if prefs.len() > 1 {
+                        "handler of $verb $local"
                     } else {
-                        nm.name = "handler of ${verb} ${route_join_prefix(pref, local.clone())}"
+                        "handler of $verb ${route_join_prefix(pref, local.clone())}"
                     }
+                    let nm = m
+                    nm.name = name
                     keep.push(nm)
                 } else {
-                    keep.push(m.clone())
+                    keep.push(m)
                 }
             }
             r.p.types[t].methods = keep
         }
     }
-    store_regs(mut r, regs.view_of())
+}
+
+priv fn route_handler_prefixes(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], src: [u8],
+    handler: RouteHandler) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let e = call_expr_of(handler.expr.view_of())?
+    if e.len() == 0 || e[0] != 'c' { return [] }
+    let bits = grafel.wire.split(e)?
+    if bits.len() < 4 { return [] }
+    let recv = bits.at(0)
+    for rule in rules {
+        if rule_route_kind(rule) == 1 && call_rule_method(rule, handler.method) {
+            return route_call_prefixes(mut r, rule, rules, e[recv.from..recv.to], handler.pos, rows, src)?
+        }
+    }
+    []
 }
 
 fn route_type_ok(rule: grafel.rules.Rule, name: str) -> bool {
@@ -496,24 +437,26 @@ fn route_type_ok(rule: grafel.rules.Rule, name: str) -> bool {
     false
 }
 
-fn route_receiver_ok(mut r: R, rule: grafel.rules.Rule, rules: [grafel.rules.Rule], recv: [u8], pos: u32,
-    regs: [RegTarget], rows: [grafel.wire.Row], src: [u8]) -> bool fails { grafel.wire.Corrupt } {
-    if rule.receiver_types.len() == 0 { return true }
+priv fn route_call_prefixes(mut r: R, rule: grafel.rules.Rule, rules: [grafel.rules.Rule], recv: [u8], pos: u32,
+    rows: [grafel.wire.Row], src: [u8]) -> Vec<str> fails { grafel.wire.Corrupt } {
     let (known, ok) = receiver_known_match(mut r, rule, recv, pos)?
-    if known { return ok }
-    let name = recv_var_name(recv)?
-    if name == "" || !untyped_first_param(r, rows, name.clone(), pos) { return false }
-    if route_plugin_function(mut r, rules, rows, r.fi, name.clone(), pos, src)? { return true }
-    let m = route_method_at(r, r.fi, pos)
-    if m.t != grafel.types.NONE {
-        for i in 0..regs.len() {
-            if regs[i].t == m.t && regs[i].m == m.i { return true }
+    let passthrough = ""
+    for registration in rules {
+        if rule_route_kind(registration) != 3 { continue }
+        if registration.modules.any({ m => rule.modules.contains(m.clone()) }) {
+            passthrough = rule_text(registration, "receiver_passthrough")
+            break
         }
     }
-    if r.fi.to_u64() >= r.p.files.len() { return false }
-    let path = r.p.files[r.fi.to_u64()].path.clone()
-    let project = r.route_project.get_cloned(r.fi) ?? ""
-    in_autoload_folder(r, path, project)
+    let param = route_receiver_param(r, passthrough, recv, pos)?
+    if ok { return route_prefixes_for(r, param, pos) }
+    let .Some(p) = param else { return [] }
+    if known || p.b.len() != 0 { return [] }
+    if r.registered.contains((r.fi, p.s)) { return route_prefixes_for(r, param, pos) }
+    if autoload_folder_prefix(r, r.fi).is_some() || route_plugin_span(mut r, rules, rows, r.fi, p.s, pos, src)? {
+        return route_prefixes_for(r, param, pos)
+    }
+    []
 }
 
 fn route_path_norm(raw: str) -> str {
@@ -619,9 +562,6 @@ pub fn route_call_links(mut r: R, p: Plan, rules: [grafel.rules.Rule], rows: [gr
     if !active { return }
     let rr = route_call_rules(rules)
     if rr.len() == 0 { return }
-    let regs = stored_regs(r)
-    let path = r.p.files[fi.to_u64()].path.clone()
-    let project = r.route_project.get_cloned(fi) ?? ""
     let src = route_source(r, fi)
     for i in 0..rows.len() {
         let x = rows[i]
@@ -640,8 +580,7 @@ pub fn route_call_links(mut r: R, p: Plan, rules: [grafel.rules.Rule], rows: [gr
             let kind = rule_route_kind(rule.clone())
             if kind != 1 && kind != 2 { continue }
             if !call_rule_method(rule.clone(), method.clone()) { continue }
-            if !route_receiver_ok(mut r, rule.clone(), rules, e[recv.from..recv.to], x.s, regs.view_of(), rows, src.view_of())? { continue }
-            let prefs = route_prefixes_for(mut r, rules, rows, src.view_of(), fi, path.clone(), project.clone(), x.s, regs.view_of())?
+            let prefs = route_call_prefixes(mut r, rule, rules, e[recv.from..recv.to], x.s, rows, src.view_of())?
             if prefs.len() == 0 { continue }
             let hk_text = rule_text(rule.clone(), "handler_field")
             let hk = if hk_text == "" { "handler".clone() } else { hk_text }
