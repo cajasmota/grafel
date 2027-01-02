@@ -313,6 +313,16 @@ def run(key, lane):
         if not changed and "empty response" in say: result = "no answer"
         if not changed: raise Refused(f"nothing changed. It said: {say[-300:]}")
         q = proof()
+        # A failed proof goes back to the same session, twice at most: most of the work is there, often only a file is missing.
+        for n in range(2):
+            left = minutes - (time.time() - t0) / 60
+            if not q.returncode or L["kind"] != "opencode" or not session or left < 5: break
+            part = [l for l in sh(host, "set -x; " + d["proof"], wt, 15).stderr.splitlines() if l.startswith("+ ")]
+            body = f"The proof fails (exit {q.returncode}). Its last lines:\n{(q.stdout + q.stderr).strip()[-1500:] or 'nothing printed'}\nThe part that failed: `{(part or ['?'])[-1][2:][:400]}`\nGo on in {wt} until the whole proof passes: `{d['proof']}`\nExpected files of an example are written by `python3 tools/examples.py --write NAME`; read each line of them. Do not commit."
+            s2, old = session, steps; p, session, more, say = ask(L, wt, body, left, session); forget(L, s2); steps = old + more; q = proof()
+        changed = [l[3:].strip('"') for l in sh(host, "git status --porcelain -uall", wt, ok=True).stdout.splitlines()]
+        outside = [f for f in changed if not allowed(f, d["change"]) and not re.match(r"(examples|support)/.+/expected/|tools/limits\.json$", f)]
+        if outside: raise Refused("changed outside of the ticket: " + ", ".join(outside[:5]))
         if q.returncode: raise Refused(f"the proof fails: {(q.stdout + q.stderr).strip()[-400:]}")
         who = " ".join(f"-c user.{k}={shlex.quote(v)}" for k, v in cf["author"].items())
         sh(host, f"git add -A && {EXAMPLES_TOO} && git {who} commit -q -m {shlex.quote(key + ': ' + item['title'])}", wt, ok=True)
