@@ -106,20 +106,19 @@ fn ef_arg_prop(call: [u8], p: grafel.wire.Parts) -> str fails { grafel.wire.Corr
     ef_lambda_prop(call[sp.from..sp.to])?
 }
 
-fn ef_arg_text(call: [u8], p: grafel.wire.Parts) -> str fails { grafel.wire.Corrupt } {
-    if p.len() <= 2 { return "" }
-    let sp = arg_span(call, p.at(2))?
-    let e = call[sp.from..sp.to]
-    if e.len() == 0 || e[0] != 'S' { return "" }
-    ef_const_str(e, 0)?
+fn ef_arg_text(call: [u8], p: grafel.wire.Parts, i: u64) -> str fails { grafel.wire.Corrupt } {
+    if i >= p.len() { return "" }
+    let sp = arg_span(call, p.at(i))?
+    ef_const_str(call[sp.from..sp.to], 0)?
 }
 
 fn ef_builder_from_text(r: R, builder: str, raw: str, fi: u32, pos: u32) -> u32 {
-    if raw == "" || builder == "" || !raw.contains(builder) { return EF_NONE }
+    if raw == "" || builder == "" || !ef_type_is(raw.split("<")[0].trim().clone(), builder) { return EF_NONE }
+    let t = parse_type(r, raw, fi, type_at(r, fi, pos))
+    if t.p != EF_NONE { return EF_NONE }
     let inner = ef_angle_inner(raw)
     if inner == "" { return EF_NONE }
-    let t = parse_type(r, inner, fi, type_at(r, fi, pos))
-    t.p
+    parse_type(r, inner, fi, type_at(r, fi, pos)).p
 }
 
 fn ef_builder_owner(r: R, mut w: W, cfg: grafel.linkrules.ModelTable, builder: str, fi: u32, pos: u32, e: [u8], d: u32)
@@ -182,16 +181,8 @@ fn ef_scan_rel_call(r: R, mut w: W, cfg: grafel.linkrules.ModelTable, rc: EfRelC
     if p.len() < 2 { return }
     let recv_span = p.at(0)
     let recv = call[recv_span.from..recv_span.to]
-    let name = text(row.a)
     let owner = ef_builder_owner(r, mut w, cfg.clone(), rc.builder.clone(), fi, row.s, recv, 0)?
-    if owner == EF_NONE {
-        let at = type_at(r, fi, row.s)
-        if at != EF_NONE {
-            let ent = ef_config_entity(r, cfg, at)?
-            if ent != EF_NONE { return ef_scan_rel_for(r, mut w, rc, fi, row, call, p, targs, ent, mut scan)? }
-        }
-        return
-    }
+    if owner == EF_NONE { return }
     ef_scan_rel_for(r, mut w, rc, fi, row, call, p, targs, owner, mut scan)?
 }
 
@@ -207,7 +198,7 @@ fn ef_scan_rel_for(r: R, mut w: W, rc: EfRelCfg, fi: u32, row: grafel.wire.Row, 
     let name = text(row.a)
     if name == rc.ignore_method {
         let prop0 = ef_arg_prop(call, p)?
-        let prop = if prop0 != "" { prop0.clone() } else { ef_arg_text(call, p)? }
+        let prop = if prop0 != "" { prop0.clone() } else { ef_arg_text(call, p, 2)? }
         if prop != "" {
             if !scan.ignored.contains(owner) { scan.ignored.insert(owner, [prop]) }
             else { let _ = scan.ignored.modify(owner, { v => if !v.contains(prop.clone()) { v.push(prop.clone()) } }) }
@@ -228,14 +219,35 @@ fn ef_scan_rel_for(r: R, mut w: W, rc: EfRelCfg, fi: u32, row: grafel.wire.Row, 
         }
         return
     }
+    let line = ef_own_line(r, owner, fi, row.l)
+    let to = EF_NONE
+    let named = false
+    if p.len() > 2 {
+        if p.len() > 4 || (p.len() == 4 && targs != "") { return }
+        let field = ef_arg_text(call, p, p.len() - 1)?
+        // A name that is no text, as `nameof(..)`: the type argument alone says the target.
+        if field == "" && targs == "" { return }
+        if field != "" {
+            let .Some(ty) = field_typ(r, mut w, self_typ(r, owner), field) else { return }
+            if role == "to many" && !ef_is_collection(rc, ty) { return }
+            to = ef_rel_target(rc, role, owned, ty)
+            named = true
+        }
+        if p.len() == 4 {
+            let full = ef_arg_text(call, p, 2)?
+            let .Some(ids) = r.by_full.get_view(full) else { return }
+            if ids.len() != 1 || ids[0] != to { return }
+        }
+    }
     if targs != "" {
         let args = grafel.types.split_top(targs, ',')
         if args.len() == 0 { return }
         let ty = parse_type(r, args[0].clone(), fi, type_at(r, fi, row.s))
-        let to = ef_rel_target(rc, role.clone(), owned, ty)
-        if to != EF_NONE {
-            scan.rel_calls.push(EfRelCall { from: owner, to: to, line: ef_own_line(r, owner, fi, row.l), role: role.clone(), owned: owned })
-        }
+        if named && to != ty.p { return }
+        to = ef_rel_target(rc, role, owned, ty)
+    }
+    if to != EF_NONE {
+        scan.rel_calls.push(EfRelCall { from: owner, to: to, line: line, role: role.clone(), owned: owned })
     }
 }
 

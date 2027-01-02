@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Shop.Data;
 
@@ -16,6 +17,24 @@ public class Book {
     private readonly List<Note> _notes;
     public IReadOnlyCollection<Note> Notes => _notes.AsReadOnly();
     public Address Address { get; set; }
+}
+
+public class Buyer {
+    private readonly List<Payment> _payments;
+}
+
+public class Payment { public int Id { get; set; } }
+
+public class BuyerConfiguration : IEntityTypeConfiguration<Buyer> {
+    public void Configure(EntityTypeBuilder<Buyer> builder) {
+        builder.HasMany<Payment>("_payments").WithOne();
+        builder.HasMany("_payments");
+        builder.HasMany("Shop.Data.Payment", "_payments");
+        builder.HasMany("missing");
+        builder.HasMany("Other.Payment", "_payments");
+        builder.HasMany<Payment>("missing");
+        new PlainThing().HasMany<Payment>("_payments");
+    }
 }
 
 public class Author {
@@ -40,6 +59,7 @@ public class Reviewer {
 }
 
 public class PlainThing {
+    public void HasMany<T>(string name) { }
     public Author NotAnEntityRelation { get; set; }
 }
 
@@ -49,6 +69,13 @@ public class LibraryContext : DbContext {
     public DbSet<Chapter> Chapters { get; set; }
     public DbSet<Note> Notes { get; set; }
     public DbSet<Reviewer> Reviewers { get; set; }
+    public DbSet<Buyer> Buyers { get; set; }
+    public DbSet<Payment> Payments { get; set; }
+    protected override void OnModelCreating(ModelBuilder modelBuilder) {
+        modelBuilder.Entity<Buyer>().HasMany<Payment>("_payments").WithOne();
+        modelBuilder.Entity<Payment>().HasOne<Buyer>().WithMany();
+        modelBuilder.Entity<Payment>().HasOne<Book>(nameof(Payment.Id)).WithMany();
+    }
 }
 
 public class BookConfiguration : IEntityTypeConfiguration<Book> {
