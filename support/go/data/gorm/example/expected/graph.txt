@@ -12,6 +12,13 @@ AddTag -CALLS-> outside ext:gorm.io/gorm.DB.Model  :88
 AddTag -WRITES-> article_tags  :88
 Address -EXTENDS-> outside ext:gorm.io/gorm.Model  :59
 Address -MAPS_TO-> addresses  :59
+Aliases -CALLS-> outside ext:gorm.io/gorm.DB.Find  :192
+Aliases -CALLS-> outside ext:gorm.io/gorm.DB.Model  :195
+Aliases -CALLS-> outside ext:gorm.io/gorm.DB.Table  :192
+Aliases -CREATES-> User  :195
+Aliases -READS-> aliased  :192
+Aliases -READS-> information_schema.COLUMNS  :194
+Aliases -READS-> short  :193
 Article -CREATES-> article_tags  :23
 Article -CREATES-> favorites  :22
 Article -EXTENDS-> outside ext:gorm.io/gorm.Model  :18
@@ -35,6 +42,11 @@ CountFavorites -CALLS-> outside ext:gorm.io/gorm.DB.Model  :60
 CountFavorites -CALLS-> outside ext:gorm.io/gorm.DB.Where  :60
 CountFavorites -CREATES-> FavoriteModel  :60
 CountFavorites -READS-> favorite_models  :60
+CountLocal -CALLS-> LocalQuery.Count  :172
+CountLocal -CALLS-> LocalQuery.Table  :172
+CountTable -CALLS-> outside ext:gorm.io/gorm.DB.Count  :138
+CountTable -CALLS-> outside ext:gorm.io/gorm.DB.Table  :138
+CountTable -READS-> raw1  :138
 CreateArticle -CALLS-> GetDB  :37
 CreateArticle -CALLS-> outside ext:gorm.io/gorm.DB.Begin  :38
 CreateArticle -CALLS-> outside ext:gorm.io/gorm.DB.Commit  :43
@@ -47,9 +59,25 @@ Data -MAPS_TO-> data  :53
 DeleteFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Delete  :55
 DeleteFavorite -CREATES-> FavoriteModel  :55
 DeleteFavorite -WRITES-> favorite_models  :55
+DeleteInTransaction -CALLS-> outside ext:gorm.io/gorm.DB.Delete  :156
+DeleteInTransaction -CALLS-> outside ext:gorm.io/gorm.DB.Transaction  :155
+DeleteInTransaction -CREATES-> User  :156
+DeleteInTransaction -WRITES-> people  :156
+ExecRaw -CALLS-> outside ext:gorm.io/gorm.DB.Exec  :151
+ExecRaw -WRITES-> raw3  :151
 FavoriteModel -MAPS_TO-> favorite_models  :40
 Follow -EXTENDS-> outside ext:gorm.io/gorm.Model  :36
 Follow -MAPS_TO-> follows  :36
+Job.DeleteUsers -CALLS-> Job.TableName  :188
+Job.DeleteUsers -CALLS-> outside ext:gorm.io/gorm.DB.Delete  :188
+Job.DeleteUsers -CALLS-> outside ext:gorm.io/gorm.DB.Table  :188
+Job.DeleteUsers -CREATES-> User  :188
+Job.DeleteUsers -WRITES-> jobs  :188
+Job.Update -CALLS-> Job.TableName  :184
+Job.Update -CALLS-> outside ext:gorm.io/gorm.DB.Table  :184
+Job.Update -CALLS-> outside ext:gorm.io/gorm.DB.Updates  :184
+Job.Update -CALLS-> outside ext:gorm.io/gorm.DB.Where  :184
+Job.Update -WRITES-> jobs  :184
 LastFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Last  :75
 LastFavorite -READS-> favorite_models  :75
 ListArticleTags -CALLS-> outside ext:gorm.io/gorm.DB.Association  :109
@@ -112,19 +140,37 @@ SaveFavorite -CALLS-> GetDB  :32
 SaveFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Save  :33
 SaveFavorite -WRITES-> favorite_models  :33
 SaveNote -CALLS-> outside ext:gorm.io/gorm.DB.Save  :84
+SaveUser -CALLS-> outside ext:gorm.io/gorm.DB.Create  :134
+SaveUser -CALLS-> outside ext:gorm.io/gorm.DB.First  :133
+SaveUser -CALLS-> outside ext:gorm.io/gorm.DB.Where  :133
+SaveUser -READS-> people  :133
+SaveUser -WRITES-> people  :134
+ScanRaw -CALLS-> outside ext:gorm.io/gorm.DB.Raw  :147
+ScanRaw -CALLS-> outside ext:gorm.io/gorm.DB.Scan  :147
+ScanRaw -READS-> raw2  :147
 Tag -CREATES-> article_tags  :33
 Tag -EXTENDS-> outside ext:gorm.io/gorm.Model  :31
 Tag -MAPS_TO-> tags  :31
 Tag -REFERENCES-> Article  :33
 TakeCurrent -CALLS-> outside ext:gorm.io/gorm.DB.Take  :71
 TakeCurrent -READS-> favorite_models  :71
+UnknownText -CALLS-> outside ext:gorm.io/gorm.DB.Exec  :163
+UnknownText -CALLS-> outside ext:gorm.io/gorm.DB.First  :161
+UnknownText -CALLS-> outside ext:gorm.io/gorm.DB.Raw  :162
+UnknownText -CALLS-> outside ext:gorm.io/gorm.DB.Scan  :162
+UnknownText -CALLS-> outside ext:gorm.io/gorm.DB.Table  :161
 UpdateFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Model  :47
 UpdateFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Updates  :47
 UpdateFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Where  :47
 UpdateFavorite -CREATES-> FavoriteModel  :47
 UpdateFavorite -WRITES-> favorite_models  :47
+UpdateTable -CALLS-> outside ext:gorm.io/gorm.DB.Table  :142
+UpdateTable -CALLS-> outside ext:gorm.io/gorm.DB.Updates  :143
+UpdateTable -CALLS-> outside ext:gorm.io/gorm.DB.Where  :142
+UpdateTable -WRITES-> raw1  :143
 User -CREATES-> favorites  :15
 User -EXTENDS-> outside ext:gorm.io/gorm.Model  :11
+User -MAPS_TO-> people  :127
 User -MAPS_TO-> users  :11
 User -REFERENCES-> Article  :15
 User -REFERENCES-> Follow  :14
@@ -150,6 +196,7 @@ field Data.Model: gorm.Model  :53
 field FavoriteModel.ArticleID: uint  :42
 field FavoriteModel.ID: uint  :41
 field Follow.Model: gorm.Model  :37
+field Job.ID: int  :179
 field Media.Model: gorm.Model  :54
 field Note.Text: string  :9
 field Order.Address: Address  :13
@@ -186,8 +233,10 @@ field Store.current: models.FavoriteModel  :13
 field Store.db: *gorm.DB  :12
 field Tag.Articles: []Article  :33
 field Tag.Model: gorm.Model  :32
+field Unused.ID: int  :175
 field User.Favorites: []Article  :15
 field User.Followers: []Follow  :14
+field User.ID: int  :127
 field User.Model: gorm.Model  :12
 field User.Username: string  :13
 file customer.go  -:0  [example.com/go-gorm/customers]
@@ -199,16 +248,26 @@ file store.go  -:0  [example.com/go-gorm/store]
 function AddComment  store/store.go:99
 function AddFollower  store/store.go:103
 function AddTag  store/store.go:87
+function Aliases  store/store.go:191
 function CountArticleTags  store/store.go:113
 function CountFavorites  store/store.go:58
+function CountLocal  store/store.go:171
+function CountTable  store/store.go:137
 function CreateArticle  store/store.go:36
 function DeleteFavorite  store/store.go:54
+function DeleteInTransaction  store/store.go:154
+function ExecRaw  store/store.go:150
 function GetDB  common/db.go:7
+function Job.DeleteUsers  store/store.go:187
+function Job.TableName  store/store.go:181
+function Job.Update  store/store.go:183
 function LastFavorite  store/store.go:74
 function ListArticleTags  store/store.go:107
 function ListFavorites  store/store.go:25
 function ListPosts  store/store.go:64
 function LoadArticle  store/store.go:18
+function LocalQuery.Count  store/store.go:169
+function LocalQuery.Table  store/store.go:168
 function MissingAssociation  store/store.go:119
 function New  store/store.go:16
 function Post.TableName  models/models.go:50
@@ -218,8 +277,14 @@ function ReplaceTags  store/store.go:91
 function SaveAny  store/store.go:78
 function SaveFavorite  store/store.go:31
 function SaveNote  store/store.go:83
+function SaveUser  store/store.go:131
+function ScanRaw  store/store.go:146
 function TakeCurrent  store/store.go:70
+function UnknownText  store/store.go:160
+function Unused.TableName  store/store.go:177
 function UpdateFavorite  store/store.go:46
+function UpdateTable  store/store.go:141
+function User.TableName  store/store.go:129
 function VariableAssociation  store/store.go:123
 models.go -IMPORTS-> outside ext:gorm.io/gorm  :1
 order.go -IMPORTS-> outside ext:database/sql  :1
@@ -227,6 +292,7 @@ order.go -IMPORTS-> outside ext:gorm.io/gorm  :1
 order.go -IMPORTS-> outside ext:time  :1
 store.go -IMPORTS-> outside ext:gorm.io/gorm  :1
 table addresses  -:59  [gorm-model]
+table aliased  -:192  [gorm-model]
 table article_models  -:5  [gorm-model]
 table article_tags  -:23  [gorm-model]
 table articles  -:18  [gorm-model]
@@ -237,12 +303,18 @@ table data  -:53  [gorm-model]
 table favorite_models  -:40  [gorm-model]
 table favorites  -:15  [gorm-model]
 table follows  -:36  [gorm-model]
+table information_schema.COLUMNS  -:194  [gorm-model]
+table jobs  -:184  [gorm-model]
 table media  -:54  [gorm-model]
 table order_tags  -:17  [gorm-model]
 table orders  -:11  [gorm-model]
 table parcels  -:40  [gorm-model]
 table people  -:60  [gorm-model]
+table raw1  -:138  [gorm-model]
+table raw2  -:147  [gorm-model]
+table raw3  -:151  [gorm-model]
 table receipts  -:34  [gorm-model]
+table short  -:193  [gorm-model]
 table tags  -:31  [gorm-model]
 table users  -:11  [gorm-model]
 type Address  models/models.go:59
@@ -254,6 +326,8 @@ type Customer  customers/customer.go:3
 type Data  models/models.go:53
 type FavoriteModel  models/models.go:40
 type Follow  models/models.go:36
+type Job  store/store.go:179
+type LocalQuery  store/store.go:166
 type Media  models/models.go:54
 type Note  store/store.go:9
 type Order  models/order.go:11
@@ -266,4 +340,6 @@ type Price  models/order.go:32
 type Receipt  models/order.go:34
 type Store  store/store.go:11
 type Tag  models/models.go:31
+type Unused  store/store.go:175
 type User  models/models.go:11
+type User  store/store.go:127

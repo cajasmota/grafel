@@ -157,7 +157,7 @@ priv fn lean_creation(r: R, p: LeanPlan, x: grafel.wire.Lent, mut f: grafel.lean
     if t.p != grafel.types.NONE { grafel.extract.common.link_node(mut f, p.fun[from.to_u64()], p.typ[t.p.to_u64()], 5, 2, x.l) }
 }
 
-priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registrations: Map<str, u64>, mut messages: MessageReads, mut sends: MessageSends, writes: MessageWrites, message_import: bool, tables: TableData, x: grafel.wire.Lent, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) -> Option<u64> fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registrations: Map<str, u64>, mut messages: MessageReads, mut sends: MessageSends, writes: MessageWrites, message_import: bool, mut tables: TableData, x: grafel.wire.Lent, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) -> Option<u64> fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let owner = fn_at(r, x.s)
     if owner == grafel.types.NONE || x.b.to == x.b.from { return .None }
     let whole = bytes_of(r, x.b)
@@ -257,28 +257,17 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registratio
         let applied = grafel.linkrules.apply_call_data(rules, data, grafel.linkrules.no_asks(), mut st.rules)?
         grafel.linkrules.write_applied(mut f, applied, p.file[r.fi.to_u64()])?
     }
-    table_call(mut r, tables, x, e, parts, from, mut f, mut st)?
+    table_call(mut r, mut tables, x, e, parts, from, mut f, mut st)?
     if tg.kind == 5 { registrations.get_cloned(tg.text) } else { .None }
 }
 
-priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registrations: Map<str, u64>, mut messages: MessageReads, mut sends: MessageSends, tables: TableData, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registrations: Map<str, u64>, mut messages: MessageReads, mut sends: MessageSends, mut tables: TableData, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let keep: Vec<u8> = ['V', 'W', 'D', 'L', 'N', 'C', 'J', 'B', 'S', 'O']
     let _ = frame_rows(r.frame.view_of(), keep, mut r.rows)?
     open_file(mut r)
     let message_import = message_file(r, messages)
     let writes = message_writes(mut r, sends.fields)?
     let fi = r.fi.to_u64()
-    if tables.cfg.rule != "" {
-        for k in 0..r.files[fi].types.len() {
-            let t = r.files[fi].types[k]
-            if tables.models.get_cloned(t) is .Some(info) {
-                if tables.nodes.get_cloned(info.table.clone()) is .Some(tn) {
-                    grafel.lean.Facts.link(mut f, p.typ[t.to_u64()], 9, tables.rule_bound, tn.to_u64() * 2, info.line)
-                }
-                add_table_relations(mut f, r, p, tables, t)?
-            }
-        }
-    }
     for k in 0..r.files[fi].types.len() {
         let t = r.files[fi].types[k].to_u64()
         let texts: Vec<str> = r.types[t].embeds.clone()
@@ -309,7 +298,7 @@ priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registrati
             lean_creation(r, p, x, mut f)
             callback_literal(mut r, p, x, r.fi, mut f)?
         } else if x.k == 'C' {
-            let registration = lean_call(mut r, p, rules, registrations, mut messages, mut sends, writes, message_import, tables, x, mut f, mut st, mut unk)?
+            let registration = lean_call(mut r, p, rules, registrations, mut messages, mut sends, writes, message_import, mut tables, x, mut f, mut st, mut unk)?
             callback_call(mut r, p, x, r.fi, registration, mut f)?
         }
     }
@@ -340,39 +329,37 @@ pub fn lean_run(dir: str) -> Stats
 
 priv fn lean_write(dir: str, rules: [grafel.rules.Rule]) -> Stats
     needs { std.sys.Fs, std.sys.Stdio }
-    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, grafel.rules.BadRule }
 {
     grafel.wire.check_facts(dir)?
     let r = load_for(dir, false)?
     let cfg = table_cfg(rules)
+    r.table_cfg = cfg
+    let library = "rules/go/library.json"
+    if std.sys.Fs.exists(library)? { r.library = grafel.rules.parse_library(library, std.sys.Fs.read(library)?)? }
     let messages = message_reads(rules)
     let sends = message_sends(r, rules)
     let registrations = callback_registrations(rules)
-    r.chain_methods = cfg.chains.clone()
-    r.db_types = cfg.db_types.clone()
-    r.model_method = cfg.model_method.clone()
-    let counts: Map<str, u64> = []
-    let tables0 = build_tables(r, cfg, mut counts)?
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
     let f = grafel.lean.facts_new()
     let unk = grafel.lean.unknowns_new()
     let p = lean_declare(r, mut f, mut unk)?
     lean_implements(mut r, p, mut f)
-    let tables = tables0
-    add_table_nodes(mut f, r, p, mut tables)?
+    let st = Stats {}
+    let tables = build_tables(r, r.table_cfg, mut f, mut st.rules)?
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
-    let st = Stats {}
-    grafel.linkrules.merge_rules(mut st.rules, counts)
     let at: u64 = 0
     let fi: u32 = 0
     loop {
         if !grafel.extract.common.read_frame(fd, mut at, mut r.frame)? { break }
         r.fi = fi
-        lean_frame(mut r, p, rules, registrations, mut messages, mut sends, tables, mut f, mut st, mut unk)?
+        lean_frame(mut r, p, rules, registrations, mut messages, mut sends, mut tables, mut f, mut st, mut unk)?
         fi += 1
     }
+    add_table_joins(mut f, r, p, mut tables)
+    emit_model_tables(mut f, r, p, tables)?
     message_finish(messages, mut f)?
     finish_sends(move sends, mut f)?
     grafel.lean.Facts.left_out(mut f, unk)

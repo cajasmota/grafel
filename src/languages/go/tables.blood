@@ -3,16 +3,17 @@ namespace grafel.resolve.go
 struct TableCfg {
     rule: str = "", model_base: str = "", tag: str = "", table_format: str = "",
     table_method: str = "", model_method: str = "",
+    select_table: str = "", raw_sql: str = "", exec_sql: str = "",
     assoc_method: str = "", join_key: str = "",
     relation_skip: Vec<str> = [],
     writes: Vec<str> = [], reads: Vec<str> = [], assoc_writes: Vec<str> = [],
     chains: Vec<str> = [], db_types: Vec<str> = [],
 }
 
-struct TableInfo { table: str, rule: str, line: u32 }
+struct TableInfo { table: str, line: u32 }
 
 struct TableData {
-    cfg: TableCfg, models: Map<u32, TableInfo> = [], nodes: Map<str, u32> = [], rule_bound: u8 = 0,
+    models: Map<u32, TableInfo> = [], used: Map<u32, bool> = [], nodes: Map<str, u32> = [], joins: Map<str, u32> = [], rule_bound: u8 = 0,
 }
 
 fn table_cfg(rules: [grafel.rules.Rule]) -> TableCfg {
@@ -26,6 +27,9 @@ fn table_cfg(rules: [grafel.rules.Rule]) -> TableCfg {
         c.table_format = ru.table_format.clone()
         c.table_method = grafel.extract.common.rule_var_default(ru.clone(), "table_method")
         c.model_method = grafel.extract.common.rule_var_default(ru.clone(), "model_method")
+        c.select_table = grafel.extract.common.rule_var_default(ru.clone(), "select_table")
+        c.raw_sql = grafel.extract.common.rule_var_default(ru.clone(), "raw_sql")
+        c.exec_sql = grafel.extract.common.rule_var_default(ru.clone(), "exec_sql")
         c.assoc_method = grafel.extract.common.rule_var_default(ru.clone(), "assoc_method")
         c.join_key = grafel.extract.common.rule_var_default(ru.clone(), "join_key")
         c.relation_skip = grafel.extract.common.split_list(grafel.extract.common.rule_var_default(ru.clone(), "relation_skip"))
@@ -196,7 +200,7 @@ priv fn relation_role(cfg: TableCfg, tag: str, many: bool) -> str {
     "to one"
 }
 
-fn add_table_relations(mut f: grafel.lean.Facts, r: R, p: LeanPlan, tables: TableData, model: u32) fails { grafel.emit.BadEmit } {
+priv fn add_table_relations(mut f: grafel.lean.Facts, r: R, p: LeanPlan, tables: TableData, model: u32) fails { grafel.emit.BadEmit } {
     let t = model.to_u64()
     let sc = Scope { names: r.types[t].tparams.clone() }
     for i in 0..r.types[t].fields.len() {
@@ -206,8 +210,8 @@ fn add_table_relations(mut f: grafel.lean.Facts, r: R, p: LeanPlan, tables: Tabl
         let ft = typ(r, field.typ, r.types[t].file, sc, 0)
         let many = ft.l == "[]" && ft.a.len() == 1
         let target = if many { ft.a[0].p } else { ft.p }
-        if !tables.models.contains(target) { continue }
-        let role = relation_role(tables.cfg, field.tag, many)
+        if !tables.used.contains(target) { continue }
+        let role = relation_role(r.table_cfg, field.tag, many)
         if role != "" { grafel.linkref.add_ref(mut f, p.typ[t], p.typ[target.to_u64()], field.l, role)? }
     }
 }
@@ -264,69 +268,94 @@ fn table_override(r: R, t: u32, method: str) -> Option<str> fails { grafel.wire.
     let i = t.to_u64()
     for k in 0..r.types[i].methods.len() {
         let m = r.types[i].methods[k].to_u64()
-        if r.fns[m].name != method || r.fns[m].params.len() != 0 { continue }
+        if r.fns[m].name != method || r.fns[m].params.len() != 0 || r.fns[m].ret != "string" { continue }
+        let name = ""
         for j in 0..r.fns[m].returns.len() {
-            let got = literal_string(r.fns[m].returns[j].clone())?
-            if got is .Some(s) {
-                if s != "" { return .Some(s) }
-            }
+            let .Some(s) = literal_string(r.fns[m].returns[j])? else { return .None }
+            if s == "" || (name != "" && name != s) { return .None }
+            name = s
         }
+        if name != "" { return .Some(name) }
     }
     .None
 }
 
-fn build_tables(r: R, cfg: TableCfg, mut counts: Map<str, u64>) -> TableData fails { grafel.wire.Corrupt } {
-    let data = TableData { cfg: cfg.clone() }
+fn build_tables(r: R, cfg: TableCfg, mut f: grafel.lean.Facts, mut counts: Map<str, u64>) -> TableData fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let data = TableData {}
     if cfg.rule == "" { return data }
+    data.rule_bound = grafel.lean.Facts.rule(mut f, cfg.rule.clone())?
+    let overrides: Map<u32, bool> = []
+    if r.by_method.get_view(cfg.table_method) is .Some(types) {
+        for t in types { overrides.insert(t, true) }
+    }
     for ti in 0..r.types.len() {
         let t = ti.to_u32()
-        if r.types[ti].kind != "struct" { continue }
-        if !embeds_base(r, t, cfg.model_base.clone()) && !has_model_tag(r, t, cfg.tag.clone()) { continue }
-        let table = match table_override(r, t, cfg.table_method.clone())? {
-            .Some(s) => s,
-            .None => table_of_name(r.types[ti].name.clone(), cfg.table_format.clone()),
+        add_model_table(r, cfg, t, overrides.contains(t), mut data, mut f, mut counts)?
+    }
+    for t in data.used.keys_view() {
+        let ti = t.to_u64()
+        for field in r.types[ti].fields {
+            let name = many2many_table(field.tag, cfg.tag, cfg.join_key)
+            if name != "" && !data.joins.contains(name.clone()) { data.joins.insert(name, field.l) }
         }
-        if table == "" { continue }
-        let info = TableInfo { table: table.clone(), rule: cfg.rule.clone(), line: r.types[ti].l }
-        data.models.insert(t, info)
-        grafel.linkrules.hit_rule(mut counts, cfg.rule.clone())
     }
     data
 }
 
-fn add_table_nodes(mut f: grafel.lean.Facts, r: R, p: LeanPlan, mut tables: TableData) fails { grafel.emit.BadEmit } {
-    if tables.cfg.rule == "" || tables.models.len() == 0 { return }
-    let rb = grafel.lean.Facts.rule(mut f, tables.cfg.rule.clone())?
-    tables.rule_bound = rb
-    for ti in 0..r.types.len() {
-        let t = ti.to_u32()
-        let found = tables.models.get_cloned(t)
-        if found is .None { continue }
-        let .Some(info) = found else { continue }
-        if !tables.nodes.contains(info.table.clone()) {
-            let name = grafel.lean.Facts.str(mut f, info.table.clone())
-            let rule = grafel.lean.Facts.str(mut f, info.rule.clone())
-            let n = grafel.lean.Facts.node(mut f, 9, 0, grafel.types.NONE, grafel.types.NONE, name, rule, info.line, 0)
-            tables.nodes.insert(info.table.clone(), n)
-        }
+priv fn add_model_table(r: R, cfg: TableCfg, t: u32, override: bool, mut tables: TableData, mut f: grafel.lean.Facts, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt } {
+    let ti = t.to_u64()
+    if r.types[ti].kind != "struct" { return }
+    let tagged = embeds_base(r, t, cfg.model_base.clone()) || has_model_tag(r, t, cfg.tag.clone())
+    if !tagged && !override { return }
+    let custom = table_override(r, t, cfg.table_method.clone())?
+    if !tagged && custom is .None { return }
+    let table = custom ?? table_of_name(r.types[ti].name.clone(), cfg.table_format.clone())
+    if table == "" { return }
+    let info = TableInfo { table, line: r.types[ti].l }
+    if tagged { use_model(t, info, cfg.rule, mut tables, mut f, mut counts) }
+    tables.models.insert(t, info)
+}
+
+priv fn table_node(mut f: grafel.lean.Facts, mut tables: TableData, name: str, rule: str, line: u32) -> u32 {
+    if tables.nodes.get_cloned(name) is .Some(n) { return n }
+    let own = grafel.lean.Facts.str(mut f, name.clone())
+    let rid = grafel.lean.Facts.str(mut f, rule.clone())
+    let declared = tables.joins.get_cloned(name) ?? line
+    let n = grafel.lean.Facts.node(mut f, 9, 0, grafel.types.NONE, grafel.types.NONE, own, rid, declared, 0)
+    tables.nodes.insert(name.clone(), n)
+    n
+}
+
+priv fn use_model(t: u32, info: TableInfo, rule: str, mut tables: TableData, mut f: grafel.lean.Facts, mut counts: Map<str, u64>) {
+    if tables.used.contains(t) { return }
+    tables.used.insert(t, true)
+    let _ = table_node(mut f, mut tables, info.table, rule, info.line)
+    grafel.linkrules.hit_rule(mut counts, rule.clone())
+}
+
+fn add_table_joins(mut f: grafel.lean.Facts, r: R, p: LeanPlan, mut tables: TableData) {
+    for t in tables.used.keys_view().to_vec() {
+        let ti = t.to_u64()
         let declared: Map<str, bool> = []
         for fi in 0..r.types[ti].fields.len() {
-            let join = many2many_table(r.types[ti].fields[fi].tag.clone(), tables.cfg.tag.clone(), tables.cfg.join_key.clone())
+            let join = many2many_table(r.types[ti].fields[fi].tag, r.table_cfg.tag, r.table_cfg.join_key)
             if join == "" || declared.contains(join.clone()) { continue }
             declared.insert(join.clone(), true)
             let jline = r.types[ti].fields[fi].l
-            let jn = match tables.nodes.get_cloned(join.clone()) {
-                .Some(n) => n,
-                .None => {
-                    let jname = grafel.lean.Facts.str(mut f, join.clone())
-                    let jrule = grafel.lean.Facts.str(mut f, info.rule.clone())
-                    let n = grafel.lean.Facts.node(mut f, 9, 0, grafel.types.NONE, grafel.types.NONE, jname, jrule, jline, 0)
-                    tables.nodes.insert(join, n)
-                    n
-                },
-            }
-            grafel.lean.Facts.link(mut f, p.typ[t.to_u64()], 5, rb, jn.to_u64() * 2, jline)
+            let jn = table_node(mut f, mut tables, join, r.table_cfg.rule, jline)
+            grafel.lean.Facts.link(mut f, p.typ[ti], 5, tables.rule_bound, jn.to_u64() * 2, jline)
         }
+    }
+}
+
+fn emit_model_tables(mut f: grafel.lean.Facts, r: R, p: LeanPlan, tables: TableData) fails { grafel.emit.BadEmit } {
+    for t in tables.used.keys_view() {
+        let .Some(info) = tables.models.get_view(t) else { continue }
+        if tables.nodes.get_cloned(info.table) is .Some(n) {
+            grafel.lean.Facts.link(mut f, p.typ[t.to_u64()], 9, tables.rule_bound, n.to_u64() * 2, info.line)
+        }
+        add_table_relations(mut f, r, p, tables, t)?
     }
 }
 
@@ -348,97 +377,143 @@ fn link_to_node(mut r: R, tables: TableData, to: u32, from: u32, kind: u8, line:
     true
 }
 
-fn link_table(mut r: R, tables: TableData, target: u32, from: u32, kind: u8, line: u32, mut f: grafel.lean.Facts) -> bool {
-    let found = tables.models.get_cloned(target)
-    if found is .None { return false }
-    let .Some(info) = found else { return false }
-    let node = tables.nodes.get_cloned(info.table.clone())
-    if node is .None { return false }
-    let .Some(to) = node else { return false }
-    link_to_node(mut r, tables, to, from, kind, line, mut f)
+fn link_table(mut r: R, mut tables: TableData, target: u32, from: u32, kind: u8, line: u32, mut f: grafel.lean.Facts, mut st: Stats) {
+    let .Some(info) = tables.models.get_cloned(target) else { return }
+    use_model(target, info, r.table_cfg.rule, mut tables, mut f, mut st.rules)
+    link_table_name(mut r, mut tables, info.table, from, kind, line, mut f, mut st)
 }
 
-fn association_write(mut r: R, tables: TableData, model: u32, assoc: str, from: u32, line: u32, mut f: grafel.lean.Facts, mut st: Stats) {
+priv fn link_table_name(mut r: R, mut tables: TableData, name: str, from: u32, kind: u8, line: u32, mut f: grafel.lean.Facts, mut st: Stats) {
+    let to = table_node(mut f, mut tables, name, r.table_cfg.rule, line)
+    if link_to_node(mut r, tables, to, from, kind, line, mut f) {
+        grafel.linkrules.hit_rule(mut st.rules, r.table_cfg.rule.clone())
+    }
+}
+
+fn association_write(mut r: R, mut tables: TableData, model: u32, assoc: str, from: u32, line: u32, mut f: grafel.lean.Facts, mut st: Stats) {
     let found = field_named(r, model, assoc)
     let .Some(fi) = found else { return }
     let ti = model.to_u64()
     let tag = r.types[ti].fields[fi.to_u64()].tag.clone()
-    let join = many2many_table(tag, tables.cfg.tag.clone(), tables.cfg.join_key.clone())
+    let join = many2many_table(tag, r.table_cfg.tag, r.table_cfg.join_key)
     if join != "" {
-        let node = tables.nodes.get_cloned(join)
-        if node is .Some(to) {
-            if link_to_node(mut r, tables, to, from, 15, line, mut f) {
-                grafel.linkrules.hit_rule(mut st.rules, tables.cfg.rule.clone())
-            }
-        }
+        let .Some(info) = tables.models.get_cloned(model) else { return }
+        use_model(model, info, r.table_cfg.rule, mut tables, mut f, mut st.rules)
+        link_table_name(mut r, mut tables, join, from, 15, line, mut f, mut st)
         return
     }
     let ft = r.types[ti].fields[fi.to_u64()].typ.clone()
     let sc = Scope { names: r.types[ti].tparams.clone() }
     let tgt = carried_model(typ(r, ft, r.types[ti].file, sc, 0))
-    if tgt.p != grafel.types.NONE && tables.models.contains(tgt.p) {
-        if link_table(mut r, tables, tgt.p, from, 15, line, mut f) {
-            grafel.linkrules.hit_rule(mut st.rules, tables.cfg.rule.clone())
+    if tables.models.contains(tgt.p) {
+        if tables.models.get_cloned(model) is .Some(info) {
+            use_model(model, info, r.table_cfg.rule, mut tables, mut f, mut st.rules)
         }
+        link_table(mut r, mut tables, tgt.p, from, 15, line, mut f, mut st)
     }
 }
 
-fn table_call(mut r: R, tables: TableData, x: grafel.wire.Lent, e: [u8], p: grafel.wire.Parts, from: u32, mut f: grafel.lean.Facts, mut st: Stats) fails { grafel.wire.Corrupt } {
-    if tables.cfg.rule == "" || p.len() < 2 { return }
+fn table_call(mut r: R, mut tables: TableData, x: grafel.wire.Lent, e: [u8], p: grafel.wire.Parts, from: u32, mut f: grafel.lean.Facts, mut st: Stats) fails { grafel.wire.Corrupt } {
+    if r.table_cfg.rule == "" || p.len() < 2 { return }
+    let name = text(e[p.at(1).from..p.at(1).to])
+    if name == "" { return }
+    let write = grafel.text.in_list(r.table_cfg.writes, name.clone())
+    let read = grafel.text.in_list(r.table_cfg.reads, name.clone())
+    let assoc_write = grafel.text.in_list(r.table_cfg.assoc_writes, name.clone())
+    let exec = name == r.table_cfg.exec_sql
+    if !write && !read && !assoc_write && !exec { return }
     let recv = e[p.at(0).from..p.at(0).to]
     if recv.len() == 0 { return }
     let rt = infer(mut r, recv, r.fi, x.s)?
-    if !matches_db_type(r, rt.l.clone()) { return }
-    let name = text(e[p.at(1).from..p.at(1).to])
-    if name == tables.cfg.model_method { return }
-    let assoc_write = grafel.text.in_list(tables.cfg.assoc_writes, name.clone())
-    if assoc_write && in_assoc_chain(recv, tables.cfg.assoc_method.clone())? {
-        if rt.a.len() > 0 && rt.a[0].p != grafel.types.NONE && tables.models.contains(rt.a[0].p) {
-            let aname = assoc_name(recv, tables.cfg.assoc_method.clone())?
+    if !grafel.text.in_list(r.table_cfg.db_types, rt.l.clone()) { return }
+    if exec {
+        let sql = table_text(r, e, p, r.fi, x.s)?
+        link_sql(mut r, mut tables, sql, from, x.l, mut f, mut st)
+        return
+    }
+    if assoc_write && in_assoc_chain(recv, r.table_cfg.assoc_method.clone())? {
+        if rt.a.len() > 0 && tables.models.contains(rt.a[0].p) {
+            let aname = assoc_name(recv, r.table_cfg.assoc_method.clone())?
             if aname is .Some(s) {
-                association_write(mut r, tables, rt.a[0].p, s, from, x.l, mut f, mut st)
+                association_write(mut r, mut tables, rt.a[0].p, s, from, x.l, mut f, mut st)
             }
         }
         return
     }
-    let write = grafel.text.in_list(tables.cfg.writes, name.clone())
-    let read = grafel.text.in_list(tables.cfg.reads, name.clone())
     if !write && !read { return }
-    let kind_no: u8 = 0
-    if p.len() > 2 {
-        let at = infer(mut r, e[p.at(2).from..p.at(2).to], r.fi, x.s)?
-        kind_no = model_kind(at)
-        if kind_no == 1 && at.p != grafel.types.NONE {
-            if tables.models.contains(at.p) {
-                if link_table(mut r, tables, at.p, from, if write { 15 } else { 14 }, x.l, mut f) {
-                    grafel.linkrules.hit_rule(mut st.rules, tables.cfg.rule.clone())
-                }
-                return
+    let kind: u8 = if write { 15 } else { 14 }
+    if rt.o.len() > 0 {
+        let value = rt.o[0].0.clone()
+        if rt.o[0].1.l == r.table_cfg.raw_sql {
+            link_sql(mut r, mut tables, value, from, x.l, mut f, mut st)
+        } else if value != "" {
+            link_table_name(mut r, mut tables, value, from, kind, x.l, mut f, mut st)
+        }
+        return
+    }
+    let arg = if p.len() > 2 {
+        infer(mut r, e[p.at(2).from..p.at(2).to], r.fi, x.s)?
+    } else { grafel.types.unknown() }
+    let picked = carried_model(arg)
+    if tables.models.contains(picked.p) {
+        link_table(mut r, mut tables, picked.p, from, kind, x.l, mut f, mut st)
+        return
+    }
+    if rt.a.len() > 0 && tables.models.contains(rt.a[0].p) {
+        link_table(mut r, mut tables, rt.a[0].p, from, kind, x.l, mut f, mut st)
+        return
+    }
+    if p.len() > 2 && model_kind(arg) == 0 { st.unresolved += 1 }
+}
+
+priv fn link_sql(mut r: R, mut tables: TableData, sql: str, from: u32, line: u32, mut f: grafel.lean.Facts, mut st: Stats) {
+    if sql == "" { return }
+    let texts: Vec<str> = [sql.clone()]
+    for table in move grafel.linkrules.sql_tables(texts, false) {
+        link_table_name(mut r, mut tables, table, from, 14, line, mut f, mut st)
+    }
+    for table in move grafel.linkrules.sql_tables(texts, true) {
+        link_table_name(mut r, mut tables, table, from, 15, line, mut f, mut st)
+    }
+}
+
+priv fn table_text(r: R, e: [u8], p: grafel.wire.Parts, fi: u32, pos: u32) -> str fails { grafel.wire.Corrupt } {
+    if p.len() < 3 { return "" }
+    let span = p.at(2)
+    let .Some(values) = const_strings(r, e[span.from..span.to], fi, pos, 0)? else { return "" }
+    if values.len() != 1 || values[0].contains("{?}") { return "" }
+    values[0].clone()
+}
+
+/// The table that a chain names itself: a text, or the method of a model that gives its table. An alias and quotes go; a subquery names none.
+priv fn selected_table(mut r: R, e: [u8], p: grafel.wire.Parts, fi: u32, pos: u32) -> str fails { grafel.wire.Corrupt } {
+    let name = table_text(r, e, p, fi, pos)?.trim().clone()
+    if name == "" && p.len() > 2 {
+        let arg = e[p.at(2).from..p.at(2).to]
+        if arg.len() > 0 && arg[0] == 'c' {
+            let call = grafel.wire.split(arg)?
+            if call.len() == 2 && text(arg[call.at(1).from..call.at(1).to]) == r.table_cfg.table_method {
+                let owner = infer(mut r, arg[call.at(0).from..call.at(0).to], fi, pos)?
+                if owner.p != grafel.types.NONE { name = table_override(r, owner.p, r.table_cfg.table_method)? ?? "" }
             }
         }
     }
-    let picked = if p.len() > 2 {
-        let at2 = infer(mut r, e[p.at(2).from..p.at(2).to], r.fi, x.s)?
-        carried_model(at2)
-    } else { grafel.types.unknown() }
-    if picked.p != grafel.types.NONE && tables.models.contains(picked.p) {
-        if link_table(mut r, tables, picked.p, from, if write { 15 } else { 14 }, x.l, mut f) {
-            grafel.linkrules.hit_rule(mut st.rules, tables.cfg.rule.clone())
+    if name.contains("(") || name.contains("?") { return "" }
+    grafel.linkrules.table_plain(name.split(" ")[0].clone())
+}
+
+fn table_chain(mut r: R, base: grafel.types.Typ, method: str, e: [u8], p: grafel.wire.Parts, fi: u32, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let next = base.clone()
+    if method == r.table_cfg.model_method {
+        next.a = []
+        if p.len() > 2 {
+            let arg = infer(mut r, e[p.at(2).from..p.at(2).to], fi, pos)?
+            let model = carried_model(arg)
+            if model.p != grafel.types.NONE { next.a.push(model) }
         }
-        return
+    } else if method == r.table_cfg.select_table || method == r.table_cfg.raw_sql {
+        let written = if method == r.table_cfg.select_table { selected_table(mut r, e, p, fi, pos)? } else { table_text(r, e, p, fi, pos)? }
+        next.o = [(written, lib(method))]
     }
-    let concrete_other = p.len() > 2 && kind_no != 0
-    let target: u32 = grafel.types.NONE
-    if rt.a.len() > 0 && rt.a[0].p != grafel.types.NONE && tables.models.contains(rt.a[0].p) {
-        target = rt.a[0].p
-    }
-    if target != grafel.types.NONE {
-        if link_table(mut r, tables, target, from, if write { 15 } else { 14 }, x.l, mut f) {
-            grafel.linkrules.hit_rule(mut st.rules, tables.cfg.rule.clone())
-        }
-        return
-    }
-    if !concrete_other && p.len() > 2 {
-        st.unresolved += 1
-    }
+    next
 }

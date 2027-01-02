@@ -1,6 +1,14 @@
 Dao.Save -CALLS-> outside ext:github.com/jackc/pgx/v5.Conn.Exec  :21
 Dao.Save -READS-> claim_audit  :21
 Dao.Save -WRITES-> claim_log  :21
+DeleteInTx -CALLS-> outside ext:github.com/jackc/pgx/v5.Tx.Commit  :104
+DeleteInTx -CALLS-> outside ext:github.com/jackc/pgx/v5.Tx.Exec  :101
+DeleteInTx -CALLS-> outside ext:github.com/jackc/pgx/v5.Tx.Rollback  :100
+DeleteInTx -CALLS-> outside ext:github.com/jackc/pgx/v5/pgxpool.Pool.Begin  :96
+DeleteInTx -WRITES-> c1  :101
+DeleteWithBeginFunc -CALLS-> outside ext:github.com/jackc/pgx/v5.BeginFunc  :120
+DeleteWithBeginFunc -CALLS-> outside ext:github.com/jackc/pgx/v5.Tx.Exec  :121
+DeleteWithBeginFunc -WRITES-> c3  :121
 DynamoQuery -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.Query  :92
 LocalQuery -CALLS-> LocalStore.Query  :84
 PoolExec -CALLS-> outside ext:github.com/jackc/pgx/v5/pgxpool.Pool.Exec  :60
@@ -8,10 +16,22 @@ PoolExec -READS-> claim_audit  :60
 PoolExec -WRITES-> claim_log  :60
 PoolRow -CALLS-> outside ext:github.com/jackc/pgx/v5/pgxpool.Pool.QueryRow  :56
 PoolRow -READS-> claim  :56
+QueueBatch -CALLS-> outside ext:?.Close  :130
+QueueBatch -CALLS-> outside ext:github.com/jackc/pgx/v5.Batch.Queue  :128
+QueueBatch -CALLS-> outside ext:github.com/jackc/pgx/v5/pgxpool.Pool.SendBatch  :130
+QueueBatch -READS-> c5  :128
+QueueBatch -WRITES-> c4  :128
+QueueLocal -CALLS-> LocalStore.Queue  :138
 ReadConst -CALLS-> outside ext:github.com/jackc/pgx/v5.Conn.Query  :26
 ReadConst -READS-> claim_log  :26
 ReadFirst -CALLS-> outside ext:github.com/jackc/pgx/v5.Conn.Query  :44
 ReadFirst -READS-> claim_audit  :44
+ReadInTx -CALLS-> outside ext:?.Scan  :113
+ReadInTx -CALLS-> outside ext:github.com/jackc/pgx/v5.Tx.Commit  :116
+ReadInTx -CALLS-> outside ext:github.com/jackc/pgx/v5.Tx.QueryRow  :113
+ReadInTx -CALLS-> outside ext:github.com/jackc/pgx/v5.Tx.Rollback  :112
+ReadInTx -CALLS-> outside ext:github.com/jackc/pgx/v5/pgxpool.Pool.BeginTx  :108
+ReadInTx -READS-> c2  :113
 ReadMutable -CALLS-> outside ext:github.com/jackc/pgx/v5.Conn.Query  :48
 ReadSchema -CALLS-> outside ext:github.com/jackc/pgx/v5.Conn.Query  :30
 ReadSchema -READS-> claim  :30
@@ -34,13 +54,20 @@ field Dao.DB: *pgx.Conn  :16
 file statements.go  -:0  [example.com/go-pgx]
 file store.go  -:0  [example.com/go-pgx]
 function Dao.Save  store.go:19
+function DeleteInTx  store.go:95
+function DeleteWithBeginFunc  store.go:119
 function DynamoQuery  store.go:91
 function LocalQuery  store.go:83
 function LocalStore.Query  store.go:81
+function LocalStore.Queue  store.go:135
+function LocalStore.TableName  store.go:133
 function PoolExec  store.go:59
 function PoolRow  store.go:55
+function QueueBatch  store.go:126
+function QueueLocal  store.go:137
 function ReadConst  store.go:25
 function ReadFirst  store.go:41
+function ReadInTx  store.go:107
 function ReadMutable  store.go:47
 function ReadSchema  store.go:29
 function ReadSprintf  store.go:33
@@ -60,6 +87,11 @@ store.go -IMPORTS-> outside ext:github.com/jackc/pgx/v5  :1
 store.go -IMPORTS-> outside ext:github.com/jackc/pgx/v5/pgxpool  :1
 store.go -IMPORTS-> outside ext:net/http  :1
 table article  -:76  [pgx-sql-reads]
+table c1  -:101  [pgx-sql-writes]
+table c2  -:113  [pgx-sql-reads]
+table c3  -:121  [pgx-sql-writes]
+table c4  -:128  [pgx-batch-writes]
+table c5  -:128  [pgx-batch-reads]
 table claim  -:30  [pgx-sql-reads]
 table claim_audit  -:21  [pgx-sql-reads]
 table claim_log  -:21  [pgx-sql-writes]

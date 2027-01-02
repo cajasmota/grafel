@@ -1,10 +1,13 @@
 "github.com/jackc/pgx/v5.Conn":
   methods:
+    "Begin": "(github.com/jackc/pgx/v5.Tx, error)"
+    "BeginTx": "(github.com/jackc/pgx/v5.Tx, error)"
     "Query": "any"
     "QueryRow": "any"
     "Exec": "any"
 "github.com/jackc/pgx/v5.Tx":
   methods:
+    "Begin": "(github.com/jackc/pgx/v5.Tx, error)"
     "Query": "any"
     "QueryRow": "any"
     "Exec": "any"
@@ -15,16 +18,21 @@
     "Exec": "any"
 "github.com/jackc/pgx/v5/pgxpool.Pool":
   methods:
+    "Begin": "(github.com/jackc/pgx/v5.Tx, error)"
+    "BeginTx": "(github.com/jackc/pgx/v5.Tx, error)"
     "Query": "any"
     "QueryRow": "any"
     "Exec": "any"
 "github.com/jackc/pgx/v4.Conn":
   methods:
+    "Begin": "(github.com/jackc/pgx/v4.Tx, error)"
+    "BeginTx": "(github.com/jackc/pgx/v4.Tx, error)"
     "Query": "any"
     "QueryRow": "any"
     "Exec": "any"
 "github.com/jackc/pgx/v4.Tx":
   methods:
+    "Begin": "(github.com/jackc/pgx/v4.Tx, error)"
     "Query": "any"
     "QueryRow": "any"
     "Exec": "any"
@@ -35,6 +43,8 @@
     "Exec": "any"
 "github.com/jackc/pgx/v4/pgxpool.Pool":
   methods:
+    "Begin": "(github.com/jackc/pgx/v4.Tx, error)"
+    "BeginTx": "(github.com/jackc/pgx/v4.Tx, error)"
     "Query": "any"
     "QueryRow": "any"
     "Exec": "any"

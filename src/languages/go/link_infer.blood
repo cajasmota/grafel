@@ -18,13 +18,6 @@ fn tg_fail(why: str) -> Tg { Tg { kind: 6, t: grafel.types.unknown(), text: why.
 
 fn is_unknown(t: grafel.types.Typ) -> bool { t.p == grafel.types.NONE && t.l == "" && t.v == "" && !t.shape }
 
-fn matches_db_type(r: R, l: str) -> bool {
-    for i in 0..r.db_types.len() {
-        if r.db_types[i] == l { return true }
-    }
-    false
-}
-
 fn carried_model(t: grafel.types.Typ) -> grafel.types.Typ {
     if t.p != grafel.types.NONE { return t.clone() }
     if (t.l == "[]" || t.l == "map" || t.l == "chan") && t.a.len() > 0 {
@@ -690,21 +683,10 @@ fn result_of(mut r: R, tg: Tg, e: [u8], p: grafel.wire.Parts, targs: str, fi: u3
     if tg.kind == 3 { return tg.t.clone() }
     if tg.kind == 5 {
         let mname = text(e[p.at(1).from..p.at(1).to])
-        if tg.t.l != "" && matches_db_type(r, tg.t.l.clone()) && grafel.text.in_list(r.chain_methods, mname.clone()) {
-            let base = tg.t.clone()
-            if mname == r.model_method.clone() {
-                let next = base.clone()
-                next.a = []
-                if p.len() > 2 {
-                    let arg = infer(mut r, e[p.at(2).from..p.at(2).to], fi, pos)?
-                    let mt = carried_model(arg)
-                    if mt.p != grafel.types.NONE { next.a.push(mt) }
-                }
-                return next
-            }
-            return base
+        if grafel.text.in_list(r.table_cfg.db_types, tg.t.l.clone()) && grafel.text.in_list(r.table_cfg.chains, mname.clone()) {
+            return table_chain(mut r, tg.t, mname, e, p, fi, pos)?
         }
-        return opaque()
+        return library_tuple(r, tg.t.l, mname)
     }
     if tg.kind == 4 {
         if tg.t.l == "func" { return one_or_tuple(tg.t.a.clone()) }
@@ -749,4 +731,16 @@ fn result_of(mut r: R, tg: Tg, e: [u8], p: grafel.wire.Parts, targs: str, fi: u3
     let bound: Vec<grafel.types.Typ> = []
     for i in 0..out.len() { bound.push(grafel.types.subst(out[i], bind)) }
     one_or_tuple(move bound)
+}
+
+priv fn library_tuple(r: R, recv: str, method: str) -> grafel.types.Typ {
+    if !recv.starts_with("ext:") { return opaque() }
+    let .Some(entry) = r.library.get_view(recv[4..recv.len()]) else { return opaque() }
+    let result = entry.methods.get_cloned(method) ?? ""
+    if !result.starts_with("(") { return opaque() }
+    let out: Vec<grafel.types.Typ> = []
+    for name in results_of(result) {
+        out.push(if is_builtin_type(name) { lib(name) } else { lib("ext:$name") })
+    }
+    one_or_tuple(move out)
 }

@@ -9,12 +9,15 @@
     tag: {default: gorm}
     table_method: {default: TableName}
     model_method: {default: Model}
+    select_table: {default: Table}
+    raw_sql: {default: Raw}
+    exec_sql: {default: Exec}
     assoc_method: {default: Association}
     assoc_writes: {default: "Append,Replace,Delete"}
     join_key: {default: many2many}
     relation_skip: {default: "embedded,-,-:all"}
-    reads: {default: "First,Find,Take,Last,Count,Scan"}
-    chains: {default: "Begin,Session,WithContext,Debug,Model,Where,Or,Not,Select,Omit,Joins,InnerJoins,LeftJoins,Preload,Attrs,Assign,Unscoped,Limit,Offset,Order,Group,Having,Distinct,Table,Clauses,Scopes,Association"}
+    reads: {default: "First,Find,Take,Last,Count,Scan,Row,Rows"}
+    chains: {default: "Begin,Session,WithContext,Debug,Model,Where,Or,Not,Select,Omit,Joins,InnerJoins,LeftJoins,Preload,Attrs,Assign,Unscoped,Limit,Offset,Order,Group,Having,Distinct,Table,Raw,Clauses,Scopes,Association"}
     db_types: {default: "ext:gorm.io/gorm.DB,ext:github.com/jinzhu/gorm.DB"}
   emit:
     - {kind: SCOPE.Datastore, name: "{plural}", shared: true, in: MAPS_TO}

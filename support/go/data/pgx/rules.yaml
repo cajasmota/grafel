@@ -16,3 +16,21 @@
     table: {arg: 1, take: sql_writes}
   emit:
     - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: pgx-batch-reads
+  on: call
+  method: Queue
+  receiver_types: [github.com/jackc/pgx/v5.Batch, github.com/jackc/pgx/v4.Batch]
+  vars:
+    table: {arg: 0, take: sql_reads}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: pgx-batch-writes
+  on: call
+  method: Queue
+  receiver_types: [github.com/jackc/pgx/v5.Batch, github.com/jackc/pgx/v4.Batch]
+  vars:
+    table: {arg: 0, take: sql_writes}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

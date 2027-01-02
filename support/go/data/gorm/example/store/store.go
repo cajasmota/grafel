@@ -123,3 +123,74 @@ func MissingAssociation(db *gorm.DB, a *models.Article, t *models.Tag) error {
 func VariableAssociation(db *gorm.DB, a *models.Article, name string, usr *models.User) error {
 	return db.Model(a).Association(name).Delete(usr).Error
 }
+
+type User struct{ ID int }
+
+func (User) TableName() string { return "people" }
+
+func SaveUser(db *gorm.DB) {
+	var u User
+	db.Where("id=1").First(&u)
+	db.Create(&u)
+}
+
+func CountTable(db *gorm.DB, n *int64) error {
+	return db.Table("raw1").Count(n).Error
+}
+
+func UpdateTable(db *gorm.DB, updates map[string]any) error {
+	query := db.Table("raw1").Where("id = ?", 1)
+	return query.Updates(updates).Error
+}
+
+func ScanRaw(db *gorm.DB, result *User) error {
+	return db.Raw("select * from raw2").Scan(result).Error
+}
+
+func ExecRaw(db *gorm.DB) error {
+	return db.Exec("update raw3 set id = 2").Error
+}
+
+func DeleteInTransaction(db *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		return tx.Delete(&User{}, 1).Error
+	})
+}
+
+func UnknownText(db *gorm.DB, name string, sql string, result *User) {
+	db.Table(name).First(result)
+	db.Raw(sql).Scan(result)
+	db.Exec(sql)
+}
+
+type LocalQuery struct{}
+
+func (q LocalQuery) Table(name string) LocalQuery { return q }
+func (LocalQuery) Count(n *int64)                 {}
+
+func CountLocal(q LocalQuery, n *int64) {
+	q.Table("not_a_gorm_table").Count(n)
+}
+
+type Unused struct{ ID int }
+
+func (Unused) TableName() string { return "unused_table" }
+
+type Job struct{ ID int }
+
+func (*Job) TableName() string { return "jobs" }
+
+func (e *Job) Update(tx *gorm.DB, id int) error {
+	return tx.Table(e.TableName()).Where(id).Updates(&e).Error
+}
+
+func (e *Job) DeleteUsers(tx *gorm.DB) error {
+	return tx.Table(e.TableName()).Delete(&User{}).Error
+}
+
+func Aliases(db *gorm.DB, out *[]User) {
+	db.Table("aliased AS a").Find(out)
+	db.Table("short s").Find(out)
+	db.Table("information_schema.`COLUMNS`").Find(out)
+	db.Table("(?) AS sub", db.Model(&User{})).Find(out)
+}

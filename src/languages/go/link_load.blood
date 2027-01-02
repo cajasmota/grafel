@@ -107,15 +107,14 @@ struct R {
     fn_id: Vec<grafel.emit.Id>
     sigs: Map<u32, str>
     rets: Map<u32, Vec<grafel.types.Typ>>
-    chain_methods: Vec<str> = []
-    db_types: Vec<str> = []
-    model_method: str = ""
+    table_cfg: TableCfg = TableCfg {}
+    library: Map<str, grafel.rules.LibType> = []
     table_links: Map<(u64, u64), bool> = []
     pending: Vec<PendingHandler> = []
     pending_frames: Map<u32, (u64, u64)> = []
 }
 fn empty_r() -> R {
-    R { files: [], folder_files: [], pkgs: [], types: [], fns: [], by_path: [], by_method: [], embedders: [], fi: 0, locals: [], local_types: [], lits: [], memo: [], depth: 0, impls: [], frame: std.bytes.Bytes.new(), rows: [], next: [], ty_qname: [], ty_id: [], fn_full: [], fn_qname: [], fn_id: [], sigs: [], rets: [], chain_methods: [], db_types: [], model_method: "", table_links: [], pending: [], pending_frames: [] }
+    R { files: [], folder_files: [], pkgs: [], types: [], fns: [], by_path: [], by_method: [], embedders: [], fi: 0, locals: [], local_types: [], lits: [], memo: [], depth: 0, impls: [], frame: std.bytes.Bytes.new(), rows: [], next: [], ty_qname: [], ty_id: [], fn_full: [], fn_qname: [], fn_id: [], sigs: [], rets: [], pending: [], pending_frames: [] }
 }
 
 /// Rows come back sorted by start. Their texts stay in the frame.

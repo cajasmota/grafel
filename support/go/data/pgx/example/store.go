@@ -91,3 +91,49 @@ func URLQuery(req *http.Request) {
 func DynamoQuery(client *dynamodb.Client, input *dynamodb.QueryInput) {
 	_, _ = client.Query(input)
 }
+
+func DeleteInTx(ctx context.Context, pool *pgxpool.Pool) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "delete from c1"); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func ReadInTx(ctx context.Context, pool *pgxpool.Pool, opts pgx.TxOptions, id *int) error {
+	tx, err := pool.BeginTx(ctx, opts)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := tx.QueryRow(ctx, "select id from c2").Scan(id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func DeleteWithBeginFunc(ctx context.Context, pool *pgxpool.Pool) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "delete from c3")
+		return err
+	})
+}
+
+func QueueBatch(ctx context.Context, pool *pgxpool.Pool, sql string) error {
+	batch := &pgx.Batch{}
+	batch.Queue("insert into c4 (id) select id from c5")
+	batch.Queue(sql)
+	return pool.SendBatch(ctx, batch).Close()
+}
+
+func (LocalStore) TableName() string { return "not_a_model" }
+
+func (LocalStore) Queue(sql string) {}
+
+func QueueLocal(s LocalStore) {
+	s.Queue("delete from not_a_batch_table")
+}
