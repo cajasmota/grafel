@@ -186,7 +186,7 @@ priv fn route_lazy_target(mut r: R, pl: Plan, file: u32, e: [u8], pos: u32, d: u
     .None
 }
 
-priv fn route_import_type(mut r: R, file: u32, e: [u8]) -> Option<(u32, u32)> fails { grafel.wire.Corrupt } {
+fn route_import_type(mut r: R, file: u32, e: [u8]) -> Option<(u32, u32)> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || e[0] != 'v' { return .None }
     let p = grafel.wire.split(e)?
     if p.len() < 1 { return .None }

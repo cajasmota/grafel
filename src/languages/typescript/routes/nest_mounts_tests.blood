@@ -1,0 +1,46 @@
+namespace grafel.resolve.typescript
+
+test "editing a module registration moves endpoints in another file" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("mounts")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("mounts", tmp)?
+        lab.write("package.json", "{\"name\":\"api\"}\n")?
+        lab.write("main.ts", "import { NestFactory } from '@nestjs/core';
+import { App } from './app';
+async function main() {
+  const app = await NestFactory.create(App);
+  app.setGlobalPrefix('api');
+  app.enableVersioning({ defaultVersion: '1' });
+}
+")?
+        lab.write("app.ts", "import { Module } from '@nestjs/common';
+import { Dogs } from './dogs';
+import { mount } from './mount';
+@Module({ imports: [Dogs, mount] })
+export class App {}
+")?
+        lab.write("dogs.ts", "import { Controller, Module, Post } from '@nestjs/common';
+@Controller('dogs')
+class D { @Post() add() {} }
+@Module({ controllers: [D] })
+export class Dogs {}
+")?
+        let registration = "import { RouterModule } from '@nestjs/core';
+import { Dogs } from './dogs';
+export const mount = RouterModule.register([{ path: 'admin', module: Dogs }]);
+"
+        lab.write("mount.ts", registration)?
+        lab.fillers(10)?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("D.add -IMPLEMENTS-> http:POST:/api/v1/admin/dogs")
+        lab.write("mount.ts", registration.replace("'admin'", "'staff'"))?
+        lab.save("move mount")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("D.add -IMPLEMENTS-> http:POST:/api/v1/staff/dogs")
+        assert !after.contains("/api/v1/admin/dogs") && !after.contains("/api/v1/dogs")
+    }
+}

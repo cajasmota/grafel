@@ -63,7 +63,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
         { e, en, take => try { consts(mut r, e, pos, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
         { j => if j < ps.len() { grafel.linkrules.simple_type_name(ps[j].clone()) } else { "" } }, grafel.linkrules.no_asks(), mut counts)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
-    let applied = nest_apply(mut r, move applied, note.s, mine.view_of(), class_notes.view_of(), cfg)?
+    let applied = nest_apply(mut r, move applied, note.s, mine.view_of(), class_notes.view_of(), cfg, t)?
     grafel.linkout.apply_applied(mut o, applied)
     let _ = path
 }

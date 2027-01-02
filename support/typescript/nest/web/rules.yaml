@@ -21,6 +21,20 @@
       name: "http:{verb}:{path}"
       in: IMPLEMENTS
 
+- id: nest-module-mount
+  on: call
+  type: "@nestjs/core.RouterModule"
+  method: register
+  vars:
+    decorator: {default: "@nestjs/common.Module"}
+    imports: {default: imports}
+    controllers: {default: controllers}
+    path: {default: path}
+    module: {default: module}
+    children: {default: children}
+  emit:
+    - {fact: nest-module-mount, value: "1"}
+
 # An excluded route method that keeps every HTTP method.
 - id: nest-route-exclude
   on: call

@@ -545,14 +545,15 @@ fn nest_url(prefix: str, version: str, base: str, excluded: bool) -> str {
     out
 }
 
-fn nest_apply(mut r: R, move applied: grafel.linkrules.Applied, pos: u32, mine: [grafel.emit.Note], class_notes: [grafel.emit.Note], cfg: NestCfg)
+fn nest_apply(mut r: R, move applied: grafel.linkrules.Applied, pos: u32, mine: [grafel.emit.Note], class_notes: [grafel.emit.Note], cfg: NestCfg, controller: u32)
     -> grafel.linkrules.Applied fails { grafel.wire.Corrupt }
 {
     let has = false
     for i in 0..applied.ents.len() {
         if applied.ents[i].rule == "nest-endpoint" && applied.ents[i].kind == 7 { has = true }
     }
-    if !has || !cfg.active { return applied }
+    let mount = r.nest_mounts.get_cloned(controller) ?? .Some("")
+    if !has || (!cfg.active && mount is .Some("")) { return applied }
     let versions = nest_chosen_versions(mut r, cfg.clone(), mine, class_notes, pos)?
     let ents: Vec<grafel.linkrules.ENode> = []
     let maps: Vec<Vec<u32>> = []
@@ -574,8 +575,9 @@ fn nest_apply(mut r: R, move applied: grafel.linkrules.Applied, pos: u32, mine: 
             maps.push([ni])
             continue
         }
+        let .Some(prefix) = mount else { maps.push([]); continue }
         let verb = sp.0.clone()
-        let base = sp.1.clone()
+        let base = nest_url(prefix, "", sp.1, false)
         let excluded = nest_is_excluded(cfg.clone(), verb.clone(), base.clone())
         let names: Vec<str> = []
         if versions.len() == 0 {

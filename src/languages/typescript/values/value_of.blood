@@ -111,13 +111,17 @@ fn behind_named(mut r: R, file: u32, name: str, depth: u32) -> Option<Behind> fa
 }
 
 pub fn behind_name(mut r: R, file: u32, name: str, pos: u32, depth: u32) -> Option<Behind> fails { grafel.wire.Corrupt } {
+    behind_name_with(mut r, file, name, pos, depth, false)?
+}
+
+priv fn behind_name_with(mut r: R, file: u32, name: str, pos: u32, depth: u32, keep_branches: bool) -> Option<Behind> fails { grafel.wire.Corrupt } {
     if depth > 24 || file >= r.p.files.len().to_u32() { return .None }
     if file == r.fi && is_local(r, name.clone(), pos) {
         match visible(r, name.clone(), pos) {
             .Some(x) => {
                 let (s, written, value) = x
                 if written == "" && value.len() > 0 && !(value.len() == 1 && value[0] == '?') {
-                    return behind(mut r, file, value, s, depth + 1)?
+                    return behind_with(mut r, file, value, s, depth + 1, keep_branches)?
                 }
                 return .None
             },
@@ -126,7 +130,7 @@ pub fn behind_name(mut r: R, file: u32, name: str, pos: u32, depth: u32) -> Opti
     }
     match behind_named(mut r, file, name.clone(), depth + 1)? {
         .Some(b) => {
-            let got = match behind(mut r, b.file, b.e.view_of(), b.pos, depth + 1)? { .Some(x) => x, .None => return .None }
+            let .Some(got) = behind_with(mut r, b.file, b.e.view_of(), b.pos, depth + 1, keep_branches)? else { return .None }
             if got.name == "" { got.name = b.name.clone() }
             return .Some(got)
         },
@@ -136,10 +140,18 @@ pub fn behind_name(mut r: R, file: u32, name: str, pos: u32, depth: u32) -> Opti
 }
 
 pub fn behind(mut r: R, file: u32, e: [u8], pos: u32, depth: u32) -> Option<Behind> fails { grafel.wire.Corrupt } {
+    behind_with(mut r, file, e, pos, depth, false)?
+}
+
+fn behind_with_branches(mut r: R, file: u32, e: [u8], pos: u32) -> Option<Behind> fails { grafel.wire.Corrupt } {
+    behind_with(mut r, file, e, pos, 0, true)?
+}
+
+priv fn behind_with(mut r: R, file: u32, e: [u8], pos: u32, depth: u32, keep_branches: bool) -> Option<Behind> fails { grafel.wire.Corrupt } {
     if depth > 24 || file >= r.p.files.len().to_u32() || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
     if r.fi != file {
         let mark = enter(mut r, file)?
-        let out = behind(mut r, file, e, pos, depth + 1)?
+        let out = behind_with(mut r, file, e, pos, depth + 1, keep_branches)?
         leave(mut r, mark)
         return out
     }
@@ -147,15 +159,15 @@ pub fn behind(mut r: R, file: u32, e: [u8], pos: u32, depth: u32) -> Option<Behi
     if tag == 'w' || tag == 'g' {
         let p = grafel.wire.split(e)?
         let x = if tag == 'w' { part(p, 0)? } else { part(p, 1)? }
-        return behind(mut r, file, e[x.from..x.to], pos, depth + 1)?
+        return behind_with(mut r, file, e[x.from..x.to], pos, depth + 1, keep_branches)?
     }
     if tag == 'A' {
         match cast_base(mut r, e, pos)? {
-            .Some(b) => return behind(mut r, file, e[b.from..b.to], pos, depth + 1)?,
+            .Some(b) => return behind_with(mut r, file, e[b.from..b.to], pos, depth + 1, keep_branches)?,
             .None => {}
         }
     }
-    if tag == '|' {
+    if tag == '|' && !keep_branches {
         let p = grafel.wire.split(e)?
         if p.len() < 2 { return .None }
         let a = part(p, 0)?
@@ -170,7 +182,7 @@ pub fn behind(mut r: R, file: u32, e: [u8], pos: u32, depth: u32) -> Option<Behi
         let p = grafel.wire.split(e)?
         let a = part(p, 0)?
         let name = std.text.from_utf8_lossy(e[a.from..a.to])
-        return behind_name(mut r, file, name, pos, depth + 1)?
+        return behind_name_with(mut r, file, name, pos, depth + 1, keep_branches)?
     }
     if tag == 'f' {
         let p = grafel.wire.split(e)?
@@ -178,13 +190,13 @@ pub fn behind(mut r: R, file: u32, e: [u8], pos: u32, depth: u32) -> Option<Behi
         let o = part(p, 0)?
         let m = part(p, 1)?
         let member = std.text.from_utf8_lossy(e[m.from..m.to])
-        let obj = match behind(mut r, file, e[o.from..o.to], pos, depth + 1)? {
+        let obj = match behind_with(mut r, file, e[o.from..o.to], pos, depth + 1, keep_branches)? {
             .Some(x) => x,
             .None => return .None,
         }
         if obj.e.len() > 0 && obj.e[0] == 'o' {
             match object_field(obj.e.view_of(), member)? {
-                .Some(val) => return behind(mut r, obj.file, val.view_of(), obj.pos, depth + 1)?,
+                .Some(val) => return behind_with(mut r, obj.file, val.view_of(), obj.pos, depth + 1, keep_branches)?,
                 .None => return .None,
             }
         }

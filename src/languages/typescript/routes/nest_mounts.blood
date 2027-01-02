@@ -1,0 +1,176 @@
+/// Mount paths belong to module declarations; a module's ordinary imports do not inherit them.
+namespace grafel.resolve.typescript
+
+struct NestModule { id: u32, file: u32, pos: u32, imports: Vec<u8>, controllers: Vec<u8> }
+struct NestMountKeys { path: str, module: str, children: str }
+
+fn nest_mount_rule(rules: [grafel.rules.Rule]) -> Option<grafel.rules.Rule> {
+    for rule in rules {
+        if rule.emit.any({ em => em.fact == "nest-module-mount" }) { return .Some(rule.clone()) }
+    }
+    .None
+}
+
+priv fn nest_mount_import(r: R, file: u32, name: str) -> str {
+    let parts = name.split(".")
+    let .Some((pkg, member)) = ref_of(r.p.files[file.to_u64()].imports, parts[0]) else { return "" }
+    if parts.len() == 1 { return "$pkg.$member" }
+    if parts.len() == 2 && member == "*" { return "$pkg.${parts[1]}" }
+    ""
+}
+
+fn nest_module_notes(r: R, rule: grafel.rules.Rule, rows: [grafel.wire.Row], mut modules: Vec<NestModule>) fails { grafel.wire.Corrupt } {
+    let file = (r.p.files.len() - 1).to_u32()
+    if nest_is_test(r.p.files[file.to_u64()].path) { return }
+    let decorator = rule_text(rule, "decorator")
+    let short_name = grafel.text.after_last(decorator, '.')
+    let imports_key = rule_text(rule, "imports")
+    let controllers_key = rule_text(rule, "controllers")
+    for row in rows {
+        if row.k != 'A' { continue }
+        let short = std.text.from_utf8_lossy(row.a)
+        if short != short_name && nest_mount_import(r, file, short) != decorator { continue }
+        let id = holder(r, r.p.files[file.to_u64()].types, row.s, row.e)
+        let ti = id.to_u64()
+        if r.p.types[ti].kind != "class" || r.p.types[ti].s != row.s || r.p.types[ti].e != row.e { continue }
+        let note = grafel.extract.common.note_of(row)?
+        let name = match grafel.linkrules.arg_of_note(note, "$$qual") {
+            .Some(e) => std.text.from_utf8_lossy(e.view_of()),
+            .None => short,
+        }
+        if nest_mount_import(r, file, name) != decorator { continue }
+        let imports = grafel.linkrules.arg_of_note(note, imports_key) ?? []
+        let controllers = grafel.linkrules.arg_of_note(note, controllers_key) ?? []
+        if imports.len() > 0 || controllers.len() > 0 { modules.push(NestModule { id, file, pos: row.s, imports, controllers }) }
+    }
+}
+
+priv fn nest_mount_class(mut r: R, file: u32, e: [u8]) -> u32 fails { grafel.wire.Corrupt } {
+    let x = nest_strip(e)?
+    if route_import_type(mut r, file, x.view_of())? is .Some((_, t)) { return t }
+    if x.len() == 0 || x[0] != 'f' { return grafel.types.NONE }
+    let p = grafel.wire.split(x.view_of())?
+    let a = part(p, 0)?
+    let b = part(p, 1)?
+    let recv = recv_var_name(x[a.from..a.to])?
+    let bound = binding(r, file, recv)
+    if bound.f == grafel.types.NONE || bound.name != "*" { return grafel.types.NONE }
+    let name = std.text.from_utf8_lossy(x[b.from..b.to])
+    let .Some((f, n)) = export_of(r, bound.f, name, 0) else { return grafel.types.NONE }
+    let t = kid(r, mod_of(r, f), n)
+    if t != grafel.types.NONE && r.p.types[t.to_u64()].kind == "class" { return t }
+    grafel.types.NONE
+}
+
+priv fn nest_mount_add(mut paths: Map<u32, Option<str>>, id: u32, path: Option<str>) {
+    if id == grafel.types.NONE { return }
+    match paths.get_cloned(id) {
+        .None => paths.insert(id, path.clone()),
+        .Some(old) => if old != path { paths.insert(id, .None) },
+    }
+}
+
+priv fn nest_mount_routes(mut r: R, keys: NestMountKeys, file: u32, e: [u8], pos: u32, parent: Option<str>, child: bool, depth: u32,
+    mut paths: Map<u32, Option<str>>) fails { grafel.wire.Corrupt } {
+    if depth > 24 { return }
+    if child {
+        let id = nest_mount_class(mut r, file, e)?
+        if id != grafel.types.NONE { paths.insert(id, parent.clone()); return }
+    }
+    let x = nest_strip(e)?
+    let .Some(b) = behind_with_branches(mut r, file, x.view_of(), pos)? else { return }
+    let value = nest_strip(b.e.view_of())?
+    if value.len() == 0 { return }
+    let tag = value[0]
+    if tag == '[' || tag == 'r' || tag == '|' {
+        let prefix: Option<str> = if tag == '|' { .None } else { parent.clone() }
+        let fields = grafel.wire.split(value.view_of())?
+        for i in 0..fields.len() {
+            let s = fields.at(i)
+            nest_mount_routes(mut r, keys, b.file, value[s.from..s.to], b.pos, prefix, child, depth + 1, mut paths)?
+        }
+    } else if value[0] == 'o' {
+        let prefix: Option<str> = .None
+        if parent is .Some(base) && object_field_span(value.view_of(), keys.path)? is .Some(p) {
+            let mark = enter(mut r, b.file)?
+            let expr = nest_strip(value[p.from..p.to])?
+            let parts = consts(mut r, expr.view_of(), b.pos, 0)?
+            leave(mut r, mark)
+            if parts is .Some(v) && v.len() == 1 {
+                prefix = .Some(route_join_prefix(base, route_path_norm(v[0])))
+            }
+        }
+        if object_field_span(value.view_of(), keys.module)? is .Some(m) {
+            let target = nest_mount_class(mut r, b.file, value[m.from..m.to])?
+            if target != grafel.types.NONE { paths.insert(target, prefix.clone()) }
+        }
+        if object_field_span(value.view_of(), keys.children)? is .Some(c) {
+            nest_mount_routes(mut r, keys, b.file, value[c.from..c.to], b.pos, prefix, true, depth + 1, mut paths)?
+        }
+    }
+}
+
+// A registration in an imported constant may change without changing the module's annotation.
+pub fn nest_mount_change(lang: str, changed: [grafel.world.Said]) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    if !has_pages_lang(lang) { return false }
+    let .Some(rule) = nest_mount_rule(world_rules_for_check()?) else { return false }
+    let member = grafel.text.after_last(rule.call_type, '.')
+    for file in changed {
+        if nest_is_test(file.path) || !file.calls.contains(rule.call_method.clone()) { continue }
+        for im in file.imports.view_of() {
+            if (im.2 == member || im.2 == "*") && "${im.1}.$member" == rule.call_type { return true }
+        }
+    }
+    false
+}
+
+priv fn nest_mount_imports(mut r: R, rule: grafel.rules.Rule, keys: NestMountKeys, m: NestModule, mut paths: Map<u32, Option<str>>) fails { grafel.wire.Corrupt } {
+    let .Some(b) = behind(mut r, m.file, m.imports.view_of(), m.pos, 0)? else { return }
+    let value = nest_strip(b.e.view_of())?
+    if value.len() == 0 || value[0] != '[' { return }
+    let items = grafel.wire.split(value.view_of())?
+    for i in 0..items.len() {
+        let s = items.at(i)
+        let .Some(reg) = behind(mut r, b.file, value[s.from..s.to], b.pos, 0)? else { continue }
+        if nest_is_test(r.p.files[reg.file.to_u64()].path) { continue }
+        let .Some(call) = nest_call_of(reg.e.view_of())? else { continue }
+        if call.name != rule.call_method || call.args.len() == 0 { continue }
+        let recv = nest_expr_text(call.recv.view_of())?
+        if nest_mount_import(r, reg.file, recv) != rule.call_type { continue }
+        // One registration writes metadata in traversal order. Separate registrations have no known order here.
+        let registered: Map<u32, Option<str>> = []
+        nest_mount_routes(mut r, keys, reg.file, call.args[0].view_of(), reg.pos, .Some("/"), false, 0, mut registered)?
+        for id in registered.keys_view() {
+            if registered.get_cloned(id) is .Some(path) { nest_mount_add(mut paths, id, path) }
+        }
+    }
+}
+
+fn load_nest_mounts(mut r: R, rule: grafel.rules.Rule, modules: [NestModule]) fails { grafel.wire.Corrupt } {
+    let keys = NestMountKeys { path: rule_text(rule, "path"), module: rule_text(rule, "module"), children: rule_text(rule, "children") }
+    let paths: Map<u32, Option<str>> = []
+    for m in modules {
+        if m.imports.len() == 0 { continue }
+        let mark = enter(mut r, m.file)?
+        nest_mount_imports(mut r, rule, keys, m, mut paths)?
+        leave(mut r, mark)
+    }
+    if paths.len() == 0 { return }
+    let controllers: Map<u32, Option<str>> = []
+    for m in modules {
+        let .Some(path) = paths.get_cloned(m.id) else { continue }
+        let mark = enter(mut r, m.file)?
+        let value = behind(mut r, m.file, m.controllers.view_of(), m.pos, 0)?
+        leave(mut r, mark)
+        let .Some(b) = value else { continue }
+        let members = nest_strip(b.e.view_of())?
+        if members.len() == 0 || members[0] != '[' { continue }
+        let items = grafel.wire.split(members.view_of())?
+        for i in 0..items.len() {
+            let s = items.at(i)
+            let id = nest_mount_class(mut r, b.file, members[s.from..s.to])?
+            nest_mount_add(mut controllers, id, path)
+        }
+    }
+    r.nest_mounts = controllers
+}

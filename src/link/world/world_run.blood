@@ -336,6 +336,7 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
         instead.insert(p.clone(), old)
     }
     if grafel.resolve.typescript.schema_model_change(lang, saids.view_of())? { fail Stop { why: "a model registration can change references in other files" } }
+    if grafel.resolve.typescript.nest_mount_change(lang, saids.view_of())? { fail Stop { why: "a module mount can change endpoints in other files" } }
     if !others_same(dir.clone(), std.sys.Env.var("GRAFEL_OPENS") ?? "") { fail Stop { why: "another input of the linker changed" } }
     let callers_use = sql_methods.len() > 0 && !ways.by_import
     let ways_use = if importers || callers_use {
