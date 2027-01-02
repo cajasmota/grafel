@@ -3,11 +3,67 @@
   type: github.com/aws/aws-sdk-go-v2/service/sns.Client
   method: Publish
   emit:
-    - {fact: __message-send, value: "github.com/aws/aws-sdk-go-v2/service/sns.PublishInput | Message | github.com/aws/aws-sdk-go-v2/aws.String | encoding/json.Marshal"}
+    - {fact: __message-send, value: "github.com/aws/aws-sdk-go-v2/service/sns.PublishInput | Message | github.com/aws/aws-sdk-go-v2/aws.String | encoding/json.Marshal | 1"}
 
 - id: aws-sdk-sqs-send
   on: call
   type: github.com/aws/aws-sdk-go-v2/service/sqs.Client
   method: SendMessage
   emit:
-    - {fact: __message-send, value: "github.com/aws/aws-sdk-go-v2/service/sqs.SendMessageInput | MessageBody | github.com/aws/aws-sdk-go-v2/aws.String | encoding/json.Marshal"}
+    - {fact: __message-send, value: "github.com/aws/aws-sdk-go-v2/service/sqs.SendMessageInput | MessageBody | github.com/aws/aws-sdk-go-v2/aws.String | encoding/json.Marshal | 1"}
+
+- id: aws-sdk-v1-sns-send
+  on: call
+  type: github.com/aws/aws-sdk-go/service/sns.SNS
+  method: Publish
+  emit:
+    - {fact: __message-send, value: "github.com/aws/aws-sdk-go/service/sns.PublishInput | Message | github.com/aws/aws-sdk-go/aws.String | encoding/json.Marshal | 0"}
+
+- id: aws-sdk-v1-sns-context-send
+  on: call
+  type: github.com/aws/aws-sdk-go/service/sns.SNS
+  method: PublishWithContext
+  emit:
+    - {fact: __message-send, value: "github.com/aws/aws-sdk-go/service/sns.PublishInput | Message | github.com/aws/aws-sdk-go/aws.String | encoding/json.Marshal | 1"}
+
+- id: aws-sdk-v1-sns-interface-send
+  on: call
+  type: github.com/aws/aws-sdk-go/service/sns/snsiface.SNSAPI
+  method: Publish
+  emit:
+    - {fact: __message-send, value: "github.com/aws/aws-sdk-go/service/sns.PublishInput | Message | github.com/aws/aws-sdk-go/aws.String | encoding/json.Marshal | 0"}
+
+- id: aws-sdk-v1-sns-interface-context-send
+  on: call
+  type: github.com/aws/aws-sdk-go/service/sns/snsiface.SNSAPI
+  method: PublishWithContext
+  emit:
+    - {fact: __message-send, value: "github.com/aws/aws-sdk-go/service/sns.PublishInput | Message | github.com/aws/aws-sdk-go/aws.String | encoding/json.Marshal | 1"}
+
+- id: aws-sdk-v1-sqs-send
+  on: call
+  type: github.com/aws/aws-sdk-go/service/sqs.SQS
+  method: SendMessage
+  emit:
+    - {fact: __message-send, value: "github.com/aws/aws-sdk-go/service/sqs.SendMessageInput | MessageBody | github.com/aws/aws-sdk-go/aws.String | encoding/json.Marshal | 0"}
+
+- id: aws-sdk-v1-sqs-context-send
+  on: call
+  type: github.com/aws/aws-sdk-go/service/sqs.SQS
+  method: SendMessageWithContext
+  emit:
+    - {fact: __message-send, value: "github.com/aws/aws-sdk-go/service/sqs.SendMessageInput | MessageBody | github.com/aws/aws-sdk-go/aws.String | encoding/json.Marshal | 1"}
+
+- id: aws-sdk-v1-sqs-interface-send
+  on: call
+  type: github.com/aws/aws-sdk-go/service/sqs/sqsiface.SQSAPI
+  method: SendMessage
+  emit:
+    - {fact: __message-send, value: "github.com/aws/aws-sdk-go/service/sqs.SendMessageInput | MessageBody | github.com/aws/aws-sdk-go/aws.String | encoding/json.Marshal | 0"}
+
+- id: aws-sdk-v1-sqs-interface-context-send
+  on: call
+  type: github.com/aws/aws-sdk-go/service/sqs/sqsiface.SQSAPI
+  method: SendMessageWithContext
+  emit:
+    - {fact: __message-send, value: "github.com/aws/aws-sdk-go/service/sqs.SendMessageInput | MessageBody | github.com/aws/aws-sdk-go/aws.String | encoding/json.Marshal | 1"}

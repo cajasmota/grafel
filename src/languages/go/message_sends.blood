@@ -1,0 +1,203 @@
+namespace grafel.resolve.go
+
+struct MessageSend { typ: str, field: str, wrap: str, encode: str, input: u32 }
+struct MessageSends {
+    rules: Map<str, MessageSend> = [],
+    fields: Map<(str, str), bool> = [],
+    encoders: Map<str, bool> = [],
+    pending: Vec<((u32, u32), str)> = [],
+    forwards: Map<(u32, u32), Vec<(u32, u32)>> = [],
+    links: Map<(u32, u32), Vec<(str, MessageLink)>> = [],
+}
+priv enum SendOrigin { Unknown, Param(u32), Encoded(str, u32) }
+
+fn message_sends(r: R, rules: [grafel.rules.Rule]) -> MessageSends {
+    let sends = MessageSends {}
+    let imports: Map<str, bool> = []
+    for file in r.files {
+        for path in file.all { imports.insert(path.clone(), true) }
+    }
+    for rule in rules {
+        let .Some(dot) = (try rule.call_type.rfind(".")).ok() else { continue }
+        if !imports.contains(rule.call_type[0..dot].clone()) { continue }
+        for emit in rule.emit {
+            if emit.fact != "__message-send" { continue }
+            let fields = emit.value.split("|")
+            if fields.len() != 5 { continue }
+            let input = try { std.num.parse_u64(fields[4].trim())? } catch { _ => continue }
+            if input >= grafel.types.NONE.to_u64() { continue }
+            let encode = "ext:${fields[3].trim()}"
+            let typ = "ext:${fields[0].trim()}"
+            let field = fields[1].trim().clone()
+            sends.fields.insert((typ.clone(), field.clone()), true)
+            sends.encoders.insert(encode.clone(), true)
+            sends.rules.insert("ext:${rule.call_type}.${rule.call_method}", MessageSend {
+                typ, field, wrap: "ext:${fields[2].trim()}", encode, input: input.to_u32(),
+            })
+        }
+    }
+    sends
+}
+
+priv fn sent_field(mut r: R, writes: MessageWrites, e: [u8], pos: u32, rule: MessageSend, depth: u32) -> (Vec<u8>, u32) fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || depth == 0 { return ([], pos) }
+    let parts = grafel.wire.split(e)?
+    if parts.len() == 0 { return ([], pos) }
+    let first = parts.at(0)
+    if e[0] == '&' { return sent_field(mut r, writes, e[first.from..first.to], pos, rule, depth - 1)? }
+    if e[0] == 'v' {
+        let name = text(e[first.from..first.to])
+        let .Some(binding) = visible(r, name, pos) else { return ([], pos) }
+        let .Some(row) = message_value(r, writes, name, binding, rule.field, pos, false) else { return ([], pos) }
+        let value = bytes_of(r, row.c)
+        if row.k == 'J' && row.b.from != row.b.to { return (value, row.s) }
+        // A pointer copied into another name can be updated through either name.
+        if value.len() > 0 && value[0] == 'v' { return ([], pos) }
+        return sent_field(mut r, writes, value, row.s, rule, depth - 1)?
+    }
+    if e[0] != 'k' || infer(mut r, e, r.fi, pos)?.l != rule.typ { return ([], pos) }
+    for j in 1..parts.len() {
+        let span = parts.at(j)
+        let pair = e[span.from..span.to]
+        if pair.len() == 0 || pair[0] != '=' { continue }
+        let fields = grafel.wire.split(pair)?
+        let key = fields.at(0)
+        if text(pair[key.from..key.to]) != rule.field { continue }
+        let value = fields.at(1)
+        return (pair[value.from..value.to].to_vec(), pos)
+    }
+    ([], pos)
+}
+
+priv fn sent_encoder(mut r: R, encoders: Map<str, bool>, value: [u8], pos: u32) -> SendOrigin fails { grafel.wire.Corrupt } {
+    if value.len() == 0 || value[0] != 'i' { return .Unknown }
+    let tuple = grafel.wire.split(value)?
+    let index = tuple.at(1)
+    if !grafel.extract.common.bytes_eq(value[index.from..index.to], b"0") { return .Unknown }
+    let first = tuple.at(0)
+    let call = value[first.from..first.to]
+    if call.len() == 0 || call[0] != 'c' { return .Unknown }
+    let args = grafel.wire.split(call)?
+    if args.len() != 3 { return .Unknown }
+    let encoder = target(mut r, call, args, r.fi, pos)?.text
+    if !encoders.contains(encoder.clone()) { return .Unknown }
+    let msg = args.at(2)
+    let typ = infer(mut r, call[msg.from..msg.to], r.fi, pos)?
+    if typ.p == grafel.types.NONE || r.types[typ.p.to_u64()].kind != "struct" { return .Unknown }
+    .Encoded(encoder, typ.p)
+}
+
+priv fn send_text(mut r: R, writes: MessageWrites, encoders: Map<str, bool>, owner: u32, e: [u8], pos: u32, use_at: u32, depth: u32) -> SendOrigin fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || depth == 0 { return .Unknown }
+    if e[0] == 'c' {
+        let args = grafel.wire.split(e)?
+        if args.len() != 3 { return .Unknown }
+        let t = target(mut r, e, args, r.fi, pos)?
+        if t.kind != 3 || t.t.l != "string" { return .Unknown }
+        let span = args.at(2)
+        let value = e[span.from..span.to]
+        if value.len() == 0 || value[0] != 'v' { return .Unknown }
+        let v = grafel.wire.split(value)?.at(0)
+        let name = text(value[v.from..v.to])
+        let .Some(i) = visible(r, name, pos) else { return .Unknown }
+        if writes.escaped.contains(i) { return .Unknown }
+        let .Some(row) = message_value(r, writes, name, i, "", pos, false) else { return .Unknown }
+        return sent_encoder(mut r, encoders, bytes_of(r, row.c), row.s)?
+    }
+    if e[0] != 'v' { return .Unknown }
+    let span = grafel.wire.split(e)?.at(0)
+    let name = text(e[span.from..span.to])
+    let .Some(i) = visible(r, name, pos) else { return .Unknown }
+    if writes.escaped.contains(i) { return .Unknown }
+    let .Some(row) = message_value(r, writes, name, i, "", use_at, false) else { return .Unknown }
+    if local_parameter(r, row, owner) && row_type(mut r, i)?.l == "string" { return .Param(row.el) }
+    return send_text(mut r, writes, encoders, owner, bytes_of(r, row.c), row.s, row.s, depth - 1)?
+}
+
+priv fn sent_argument(mut r: R, writes: MessageWrites, encoders: Map<str, bool>, rule: MessageSend, owner: u32, e: [u8], pos: u32, use_at: u32, deferred: bool) -> SendOrigin fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return .Unknown }
+    let parts = grafel.wire.split(e)?
+    if e[0] == '&' && parts.len() == 1 {
+        let arg = parts.at(0)
+        let value = e[arg.from..arg.to]
+        if deferred && value.len() > 0 && value[0] == 'v' {
+            let span = grafel.wire.split(value)?.at(0)
+            let name = text(value[span.from..span.to])
+            let .Some(i) = visible(r, name, pos) else { return .Unknown }
+            if late_message_write(r, writes, name, i, use_at, "") { return .Unknown }
+        }
+        return send_text(mut r, writes, encoders, owner, value, pos, use_at, 24)?
+    }
+    if e[0] != 'c' || parts.len() != 3 || target(mut r, e, parts, r.fi, pos)?.text != rule.wrap { return .Unknown }
+    let arg = parts.at(2)
+    send_text(mut r, writes, encoders, owner, e[arg.from..arg.to], pos, pos, 24)?
+}
+
+priv fn sent_link(mut f: grafel.lean.Facts, link: MessageLink) fails { grafel.emit.BadEmit } {
+    let bound = grafel.lean.Facts.rule(mut f, "sent")?
+    grafel.extract.common.link_node(mut f, link.from, link.to, 23, bound, link.line)
+}
+
+fn message_send(mut r: R, plan: LeanPlan, writes: MessageWrites, mut sends: MessageSends, called: str, owner: u32, x: grafel.wire.Lent, e: [u8], parts: grafel.wire.Parts, mut f: grafel.lean.Facts) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let .Some(rule) = sends.rules.get_view(called) else { return }
+    let i = rule.input.to_u64() + 2
+    if i >= parts.len() { return }
+    let input = parts.at(i)
+    if infer(mut r, e[input.from..input.to], r.fi, x.s)?.l != rule.typ { return }
+    let field = sent_field(mut r, writes, e[input.from..input.to], x.s, rule, 24)?
+    match sent_argument(mut r, writes, sends.encoders, rule, owner, field.0, field.1, x.s, text_of(r, x.c) == "defer")? {
+        .Param(index) => sends.pending.push(((owner, index), rule.encode.clone())),
+        .Encoded(encoder, typ) => {
+            let to = plan.typ[typ.to_u64()]
+            if encoder == rule.encode && to != grafel.types.NONE {
+                sent_link(mut f, MessageLink { from: plan.fun[owner.to_u64()], to, line: x.l })?
+            }
+        },
+        .Unknown => {},
+    }
+}
+
+fn project_send_args(mut r: R, plan: LeanPlan, writes: MessageWrites, mut sends: MessageSends, owner: u32, callee: u32, x: grafel.wire.Lent, e: [u8], parts: grafel.wire.Parts, start: u64) fails { grafel.wire.Corrupt } {
+    if sends.rules.len() == 0 { return }
+    let params = r.fns[callee.to_u64()].params.len()
+    for j in start..parts.len() {
+        let index = j - start
+        if index >= params { break }
+        let fun = r.fns[callee.to_u64()]
+        if typ(r, fun.params[index], fun.file, fn_scope(r, callee), 0).l != "string" { continue }
+        let key = (callee, (index + 1).to_u32())
+        let arg = parts.at(j)
+        match send_text(mut r, writes, sends.encoders, owner, e[arg.from..arg.to], x.s, x.s, 24)? {
+            .Param(i) => sends.forwards.push_entry(key, (owner, i)),
+            .Encoded(encoder, typ) => {
+                let to = plan.typ[typ.to_u64()]
+                if to != grafel.types.NONE {
+                    sends.links.push_entry(key, (encoder, MessageLink { from: plan.fun[owner.to_u64()], to, line: x.l }))
+                }
+            },
+            .Unknown => {},
+        }
+    }
+}
+
+fn finish_sends(move sends: MessageSends, mut f: grafel.lean.Facts) fails { grafel.emit.BadEmit } {
+    let work = move sends.pending
+    let seen: Map<((u32, u32), str), bool> = []
+    // Walk backwards from the SDK calls so cycles without a send cannot provide evidence.
+    let at = 0
+    while at < work.len() {
+        let item = work[at].clone()
+        at += 1
+        if seen.contains(item.clone()) { continue }
+        let (key, encoder) = item
+        seen.insert((key, encoder.clone()), true)
+        if sends.forwards.get_view(key) is .Some(edges) {
+            for edge in edges { work.push((edge, encoder.clone())) }
+        }
+        if sends.links.get_view(key) is .Some(links) {
+            for link in links {
+                if link.0 == encoder { sent_link(mut f, link.1)? }
+            }
+        }
+    }
+}

@@ -333,9 +333,9 @@ priv fn call_name(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], callee: u32)
 }
 
 priv fn core_callee(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], callee: u32) -> u32 {
-    let c = callee
+    let c = unparen_expr(ids, t, callee)
     while c != bloody.treesitter.NONE && t.kind(c) == ids.index_expression && is_type_index(ids, t, src, grafel.extract.common.field_child(t, c, ids.f_index)) {
-        c = grafel.extract.common.field_child(t, c, ids.f_operand)
+        c = unparen_expr(ids, t, grafel.extract.common.field_child(t, c, ids.f_operand))
     }
     c
 }

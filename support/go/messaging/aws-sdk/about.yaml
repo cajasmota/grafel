@@ -1,5 +1,11 @@
 name: aws-sdk
 language: go
 type: messaging
-packages: [github.com/aws/aws-sdk-go-v2/service/sns, github.com/aws/aws-sdk-go-v2/service/sqs]
+packages:
+  - github.com/aws/aws-sdk-go/service/sns
+  - github.com/aws/aws-sdk-go/service/sns/snsiface
+  - github.com/aws/aws-sdk-go/service/sqs
+  - github.com/aws/aws-sdk-go/service/sqs/sqsiface
+  - github.com/aws/aws-sdk-go-v2/service/sns
+  - github.com/aws/aws-sdk-go-v2/service/sqs
 uses: []

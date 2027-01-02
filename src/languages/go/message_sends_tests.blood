@@ -1,0 +1,39 @@
+namespace grafel.resolve.go
+
+test "Go message links follow helper and caller edits" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("go-messages")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("go-messages", tmp)?
+        let example = "support/go/messaging/aws-sdk/example"
+        let helper = grafel.testkit.read_file("$example/helpers.go")?
+        let caller = grafel.testkit.read_file("$example/events.go")?
+        lab.write("go.mod", grafel.testkit.read_file("$example/go.mod")?)?
+        lab.write("helpers.go", helper)?
+        lab.write("events.go", caller)?
+        lab.save("initial sources")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("Announce -TAKES-> OrderEvent")
+
+        lab.write("helpers.go", helper.replace("Message: &message", "Message: &topic"))?
+        lab.save("helper sends the topic")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        assert !lab.dump()?.contains("Announce -TAKES->")
+
+        lab.write("helpers.go", helper)?
+        lab.save("helper sends the message again")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("Announce -TAKES-> OrderEvent")
+
+        let signature = "func Announce(ctx context.Context, orders *OrderTopic, arn string, event"
+        lab.write("events.go", caller.replace("$signature OrderEvent", "$signature Event"))?
+        lab.save("caller encodes another type")?
+        let _ = lab.index()?
+        let graph = lab.dump()?
+        assert graph.contains("Announce -TAKES-> Event")
+        assert !graph.contains("Announce -TAKES-> OrderEvent")
+        let fresh = grafel.testkit.Lab { fresh: "${lab.fresh}-caller", ..lab }
+        fresh.same_as_fresh()?
+    }
+}

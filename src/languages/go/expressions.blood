@@ -62,9 +62,7 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
         return b"?".to_vec()
     }
     if k == ids.parenthesized_expression {
-        let inner = t.named(n)
-        if inner.len() > 0 { return expr(ids, t, src, inner[0], d + 1) }
-        return b"?".to_vec()
+        return expr(ids, t, src, unparen_expr(ids, t, n), d + 1)
     }
     if k == ids.index_expression {
         let x = grafel.extract.common.field_child(t, n, ids.f_operand)
@@ -114,9 +112,9 @@ priv fn literal_names(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], body: u3
 }
 
 priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
-    let core = core_callee(ids, t, src, grafel.extract.common.field_child(t, n, ids.f_function))
+    let callee = unparen_expr(ids, t, grafel.extract.common.field_child(t, n, ids.f_function))
+    let core = core_callee(ids, t, src, callee)
     let args = call_args(ids, t, n)
-    let callee = grafel.extract.common.field_child(t, n, ids.f_function)
     if core != bloody.treesitter.NONE && t.kind(core) == ids.identifier {
         let nm = txt(t, src, core)
         if grafel.extract.common.bytes_eq(nm, b"new") && args.len() == 1 { return grafel.wire.op('k', [grafel.extract.common.concat(b"*", type_text(t, src, args[0]))]) }

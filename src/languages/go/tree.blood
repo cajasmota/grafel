@@ -1,5 +1,15 @@
 namespace grafel.extract.go
 
+priv fn unparen_expr(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let node = n
+    while node != bloody.treesitter.NONE && t.kind(node) == ids.parenthesized_expression {
+        let kids = t.named(node)
+        if kids.len() == 0 { return bloody.treesitter.NONE }
+        node = kids[0]
+    }
+    node
+}
+
 priv fn items(ids: Kinds, t: bloody.treesitter.Tree, x: u32) -> Vec<u32> {
     if x == bloody.treesitter.NONE { return [] }
     if t.kind(x) == ids.expression_list { return t.named(x) }

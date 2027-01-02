@@ -10,6 +10,9 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
     }
     let loops: Vec<u32> = [p.kind_id("for_statement")?]
     grafel.extract.common.add_loops(loops, t, mut out)
+    for n in 0..t.count() {
+        if t.kind(n) == ids.unary_expression { record_message_address(ids, t, src, n, mut out) }
+    }
     out
 }
 

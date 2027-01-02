@@ -1,11 +1,9 @@
-/// Project types read from or sent to a queue or topic.
+/// Project types read from a queue or topic.
 namespace grafel.resolve.go
 
 struct MessagePath { typ: str, records: str, body: str }
 struct MessageLink { from: u32, to: u32, line: u32 }
-struct MessageSend { typ: str, field: str, wrap: str, encode: str }
 struct MessageReads {
-    sends: Map<str, MessageSend> = [],
     /// `calls`: the library functions that read a value into a type, as the linker writes them.
     paths: Vec<MessagePath>, modules: Map<str, bool>, calls: Map<str, bool> = [],
     inputs: Map<(u32, u32), bool> = [],
@@ -17,16 +15,6 @@ fn message_reads(rules: [grafel.rules.Rule]) -> MessageReads {
     let reads = MessageReads { paths: [], modules: [] }
     for rule in rules {
         for emit in rule.emit {
-            if emit.fact == "__message-send" {
-                let fields = emit.value.split("|")
-                if fields.len() == 4 {
-                    let typ = fields[0].trim()
-                    reads.sends.insert("ext:${rule.call_type}.${rule.call_method}", MessageSend {
-                        typ: "ext:$typ", field: fields[1].trim().clone(),
-                        wrap: "ext:${fields[2].trim()}", encode: "ext:${fields[3].trim()}",
-                    })
-                }
-            }
             if emit.fact != "__message-source" { continue }
             let parts = emit.value.split("|")
             if parts.len() != 3 { continue }
@@ -43,22 +31,44 @@ fn message_reads(rules: [grafel.rules.Rule]) -> MessageReads {
     reads
 }
 
-struct MessageWrites { rows: Map<str, Vec<u32>> = [], loops: Vec<(u32, u32)> = [], closures: Vec<(u32, u32)> = [] }
+struct MessageWrites {
+    rows: Map<str, Vec<u32>> = [], loops: Vec<(u32, u32)> = [], closures: Vec<(u32, u32)> = [],
+    escaped: Map<u32, bool> = [],
+}
 
-fn message_writes(r: R) -> MessageWrites {
+fn message_writes(mut r: R, fields: Map<(str, str), bool>) -> MessageWrites fails { grafel.wire.Corrupt } {
     let writes = MessageWrites {}
     for i in 0..r.rows.len() {
         let row = r.rows[i]
         if row.k == 'J' { writes.rows.push_entry(text_of(r, row.a), i.to_u32()) }
         if row.k == 'B' { writes.loops.push((row.s, row.e)) }
         if row.k == 'S' { writes.closures.push((row.s, row.e)) }
+        if row.k == 'O' && fields.len() > 0 {
+            let .Some(binding) = visible(r, text_of(r, row.a), row.s) else { continue }
+            let recv = bytes_of(r, row.b)
+            if recv.len() > 0 {
+                let t = infer(mut r, recv, r.fi, row.s)?
+                if fields.contains((t.l.clone(), text_of(r, row.c))) { continue }
+            }
+            writes.escaped.insert(binding, true)
+        }
     }
     writes
 }
 
+fn late_message_write(r: R, writes: MessageWrites, name: str, binding: u32, at: u32, field: str) -> bool {
+    let .Some(rows) = writes.rows.get_view(name) else { return false }
+    for i in rows {
+        let row = r.rows[i.to_u64()]
+        if row.s <= at || visible(r, name, row.s) != .Some(binding) { continue }
+        if row.b.from == row.b.to || text_of(r, row.b) == field { return true }
+    }
+    false
+}
+
 /// The value of a name at `use_at`, nothing when a branch may have changed it. With `one_way` (a read) such a branch is
 /// passed over: one way from the message to the type is enough there, a send needs all ways.
-priv fn message_value(r: R, writes: MessageWrites, name: str, binding: u32, field: str, use_at: u32, one_way: bool) -> Option<grafel.wire.Lent> {
+fn message_value(r: R, writes: MessageWrites, name: str, binding: u32, field: str, use_at: u32, one_way: bool) -> Option<grafel.wire.Lent> {
     let value = r.rows[binding.to_u64()]
     let chosen = value
     if writes.rows.get_view(name) is .Some(rows) {
@@ -85,81 +95,6 @@ priv fn message_value(r: R, writes: MessageWrites, name: str, binding: u32, fiel
     }
     if chosen.k == 'J' && chosen.c.from == chosen.c.to { return .None }
     .Some(chosen)
-}
-
-priv fn sent_field(mut r: R, writes: MessageWrites, e: [u8], pos: u32, rule: MessageSend, depth: u32) -> (Vec<u8>, u32) fails { grafel.wire.Corrupt } {
-    if e.len() == 0 || depth == 0 { return ([], pos) }
-    let parts = grafel.wire.split(e)?
-    if parts.len() == 0 { return ([], pos) }
-    let first = parts.at(0)
-    if e[0] == '&' { return sent_field(mut r, writes, e[first.from..first.to], pos, rule, depth - 1)? }
-    if e[0] == 'v' {
-        let name = text(e[first.from..first.to])
-        let .Some(binding) = visible(r, name, pos) else { return ([], pos) }
-        let .Some(row) = message_value(r, writes, name, binding, rule.field, pos, false) else { return ([], pos) }
-        let value = bytes_of(r, row.c)
-        if row.k == 'J' && row.b.from != row.b.to { return (value, row.s) }
-        // A pointer copied into another name can be updated through either name.
-        if value.len() > 0 && value[0] == 'v' { return ([], pos) }
-        return sent_field(mut r, writes, value, row.s, rule, depth - 1)?
-    }
-    if e[0] != 'k' || infer(mut r, e, r.fi, pos)?.l != rule.typ { return ([], pos) }
-    for j in 1..parts.len() {
-        let span = parts.at(j)
-        let pair = e[span.from..span.to]
-        if pair.len() == 0 || pair[0] != '=' { continue }
-        let fields = grafel.wire.split(pair)?
-        let key = fields.at(0)
-        if text(pair[key.from..key.to]) != rule.field { continue }
-        let value = fields.at(1)
-        return (pair[value.from..value.to].to_vec(), pos)
-    }
-    ([], pos)
-}
-
-priv fn sent_argument(mut r: R, e: [u8], pos: u32, wrap: str) -> str fails { grafel.wire.Corrupt } {
-    if e.len() == 0 || e[0] != 'c' { return "" }
-    let parts = grafel.wire.split(e)?
-    if parts.len() != 3 || target(mut r, e, parts, r.fi, pos)?.text != wrap { return "" }
-    let arg = parts.at(2)
-    let conv = e[arg.from..arg.to]
-    if conv.len() == 0 || conv[0] != 'c' { return "" }
-    let args = grafel.wire.split(conv)?
-    if args.len() != 3 { return "" }
-    let t = target(mut r, conv, args, r.fi, pos)?
-    if t.kind != 3 || t.t.l != "string" { return "" }
-    let span = args.at(2)
-    let value = conv[span.from..span.to]
-    if value.len() == 0 || value[0] != 'v' { return "" }
-    let name = grafel.wire.split(value)?.at(0)
-    text(value[name.from..name.to])
-}
-
-fn message_send(mut r: R, plan: LeanPlan, writes: MessageWrites, rule: MessageSend, owner: u32, x: grafel.wire.Lent, e: [u8], parts: grafel.wire.Parts, mut f: grafel.lean.Facts) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
-    if parts.len() < 4 { return }
-    let input = parts.at(3)
-    if infer(mut r, e[input.from..input.to], r.fi, x.s)?.l != rule.typ { return }
-    let field = sent_field(mut r, writes, e[input.from..input.to], x.s, rule, 24)?
-    let name = sent_argument(mut r, field.0, field.1, rule.wrap)?
-    let .Some(i) = visible(r, name, field.1) else { return }
-    let .Some(row) = message_value(r, writes, name, i, "", field.1, false) else { return }
-    let value = bytes_of(r, row.c)
-    if value.len() == 0 || value[0] != 'i' { return }
-    let tuple = grafel.wire.split(value)?
-    let index = tuple.at(1)
-    if !grafel.extract.common.bytes_eq(value[index.from..index.to], b"0") { return }
-    let first = tuple.at(0)
-    let call = value[first.from..first.to]
-    if call.len() == 0 || call[0] != 'c' { return }
-    let args = grafel.wire.split(call)?
-    if args.len() != 3 || target(mut r, call, args, r.fi, row.s)?.text != rule.encode { return }
-    let msg = args.at(2)
-    let typ = infer(mut r, call[msg.from..msg.to], r.fi, row.s)?
-    if typ.p == grafel.types.NONE || r.types[typ.p.to_u64()].kind != "struct" { return }
-    let to = plan.typ[typ.p.to_u64()]
-    if to == grafel.types.NONE { return }
-    let bound = grafel.lean.Facts.rule(mut f, "sent")?
-    grafel.extract.common.link_node(mut f, plan.fun[owner.to_u64()], to, 23, bound, x.l)
 }
 
 fn message_file(r: R, reads: MessageReads) -> bool {
@@ -205,12 +140,7 @@ priv fn message_source(mut r: R, paths: [MessagePath], writes: MessageWrites, e:
     let name = text(e[a.from..a.to])
     let .Some(i) = visible(r, name, pos) else { return .Unknown }
     let .Some(row) = message_value(r, writes, name, i, fields, pos, true) else { return .Unknown }
-    if row.el > 0 && fields == "" {
-        let owner = fn_at(r, pos)
-        if owner != grafel.types.NONE && row.s == r.fns[owner.to_u64()].s && row.e == r.fns[owner.to_u64()].e {
-            return .Param(row.el)
-        }
-    }
+    if fields == "" && local_parameter(r, row, fn_at(r, pos)) { return .Param(row.el) }
     let value = bytes_of(r, row.c)
     if row.k == 'W' && !ranged && fields != "" && value.len() > 0 && value[0] == 'a' {
         let range = grafel.wire.split(value)?.at(0)
@@ -221,6 +151,10 @@ priv fn message_source(mut r: R, paths: [MessagePath], writes: MessageWrites, e:
         return message_source(mut r, paths, writes, value, row.s, rest, ranged, depth - 1)?
     }
     .Unknown
+}
+
+fn local_parameter(r: R, row: grafel.wire.Lent, owner: u32) -> bool {
+    row.el > 0 && owner != grafel.types.NONE && row.s == r.fns[owner.to_u64()].s && row.e == r.fns[owner.to_u64()].e
 }
 
 priv fn message_link(mut f: grafel.lean.Facts, link: MessageLink) fails { grafel.emit.BadEmit } {
@@ -244,10 +178,10 @@ fn message_read(mut r: R, plan: LeanPlan, mut reads: MessageReads, writes: Messa
     }
 }
 
-fn message_arguments(mut r: R, mut reads: MessageReads, writes: MessageWrites, callee: u32, e: [u8], parts: grafel.wire.Parts, pos: u32) fails { grafel.wire.Corrupt } {
-    if parts.len() <= 2 { return }
-    for j in 2..parts.len() {
-        let key = (callee, (j - 1).to_u32())
+fn message_arguments(mut r: R, mut reads: MessageReads, writes: MessageWrites, callee: u32, e: [u8], parts: grafel.wire.Parts, pos: u32, start: u64) fails { grafel.wire.Corrupt } {
+    if parts.len() <= start { return }
+    for j in start..parts.len() {
+        let key = (callee, (j - start + 1).to_u32())
         if reads.inputs.contains(key) { continue }
         let arg = parts.at(j)
         if message_source(mut r, reads.paths, writes, e[arg.from..arg.to], pos, "", false, 24)? is .Body { reads.inputs.insert(key, true) }

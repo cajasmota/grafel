@@ -1,14 +1,117 @@
-Forward -CALLS-> outside ext:encoding/json.Marshal  :15
-Forward -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :16
-Forward -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :16
-Forward -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs.Client.SendMessage  :17
-Forward -TAKES-> Event  :16
+Announce -CALLS-> OrderTopic.Publish  :28
+Announce -CALLS-> outside ext:encoding/json.Marshal  :27
+Announce -TAKES-> OrderEvent  :28
+Cycle -CALLS-> Relay  :34
+DeferredThenWritten -CALLS-> outside ext:encoding/json.Marshal  :85
+DeferredThenWritten -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sns.SNS.Publish  :88
+DirectBoth -CALLS-> outside ext:encoding/json.Marshal  :37
+DirectBoth -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :43
+DirectBoth -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :43
+DirectBoth -CALLS-> outside ext:github.com/aws/aws-sdk-go/aws.String  :38
+DirectBoth -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sns.SNS.Publish  :38
+DirectBoth -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sqs.SQS.SendMessage  :41
+DirectBoth -TAKES-> Event  :41
+DirectBoth -TAKES-> OrderEvent  :38
+DirectBoth -TAKES-> UpdatedEvent  :43
+Forward -CALLS-> outside ext:encoding/json.Marshal  :21
+Forward -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :22
+Forward -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :22
+Forward -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs.Client.SendMessage  :23
+Forward -TAKES-> Event  :22
+Ignore -CALLS-> outside ext:log.Print  :44
+OnlyLogs -CALLS-> Ignore  :60
+OnlyLogs -CALLS-> outside ext:encoding/json.Marshal  :59
+OrderLog.Publish -CALLS-> outside ext:github.com/aws/aws-sdk-go/aws.String  :41
+OrderLog.Publish -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sns/snsiface.SNSAPI.Publish  :41
+OrderLog.Publish -CALLS-> outside ext:log.Print  :40
+OrderTopic.Publish -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sns.SNS.PublishWithContext  :18
+Overwritten -CALLS-> OrderTopic.Publish  :66
+Overwritten -CALLS-> outside ext:encoding/json.Marshal  :64
+ParenthesizedMethod -CALLS-> OrderTopic.Publish  :101
+ParenthesizedMethod -CALLS-> outside ext:encoding/json.Marshal  :100
+ParenthesizedMethod -TAKES-> OrderEvent  :101
+ParenthesizedWrongTopic -CALLS-> OrderTopic.Publish  :106
+ParenthesizedWrongTopic -CALLS-> outside ext:encoding/json.Marshal  :105
+PassedByAddress -CALLS-> Replace  :80
+PassedByAddress -CALLS-> outside ext:encoding/json.Marshal  :78
+PassedByAddress -CALLS-> outside ext:github.com/aws/aws-sdk-go/aws.String  :81
+PassedByAddress -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sns.SNS.Publish  :81
+Relay -CALLS-> Cycle  :29
+Relay -CALLS-> Send  :27
+Relay -CALLS-> outside ext:context.Context.Err  :28
+Send -CALLS-> outside ext:github.com/aws/aws-sdk-go/aws.String  :23
+Send -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sqs/sqsiface.SQSAPI.SendMessageWithContext  :23
+SendAlias -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sqs/sqsiface.SQSAPI.SendMessage  :51
+SendAny -CALLS-> outside ext:github.com/aws/aws-sdk-go/aws.String  :55
+SendAny -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sqs/sqsiface.SQSAPI.SendMessage  :55
+ThroughAlias -CALLS-> SendAlias  :111
+ThroughAlias -CALLS-> outside ext:encoding/json.Marshal  :110
+ThroughAlias -TAKES-> OrderEvent  :111
+ThroughAny -CALLS-> SendAny  :116
+ThroughAny -CALLS-> outside ext:encoding/json.Marshal  :115
+ThroughCycle -CALLS-> Cycle  :33
+ThroughCycle -CALLS-> outside ext:encoding/json.Marshal  :32
+ThroughCycle -TAKES-> OrderEvent  :33
+WrittenBeforeDefer -CALLS-> outside ext:encoding/json.Marshal  :93
+WrittenBeforeDefer -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sns.SNS.Publish  :96
+WrittenBeforeDefer -TAKES-> OrderEvent  :96
+WrittenThroughPointer -CALLS-> outside ext:encoding/json.Marshal  :70
+WrittenThroughPointer -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sns.SNS.Publish  :74
+WrongReceiver -CALLS-> OrderLog.Publish  :55
+WrongReceiver -CALLS-> outside ext:encoding/json.Marshal  :54
+WrongTopic -CALLS-> OrderTopic.Publish  :50
+WrongTopic -CALLS-> outside ext:encoding/json.Marshal  :49
 events.go -IMPORTS-> outside ext:context  :1
 events.go -IMPORTS-> outside ext:encoding/json  :1
 events.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
 events.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns  :1
 events.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs  :1
-field Event.ID: string  :12
+events.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/aws  :1
+events.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/sns  :1
+events.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/sqs  :1
+events.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/sqs/sqsiface  :1
+field Event.ID: string  :16
+field OrderEvent.ID: string  :17
+field OrderLog.SNS: snsiface.SNSAPI  :37
+field OrderTopic.SNS: *sns.SNS  :14
+field UpdatedEvent.ID: string  :18
 file events.go  -:0  [example.com/events]
-function Forward  events.go:14
-type Event  events.go:12
+file helpers.go  -:0  [example.com/events]
+function Announce  events.go:26
+function Cycle  helpers.go:33
+function DeferredThenWritten  events.go:84
+function DirectBoth  events.go:36
+function Forward  events.go:20
+function Ignore  helpers.go:44
+function OnlyLogs  events.go:58
+function OrderLog.Publish  helpers.go:39
+function OrderTopic.Publish  helpers.go:16
+function Overwritten  events.go:63
+function ParenthesizedMethod  events.go:99
+function ParenthesizedWrongTopic  events.go:104
+function PassedByAddress  events.go:77
+function Relay  helpers.go:26
+function Replace  helpers.go:46
+function Send  helpers.go:22
+function SendAlias  helpers.go:50
+function SendAny  helpers.go:54
+function ThroughAlias  events.go:109
+function ThroughAny  events.go:114
+function ThroughCycle  events.go:31
+function WrittenBeforeDefer  events.go:92
+function WrittenThroughPointer  events.go:69
+function WrongReceiver  events.go:53
+function WrongTopic  events.go:48
+helpers.go -IMPORTS-> outside ext:context  :1
+helpers.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/aws  :1
+helpers.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/sns  :1
+helpers.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/sns/snsiface  :1
+helpers.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/sqs  :1
+helpers.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/sqs/sqsiface  :1
+helpers.go -IMPORTS-> outside ext:log  :1
+type Event  events.go:16
+type OrderEvent  events.go:17
+type OrderLog  helpers.go:37
+type OrderTopic  helpers.go:14
+type Text  helpers.go:48
+type UpdatedEvent  events.go:18

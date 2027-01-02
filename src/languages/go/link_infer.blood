@@ -6,7 +6,7 @@ struct Mem { found: u8, f: u32 = 4294967295, t: grafel.types.Typ, bind: Vec<(str
 
 /// What a call means. `kind`: 1 a declared function or method, 2 a built-in function, 3 a conversion,
 /// 4 a call of a function value, 5 a library call, 6 undecided. `text` is the library target or the reason.
-struct Tg { kind: u8, f: u32 = 4294967295, t: grafel.types.Typ, text: str = "", bind: Vec<(str, grafel.types.Typ)> = [] }
+struct Tg { kind: u8, f: u32 = 4294967295, t: grafel.types.Typ, text: str = "", bind: Vec<(str, grafel.types.Typ)> = [], arg_start: u64 = 2 }
 
 fn tg_fn(f: u32, move bind: Vec<(str, grafel.types.Typ)>) -> Tg { Tg { kind: 1, f, t: grafel.types.unknown(), bind } }
 fn tg_builtin() -> Tg { Tg { kind: 2, t: grafel.types.unknown() } }
@@ -612,7 +612,11 @@ fn target_member(mut r: R, recv: [u8], name: str, fi: u32, pos: u32) -> Tg fails
     }
     if t.l == "type" && t.a.len() > 0 {
         let m = member(r, t.a[0], name)
-        if m.found == 1 { return tg_fn(m.f, method_bind(r, m.f, m.bind)) }
+        if m.found == 1 {
+            let tg = tg_fn(m.f, method_bind(r, m.f, m.bind))
+            tg.arg_start = 3
+            return tg
+        }
         if m.found == 3 { return tg_lib_on("ext:?.$name", t.clone()) }
         return tg_fail("the type has no such method")
     }
@@ -735,8 +739,9 @@ fn result_of(mut r: R, tg: Tg, e: [u8], p: grafel.wire.Parts, targs: str, fi: u3
     let file = r.fns[m].file
     let sc = fn_scope(r, tg.f)
     for i in 0..params.len() {
-        if i + 2 >= p.len() { break }
-        let a = infer(mut r, e[p.at(i + 2).from..p.at(i + 2).to], fi, pos)?
+        let j = i + tg.arg_start
+        if j >= p.len() { break }
+        let a = infer(mut r, e[p.at(j).from..p.at(j).to], fi, pos)?
         let w = typ(r, params[i], file, sc, 0)
         if params[i].starts_with("...") && a.l != "[]" && w.a.len() > 0 { unify(w.a[0], a, mut bind) }
         else { unify(w, a, mut bind) }

@@ -84,6 +84,39 @@ priv fn message_assignment(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: 
     }
 }
 
+priv fn record_message_address(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let operator = grafel.extract.common.field_child(t, n, ids.f_operator)
+    if !grafel.extract.common.bytes_eq(txt(t, src, operator), b"&") { return }
+    let name = unparen_expr(ids, t, grafel.extract.common.field_child(t, n, ids.f_operand))
+    if name == bloody.treesitter.NONE || t.kind(name) != ids.identifier { return }
+    let use = n
+    while t.kind(t.parent(use)) == ids.parenthesized_expression { use = t.parent(use) }
+    let parent = t.parent(use)
+    let recv: Vec<u8> = []
+    let field: Vec<u8> = []
+    if t.kind(parent) == ids.literal_element {
+        let pair = t.parent(parent)
+        if t.kind(pair) == ids.keyed_element && grafel.extract.common.field_child(t, pair, ids.f_value) == parent {
+            let literal = t.parent(t.parent(pair))
+            if t.kind(literal) == ids.composite_literal {
+                let ty = grafel.extract.common.field_child(t, literal, ids.f_type)
+                recv = grafel.wire.op('k', [type_text(t, src, ty)])
+                field = txt(t, src, t.named(pair)[0])
+            }
+        }
+    } else if t.kind(parent) == ids.expression_list && t.kind(t.parent(parent)) == ids.assignment_statement {
+        let assignment = t.parent(parent)
+        let left = items(ids, t, grafel.extract.common.field_child(t, assignment, ids.f_left))
+        let right = t.named(parent)
+        for i in 0..right.len() {
+            if right[i] != use || i >= left.len() || t.kind(left[i]) != ids.selector_expression { continue }
+            recv = expr(ids, t, src, grafel.extract.common.field_child(t, left[i], ids.f_operand), 0)
+            field = txt(t, src, grafel.extract.common.field_child(t, left[i], ids.f_field))
+        }
+    }
+    out.push(grafel.extract.common.mk('O', t, n, txt(t, src, name), recv, field))
+}
+
 /// An `X` row names a variable that an `init` function assigns: its start value is not the value it has at run time.
 /// Only the function node is captured, so its assignments are read from its tree.
 priv fn init_sets(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
