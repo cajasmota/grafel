@@ -527,6 +527,7 @@ Every call to git of the indexer goes through `grafel.git.run`. A repository is 
 | `core.ignoreStat` | `diff-files` | stat assumed unchanged | `false` |
 | `core.fsmonitor` (a program) | `ls-files -v`, `diff-files` | a program of the repository says what changed; it is run | `false`: it is not run |
 | `core.untrackedCache` | `ls-files`, `diff-files` | stale cache | `false` |
+| `remote.<name>.promisor` (a partial clone) | `ls-files` with `objectsize`, `diff-files` | git fetches each missing blob from the network, by a program the repository can name (`uploadpack`) | `GIT_NO_LAZY_FETCH=1`, and `protocol.allow=never` for git before 2.44: the call fails, and the files are opened |
 | `core.preloadIndex` | `diff-files` | speed only | `true` |
 | `core.fileMode` | `diff-files` | a mode change flagged as content | `false`: only content counts |
 | `core.symlinks` | `ls-files`, `diff-files` | a link read as a file | `true`: a link has mode 120000 and is never vouched for |

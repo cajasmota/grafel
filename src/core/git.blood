@@ -1,5 +1,5 @@
 /// The one place that calls git. A repository is not trusted: what git prints is read, but no program it or the user names is run.
-/// Each call gets a fixed environment (PATH, HOME, LC_ALL=C, GIT_OPTIONAL_LOCKS=0) and the `pinned` settings first, so `-c` outranks every file.
+/// Each call gets a fixed environment (PATH, HOME, LC_ALL=C, GIT_OPTIONAL_LOCKS=0, GIT_NO_LAZY_FETCH=1) and the `pinned` settings first, so `-c` outranks every file.
 /// HOME stays: git reads the user's configuration and `safe.directory` from it. docs/formats.md, "Git, one module", has the table.
 namespace grafel.git
 
@@ -21,13 +21,14 @@ priv fn pinned() -> Vec<str> {
         "-c", "diff.relative=false",
         "-c", "diff.ignoreSubmodules=none",
         "-c", "core.excludesFile=$null",
+        "-c", "protocol.allow=never",
     ]
     v
 }
 
 /// The environment of a call: only what git needs to run and to read the user's configuration.
 priv fn child_env() -> Vec<str> needs { std.sys.Env } {
-    let v: Vec<str> = ["LC_ALL=C", "GIT_OPTIONAL_LOCKS=0"]
+    let v: Vec<str> = ["LC_ALL=C", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1"]
     for name in ["PATH", "HOME"] {
         if std.os.env_bytes(name) is .Some(b) {
             v.push("$name=${std.text.from_utf8_slice(b.view_of()) ?? ""}")

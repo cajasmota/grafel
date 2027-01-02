@@ -1,0 +1,22 @@
+/// A repository is not trusted: git must not fetch for us, since that runs a program the repository names.
+namespace grafel.git
+
+test "a blob that is not here is not fetched, and the files are still read" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("lazy")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("lazy", tmp)?
+        for i in 1..81 { lab.write("f$i.ts", "export const f$i = () => $i;\n")? }
+        lab.save("first")?
+        let blob = output(lab.repo, ["rev-parse", "HEAD:f1.ts"])?.trim().clone()
+        std.sys.Fs.remove("${lab.repo}/.git/objects/${blob[0..2]}/${blob[2..40]}")?
+        let mark = "${lab.repo}/../fetched"
+        for (key, value) in [("core.repositoryformatversion", "1"), ("extensions.partialClone", "origin"), ("remote.origin.url", "${lab.repo}/gone"),
+            ("remote.origin.promisor", "true"), ("remote.origin.uploadpack", "touch $mark; git-upload-pack")] {
+            let _ = output(lab.repo, ["config", key.clone(), value.clone()])?
+        }
+        let _ = lab.index()?
+        assert !std.sys.Fs.exists(mark)?
+        assert lab.dump()?.contains("function f1 ")
+    }
+}
