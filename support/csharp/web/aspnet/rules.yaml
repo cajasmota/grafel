@@ -1,7 +1,6 @@
-# An attribute of a controller action: [HttpGet("{id}")]. The verb is the attribute's; the path joins the class's Route with the action's.
+# An action's route can be relative to a class template or start at the root.
 - id: aspnet-endpoint
   on: method
-  class_any: [Route]
   annotations:
     HttpGet: {verb: GET}
     HttpPost: {verb: POST}
@@ -10,18 +9,21 @@
     HttpPatch: {verb: PATCH}
     HttpHead: {verb: HEAD}
     HttpOptions: {verb: OPTIONS}
+    AcceptVerbs: {verb_arg: value}
+    Route: {verb: ANY, default: "1"}
     NonAction: {skip: "1"}
   vars:
-    verb: {}
+    verb: {args: [verb_arg]}
     path:
       join: path
       parts:
         - on: class
           annotation: Route
           args: [value, Template, template]
-        - args: [value, Template, template]
+        - args: [value, Template, template, Route]
   emit:
     - {kind: http_endpoint_definition, name: "http:{verb}:{path}", in: IMPLEMENTS}
+    - {fact: aspnet-route-area, value: Area}
 
 # A conventional controller action: no [Route] on the class, so controller and action name the default path.
 - id: aspnet-conventional-endpoint

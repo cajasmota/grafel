@@ -460,6 +460,163 @@ pub fn save_projects(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write("$dir/project.record", b.into_vec())?
 }
 
+priv fn action_template(part: grafel.rules.Part, note: grafel.emit.Note) -> Option<(str, Vec<u8>)> {
+    let template: Option<(str, Vec<u8>)> = .None
+    for key in part.args {
+        if grafel.linkrules.arg_of_note(note, key.clone()) is .Some(e) { template = .Some((key.clone(), e)) }
+    }
+    template
+}
+
+priv fn attribute_area(r: R, class_notes: [grafel.emit.Note]) -> Option<str> fails { grafel.wire.Corrupt } {
+    let attrs = r.cfg.get_cloned("aspnet-route-area") ?? []
+    for note in class_notes {
+        if !attrs.contains(note.name.clone()) { continue }
+        let .Some(e) = grafel.linkrules.arg_of_note(note, "value") else { return .None }
+        let .Some(values) = consts_expr(e, 0)? else { return .None }
+        if values.len() == 1 && values[0] != "" { return .Some(values[0].clone()) }
+        return .None
+    }
+    .None
+}
+
+priv fn attribute_prefixes(r: R, ctrl: u32, annotation: str) -> Vec<grafel.emit.Note> {
+    for t in hierarchy_types(r, ctrl) {
+        let notes = type_notes(r, t).filter({ note => note.name == annotation })
+        if notes.len() > 0 { return notes }
+    }
+    []
+}
+
+priv fn emit_attribute_note(r: R, rule: grafel.rules.Rule, plan: Plan, file: u32, node: u32,
+    note: grafel.emit.Note, mnotes: [grafel.emit.Note], class_notes: [grafel.emit.Note],
+    owner: u32, member: u32, ctrl: u32, cfg: ContractCfg,
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>, mut mguard: MinimalGuards)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let .Some(trigger) = grafel.linkrules.trigger_index(rule, note.name.clone()) else { return }
+    let verb_arg = grafel.linkrules.fixed_value_of(rule, trigger, "verb_arg") ?? ""
+    let route_note = default_note_name(rule)
+    if note.name == route_note {
+        for other in mnotes {
+            if other.name != route_note && grafel.linkrules.trigger_index(rule, other.name.clone()).is_some() { return }
+        }
+    }
+    let ready = note.clone()
+    if verb_arg != "" {
+        let verbs: Vec<Vec<u8>> = []
+        for arg in note.args {
+            if arg.0 != verb_arg { continue }
+            let .Some(vals) = consts_expr(arg.1, 0)? else { return }
+            for value in vals {
+                let verb = value.trim().upper()
+                if verb != "" { verbs.push(grafel.wire.op('S', [std.bytes.of_str(verb)])) }
+            }
+        }
+        if verbs.len() == 0 { return }
+        ready.args = ready.args.filter({ arg => arg.0 != verb_arg })
+        ready.args.push(("verb_arg", grafel.wire.op('[', verbs)))
+    }
+
+    for vi in 0..rule.vars.len() {
+        if !rule.vars[vi].path { continue }
+        for part in rule.vars[vi].parts {
+            if part.on_class || part.annotation != "" { continue }
+            let own = action_template(part, ready)
+            if own is .None {
+                let separate = false
+                for other in mnotes {
+                    if other.name != route_note { continue }
+                    separate = true
+                    emit_attribute_route(r, rule, vi, plan, file, node, ready, action_template(part, other), class_notes,
+                        owner, member, ctrl, cfg, mnotes, mut f, mut seen, mut counts, mut mguard)?
+                }
+                if separate { return }
+            }
+            emit_attribute_route(r, rule, vi, plan, file, node, ready, own, class_notes,
+                owner, member, ctrl, cfg, mnotes, mut f, mut seen, mut counts, mut mguard)?
+            return
+        }
+    }
+}
+
+priv fn emit_attribute_route(r: R, rule: grafel.rules.Rule, vi: u64, plan: Plan, file: u32, node: u32,
+    note: grafel.emit.Note, template: Option<(str, Vec<u8>)>, class_notes: [grafel.emit.Note],
+    owner: u32, member: u32, ctrl: u32, cfg: ContractCfg, mnotes: [grafel.emit.Note],
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>, mut mguard: MinimalGuards)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let ready = note.clone()
+    let absolute = false
+    if template is .Some(arg) {
+        let .Some(vals) = consts_expr(arg.1, 0)? else { return }
+        if vals.len() != 1 { return }
+        let path = vals[0].trim().clone()
+        absolute = path.starts_with("/") || path.starts_with("~/")
+        let relative = if path.starts_with("~/") { path[1..path.len()].clone() } else { path }
+        ready.args.push((arg.0.clone(), grafel.wire.op('S', [std.bytes.of_str(relative)])))
+    }
+    let selected = rule.clone()
+    let prefixes: Vec<grafel.emit.Note> = []
+    if absolute {
+        selected.vars[vi].parts = selected.vars[vi].parts.filter({ p => !p.on_class })
+    } else {
+        for part in rule.vars[vi].parts {
+            if part.on_class { prefixes = attribute_prefixes(r, ctrl, part.annotation.clone()) }
+        }
+    }
+    let area = attribute_area(r, class_notes)?
+    if prefixes.len() == 0 {
+        apply_attribute_route(r, selected, plan, file, node, ready, [], area, class_notes,
+            owner, member, ctrl, cfg, mnotes, mut f, mut seen, mut counts, mut mguard)?
+    }
+    for prefix in prefixes {
+        apply_attribute_route(r, selected, plan, file, node, ready, [prefix.clone()], area, class_notes,
+            owner, member, ctrl, cfg, mnotes, mut f, mut seen, mut counts, mut mguard)?
+    }
+}
+
+priv fn apply_attribute_route(r: R, rule: grafel.rules.Rule, plan: Plan, file: u32, node: u32,
+    note: grafel.emit.Note, prefix: [grafel.emit.Note], area: Option<str>, class_notes: [grafel.emit.Note],
+    owner: u32, member: u32, ctrl: u32, cfg: ContractCfg, mnotes: [grafel.emit.Note],
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>, mut mguard: MinimalGuards)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let class_name = r.tys[ctrl.to_u64()].name.clone()
+    let controller = controller_token(class_name.clone())
+    let action = r.tys[owner.to_u64()].members[member.to_u64()].name.clone()
+    let bad: Option<u64> = .None
+    let applied = grafel.linkrules.apply_annotation([rule.clone()], note, mnotes, prefix, "method", node, [], class_name,
+        { e, _, _ =>
+            try {
+                let .Some(values) = route_consts(e, controller.clone(), action.clone())? else { return .None }
+                let out: Vec<str> = []
+                for value in values {
+                    if value.contains("[area]") {
+                        let .Some(name) = area else { return .None }
+                        out.push(value.replace("[area]", name))
+                    } else { out.push(value.clone()) }
+                }
+                .Some(out)
+            } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } }
+        }, { _ => "" }, grafel.linkrules.no_asks(), mut counts)?;
+    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    let ep_names: Vec<(u64, str)> = []
+    for pi in 0..applied.ents.len() {
+        if applied.ents[pi].kind == 7 { ep_names.push((pi, applied.ents[pi].name.clone())) }
+    }
+    let nodes = write_applied(mut f, mut seen, plan, file, applied)?
+    if ep_names.len() == 0 { return }
+    let subj = subject_of_method(r, owner, member)
+    let guard_notes = if owner == ctrl { member_guard_notes(r, ctrl, member) } else { mnotes.to_vec() }
+    for entry in ep_names {
+        let ep = nodes[entry.0]
+        let verb = verb_of_endpoint(entry.1.clone())
+        emit_contract_one(r, mut f, ep, verb, subj, cfg, mut counts)?
+        emit_controller_guard(r, mut mguard, ep, entry.1.clone(), ctrl, class_notes, guard_notes)?
+    }
+}
+
 fn apply_inherited_attribute(r: R, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>, mut mguard: MinimalGuards)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -470,18 +627,13 @@ fn apply_inherited_attribute(r: R, plan: Plan, rules: [grafel.rules.Rule], mut f
     }
     if !found { return }
     let rule = rules[ri]
-    let only: Vec<grafel.rules.Rule> = [rule.clone()]
     let cfg = contract_cfg(rules)
     for ti in 0..r.tys.len() {
         let ty = r.tys[ti]
         if !concrete_public_class(r, ti.to_u32()) { continue }
-        let names = class_super_names(r, ti.to_u32())
         let class_notes = class_notes_with_bases(r, ti.to_u32())
-        if !grafel.linkrules.class_ok(rule, class_notes.view_of(), names.view_of(), ty.name.clone()) { continue }
-        let controller = controller_token(ty.name.clone())
         let hier = hierarchy_types(r, ti.to_u32())
         let keys: Vec<str> = []
-        let actions: Vec<str> = []
         let nodes: Vec<u32> = []
         let files: Vec<u32> = []
         let owners: Vec<u32> = []
@@ -493,7 +645,6 @@ fn apply_inherited_attribute(r: R, plan: Plan, rules: [grafel.rules.Rule], mut f
             let key = member_key(mem)
             if keys.contains(key.clone()) { continue }
             keys.push(key)
-            actions.push(mem.name.clone())
             nodes.push(mem.node)
             files.push(mem.file)
             owners.push(ti.to_u32())
@@ -510,7 +661,6 @@ fn apply_inherited_attribute(r: R, plan: Plan, rules: [grafel.rules.Rule], mut f
                 let key = member_key(mem)
                 if keys.contains(key.clone()) { continue }
                 keys.push(key)
-                actions.push(mem.name.clone())
                 nodes.push(mem.node)
                 files.push(mem.file)
                 owners.push(cur)
@@ -529,38 +679,12 @@ fn apply_inherited_attribute(r: R, plan: Plan, rules: [grafel.rules.Rule], mut f
             hierarchy_member_notes(r, hier.view_of(), keys[ku].clone(), NONE, mut check)
             if method_skips(rule, check.view_of()) { continue }
             let node = nodes[ku]
-            let action = actions[ku].clone()
             let file = files[ku]
-            let guard_notes: Vec<grafel.emit.Note> = []
-            hierarchy_member_notes(r, hier.view_of(), keys[ku].clone(), NONE, mut guard_notes)
             for ni in 0..mnotes.len() {
                 let mn = mnotes[ni]
                 let used_note = grafel.emit.Note { name: mn.name.clone(), args: mn.args.clone(), s: mn.s, e: mn.e, line: lines[ku] }
-                let bad: Option<u64> = .None
-                let applied = grafel.linkrules.apply_annotation(only.view_of(), used_note, mnotes.view_of(), class_notes.view_of(), "method",
-                    node, names.view_of(), ty.name.clone(),
-                    { e, en, take =>
-                        let _ = en
-                        let _ = take
-                        try { route_consts(e, controller.clone(), action.clone())? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } }
-                    },
-                    { j => { let _ = j; "" } }, grafel.linkrules.no_asks(), mut counts)?;
-                if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
-                let ep_names: Vec<(u64, str)> = []
-                for pi in 0..applied.ents.len() {
-                    if applied.ents[pi].kind == 7 { ep_names.push((pi, applied.ents[pi].name.clone())) }
-                }
-                let nodes = write_applied(mut f, mut seen, plan, file, applied)?
-                if ep_names.len() > 0 {
-                    let subj = subject_of_method(r, owners[ku], midx[ku])
-                    for ei in 0..ep_names.len() {
-                        let idx = ep_names[ei].0
-                        let ep = nodes[idx]
-                        let verb = verb_of_endpoint(ep_names[ei].1.clone())
-                        emit_contract_one(r, mut f, ep, verb, subj, cfg, mut counts)?
-                        emit_controller_guard(r, mut mguard, ep, ep_names[ei].1.clone(), ti.to_u32(), class_notes.view_of(), guard_notes.view_of())?
-                    }
-                }
+                emit_attribute_note(r, rule, plan, file, node, used_note, check, class_notes, owners[ku], midx[ku], ti.to_u32(), cfg,
+                    mut f, mut seen, mut counts, mut mguard)?
             }
         }
     }

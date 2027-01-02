@@ -8,11 +8,14 @@ ActionBaseController -EXTENDS-> outside ext:Controller  :25
 ActionBaseController.Inherited -IMPLEMENTS-> http:GET:/Inherited/Inherited  :26
 AppMvc.Map -CALLS-> outside ext:Microsoft.AspNetCore.Builder.WebApplication.MapDefaultControllerRoute  :7
 AppMvc.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Builder  :1
+AreaShopController -EXTENDS-> outside ext:Controller  :62
+AreaShopController.Index -IMPLEMENTS-> http:GET:/admin/areashop  :63
 AttrBaseController -EXTENDS-> outside ext:ControllerBase  :36
 AttrBaseController.BaseGet -IMPLEMENTS-> http:GET:/api/attrchild  :37
 AttrChildController -EXTENDS-> AttrBaseController  :41
 AttrController -EXTENDS-> outside ext:Controller  :5
 AttrController.Get -IMPLEMENTS-> http:GET:/Attr/Get  :6
+AttrController.Routed -IMPLEMENTS-> http:GET:/routed  :12
 AttrPartialController -EXTENDS-> outside ext:ControllerBase  :6
 AttrPartialController.P -IMPLEMENTS-> http:GET:/api/attrpartial  :7
 AttrPartialController.Part.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
@@ -25,6 +28,7 @@ BaseAttrOvController.A -IMPLEMENTS-> http:GET:/api/baseattrov  :7
 BaseConvController -EXTENDS-> outside ext:Controller  :20
 BaseConvController.A -IMPLEMENTS-> http:GET:/BaseConv/A  :21
 BaseConvController.B -IMPLEMENTS-> http:ANY:/BaseConv/B  :24
+BaseConvController.C -IMPLEMENTS-> http:GET:/templated  :26
 ChildApi -EXTENDS-> BaseApi  :21
 ChildApi.A -IMPLEMENTS-> http:GET:/api/childapi  :22
 ChildAttrOvController -EXTENDS-> BaseAttrOvController  :11
@@ -32,6 +36,7 @@ ChildAttrOvController.A -IMPLEMENTS-> http:GET:/api/childattrov  :12
 ChildConvController -EXTENDS-> BaseConvController  :30
 ChildConvController.A -IMPLEMENTS-> http:GET:/ChildConv/A  :31
 ChildConvController.B -IMPLEMENTS-> http:ANY:/ChildConv/B  :33
+ChildConvController.C -IMPLEMENTS-> http:GET:/templated  :35
 ChildNAAttrController -EXTENDS-> BaseAttrOvController  :15
 ContractController -EXTENDS-> outside ext:ControllerBase  :9
 ContractController.Create -IMPLEMENTS-> http:POST:/api/contracts  :10
@@ -119,6 +124,7 @@ Handlers.Ping -IMPLEMENTS-> http:GET:/sep-other/two  :15
 Handlers.Ping -IMPLEMENTS-> http:GET:/sep/one  :22
 HelperController -EXTENDS-> outside ext:Controller  :5
 HelperController.Good -IMPLEMENTS-> http:ANY:/Helper/Good  :6
+HelperController.TemplateAction -IMPLEMENTS-> http:GET:/template/{id}  :15
 HelperController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 HomeController -EXTENDS-> outside ext:Controller  :5
 HomeController.About -IMPLEMENTS-> http:GET:/Home/About  :8
@@ -132,9 +138,19 @@ InternalController -EXTENDS-> outside ext:Controller  :10
 LocalController -EXTENDS-> Controller  :8
 Lookalikes.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 MiddleController -EXTENDS-> DeepBaseController  :17
+MissingAreaController -EXTENDS-> outside ext:Controller  :68
+MultipleRoutesController -EXTENDS-> outside ext:Controller  :86
+MultipleRoutesController.Get -IMPLEMENTS-> http:GET:/first/one  :87
+MultipleRoutesController.Get -IMPLEMENTS-> http:GET:/second/one  :87
+MultipleRoutesController.Get -IMPLEMENTS-> http:GET:/two  :87
+MultipleRoutesController.MixedCase -IMPLEMENTS-> http:GET:/first  :92
+MultipleRoutesController.MixedCase -IMPLEMENTS-> http:GET:/second  :92
+MultipleRoutesController.MixedCase -IMPLEMENTS-> http:PATCH:/first  :92
+MultipleRoutesController.MixedCase -IMPLEMENTS-> http:PATCH:/second  :92
 NoGateController -EXTENDS-> outside ext:Controller  :5
 NoGateController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 NoRouteController -EXTENDS-> outside ext:ControllerBase  :25
+NoRouteController.Orphan -IMPLEMENTS-> http:GET:/orphan  :26
 NoSuffix -EXTENDS-> outside ext:Controller  :15
 NonActionBaseController -EXTENDS-> outside ext:ControllerBase  :45
 NonActionResultController -EXTENDS-> NonActionBaseController  :51
@@ -185,7 +201,23 @@ Routes.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 ServiceMap.Map -CALLS-> outside ext:Microsoft.Extensions.DependencyInjection.IServiceCollection.AddControllers  :7
 ServiceMap.cs -IMPORTS-> outside ext:Microsoft.Extensions.DependencyInjection  :1
 ShopContext -EXTENDS-> outside ext:Microsoft.EntityFrameworkCore.DbContext  :17
+ShopController -EXTENDS-> outside ext:Controller  :27
+ShopController.Absolute -IMPLEMENTS-> http:GET:/abs  :34
+ShopController.AbsoluteAny -IMPLEMENTS-> http:ANY:/any  :56
+ShopController.AbsoluteRoute -IMPLEMENTS-> http:POST:/abs  :37
+ShopController.Accept -IMPLEMENTS-> http:PATCH:/api/shop/acc  :31
+ShopController.Accept -IMPLEMENTS-> http:PUT:/api/shop/acc  :31
+ShopController.AcceptWithRoute -IMPLEMENTS-> http:GET:/api/shop/y  :45
+ShopController.InnerTilde -IMPLEMENTS-> http:GET:/api/shop/a~/b  :49
+ShopController.Root -IMPLEMENTS-> http:POST:/root  :28
+ShopController.RootRoute -IMPLEMENTS-> http:GET:/x  :42
+ShopController.SeparateTemplates -IMPLEMENTS-> http:PATCH:/api/shop/relative  :53
+ShopController.SeparateTemplates -IMPLEMENTS-> http:PUT:/separate  :52
 SkippedCases.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+SoloController -EXTENDS-> outside ext:Controller  :73
+SoloController.Any -IMPLEMENTS-> http:ANY:/solo-any  :80
+SoloController.Post -IMPLEMENTS-> http:POST:/solo-post  :74
+SoloController.Put -IMPLEMENTS-> http:PUT:/solo  :77
 SomeFactory.Build -CREATES-> Routes  :41
 StaticActionsController -EXTENDS-> outside ext:Controller  :25
 StaticActionsController.Instance -IMPLEMENTS-> http:GET:/StaticActions/Instance  :29
@@ -196,14 +228,20 @@ Verbs.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 VerbsController -EXTENDS-> outside ext:Controller  :5
 VerbsController.Accept -IMPLEMENTS-> http:GET:/Verbs/Accept  :12
 VerbsController.Accept -IMPLEMENTS-> http:POST:/Verbs/Accept  :12
+VerbsController.Empty -IMPLEMENTS-> http:GET:/  :19
 VerbsController.Head -IMPLEMENTS-> http:HEAD:/Verbs/Head  :6
+VerbsController.Mix -IMPLEMENTS-> http:POST:/custom  :16
 VerbsController.Options -IMPLEMENTS-> http:OPTIONS:/Verbs/Options  :9
+VerbsController.WithRoute -IMPLEMENTS-> http:GET:/custom  :22
 endpoint http:ANY:/Account/Logout  Controllers/AccountController.cs:12  [aspnet-conventional-endpoint]
 endpoint http:ANY:/BaseConv/B  Controllers/Overrides.cs:24  [aspnet-conventional-endpoint]
 endpoint http:ANY:/ChildConv/B  Controllers/Overrides.cs:33  [aspnet-conventional-endpoint]
 endpoint http:ANY:/Helper/Good  Controllers/HelperController.cs:6  [aspnet-conventional-endpoint]
 endpoint http:ANY:/Home/Index  Controllers/HomeController.cs:6  [aspnet-conventional-endpoint]
 endpoint http:ANY:/Partial/Q  Controllers/PartialController.cs:6  [aspnet-conventional-endpoint]
+endpoint http:ANY:/any  Controllers/Verbs.cs:56  [aspnet-endpoint]
+endpoint http:ANY:/solo-any  Controllers/Verbs.cs:80  [aspnet-endpoint]
+endpoint http:GET:/  Controllers/Verbs.cs:19  [aspnet-endpoint]
 endpoint http:GET:/Account/Login  Controllers/AccountController.cs:6  [aspnet-conventional-endpoint]
 endpoint http:GET:/Attr/Get  Controllers/Suffixes.cs:6  [aspnet-conventional-endpoint]
 endpoint http:GET:/BaseConv/A  Controllers/Overrides.cs:21  [aspnet-conventional-endpoint]
@@ -224,6 +262,8 @@ endpoint http:GET:/OpenLookalike/Get  Controllers/Guards.cs:39  [aspnet-conventi
 endpoint http:GET:/Partial/P  Controllers/PartialController.Part.cs:6  [aspnet-conventional-endpoint]
 endpoint http:GET:/StaticActions/Instance  Controllers/SkippedCases.cs:29  [aspnet-conventional-endpoint]
 endpoint http:GET:/Verbs/Accept  Controllers/Verbs.cs:12  [aspnet-conventional-endpoint]
+endpoint http:GET:/abs  Controllers/Verbs.cs:34  [aspnet-endpoint]
+endpoint http:GET:/admin/areashop  Controllers/Verbs.cs:63  [aspnet-endpoint]
 endpoint http:GET:/api/attrchild  Controllers/Routes.cs:37  [aspnet-endpoint]
 endpoint http:GET:/api/attrpartial  Controllers/AttrPartialController.cs:7  [aspnet-endpoint]
 endpoint http:GET:/api/attrroute  Controllers/Suffixes.cs:19  [aspnet-endpoint]
@@ -245,23 +285,41 @@ endpoint http:GET:/api/openclass  Controllers/Guards.cs:65  [aspnet-endpoint]
 endpoint http:GET:/api/orders  Controllers/OrdersController.cs:8  [aspnet-endpoint]
 endpoint http:GET:/api/orders/Ping  Controllers/OrdersController.cs:17  [aspnet-endpoint]
 endpoint http:GET:/api/orders/{id}  Controllers/OrdersController.cs:11  [aspnet-endpoint]
+endpoint http:GET:/api/shop/a~/b  Controllers/Verbs.cs:49  [aspnet-endpoint]
+endpoint http:GET:/api/shop/y  Controllers/Verbs.cs:45  [aspnet-endpoint]
 endpoint http:GET:/api/tagged  Controllers/Guards.cs:57  [aspnet-endpoint]
 endpoint http:GET:/cost-reports  ContractEndpoints.cs:9  [aspnet-minimal-api]
+endpoint http:GET:/custom  Controllers/Verbs.cs:22  [aspnet-endpoint]
+endpoint http:GET:/first  Controllers/Verbs.cs:92  [aspnet-endpoint]
+endpoint http:GET:/first/one  Controllers/Verbs.cs:87  [aspnet-endpoint]
 endpoint http:GET:/guarded/check  Controllers/GuardedGroup.cs:9  [aspnet-minimal-api]
 endpoint http:GET:/health  Controllers/OrdersController.cs:20  [aspnet-endpoint]
 endpoint http:GET:/logout  Program.cs:25  [aspnet-minimal-api]
+endpoint http:GET:/orphan  Controllers/OrdersController.cs:26  [aspnet-endpoint]
 endpoint http:GET:/other/leak  Controllers/GroupFactories.cs:13  [aspnet-minimal-api]
 endpoint http:GET:/ping  Program.cs:11  [aspnet-minimal-api]
+endpoint http:GET:/routed  Controllers/Suffixes.cs:12  [aspnet-endpoint]
+endpoint http:GET:/second  Controllers/Verbs.cs:92  [aspnet-endpoint]
+endpoint http:GET:/second/one  Controllers/Verbs.cs:87  [aspnet-endpoint]
 endpoint http:GET:/secured/ping  Program.cs:16  [aspnet-minimal-api]
 endpoint http:GET:/sep-other/two  Controllers/GuardedGroup.cs:15  [aspnet-minimal-api]
 endpoint http:GET:/sep/one  Program.cs:22  [aspnet-minimal-api]
 endpoint http:GET:/stored  Program.cs:32  [aspnet-minimal-api]
+endpoint http:GET:/template/{id}  Controllers/HelperController.cs:15  [aspnet-endpoint]
+endpoint http:GET:/templated  Controllers/Overrides.cs:26  [aspnet-endpoint]
+endpoint http:GET:/two  Controllers/Verbs.cs:87  [aspnet-endpoint]
 endpoint http:GET:/types  ContractEndpoints.cs:14  [aspnet-minimal-api]
+endpoint http:GET:/x  Controllers/Verbs.cs:42  [aspnet-endpoint]
 endpoint http:HEAD:/Verbs/Head  Controllers/Verbs.cs:6  [aspnet-conventional-endpoint]
 endpoint http:OPTIONS:/Verbs/Options  Controllers/Verbs.cs:9  [aspnet-conventional-endpoint]
 endpoint http:PATCH:/api/contracts  Controllers/ContractController.cs:19  [aspnet-endpoint]
+endpoint http:PATCH:/api/shop/acc  Controllers/Verbs.cs:31  [aspnet-endpoint]
+endpoint http:PATCH:/api/shop/relative  Controllers/Verbs.cs:53  [aspnet-endpoint]
+endpoint http:PATCH:/first  Controllers/Verbs.cs:92  [aspnet-endpoint]
+endpoint http:PATCH:/second  Controllers/Verbs.cs:92  [aspnet-endpoint]
 endpoint http:POST:/Account/Login  Controllers/AccountController.cs:9  [aspnet-conventional-endpoint]
 endpoint http:POST:/Verbs/Accept  Controllers/Verbs.cs:12  [aspnet-conventional-endpoint]
+endpoint http:POST:/abs  Controllers/Verbs.cs:37  [aspnet-endpoint]
 endpoint http:POST:/api/contracts  Controllers/ContractController.cs:10  [aspnet-endpoint]
 endpoint http:POST:/api/contracts/default  Controllers/ContractController.cs:13  [aspnet-endpoint]
 endpoint http:POST:/api/contracts/form  Controllers/ContractController.cs:28  [aspnet-endpoint]
@@ -272,6 +330,7 @@ endpoint http:POST:/contracts/items  ContractEndpoints.cs:11  [aspnet-minimal-ap
 endpoint http:POST:/contracts/lambda  ContractEndpoints.cs:13  [aspnet-minimal-api]
 endpoint http:POST:/contracts/result  ContractEndpoints.cs:12  [aspnet-minimal-api]
 endpoint http:POST:/cost-reports  ContractEndpoints.cs:10  [aspnet-minimal-api]
+endpoint http:POST:/custom  Controllers/Verbs.cs:16  [aspnet-endpoint]
 endpoint http:POST:/db  ContractEndpoints.cs:17  [aspnet-minimal-api]
 endpoint http:POST:/f/x  Program.cs:48  [aspnet-minimal-api]
 endpoint http:POST:/hook  ContractEndpoints.cs:15  [aspnet-minimal-api]
@@ -280,11 +339,16 @@ endpoint http:POST:/null  Program.cs:29  [aspnet-minimal-api]
 endpoint http:POST:/ping  Program.cs:12  [aspnet-minimal-api]
 endpoint http:POST:/policy  Program.cs:17  [aspnet-minimal-api]
 endpoint http:POST:/registered  ContractEndpoints.cs:16  [aspnet-minimal-api]
+endpoint http:POST:/root  Controllers/Verbs.cs:28  [aspnet-endpoint]
+endpoint http:POST:/solo-post  Controllers/Verbs.cs:74  [aspnet-endpoint]
 endpoint http:POST:/stored-block  Program.cs:34  [aspnet-minimal-api]
 endpoint http:POST:/stored-ternary  Program.cs:36  [aspnet-minimal-api]
 endpoint http:POST:/ternary  Program.cs:30  [aspnet-minimal-api]
 endpoint http:POST:/two  ContractEndpoints.cs:18  [aspnet-minimal-api]
 endpoint http:PUT:/api/contracts  Controllers/ContractController.cs:16  [aspnet-endpoint]
+endpoint http:PUT:/api/shop/acc  Controllers/Verbs.cs:31  [aspnet-endpoint]
+endpoint http:PUT:/separate  Controllers/Verbs.cs:52  [aspnet-endpoint]
+endpoint http:PUT:/solo  Controllers/Verbs.cs:77  [aspnet-endpoint]
 fact GuardedGroup.MapGuarded calls left out = 1
 fact GuardedGroup.MapSeparate calls left out = 1
 fact OtherGroupFactory.MapThings calls left out = 1
@@ -312,6 +376,7 @@ field GroupHolder.app2: WebApplication  :45
 field GroupHolder.grp: RouteGroupBuilder  :46
 field HookData.Name: string  :13
 field HookStore.Work: string  :14
+field MultipleRoutesController.Routes.List: string  :99
 field OrderDto.Id: int  :8
 field OrderDto.Name: string  :8
 field OrderService.Work: string  :9
@@ -354,6 +419,7 @@ function AccountController.Logout  Controllers/AccountController.cs:12
 function AccountService.Login  Controllers/Lookalikes.cs:6
 function ActionBaseController.Inherited  Controllers/Routes.cs:26
 function AppMvc.Map  Controllers/AppMvc.cs:6  [WebApplication]
+function AreaShopController.Index  Controllers/Verbs.cs:63
 function AttrBaseController.BaseGet  Controllers/Routes.cs:37
 function AttrController.Get  Controllers/Suffixes.cs:6
 function AttrController.Na  Controllers/Suffixes.cs:9
@@ -429,6 +495,10 @@ function InternalController.Hidden  Controllers/SkippedCases.cs:11
 function LocalBuilder.Build  NoGate/LookalikeGate.cs:25
 function LocalController.Foo  Controllers/GateTypes.cs:11
 function LocalController.Index  Controllers/GateTypes.cs:9
+function MissingAreaController.Index  Controllers/Verbs.cs:69
+function MultipleRoutesController.Constant  Controllers/Verbs.cs:95
+function MultipleRoutesController.Get  Controllers/Verbs.cs:87
+function MultipleRoutesController.MixedCase  Controllers/Verbs.cs:92
 function NoGateController.Index  NoGate/NoGateController.cs:6
 function NoRouteController.Orphan  Controllers/OrdersController.cs:26
 function NoSuffix.Get  Controllers/Lookalikes.cs:16
@@ -454,6 +524,18 @@ function Registration.AddInfrastructure  Infrastructure/Registration.cs:9  [ISer
 function Routes.MapPost  Handlers.cs:8  [string;System.Func<string>]
 function SearchOrders.Text  Contracts.cs:7
 function ServiceMap.Map  Controllers/ServiceMap.cs:6  [IServiceCollection]
+function ShopController.Absolute  Controllers/Verbs.cs:34
+function ShopController.AbsoluteAny  Controllers/Verbs.cs:56
+function ShopController.AbsoluteRoute  Controllers/Verbs.cs:37
+function ShopController.Accept  Controllers/Verbs.cs:31
+function ShopController.AcceptWithRoute  Controllers/Verbs.cs:45
+function ShopController.InnerTilde  Controllers/Verbs.cs:49
+function ShopController.Root  Controllers/Verbs.cs:28
+function ShopController.RootRoute  Controllers/Verbs.cs:41
+function ShopController.SeparateTemplates  Controllers/Verbs.cs:52
+function SoloController.Any  Controllers/Verbs.cs:80
+function SoloController.Post  Controllers/Verbs.cs:74
+function SoloController.Put  Controllers/Verbs.cs:77
 function SomeFactory.Build  Program.cs:41
 function StandaloneController.Run  Controllers/Lookalikes.cs:11
 function StaticActionsController.Instance  Controllers/SkippedCases.cs:29
@@ -532,6 +614,7 @@ type AccountController  Controllers/AccountController.cs:5
 type AccountService  Controllers/Lookalikes.cs:5
 type ActionBaseController  Controllers/Routes.cs:25
 type AppMvc  Controllers/AppMvc.cs:5
+type AreaShopController  Controllers/Verbs.cs:60
 type AttrBaseController  Controllers/Routes.cs:35
 type AttrChildController  Controllers/Routes.cs:41
 type AttrController  Controllers/Suffixes.cs:5
@@ -582,6 +665,9 @@ type InternalController  Controllers/SkippedCases.cs:10
 type LocalBuilder  NoGate/LookalikeGate.cs:24
 type LocalController  Controllers/GateTypes.cs:8
 type MiddleController  Controllers/Routes.cs:17
+type MissingAreaController  Controllers/Verbs.cs:67
+type MultipleRoutesController  Controllers/Verbs.cs:84
+type MultipleRoutesController.Routes  Controllers/Verbs.cs:98
 type NoGateController  NoGate/NoGateController.cs:5
 type NoRouteController  Controllers/OrdersController.cs:24
 type NoSuffix  Controllers/Lookalikes.cs:15
@@ -605,6 +691,8 @@ type Routes  Handlers.cs:7
 type SearchOrders  Contracts.cs:7
 type ServiceMap  Controllers/ServiceMap.cs:5
 type ShopContext  Contracts.cs:17
+type ShopController  Controllers/Verbs.cs:26
+type SoloController  Controllers/Verbs.cs:73
 type SomeFactory  Program.cs:40
 type StandaloneController  Controllers/Lookalikes.cs:10
 type StaticActionsController  Controllers/SkippedCases.cs:25

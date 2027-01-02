@@ -83,37 +83,22 @@ fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f
         let class_notes = if kind == "class" { type_notes(r, t_id) } else { class_notes_with_bases(r, t_id) }
         let controller = controller_token(tn.name.clone())
         let action = if m_id != NONE { tn.members[m_id.to_u64()].name.clone() } else { "" }
-        let abs = false
-        if kind == "method" {
-            for ai in 0..my.len() {
-                for aj in 0..my[ai].args.len() {
-                    let got = consts_expr(my[ai].args[aj].1.clone(), 0)?
-                    if got is .Some(vals) {
-                        for v in vals {
-                            let t = route_text(v.clone(), controller.clone(), action.clone()).trim().clone()
-                            if t.starts_with("/") || t.starts_with("~/") { abs = true }
-                        }
-                    }
-                }
-            }
-        }
-        let skip_exprs: Vec<Vec<u8>> = []
-        if abs {
-            for ci in 0..class_notes.len() {
-                if class_notes[ci].name != "Route" { continue }
-                for ai in 0..class_notes[ci].args.len() { skip_exprs.push(class_notes[ci].args[ai].1.clone()) }
-            }
-        }
         let names = class_super_names(r, t_id)
         let class_name = tn.name.clone()
         let use_rules: [grafel.rules.Rule] = rules
         let kept: Vec<grafel.rules.Rule> = []
         if kind == "method" {
-            let concrete = concrete_public_class(r, t_id)
             for i in 0..rules.len() {
                 let rl = rules[i]
                 if method_skips(rl, my.view_of()) { continue }
-                if !concrete && rl.id == ATTRIBUTE_RULE { continue }
+                if rl.id == ATTRIBUTE_RULE {
+                    let mem = tn.members[m_id.to_u64()]
+                    if mem.vis == "public" && !mem.is_static && concrete_public_class(r, t_id) {
+                        emit_attribute_note(r, rl, plan, fi, handler, note, my, class_notes, t_id, m_id, t_id,
+                            contract_cfg(rules), mut f, mut seen, mut counts, mut mguard)?
+                    }
+                    continue
+                }
                 kept.push(rl.clone())
             }
             use_rules = kept.view_of()
@@ -121,14 +106,6 @@ fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f
         let bad: Option<u64> = .None
         let applied = grafel.linkrules.apply_annotation(use_rules, note, my, class_notes, kind, handler, names, class_name,
             { e, en, take =>
-                if abs {
-                    for se in skip_exprs {
-                        if std.slice.cmp(e, se) is .Equal {
-                            let empty: Vec<str> = []
-                            return .Some(empty)
-                        }
-                    }
-                }
                 try { route_consts(e, controller.clone(), action.clone())? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } }
             },
             { j => if kind == "method" && m_id != NONE {
