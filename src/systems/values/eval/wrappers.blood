@@ -419,6 +419,23 @@ fn known_parts(mut e: Engine, v: u32) -> Vec<str> needs { bloody.sqlite.DbFlat, 
 fn add_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, row: Row, si: u32, fi: u32)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    if val_kind(e.st.vs, row.addr) == K_QUEUE_PATH {
+        let base = val_child(e.st.vs, row.addr, 0)
+        let k = val_kind(e.st.vs, base)
+        if k != K_P && k != K_THIS {
+            let path = text_of(e.st.vs, row.addr)
+            let segs: Vec<str> = if path == "" { [] } else { path.split(".") }
+            let seen: Map<(u32, u64, bool), bool> = []
+            let found: Map<u32, bool> = []
+            q_walk(mut e.st.vs, base, segs.view_of(), 0, val_b(e.st.vs, row.addr) != 0, mut seen, mut found)
+            for v in found.keys_view() {
+                let next = row.clone()
+                next.addr = v
+                add_row(mut e, ix, mut ld, tails, rev, next, si, fi)?
+            }
+            return
+        }
+    }
     let rw = row.clone()
     let wsi = si
     let wfi = fi
@@ -658,7 +675,9 @@ pub fn run_engine(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str
                     fsi: F.si, ffi: F.fi, n: F.n }
                 if e.applied.contains(ak.clone()) { continue }
                 e.applied.insert(ak, true)
+                e.st.keep_lists = val_kind(e.st.vs, row.addr) == K_QUEUE_PATH
                 let (pos, kw) = args(mut e.st, ix, mut ld, tails, F.n, F.si, F.fi, 0)
+                e.st.keep_lists = false
                 let combos: Vec<Vec<u32>> = [[]]
                 let picks: Vec<Vec<u64>> = [[]]
                 let tags: Vec<u32> = []
@@ -740,59 +759,4 @@ pub fn run_engine(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str
             }
         }
     }
-}
-pub fn print_engine(e: Engine) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let keys: Vec<FactKey> = []
-    for k in e.facts.keys_view() { keys.push(k.clone()) }
-    keys.sort_by { a, b =>
-        let c = e.strs[a.file.to_u64()].cmp(e.strs[b.file.to_u64()])
-        if c is .Equal {
-            let c2 = e.strs[a.fname.to_u64()].cmp(e.strs[b.fname.to_u64()])
-            if c2 is .Equal {
-                let c3 = a.line.cmp(b.line)
-                if c3 is .Equal {
-                    let c4 = e.strs[a.gives.to_u64()].cmp(e.strs[b.gives.to_u64()])
-                    if c4 is .Equal {
-                        let c5 = e.strs[a.verb.to_u64()].cmp(e.strs[b.verb.to_u64()])
-                        if c5 is .Equal {
-                            let c6 = e.strs[a.path.to_u64()].cmp(e.strs[b.path.to_u64()])
-                            if c6 is .Equal { e.strs[a.when.to_u64()].cmp(e.strs[b.when.to_u64()]) } else { c6 }
-                        } else { c5 }
-                    } else { c4 }
-                } else { c3 }
-            } else { c2 }
-        } else { c }
-    }
-    let lines: Vec<str> = []
-    for k in keys {
-        let info = e.facts.get_cloned(k.clone()) ?? Fact { depth: 0, how: "", origin: 0, gid: 0, moved: false, base: "", call_line: 0, profile: "", event: "", code: "", also: "", when: "" }
-        let v0 = e.strs[k.verb.to_u64()].clone()
-        let v = if v0 == "" { "-".clone() } else { v0 }
-        let f0 = e.strs[k.fname.to_u64()].clone()
-        let fn0 = if f0 == "" { "-".clone() } else { f0 }
-        lines.push("${e.strs[k.gives.to_u64()]}  $v  ${e.strs[k.path.to_u64()]}  ${e.strs[k.file.to_u64()]}:${k.line}  $fn0  ${info.how}")
-    }
-    if lines.len() == 0 { return "" }
-    let body = std.text.join(lines, "\n")
-    "$body\n"
-}
-pub fn lost_lines(e: Engine) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let items: Vec<(str, u32, u32)> = []
-    let i: u32 = 0
-    for k in e.lost_order {
-        let n = e.lost.get_cloned(k.clone()) ?? 0
-        items.push((k.clone(), n, i))
-        i += 1
-    }
-    items.sort_by { a, b =>
-        let c = b.1.cmp(a.1)
-        if c is .Equal { a.2.cmp(b.2) } else { c }
-    }
-    let lines: Vec<str> = []
-    for it in items {
-        lines.push("lost ${it.1}  ${it.0}")
-    }
-    if lines.len() == 0 { return "" }
-    let body = std.text.join(lines, "\n")
-    "$body\n"
 }

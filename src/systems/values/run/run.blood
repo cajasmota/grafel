@@ -132,7 +132,7 @@ fn ts_client_seed(ix: Index, mut ld: Loaded, fid: u32, hr: HttpRules, tails: Map
     }
     false
 }
-fn seed_files(ix: Index, mut ld: Loaded, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Vec<Tail>>, qr: QueueRules, of: OfferTable) -> (Vec<u32>, Vec<u32>)    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+fn seed_files(ix: Index, mut ld: Loaded, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Vec<Tail>>, qr: QueueRules, of: OfferTable, near: Map<u32, bool>) -> (Vec<u32>, Vec<u32>) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     rule_called_names(aws.clone(), hr.clone(), qr.clone(), of.clone(), mut ld)
     let out: Vec<u32> = []
     let offer_seed: Vec<u32> = if of.rules.len() > 0 { ix.offer_seed.clone() } else { [] }
@@ -154,6 +154,7 @@ fn seed_files(ix: Index, mut ld: Loaded, aws: AwsRules, hr: HttpRules, tails: Ma
             }
         }
         if lang == "typescript" {
+            if near.get_cloned(si.to_u32()) ?? false { hit = true }
             if fetch_name != "" && ix_has_callname(ix, mut ld, si.to_u32(), fetch_name.clone()) { hit = true }
             if !hit && ts_client_seed(ix, mut ld, si.to_u32(), hr, tails) { hit = true }
         }
@@ -172,7 +173,8 @@ pub fn values_run(dir: str, lost_flag: bool) -> str
     let qr = load_queues("rules/needs/queues.json")?
     let ld = new_loaded(ix)
     let e = new_engine()
-    let (seed, _) = seed_files(ix, mut ld, aws, hr, tails, qr.clone(), no_offer_table())
+    e.st.qnear = queue_near(qr, ix, mut ld, ix.rev)
+    let (seed, _) = seed_files(ix, mut ld, aws, hr, tails, qr.clone(), no_offer_table(), e.st.qnear)
     run_engine(mut e, ix, mut ld, tails, aws, hr, qr, ix.rev, seed)?
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }

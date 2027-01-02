@@ -61,7 +61,7 @@ fn obj_of_args(mut vs: Values, pos: [u32], kw: [(str, u32)]) -> u32 needs { bloo
 }
 pub fn args(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> (Vec<u32>, Vec<(str, u32)>) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let key = (fsi, fi, n)
+    let key = (fsi, fi, n, st.keep_lists)
     if st.argcache.contains(key.clone()) {
         let empty: (Vec<u32>, Vec<(str, u32)>) = ([], [])
         return st.argcache.get_cloned(key) ?? empty
@@ -101,7 +101,7 @@ fn args_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
 }
 pub fn callee(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let key = (fsi, fi, n)
+    let key = (fsi, fi, n, st.keep_lists)
     if st.callee_cache.contains(key.clone()) { return st.callee_cache.get_cloned(key) ?? 0 }
     let before = st.unsafe_n
     let r = callee_inner(mut st, ix, mut ld, tails, n, fsi, fi, d)
@@ -202,9 +202,16 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
                 return pos[0]
             }
         }
-        match queue_new_kind(st.qr, ix, fsi, name.clone()) {
+        let qnew = q_constructor(st.qr, st.vs, v, "")
+        if qnew is .None && name.contains(".") {
+            let parts = name.split(".")
+            if parts.len() == 2 && st.qr.news.any({ row => row.class == parts[1] }) {
+                let root = lookup(mut st, ix, mut ld, tails, parts[0], fsi, fi, d + 1, n)
+                qnew = q_constructor(st.qr, st.vs, root, parts[1])
+            }
+        }
+        match if qnew is .Some(_) { qnew } else { queue_new_kind(st.qr, ix, fsi, name.clone()) } {
             .Some(pair) => {
-                let kind = pair.0
                 let ni = pair.1
                 let act = queue_new_action(st.qr, ni)
                 if act == "instance" || act == "receive" || act == "send" {
@@ -220,7 +227,7 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
                         }
                     }
                     let body = obj(mut st.vs, fields.view_of())
-                    let tag = ext(mut st.vs, kind)
+                    let tag = ext(mut st.vs, q_receiver(st.qr, ni))
                     return inst(mut st.vs, tag, body)
                 }
             },
@@ -548,8 +555,16 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         }
         if val_kind(st.vs, recvval) == K_INST {
             let tag = val_child(st.vs, recvval, 0)
-            if val_kind(st.vs, tag) == K_EXT && queue_kind_of_ext(st.qr, text_at(st.vs, val_a(st.vs, tag))) != "" {
-                return inst(mut st.vs, tag, val_child(st.vs, recvval, 1))
+            if val_kind(st.vs, tag) == K_EXT {
+                let client = text_at(st.vs, val_a(st.vs, tag))
+                let kind = queue_kind_of_ext(st.qr, client.clone())
+                if q_has_receivers(st.qr, kind.clone()) {
+                    if queue_method_index(st.qr, client, mname) is .Some(i) && st.qr.methods[i.to_u64()].action == "client" {
+                        return inst(mut st.vs, ext(mut st.vs, kind), obj(mut st.vs, []))
+                    }
+                } else if kind != "" {
+                    return recvval
+                }
             }
         }
     }

@@ -1,0 +1,62 @@
+batch -SENDS_TO-> audit  :6
+batch -SENDS_TO-> orders  :6
+batch.ts -CALLS-> outside ext:kafkajs.Kafka.producer  :4
+batch.ts -IMPORTS-> outside ext:kafkajs  :1
+batch.ts -IMPORTS-> topics.ts  :1
+dynamicIndex -SENDS_TO-> dynamic-first  :32
+dynamicIndex -SENDS_TO-> dynamic-second  :32
+fact audit qname = cdk:name:queue:audit
+fact batch calls left out = 1
+fact dynamic-first qname = cdk:name:queue:dynamic-first
+fact dynamic-second qname = cdk:name:queue:dynamic-second
+fact dynamicIndex calls left out = 1
+fact forwardBatch calls left out = 1
+fact helper-first qname = cdk:name:queue:helper-first
+fact helper-last qname = cdk:name:queue:helper-last
+fact indexed-first qname = cdk:name:queue:indexed-first
+fact indexed-second qname = cdk:name:queue:indexed-second
+fact indexedBatch calls left out = 1
+fact invoices qname = cdk:name:queue:invoices
+fact orders qname = cdk:name:queue:orders
+fact singleBatch calls left out = 1
+fact spread-first qname = cdk:name:queue:spread-first
+fact spread-last qname = cdk:name:queue:spread-last
+fact spreadBatch calls left out = 1
+fact transactional calls left out = 4
+fact txn-batch qname = cdk:name:queue:txn-batch
+fact txn-single qname = cdk:name:queue:txn-single
+field batch.ts.producer: -  :0
+field topics.ts.auditTopic: -  :0
+file batch.ts  -:0
+file topics.ts  -:0
+function batch  batch.ts:6
+function dynamicIndex  batch.ts:32
+function forwardBatch  batch.ts:21
+function indexedBatch  batch.ts:27
+function sendThroughHelper  batch.ts:23
+function singleBatch  batch.ts:12
+function spreadBatch  batch.ts:16
+function transactional  batch.ts:37
+indexedBatch -SENDS_TO-> indexed-first  :27
+indexedBatch -SENDS_TO-> indexed-second  :27
+sendThroughHelper -CALLS-> forwardBatch  :24
+sendThroughHelper -SENDS_TO-> helper-first  :23
+sendThroughHelper -SENDS_TO-> helper-last  :23
+singleBatch -SENDS_TO-> invoices  :12
+spreadBatch -SENDS_TO-> spread-first  :16
+spreadBatch -SENDS_TO-> spread-last  :16
+topic audit  -:0
+topic dynamic-first  -:0
+topic dynamic-second  -:0
+topic helper-first  -:0
+topic helper-last  -:0
+topic indexed-first  -:0
+topic indexed-second  -:0
+topic invoices  -:0
+topic orders  -:0
+topic spread-first  -:0
+topic spread-last  -:0
+topic txn-batch  -:0
+topic txn-single  -:0
+transactional -SENDS_TO-> txn-batch  :37
+transactional -SENDS_TO-> txn-single  :37

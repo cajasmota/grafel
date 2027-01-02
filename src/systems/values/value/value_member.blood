@@ -139,7 +139,7 @@ fn places_into(mut vs: Values, v: u32, mut out: Vec<u32>) {
     let n = vs.vals[v.to_u64()].len
     if t == K_P || t == K_THIS {
         out.push(v)
-    } else if t == K_CAT || t == K_ALT {
+    } else if t == K_CAT || t == K_ALT || t == K_LIST || t == K_QUEUE_PATH {
         for i in 0..n {
             let x = vs.kids[(at + i)]
             places_into(mut vs, x, mut out)
@@ -173,6 +173,11 @@ pub fn subst(mut vs: Values, v: u32, fm: Map<u32, u32>) -> u32 {
     }
     let at = vs.vals[v.to_u64()].start
     let n = vs.vals[v.to_u64()].len
+    if t == K_QUEUE_PATH || t == K_LIST {
+        let parts: Vec<u32> = []
+        for i in 0..n { parts.push(subst(mut vs, vs.kids[at + i], fm)) }
+        return make(mut vs, t, val_a(vs, v), val_b(vs, v), parts.view_of())
+    }
     if t == K_CAT {
         let parts: Vec<u32> = []
         for i in 0..n {

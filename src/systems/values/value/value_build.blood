@@ -239,6 +239,10 @@ pub fn list_alt(mut vs: Values, parts: [u32]) -> u32 {
     make(mut vs, K_ALT, tag, 0, ks.view_of())
 }
 
+fn list_value(mut vs: Values, parts: [u32], keep_lists: bool) -> u32 {
+    if keep_lists { make(mut vs, K_LIST, 0, 0, parts) } else { list_alt(mut vs, parts) }
+}
+
 pub fn co(mut vs: Values, a: u32, b: u32) -> u32 {
     if a == undef(mut vs) { return b }
     let ka = vs.vals[a.to_u64()].kind

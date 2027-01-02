@@ -1,8 +1,12 @@
 gate: kafkajs
 modules: {kafkajs: kafkajs}
 methods:
+  - {method: producer, receiver: Kafka, action: client}
+  - {method: consumer, receiver: Kafka, action: client}
+  - {method: admin, receiver: Kafka, action: client}
+  - {method: transaction, action: client}
   - {method: send, action: send, name: arg0.topic}
-  - {method: sendBatch, action: send, name: arg0.topic}
+  - {method: sendBatch, action: send, name: "arg0.topicMessages[].topic"}
   - {method: subscribe, action: receive, name: arg0.topic|arg0.topics}
 new:
   - {class: Kafka, action: instance}

@@ -13,10 +13,11 @@ pub struct Eval {
     pub pkgcache: Map<(u32, str), Vec<u32>>,
     pub pkg_busy: Map<(u32, str), bool>,
     pub java_cls: Map<(u32, str), (u32, u32)>,
-    pub evcache: Map<(u32, u32, u32), u32>,
-    pub callee_cache: Map<(u32, u32, u32), u32>,
-    pub lookup_cache: Map<(u32, u32, str, u32), u32>,
-    pub argcache: Map<(u32, u32, u32), (Vec<u32>, Vec<(str, u32)>)>,
+    pub evcache: Map<(u32, u32, u32, bool), u32>,
+    pub callee_cache: Map<(u32, u32, u32, bool), u32>,
+    pub lookup_cache: Map<(u32, u32, str, (u32, bool)), u32>,
+    pub argcache: Map<(u32, u32, u32, bool), (Vec<u32>, Vec<(str, u32)>)>,
+    pub keep_lists: bool = false,
     pub unsafe_n: u64,
     pub cycle_n: u64,
     pub field_busy: Map<(u32, u32, str), bool>,
@@ -42,7 +43,7 @@ pub fn new_eval() -> Eval needs { bloody.sqlite.DbFlat, std.sys.Fs } {
 pub fn ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>, n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if n == NO_KID { return undef(mut st.vs) }
     if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
-    let key = (fsi, fi, n)
+    let key = (fsi, fi, n, st.keep_lists)
     if st.evcache.contains(key.clone()) { return st.evcache.get_cloned(key) ?? 0 }
     let before = st.unsafe_n
     let r = ev_inner(mut st, ix, mut ld, tails, n, fsi, fi, d)
@@ -82,7 +83,7 @@ pub fn lookup(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         }
     }
     let bkey = (fsi, fi, name.clone())
-    let key = (fsi, fi, name.clone(), anchor)
+    let key = (fsi, fi, name.clone(), (anchor, st.keep_lists))
     if st.busy.contains(bkey.clone()) || d > 30 { st.unsafe_n += 1; return u(mut st.vs, "circle") }
     if st.lookup_cache.contains(key.clone()) { return st.lookup_cache.get_cloned(key) ?? 0 }
     let before = st.unsafe_n
@@ -96,34 +97,10 @@ pub fn lookup(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     r
 }
 
-fn graph_node_named(ix: Index, mut ld: Loaded, si: u32, name: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let loaded: Option<u32> = match ix.files[si.to_u64()].node {
-        .Some(nd) => ix.node_map.get_cloned(nd),
-        .None => Option.None,
-    }
-    match loaded {
-        .Some(fi) => {
-            need(mut ld, ix, fi)
-            let nf = at(mut ld, ix, fi).fns.len()
-            for k in 0..nf {
-                if at(mut ld, ix, fi).fns[k].name == name { return true }
-            }
-            let nc = at(mut ld, ix, fi).classes.len()
-            for ci in 0..nc {
-                if at(mut ld, ix, fi).classes[ci].name == name { return true }
-            }
-            false
-        },
-        .None => false,
-    }
-}
-
 fn client_call_kind(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     fsi: u32, fi: u32, n: u32, name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fsi)
-    let has_imp = ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.contains(name.clone())
-    if has_imp {
-        let (modn, imp) = ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.get_cloned(name.clone()) ?? ("", "")
+    if ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.get_cloned(name.clone()) is .Some((modn, imp)) {
         for c in st.clients {
             let named = c.factories.contains(imp.clone()) || (imp == "default"
                 && (c.factories.contains(name.clone()) || lib_client_default_factory(ix, mut ld, tails, fsi, modn.clone(), c.clone())))
@@ -217,9 +194,16 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     if k == KIND_LIST {
         let vals: Vec<u32> = []
         for c in tree_kids(at(mut ld, ix, fsi).tree, n) {
-            if c != NO_KID { vals.push(ev(mut st, ix, mut ld, tails, c, fsi, fi, d + 1)) }
+            if c == NO_KID { continue }
+            if st.keep_lists && tree_kind(at(mut ld, ix, fsi).tree, c) == KIND_SPREAD {
+                let kids = tree_kids(at(mut ld, ix, fsi).tree, c)
+                let v = if kids.len() == 0 { undef(mut st.vs) } else { ev(mut st, ix, mut ld, tails, kids[0], fsi, fi, d + 1) }
+                if val_kind(st.vs, v) == K_LIST {
+                    for j in 0..val_len(st.vs, v) { vals.push(val_child(st.vs, v, j)) }
+                } else { vals.push(u(mut st.vs, "unknown list spread")) }
+            } else { vals.push(ev(mut st, ix, mut ld, tails, c, fsi, fi, d + 1)) }
         }
-        return list_alt(mut st.vs, vals.view_of())
+        return list_value(mut st.vs, vals.view_of(), st.keep_lists)
     }
     if k == KIND_EITHER {
         let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
@@ -272,8 +256,13 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     if k == KIND_INDEX {
         let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
         if kids.len() == 2 {
-            let o = ev(mut st, ix, mut ld, tails, kids[0], fsi, fi, d + 1)
             let i = kids[1]
+            let numeric = i != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, i) == KIND_OTHER
+                && at(mut ld, ix, fsi).tree.nodes[i.to_u64()].x == 30
+            let keep_lists = st.keep_lists
+            st.keep_lists = keep_lists || numeric
+            let o = ev(mut st, ix, mut ld, tails, kids[0], fsi, fi, d + 1)
+            st.keep_lists = keep_lists
             if i != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, i) == KIND_TEXT {
                 let tr = at(mut ld, ix, fsi).tree
                 let dt = dotted(tr, kids[0])
@@ -282,6 +271,18 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
                     return env_set(mut st, ix, fsi, tree_name(tr, i))
                 }
                 return member(mut st.vs, o, tree_name(at(mut ld, ix, fsi).tree, i))
+            }
+            if val_kind(st.vs, o) == K_LIST {
+                let vals: Vec<u32> = []
+                let idx = if numeric { (try { std.text.parse_i64(tree_name(at(mut ld, ix, fsi).tree, i))? } catch { _ => -1 }) } else { -1 }
+                let unknown = u(mut st.vs, "unknown list spread")
+                for j in 0..val_len(st.vs, o) {
+                    let v = val_child(st.vs, o, j)
+                    if numeric && v == unknown { break }
+                    if numeric && j.to_i64() == idx { return v }
+                    if !numeric { vals.push(v) }
+                }
+                if !numeric { return list_alt(mut st.vs, vals.view_of()) }
             }
             if val_kind(st.vs, o) == K_ALT { return o }
             // R1: a key nobody knows into a constant object is one of its values.
@@ -313,26 +314,6 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     u(mut st.vs, node_kind_name(k))
 }
 
-fn go_typed_method_value(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32, ty0: str, method: str) -> Option<u32>
-    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    if ty0 == "" || method == "" { return .None }
-    let (folder, simple) = match offer_go_type_target(ix, mut ld, fsi, ty0) {
-        .Some(x) => x,
-        .None => return .None,
-    }
-    for fid in ix.go_dirs.get_cloned(folder) ?? [] {
-        need(mut ld, ix, fid)
-        let nf = at(mut ld, ix, fid).fns.len()
-        for i in 1..nf {
-            need(mut ld, ix, fid)
-            let m = at(mut ld, ix, fid)
-            if m.fns[i].name != method { continue }
-            if tree_aux(m.tree, m.fns[i].node) != simple { continue }
-            return .Some(fnv(mut st.vs, fid, i.to_u32()))
-        }
-    }
-    .None
-}
 pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     fsi: u32, fi: u32, d: u32, recv: u32, name: str, use: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }

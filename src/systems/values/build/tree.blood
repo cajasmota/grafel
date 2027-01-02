@@ -140,6 +140,7 @@ fn decode_node(b: [u8], mut at: u64, mut tree: Tree, mut line: u32, keep: bool, 
     if h == 0 { return NO_KID }
     let mode: u8 = 0
     let x: i32 = 0
+    let literal: u64 = 0
     if h == 31 {
         if at >= b.len() { fail grafel.wire.Corrupt { at } }
         let m = b[at]
@@ -150,7 +151,7 @@ fn decode_node(b: [u8], mut at: u64, mut tree: Tree, mut line: u32, keep: bool, 
             x = b[at].to_i32()
             at += 1
         }
-        if m & 8 != 0 { let _ = grafel.wire.get_uvarint_fast(b, mut at)? }
+        if m & 8 != 0 { literal = grafel.wire.get_uvarint_fast(b, mut at)? }
         if m & 16 != 0 {
             if at >= b.len() { fail grafel.wire.Corrupt { at } }
             at += 1
@@ -168,6 +169,7 @@ fn decode_node(b: [u8], mut at: u64, mut tree: Tree, mut line: u32, keep: bool, 
         if j >= tree.names.len() { fail grafel.wire.Corrupt { at } }
         name = j.to_u32()
     }
+    if x == 30 && literal < tree.names.len() { name = literal.to_u32() }
     if h & 64 != 0 {
         let j = grafel.wire.get_uvarint_fast(b, mut at)?
         if j >= tree.names.len() { fail grafel.wire.Corrupt { at } }

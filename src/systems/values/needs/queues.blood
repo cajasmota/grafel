@@ -4,6 +4,7 @@ namespace grafel.values
 pub struct QueueMethod {
     pub kind: str,
     pub method: str,
+    pub receiver: str,
     pub action: str,
     pub name: str,
     pub handler: str,
@@ -45,7 +46,7 @@ fn q_load(text: [u8]) -> QueueRules needs { bloody.sqlite.DbFlat, std.sys.Fs } f
                     }
                 } else if key == "methods" {
                     for x in lib_rows(f.value)? {
-                        r.methods.push(QueueMethod { kind: lib_text(x, "kind"), method: lib_text(x, "method"),
+                        r.methods.push(QueueMethod { kind: lib_text(x, "kind"), method: lib_text(x, "method"), receiver: lib_text(x, "receiver"),
                             action: lib_text(x, "action"), name: lib_text(x, "name"),
                             handler: lib_text(x, "handler"), when: lib_text(x, "when") })
                     }
@@ -87,7 +88,12 @@ pub fn queue_kind_of_value(qr: QueueRules, imports: Map<str, (str, str)>, vs: Va
     let k = val_kind(vs, v)
     if k == K_INST {
         let tag = val_child(vs, v, 0)
-        if val_kind(vs, tag) == K_EXT { return queue_kind_of_ext(qr, text_at(vs, val_a(vs, tag))) }
+        if val_kind(vs, tag) == K_EXT {
+            let name = text_at(vs, val_a(vs, tag))
+            let kind = queue_kind_of_ext(qr, name.clone())
+            if name.starts_with("$kind.") { return name }
+            return kind
+        }
         return ""
     }
     if k == K_EXT { return queue_kind_of_ext(qr, text_at(vs, val_a(vs, v))) }
@@ -129,18 +135,18 @@ pub fn queue_file_kinds(qr: QueueRules, ix: Index, fsi: u32) -> Vec<str> {
     for i in 0..ix.imports[fid].len() {
         let item = ix_import_at(ix, fsi, i)
         let modn = item.1
-        for m in qr.modules.keys_view() {
-            if q_mod_match(modn, m) {
-                let kind = qr.modules.get_cloned(m.clone()) ?? ""
-                if kind != "" && !out.contains(kind.clone()) { out.push(kind) }
-            }
-        }
+        let kind = queue_kind_of_ext(qr, modn)
+        if kind != "" && !out.contains(kind.clone()) { out.push(kind) }
     }
     out
 }
-pub fn queue_method_index(qr: QueueRules, kind: str, name: str) -> Option<u32> {
+pub fn queue_method_index(qr: QueueRules, client: str, name: str) -> Option<u32> {
     for i in 0..qr.methods.len() {
-        if qr.methods[i].kind == kind && qr.methods[i].method == name { return .Some(i.to_u32()) }
+        let m = qr.methods[i]
+        if m.method != name { continue }
+        if m.receiver == "" {
+            if m.kind == client || q_mod_match(client, m.kind) { return .Some(i.to_u32()) }
+        } else if client == "${m.kind}.${m.receiver}" { return .Some(i.to_u32()) }
     }
     .None
 }
@@ -149,6 +155,29 @@ pub fn queue_new_index(qr: QueueRules, kind: str, class: str) -> Option<u32> {
         if qr.news[i].kind == kind && qr.news[i].class == class { return .Some(i.to_u32()) }
     }
     .None
+}
+fn q_constructor(qr: QueueRules, vs: Values, v: u32, name: str) -> Option<(str, u32)> {
+    if val_kind(vs, v) != K_EXT { return .None }
+    let tag = text_at(vs, val_a(vs, v))
+    let class = last_part(if name == "" { tag.clone() } else { name.clone() }, ".")
+    let modn = if name != "" { tag } else {
+        if tag.len() <= class.len() { return .None }
+        tag[0..tag.len() - class.len() - 1].clone()
+    }
+    let kind = queue_kind_of_ext(qr, modn)
+    let .Some(i) = queue_new_index(qr, kind.clone(), class) else { return .None }
+    if q_receiver(qr, i) == kind { return .None }
+    .Some((kind, i))
+}
+fn q_receiver(qr: QueueRules, i: u32) -> str {
+    let row = qr.news[i.to_u64()]
+    if qr.methods.any({ m => m.kind == row.kind && m.receiver == row.class }) {
+        return "${row.kind}.${row.class}"
+    }
+    row.kind.clone()
+}
+fn q_has_receivers(qr: QueueRules, kind: str) -> bool {
+    kind != "" && qr.methods.any({ row => row.kind == kind && row.receiver != "" })
 }
 fn q_pos_idx(part: str) -> Option<u64> {
     if !part.starts_with("arg") { return .None }
@@ -167,14 +196,11 @@ fn q_recv_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     if recv == NO_KID { return undef(mut st.vs) }
     lib_ev(mut st, ix, mut ld, tails, recv, fsi, fi)
 }
-fn q_place_part(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    part: str, pos: [u32], kw: [(str, u32)], recv: u32, fsi: u32, fi: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let segs = part.split(".")
-    if segs.len() == 0 { return .None }
-    let head = segs[0].clone()
-    let base: Option<u32> = if head == "instance" {
+fn q_place_base(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    head: str, has_path: bool, pos: [u32], kw: [(str, u32)], recv: u32, fsi: u32, fi: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if head == "instance" {
         let rv = q_recv_val(mut st, ix, mut ld, tails, recv, fsi, fi)
-        if segs.len() == 1 && val_kind(st.vs, rv) == K_INST {
+        if !has_path && val_kind(st.vs, rv) == K_INST {
             let body = val_child(st.vs, rv, 1)
             if val_kind(st.vs, body) == K_O {
                 let qn = member(mut st.vs, body, "__queue")
@@ -195,7 +221,12 @@ fn q_place_part(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
             .None => .None,
         }
     }
-    let .Some(v0) = base else { return .None }
+}
+fn q_place_part(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    part: str, pos: [u32], kw: [(str, u32)], recv: u32, fsi: u32, fi: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let segs = part.split(".")
+    if segs.len() == 0 { return .None }
+    let .Some(v0) = q_place_base(mut st, ix, mut ld, tails, segs[0], segs.len() > 1, pos, kw, recv, fsi, fi) else { return .None }
     let v = v0
     for pi in 1..segs.len() {
         let prop = segs[pi].clone()
@@ -368,7 +399,7 @@ pub fn queue_call_kind(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str,
 }
 pub fn queue_method_named(qr: QueueRules, name: str) -> bool {
     for m in qr.methods {
-        if m.method == name && m.action != "none" && m.action != "" { return true }
+        if m.method == name && m.action != "client" && m.action != "none" && m.action != "" { return true }
     }
     false
 }
@@ -379,7 +410,7 @@ pub fn queue_new_kind(qr: QueueRules, ix: Index, fsi: u32, class: str) -> Option
     let out: Option<(str, u32)> = .None
     for kind in kinds {
         match queue_new_index(qr, kind.clone(), class.clone()) {
-            .Some(i) => if out is .None { out = .Some((kind.clone(), i)) },
+            .Some(i) => if out is .None && q_receiver(qr, i) == kind { out = .Some((kind.clone(), i)) },
             .None => {}
         }
     }
@@ -398,7 +429,7 @@ pub fn queue_method_get(qr: QueueRules, i: u32) -> QueueMethod {
     if i.to_u64() < qr.methods.len() {
         qr.methods[i.to_u64()].clone()
     } else {
-        QueueMethod { kind: "", method: "", action: "", name: "", handler: "", when: "" }
+        QueueMethod { kind: "", method: "", receiver: "", action: "", name: "", handler: "", when: "" }
     }
 }
 pub fn queue_row_name(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
@@ -416,6 +447,64 @@ pub fn queue_row_when(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, 
     match q_place_any(mut st, ix, mut ld, tails, place, pos, kw, recv, fsi, fi) {
         .Some(v) => v,
         .None => NONE,
+    }
+}
+
+fn q_names(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    place: str, pos: [u32], kw: [(str, u32)], recv: u32, fsi: u32, fi: u32) -> Vec<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<u32> = []
+    for part in place.split("|") {
+        if part.contains("[]") {
+            let segs = part.split(".")
+            let head = segs[0]
+            let each = head.ends_with("[]")
+            let base = if each { head[0..head.len() - 2].clone() } else { head.clone() }
+            if q_place_base(mut st, ix, mut ld, tails, base, true, pos, kw, recv, fsi, fi) is .Some(v) {
+                let seen: Map<(u32, u64, bool), bool> = []
+                let found: Map<u32, bool> = []
+                q_walk(mut st.vs, v, segs.view_of(), 1, each, mut seen, mut found)
+                for id in found.keys_view() { out.push(id) }
+            }
+        } else if q_place_part(mut st, ix, mut ld, tails, part, pos, kw, recv, fsi, fi) is .Some(v) {
+            out.push(v)
+        }
+        if out.len() > 0 { break }
+    }
+    out
+}
+
+fn q_walk(mut vs: Values, v: u32, segs: [str], at: u64, each: bool,
+    mut seen: Map<(u32, u64, bool), bool>, mut found: Map<u32, bool>) {
+    let k = val_kind(vs, v)
+    if k == K_UNDEF { return }
+    if k == K_U { found.insert(v, true); return }
+    let state = (v, at, each)
+    if seen.contains(state) { return }
+    seen.insert(state, true)
+    if (each && k == K_LIST) || ((each || at < segs.len()) && (k == K_ALT || k == K_CH)) {
+        for i in 0..val_len(vs, v) {
+            q_walk(mut vs, val_child(vs, v, i), segs, at, each && k != K_LIST, mut seen, mut found)
+        }
+        return
+    }
+    if !each && at == segs.len() { found.insert(v, true); return }
+    if k == K_P || k == K_THIS {
+        let left = std.text.join(segs[at..].to_vec(), ".")
+        let id = text_id(mut vs, left)
+        found.insert(make(mut vs, K_QUEUE_PATH, id, if each { 1 } else { 0 }, [v]), true)
+        return
+    }
+    if each { return }
+    let seg = segs[at]
+    if seg.ends_with("[]*") {
+        q_walk(mut vs, v, segs, at + 1, false, mut seen, mut found)
+        let kids = member(mut vs, v, seg[0..seg.len() - 3].clone())
+        q_walk(mut vs, kids, segs, at, true, mut seen, mut found)
+    } else {
+        let list = seg.ends_with("[]")
+        let field = if list { seg[0..seg.len() - 2].clone() } else { seg.clone() }
+        let next = member(mut vs, v, field)
+        q_walk(mut vs, next, segs, at + 1, list, mut seen, mut found)
     }
 }
 
@@ -456,14 +545,15 @@ pub fn queue_library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, s
     if !queue_method_named(st.qr, call_name.clone()) { return out }
     let kind = queue_call_kind(mut st, ix, mut ld, tails, call_name.clone(), recv, fsi, fi)
     if kind == "" { return out }
-    let .Some(mi) = queue_method_index(st.qr, kind.clone(), call_name) else { return out }
+    let .Some(mi) = queue_method_index(st.qr, kind, call_name) else { return out }
     let m = queue_method_get(st.qr, mi)
-    if m.action == "none" || m.action == "" { return out }
+    if m.action == "client" || m.action == "none" || m.action == "" { return out }
+    let keep_lists = st.keep_lists
+    st.keep_lists = m.name.contains("[]")
     let (pos, kw) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
-    let namev = match queue_row_name(mut st, ix, mut ld, tails, m.name.clone(), pos.view_of(), kw.view_of(), recv, fsi, fi) {
-        .Some(v) => v,
-        .None => u(mut st.vs, "no topic"),
-    }
+    st.keep_lists = keep_lists
+    let names = q_names(mut st, ix, mut ld, tails, m.name.clone(), pos.view_of(), kw.view_of(), recv, fsi, fi)
+    if names.len() == 0 { names.push(u(mut st.vs, "no topic")) }
     let handler = if m.action == "receive" {
         queue_row_handler(mut st, ix, mut ld, tails, m.handler.clone(), pos.view_of(), kw.view_of(), recv, fsi, fi)
     } else { NONE }
@@ -471,8 +561,10 @@ pub fn queue_library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, s
         queue_row_when(mut st, ix, mut ld, tails, m.when.clone(), pos.view_of(), kw.view_of(), recv, fsi, fi)
     } else { NONE }
     let line = at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line
-    out.push(LRow { gives: "queue", verb: lib_s(mut st, m.action.clone()), addr: namev, lib: "queue $kind",
-        line, event: "", handler, when: whenv })
+    let verb = lib_s(mut st, m.action.clone())
+    for v in names {
+        out.push(LRow { gives: "queue", verb, addr: v, lib: "queue ${m.kind}", line, event: "", handler, when: whenv })
+    }
     out
 }
 pub fn queue_handler_fn(vs: Values, v: u32, d: u32) -> Option<(u32, u32)> {
@@ -490,12 +582,13 @@ pub fn queue_handler_fn(vs: Values, v: u32, d: u32) -> Option<(u32, u32)> {
     .None
 }
 
-/// The files that can hold a queue client: they import a queue library, or import such a file, at most three steps.
-pub fn queue_near(qr: QueueRules, ix: Index, rev: Map<u32, Vec<u32>>) -> Map<u32, bool> {
+/// A direct queue import is true; files that import it within three steps are false.
+pub fn queue_near(qr: QueueRules, ix: Index, mut ld: Loaded, rev: Map<u32, Vec<u32>>) -> Map<u32, bool> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Map<u32, bool> = []
     let todo: Vec<u32> = []
     for si in 0..ix.files.len() {
-        if queue_file_kinds(qr, ix, si.to_u32()).len() > 0 {
+        let fid = si.to_u32()
+        if queue_file_kinds(qr, ix, fid).len() > 0 || q_requires(ix, mut ld, fid, qr) {
             out.insert(si.to_u32(), true)
             todo.push(si.to_u32())
         }
@@ -522,7 +615,7 @@ pub fn queue_near(qr: QueueRules, ix: Index, rev: Map<u32, Vec<u32>>) -> Map<u32
         for i in from..end {
             for f in rev.get_cloned(todo[i]) ?? [] {
                 if !out.contains(f) {
-                    out.insert(f, true)
+                    out.insert(f, false)
                     todo.push(f)
                 }
             }
@@ -530,4 +623,19 @@ pub fn queue_near(qr: QueueRules, ix: Index, rev: Map<u32, Vec<u32>>) -> Map<u32
         from = end
     }
     out
+}
+
+fn q_requires(ix: Index, mut ld: Loaded, fid: u32, qr: QueueRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if !ix_has_callname(ix, mut ld, fid, "require") { return false }
+    let m = at(mut ld, ix, fid)
+    for fun in m.fns {
+        for n in fun.calls {
+            if tree_name(m.tree, n) != "require" { continue }
+            let kids = tree_kids(m.tree, n)
+            if kids.len() != 2 || tree_kind(m.tree, kids[1]) != KIND_TEXT { continue }
+            let kind = queue_kind_of_ext(qr, tree_name(m.tree, kids[1]))
+            if q_has_receivers(qr, kind) { return true }
+        }
+    }
+    false
 }

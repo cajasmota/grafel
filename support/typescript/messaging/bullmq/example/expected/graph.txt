@@ -1,0 +1,56 @@
+addFromImport -CALLS-> outside ext:bullmq/dist/classes.Queue.add  :5
+addFromImport -SENDS_TO-> imported-queue  :4
+addFromNamespace -CALLS-> outside ext:bull.Queue.add  :12
+addFromNamespace -SENDS_TO-> qualified-queue  :11
+addFromRequire -CALLS-> outside ext:RequiredQueue.add  :5
+addFromRequire -SENDS_TO-> required-queue  :4
+bulkFlows -CALLS-> outside ext:bullmq.FlowProducer.addBulk  :19
+bulkFlows -SENDS_TO-> first-flow  :17
+bulkFlows -SENDS_TO-> mail  :17
+bulkFlows -SENDS_TO-> second-flow  :17
+bulkMail -CALLS-> outside ext:bullmq.Queue.addBulk  :7
+bulkMail -SENDS_TO-> mail  :6
+fact first-flow qname = cdk:name:queue:first-flow
+fact grandchildren qname = cdk:name:queue:grandchildren
+fact ignored calls left out = 2
+fact imported-queue qname = cdk:name:queue:imported-queue
+fact mail qname = cdk:name:queue:mail
+fact mockJob calls left out = 3
+fact parents qname = cdk:name:queue:parents
+fact qualified-queue qname = cdk:name:queue:qualified-queue
+fact required-queue qname = cdk:name:queue:required-queue
+fact required.ts calls left out = 2
+fact second-flow qname = cdk:name:queue:second-flow
+field jobs.ts.flow: -  :0
+field jobs.ts.mail: -  :0
+field required.ts.RequiredQueue: -  :0
+field required.ts.bull: -  :0
+field required.ts.qualifiedQueue: -  :0
+field required.ts.requiredQueue: -  :0
+field subpaths.ts.importedQueue: -  :0
+file jobs.ts  -:0
+file required.ts  -:0
+file subpaths.ts  -:0
+flowJob -CALLS-> outside ext:bullmq.FlowProducer.add  :11
+flowJob -SENDS_TO-> grandchildren  :10
+flowJob -SENDS_TO-> mail  :10
+flowJob -SENDS_TO-> parents  :10
+function addFromImport  subpaths.ts:4
+function addFromNamespace  required.ts:11
+function addFromRequire  required.ts:4
+function bulkFlows  jobs.ts:17
+function bulkMail  jobs.ts:6
+function flowJob  jobs.ts:10
+function ignored  jobs.ts:25
+function mockJob  jobs.ts:31
+jobs.ts -IMPORTS-> outside ext:bullmq  :1
+mockJob -CALLS-> outside ext:bullmq.Queue.getJob  :33
+subpaths.ts -IMPORTS-> outside ext:bullmq/dist/classes  :1
+topic first-flow  -:0
+topic grandchildren  -:0
+topic imported-queue  -:0
+topic mail  -:0
+topic parents  -:0
+topic qualified-queue  -:0
+topic required-queue  -:0
+topic second-flow  -:0

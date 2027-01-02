@@ -244,4 +244,24 @@ fn spel(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail
     }
 }
 
-
+fn graph_node_named(ix: Index, mut ld: Loaded, si: u32, name: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let loaded: Option<u32> = match ix.files[si.to_u64()].node {
+        .Some(nd) => ix.node_map.get_cloned(nd),
+        .None => Option.None,
+    }
+    match loaded {
+        .Some(fi) => {
+            need(mut ld, ix, fi)
+            let nf = at(mut ld, ix, fi).fns.len()
+            for k in 0..nf {
+                if at(mut ld, ix, fi).fns[k].name == name { return true }
+            }
+            let nc = at(mut ld, ix, fi).classes.len()
+            for ci in 0..nc {
+                if at(mut ld, ix, fi).classes[ci].name == name { return true }
+            }
+            false
+        },
+        .None => false,
+    }
+}

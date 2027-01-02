@@ -26,7 +26,7 @@ pub fn parse_queues(rel: str, bytes: [u8]) -> QueueLib fails { BadSupport } {
     let module = grafel.documents.child_key(t, m)
     let kind = text_at(file.clone(), t, m, module.clone())?
     let place = "$file:${grafel.documents.line_at(t, m)}"
-    let methods = rows_json(file.clone(), t, grafel.documents.get(t, top, "methods"), "method", kind.clone(), ["method", "action", "name", "handler", "when"], ["method", "action"])?
+    let methods = rows_json(file.clone(), t, grafel.documents.get(t, top, "methods"), "method", kind.clone(), ["method", "receiver", "action", "name", "handler", "when"], ["method", "action"])?
     let news = rows_json(file.clone(), t, grafel.documents.get(t, top, "new"), "constructor", kind.clone(), ["class", "action", "name", "handler"], ["class", "action"])?
     QueueLib { rel: rel.clone(), gate: gate, module: module, kind: kind, methods: methods, news: news, place: place }
 }

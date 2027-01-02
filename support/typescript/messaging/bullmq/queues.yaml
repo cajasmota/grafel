@@ -1,7 +1,11 @@
 gate: bullmq
 modules: {bullmq: bullmq}
 methods:
-  - {method: add, action: send, name: instance}
+  - {method: add, receiver: Queue, action: send, name: instance}
+  - {method: addBulk, receiver: Queue, action: send, name: instance}
+  - {method: add, receiver: FlowProducer, action: send, name: "arg0.children[]*.queueName"}
+  - {method: addBulk, receiver: FlowProducer, action: send, name: "arg0[].children[]*.queueName"}
 new:
   - {class: Queue, action: instance, name: arg0}
+  - {class: FlowProducer, action: instance}
   - {class: Worker, action: receive, name: arg0, handler: arg1}
