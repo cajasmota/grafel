@@ -26,6 +26,18 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
             let value = grafel.extract.common.field_child(t, n, ids.f_operand)
             return grafel.wire.op('k', [written, expr(ids, t, src, value, d + 1)])
         }
+        if k == ids.composite_literal && t.kind(ty) == ids.qualified_type {
+            let fields: Vec<Vec<u8>> = [written]
+            for pair in t.named(grafel.extract.common.field_child(t, n, ids.f_body)) {
+                if t.kind(pair) != ids.keyed_element { continue }
+                let kids = t.named(pair)
+                if kids.len() != 2 { continue }
+                let value = t.named(kids[1])
+                if value.len() != 1 { continue }
+                fields.push(grafel.wire.op('=', [txt(t, src, kids[0]), expr(ids, t, src, value[0], d + 1)]))
+            }
+            return grafel.wire.op('k', fields)
+        }
         return grafel.wire.op('k', [written])
     }
     if k == ids.func_literal {

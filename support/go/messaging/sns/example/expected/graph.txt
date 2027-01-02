@@ -1,0 +1,71 @@
+Ping -CALLS-> outside ext:encoding/json.Marshal  :16
+Ping -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :17
+Ping -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :17
+ReassignedAfterClosure -CALLS-> outside ext:encoding/json.Marshal  :86
+ReassignedAfterClosure -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :87
+ReassignedAfterClosure -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :87
+ReassignedByRange -CALLS-> outside ext:encoding/json.Marshal  :105
+ReassignedByRange -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :108
+ReassignedByRange -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :108
+ReassignedField -CALLS-> outside ext:encoding/json.Marshal  :63
+ReassignedField -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :64
+ReassignedField -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :66
+ReassignedInBranch -CALLS-> outside ext:encoding/json.Marshal  :70
+ReassignedInBranch -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :74
+ReassignedInBranch -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :74
+ReassignedInClosure -CALLS-> outside ext:encoding/json.Marshal  :93
+ReassignedInClosure -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :95
+ReassignedInClosure -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :95
+ReassignedInLoop -CALLS-> outside ext:encoding/json.Marshal  :78
+ReassignedInLoop -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :80
+ReassignedInLoop -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :80
+ReassignedInput -CALLS-> outside ext:encoding/json.Marshal  :56
+ReassignedInput -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :57
+ReassignedInput -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :59
+ReassignedText -CALLS-> outside ext:encoding/json.Marshal  :50
+ReassignedText -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :52
+ReassignedText -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :52
+SendAssigned -CALLS-> outside ext:encoding/json.Marshal  :30
+SendAssigned -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :31
+SendAssigned -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :31
+SendAssigned -TAKES-> OrderEvent  :31
+SendInClosure -CALLS-> outside ext:encoding/json.Marshal  :100
+SendInClosure -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :101
+SendInClosure -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :101
+SendInClosure -TAKES-> OrderEvent  :101
+SendInput -CALLS-> outside ext:encoding/json.Marshal  :35
+SendInput -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :36
+SendInput -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :37
+SendInput -TAKES-> OrderEvent  :37
+SendLatest -CALLS-> outside ext:encoding/json.Marshal  :43
+SendLatest -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :44
+SendLatest -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :46
+SendLatest -TAKES-> OrderEvent  :46
+SendOrder -CALLS-> outside ext:encoding/json.Marshal  :21
+SendOrder -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :25
+SendOrder -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :25
+SendOrder -TAKES-> OrderEvent  :25
+fact ReassignedAfterClosure calls left out = 1
+fact ReassignedInClosure calls left out = 1
+fact SendInClosure calls left out = 1
+field OrderEvent.OrderID: string  :12
+file orders.go  -:0  [example.com/notifications]
+function Ping  orders.go:15
+function ReassignedAfterClosure  orders.go:85
+function ReassignedByRange  orders.go:104
+function ReassignedField  orders.go:62
+function ReassignedInBranch  orders.go:69
+function ReassignedInClosure  orders.go:92
+function ReassignedInLoop  orders.go:77
+function ReassignedInput  orders.go:55
+function ReassignedText  orders.go:49
+function SendAssigned  orders.go:29
+function SendInClosure  orders.go:98
+function SendInput  orders.go:34
+function SendLatest  orders.go:41
+function SendOrder  orders.go:20
+orders.go -IMPORTS-> outside ext:context  :1
+orders.go -IMPORTS-> outside ext:encoding/json  :1
+orders.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+orders.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns  :1
+type OrderEvent  orders.go:11

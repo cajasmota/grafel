@@ -24,17 +24,20 @@ priv fn emit(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, vars: Map
     } else if kind == ids.function_declaration || kind == ids.method_declaration {
         function_decl(ids, t, src, n, mut out)
     } else if kind == ids.func_literal {
+        out.push(grafel.wire.Row { k: 'S', s: t.start(n), e: t.end(n), l: 0, el: 0, a: nothing(), b: nothing(), c: nothing() })
         literal_results(ids, t, src, n, mut out)
         signature_vars(ids, t, src, n, mut out)
     } else if kind == ids.var_spec || kind == ids.const_spec {
         var_spec(ids, t, src, n, mut out)
     } else if kind == ids.short_var_declaration {
         define(ids, t, src, n, grafel.extract.common.field_child(t, n, ids.f_left), items(ids, t, grafel.extract.common.field_child(t, n, ids.f_right)), mut out)
+    } else if kind == ids.assignment_statement {
+        message_assignment(ids, t, src, n, mut out)
     } else if kind == ids.receive_statement {
         // `v = <-ch` assigns; only `v := <-ch` declares.
         if has_define(t, src, n) {
             define(ids, t, src, n, grafel.extract.common.field_child(t, n, ids.f_left), items(ids, t, grafel.extract.common.field_child(t, n, ids.f_right)), mut out)
-        }
+        } else { message_assignment(ids, t, src, n, mut out) }
     } else if kind == ids.range_clause {
         range_vars(ids, t, src, n, mut out)
     } else if kind == ids.type_switch_statement {

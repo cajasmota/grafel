@@ -1,0 +1,13 @@
+- id: aws-sdk-sns-send
+  on: call
+  type: github.com/aws/aws-sdk-go-v2/service/sns.Client
+  method: Publish
+  emit:
+    - {fact: __message-send, value: "github.com/aws/aws-sdk-go-v2/service/sns.PublishInput | Message | github.com/aws/aws-sdk-go-v2/aws.String | encoding/json.Marshal"}
+
+- id: aws-sdk-sqs-send
+  on: call
+  type: github.com/aws/aws-sdk-go-v2/service/sqs.Client
+  method: SendMessage
+  emit:
+    - {fact: __message-send, value: "github.com/aws/aws-sdk-go-v2/service/sqs.SendMessageInput | MessageBody | github.com/aws/aws-sdk-go-v2/aws.String | encoding/json.Marshal"}

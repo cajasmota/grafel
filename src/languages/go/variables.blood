@@ -58,6 +58,32 @@ priv fn define(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, left: u
     }
 }
 
+priv fn message_assignment(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let owner = enclosing_fn(ids, t, n)
+    if owner == bloody.treesitter.NONE { return }
+    let body = grafel.extract.common.field_child(t, owner, ids.f_body)
+    let parent = t.parent(n)
+    if t.kind(parent) == ids.statement_list { parent = t.parent(parent) }
+    let op = txt(t, src, grafel.extract.common.field_child(t, n, ids.f_operator))
+    let straight = parent == body && grafel.extract.common.bytes_eq(op, b"=")
+    let names = items(ids, t, grafel.extract.common.field_child(t, n, ids.f_left))
+    let rhs = items(ids, t, grafel.extract.common.field_child(t, n, ids.f_right))
+    for i in 0..names.len() {
+        let left = names[i]
+        let root = if t.kind(left) == ids.selector_expression { grafel.extract.common.field_child(t, left, ids.f_operand) } else { left }
+        if t.kind(root) == ids.selector_expression {
+            // `a.b.c = x` changes what `a` holds, in a place that is not followed.
+            while t.kind(root) == ids.selector_expression { root = grafel.extract.common.field_child(t, root, ids.f_operand) }
+            if t.kind(root) == ids.identifier { out.push(grafel.wire.Row { k: 'J', s: t.start(left), e: t.end(n), l: 0, el: 0, a: txt(t, src, root), b: nothing(), c: nothing() }) }
+            continue
+        }
+        if t.kind(root) != ids.identifier || grafel.extract.common.bytes_eq(txt(t, src, root), b"_") { continue }
+        let field = if root == left { nothing() } else { txt(t, src, grafel.extract.common.field_child(t, left, ids.f_field)) }
+        let value = if straight { init_of(ids, t, src, rhs, names.len(), i) } else { nothing() }
+        out.push(grafel.wire.Row { k: 'J', s: t.start(left), e: t.end(n), l: if straight { 0 } else { 1 }, el: 0, a: txt(t, src, root), b: field, c: value })
+    }
+}
+
 /// An `X` row names a variable that an `init` function assigns: its start value is not the value it has at run time.
 /// Only the function node is captured, so its assignments are read from its tree.
 priv fn init_sets(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
@@ -75,7 +101,15 @@ priv fn init_sets(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
 }
 
 priv fn range_vars(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
-    if !has_define(t, src, n) { return }
+    if !has_define(t, src, n) {
+        // `for b = range x` writes a name that is declared already.
+        let left = grafel.extract.common.field_child(t, n, ids.f_left)
+        if left == bloody.treesitter.NONE { return }
+        for nm in items(ids, t, left) {
+            if t.kind(nm) == ids.identifier { out.push(grafel.wire.Row { k: 'J', s: t.start(nm), e: t.end(n), l: 1, el: 0, a: txt(t, src, nm), b: nothing(), c: nothing() }) }
+        }
+        return
+    }
     let names = items(ids, t, grafel.extract.common.field_child(t, n, ids.f_left))
     let right = grafel.extract.common.field_child(t, n, ids.f_right)
     let scope = scope_end(ids, t, n)

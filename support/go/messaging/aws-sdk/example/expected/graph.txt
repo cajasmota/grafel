@@ -1,0 +1,14 @@
+Forward -CALLS-> outside ext:encoding/json.Marshal  :15
+Forward -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :16
+Forward -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.Client.Publish  :16
+Forward -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs.Client.SendMessage  :17
+Forward -TAKES-> Event  :16
+events.go -IMPORTS-> outside ext:context  :1
+events.go -IMPORTS-> outside ext:encoding/json  :1
+events.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+events.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns  :1
+events.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs  :1
+field Event.ID: string  :12
+file events.go  -:0  [example.com/events]
+function Forward  events.go:14
+type Event  events.go:12

@@ -157,7 +157,7 @@ priv fn lean_creation(r: R, p: LeanPlan, x: grafel.wire.Lent, mut f: grafel.lean
     if t.p != grafel.types.NONE { grafel.extract.common.link_node(mut f, p.fun[from.to_u64()], p.typ[t.p.to_u64()], 5, 2, x.l) }
 }
 
-priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registrations: Map<str, u64>, mut messages: MessageReads, message_import: bool, tables: TableData, x: grafel.wire.Lent, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) -> Option<u64> fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registrations: Map<str, u64>, mut messages: MessageReads, writes: MessageWrites, message_import: bool, tables: TableData, x: grafel.wire.Lent, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) -> Option<u64> fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let owner = fn_at(r, x.s)
     if owner == grafel.types.NONE || x.b.to == x.b.from { return .None }
     let whole = bytes_of(r, x.b)
@@ -182,7 +182,7 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registratio
         let g = tg.f.to_u64()
         let how: u8 = if r.fns[g].iface { 8 } else if r.fns[g].recv_name == "" { 6 } else { 2 }
         grafel.extract.common.link_node(mut f, from, p.fun[g], 1, how, x.l)
-        if message_import { message_arguments(mut r, mut messages, tg.f, e, parts, x.s)? }
+        if message_import { message_arguments(mut r, mut messages, writes, tg.f, e, parts, x.s)? }
         if r.fns[g].iface {
             let found = implementations(mut r, tg.f)
             if found.len() > 0 {
@@ -207,7 +207,10 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registratio
         st.library += 1
         grafel.extract.common.link_outside(mut f, from, 1, 4, x.l, tg.text)
         if messages.calls.contains(tg.text.clone()) {
-            message_read(mut r, p, mut messages, owner, x, e, parts, mut f)?
+            message_read(mut r, p, mut messages, writes, owner, x, e, parts, mut f)?
+        }
+        if messages.sends.get_view(tg.text) is .Some(rule) {
+            message_send(mut r, p, writes, rule, owner, x, e, parts, mut f)?
         }
     }
     let libs: Vec<str> = []
@@ -258,9 +261,11 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registratio
 }
 
 priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registrations: Map<str, u64>, mut messages: MessageReads, tables: TableData, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
-    let _ = frame_rows(r.frame.view_of(), b"VWDLNC", mut r.rows)?
+    let keep: Vec<u8> = ['V', 'W', 'D', 'L', 'N', 'C', 'J', 'B', 'S']
+    let _ = frame_rows(r.frame.view_of(), keep, mut r.rows)?
     open_file(mut r)
     let message_import = message_file(r, messages)
+    let writes = message_writes(r)
     let fi = r.fi.to_u64()
     if tables.cfg.rule != "" {
         for k in 0..r.files[fi].types.len() {
@@ -303,7 +308,7 @@ priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], registrati
             lean_creation(r, p, x, mut f)
             callback_literal(mut r, p, x, r.fi, mut f)?
         } else if x.k == 'C' {
-            let registration = lean_call(mut r, p, rules, registrations, mut messages, message_import, tables, x, mut f, mut st, mut unk)?
+            let registration = lean_call(mut r, p, rules, registrations, mut messages, writes, message_import, tables, x, mut f, mut st, mut unk)?
             callback_call(mut r, p, x, r.fi, registration, mut f)?
         }
     }

@@ -1,0 +1,12 @@
+SendOrder -CALLS-> outside ext:encoding/json.Marshal  :16
+SendOrder -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :17
+SendOrder -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs.Client.SendMessage  :18
+SendOrder -TAKES-> OrderEvent  :18
+field OrderEvent.OrderID: string  :12
+file orders.go  -:0  [example.com/orders]
+function SendOrder  orders.go:15
+orders.go -IMPORTS-> outside ext:context  :1
+orders.go -IMPORTS-> outside ext:encoding/json  :1
+orders.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+orders.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs  :1
+type OrderEvent  orders.go:11

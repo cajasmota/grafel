@@ -16,9 +16,13 @@ OrdersQueue -TRIGGERS-> OrdersFn  :22
 Worker.Handle -CALLS-> Worker.decode  :68
 Worker.decode -CALLS-> outside ext:encoding/json.Unmarshal  :63
 Worker.decode -GIVES-> OrderEvent  :63
-decode -CALLS-> outside ext:encoding/json.Unmarshal  :7
-decode -GIVES-> OrderEvent  :7
+decode -CALLS-> outside ext:encoding/json.Unmarshal  :11
+decode -GIVES-> OrderEvent  :11
 decode.go -IMPORTS-> outside ext:encoding/json  :1
+decode.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/events  :1
+decodeReassigned -CALLS-> outside ext:encoding/json.Unmarshal  :18
+decodeWrapped -CALLS-> outside ext:encoding/json.Unmarshal  :27
+decodeWrapped -GIVES-> OrderEvent  :27
 fact BackfillQueue app = template.yaml
 fact BackfillQueue physical = backfill-orders
 fact OrdersFn app = template.yaml
@@ -42,7 +46,9 @@ function HandleRequest  main.go:101
 function HandleUntyped  main.go:106
 function Worker.Handle  main.go:66
 function Worker.decode  main.go:61
-function decode  decode.go:5
+function decode  decode.go:9
+function decodeReassigned  decode.go:14
+function decodeWrapped  decode.go:21
 function fromMessage  main.go:75
 function fromRecord  main.go:80
 function ignore  main.go:92
