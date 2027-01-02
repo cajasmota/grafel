@@ -295,7 +295,7 @@ def run(key, lane):
         while not alive.wait(30):
             with db() as c: c.execute("update item set until=? where key=? and state='taken'", (time.time() + LEASE, key))
     threading.Thread(target=beat, daemon=True).start()
-    t0, result, note, steps, session = time.time(), "failed", "", [], None
+    t0, result, note, steps, session, early = time.time(), "failed", "", [], None, 0
     try:
         wt = worktree(cf, L, key)
         if cf.get("prepare"): sh(host, cf["prepare"], wt, 5, ok=True)
@@ -305,7 +305,15 @@ def run(key, lane):
         p, session, steps, say = ask(L, wt, body if s else text + "\n\n" + body, minutes, s)
         if p.returncode == 142 and session: raise Refused(f"time is up after {minutes} minutes and {len(steps)} steps")
         if not steps: result = "no answer"; raise Refused(f"the agent gave nothing (exit {p.returncode}): {(p.stderr or p.stdout).strip()[-300:]}")
-        changed = [l[3:].strip('"') for l in sh(host, "git status --porcelain -uall", wt, ok=True).stdout.splitlines()]
+        status = lambda: [l[3:].strip('"') for l in sh(host, "git status --porcelain -uall", wt, ok=True).stdout.splitlines()]
+        changed = status()
+        # An agent that ends its turn early with a list of what is open goes on in the same session, twice at most.
+        for n in range(2):
+            left = minutes - (time.time() - t0) / 60
+            if changed or L["kind"] != "opencode" or L.get("warm", True) or not session or left < 15: break
+            body = f"Nothing is changed yet, and {left:.0f} minutes are left. Go on in {wt} and do the task now: change the files, add the example, run the proof. A slow command is no reason to stop. End only when the proof passes, or with the exact thing that makes the task impossible."
+            p, session, more, say = ask(L, wt, body, left, session); steps = steps + more; changed = status()
+            early = n + 1
         # What an example has to give and the list of names may always change: the coordinator reads each difference.
         outside = [f for f in changed if not allowed(f, d["change"]) and not re.match(r"(examples|support)/.+/expected/|tools/limits\.json$", f)]
         if outside: raise Refused("changed outside of the ticket: " + ", ".join(outside[:5]))
@@ -330,7 +338,7 @@ def run(key, lane):
         sh(host, f"git add -A && {EXAMPLES_TOO} && git {who} commit -q -m {shlex.quote(key + ': ' + item['title'])}", wt, ok=True)
         if host: git(cf["tree"], "fetch", "-q", f"ssh://{host}{os.path.dirname(os.path.dirname(wt))}/repo.git", f"+task/{key}:refs/task/{key}")
         else: git(cf["tree"], "update-ref", f"refs/task/{key}", f"task/{key}")
-        result, note = "review", say[-600:]
+        result, note = "review", (f"[sent back {early} times after an early end] " if early else "") + say[-600:]
         # The coordinator may have taken the work from its patch in the meantime.
         with db() as c: over = get(c, key)["state"] == "done"
         if not over: settle(key, "review")
