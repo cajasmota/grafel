@@ -1,0 +1,62 @@
+namespace grafel.resolve.typescript
+
+test "Prisma schemas keep their graph without TypeScript sources" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("prisma-only")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("prisma-only", tmp)?
+        let path = "prisma/schema.prisma"
+        let schema = grafel.testkit.read_file("support/typescript/data/prisma/schema-only/example/$path")?
+        lab.write("src/a.py", "def hello():\n    return 1\n")?
+        lab.write(".gitignore", "ignored.prisma\n")?
+        lab.write("ignored.prisma", schema)?
+        lab.write("vendor-package/node_modules/example/schema.prisma", schema)?
+        let initial_log = lab.index()?
+        assert !initial_log.contains("typescript:")
+        let python = lab.dump()?
+        assert python.contains("function hello  src/a.py:1")
+
+        lab.write(path, schema)?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let mixed = lab.dump()?
+        assert mixed.contains("function hello  src/a.py:1")
+        assert mixed.contains("table posts  -:6") && mixed.contains("Post -REFERENCES-> User  :9")
+        assert !mixed.contains("ignored.prisma") && !mixed.contains("node_modules/")
+
+        lab.write("app.ts", "")?
+        let _ = lab.index()?
+        lab.save("track schema and source")?
+        lab.remove("app.ts")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        assert lab.dump()? == mixed
+        lab.save("remove the last source")?
+        let _ = lab.index()?
+        assert lab.dump()? == mixed
+
+        let edited = schema.replace("@@map(\"posts\")", "@@map(\"articles\")")
+        lab.write(path, edited)?
+        let _ = lab.index()?
+        lab.fresh = "${lab.idx}-fresh-edited"
+        lab.same_as_fresh()?
+        assert lab.dump()?.contains("table articles  -:6")
+
+        let moved = "prisma/models.prisma"
+        lab.remove(path)?
+        lab.write(moved, edited)?
+        let _ = lab.index()?
+        lab.fresh = "${lab.idx}-fresh-renamed"
+        lab.same_as_fresh()?
+        let renamed = lab.dump()?
+        assert renamed.contains("type Post  $moved:6") && !renamed.contains(path)
+
+        lab.remove(moved)?
+        let end_log = lab.index()?
+        lab.fresh = "${lab.idx}-fresh-deleted"
+        lab.same_as_fresh()?
+        assert lab.dump()? == python
+        assert !end_log.contains("typescript:")
+        assert (lab.index()?).contains("graph: up to date")
+    }
+}

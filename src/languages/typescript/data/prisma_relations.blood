@@ -397,6 +397,8 @@ pub fn prisma_of(names: [str]) -> Vec<str> {
     schema_paths(names)
 }
 
+pub fn has_prisma_kind(l: grafel.syntax.Lang) -> bool { l == .TypeScript }
+
 priv fn prisma_names(dir: str) -> Vec<str> needs { std.sys.Fs } {
     let run = "$dir/../files.run"
     let names = try {

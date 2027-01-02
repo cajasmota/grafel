@@ -62,10 +62,19 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
     let by_lang: Map<str, Vec<str>> = []
     for l in languages() { by_lang.insert(grafel.syntax.lang_name(l), grafel.facts.of_lang(names.view_of(), l)) }
     let found: Vec<grafel.syntax.Lang> = []
+    let schemas = grafel.resolve.typescript.prisma_of(names.view_of())
     let wanted = o.langs.split(",")
     for l in languages() {
-        if o.langs != "" && !wanted.any({ w => w == grafel.syntax.lang_name(l) }) { continue }
-        if (by_lang.get_cloned(grafel.syntax.lang_name(l)) ?? []).len() > 0 { found.push(l) }
+        let lang = grafel.syntax.lang_name(l)
+        if o.langs != "" && !wanted.any({ w => w == lang }) { continue }
+        if (by_lang.get_cloned(lang) ?? []).len() > 0 {
+            found.push(l)
+        } else if grafel.resolve.typescript.has_prisma_kind(l) {
+            // Git can still list tracked files that have been deleted from the worktree.
+            for s in schemas {
+                if std.sys.Fs.exists(std.path.join(root, s))? { found.push(l); break }
+            }
+        }
     }
     t.list = std.perf.now_ns() - t_list
     ptime("the list of the files", t_list)
@@ -108,7 +117,9 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
         p.inputs = table_inputs.get_cloned(lang.clone()) ?? []
         if grafel.resolve.typescript.has_pages_kind(l) {
             p.watch = grafel.resolve.typescript.pages_of(names.view_of())
-            for s in grafel.resolve.typescript.prisma_of(names.view_of()) { p.watch.push(s.clone()) }
+        }
+        if grafel.resolve.typescript.has_prisma_kind(l) {
+            for s in schemas { p.watch.push(s.clone()) }
         }
         let sources = by_lang.get_cloned(lang.clone()) ?? []
         std.sys.Fs.make_dir_all("$dir/$lang")?

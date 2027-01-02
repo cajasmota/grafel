@@ -75,9 +75,9 @@ def add_function(text, rel):
     return text + "\nexport function grafelEdit() {\n  return 1;\n}\n"
 
 
-DOC_EXT = (".html", ".sql", ".jrxml", ".ktr", ".kjb", ".tf", ".tfvars", ".yaml", ".yml", ".json")
+DOC_EXT = (".html", ".sql", ".jrxml", ".ktr", ".kjb", ".tf", ".tfvars", ".yaml", ".yml", ".json", ".prisma")
 XML_HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n'
-EMPTY_DOC = {".html": "", ".sql": "", ".jrxml": XML_HEAD + "<jasperReport/>\n", ".ktr": XML_HEAD + "<transformation/>\n", ".kjb": XML_HEAD + "<job/>\n", ".tf": "", ".tfvars": "", ".yaml": "", ".yml": "", ".json": "{}\n"}
+EMPTY_DOC = {".html": "", ".sql": "", ".jrxml": XML_HEAD + "<jasperReport/>\n", ".ktr": XML_HEAD + "<transformation/>\n", ".kjb": XML_HEAD + "<job/>\n", ".tf": "", ".tfvars": "", ".yaml": "", ".yml": "", ".json": "{}\n", ".prisma": ""}
 DOC_COPY = {".jrxml": ("</jasperReport>", "  <queryString><![CDATA[select 1 from zz_x]]></queryString>\n"),
             ".ktr": ("</transformation>", "  <step><name>zz_x</name><type>TableOutput</type><table>zz_x</table></step>\n"),
             ".kjb": ("</entries>", "    <entry><name>zz_x</name><type>SQL</type><sql>delete from zz_x</sql></entry>\n")}
@@ -309,6 +309,10 @@ def doc_add(text, rel):
     if ext == ".sql": return text + "\ncreate table zz_x (id int);\n"
     if ext == ".tf": return text + '\nresource "aws_sqs_queue" "zz_x" {\n  name = "zz_x"\n}\n'
     if ext == ".tfvars": return text + '\nzz_x = "zz"\n'
+    if ext == ".prisma":
+        name = "GrafelEditModel"
+        while re.search(r"(?m)^\s*model\s+" + name + r"\b", text): name += "X"
+        return text + f"\nmodel {name} {{\n  id Int @id\n}}\n"
     if ext in (".yaml", ".yml", ".json"):
         if rel.endswith(".routing.yml"): return yaml_add_route(text)
         kind = doc_kind(text, rel)
@@ -473,6 +477,12 @@ def edit_one(name):
             fill0 = f"{p}/{FILL}/fill0{ext}"
             if name == "calls-values":
                 with open(fill0, "w", encoding="utf-8", newline="") as f: f.write(with_call(filler(0, ext)))
+        elif name == "typescript/data/prisma/schema-only":
+            # Keep an edit to one schema below the graph's whole-rebuild threshold.
+            os.makedirs(f"{p}/{FILL}", exist_ok=True)
+            for i in range(4):
+                with open(f"{p}/{FILL}/fill{i}.prisma", "w", encoding="utf-8") as f:
+                    f.write(f"model Fill{i} {{\n  id Int @id\n}}\n")
         run("git", "add", "-Af", cwd=p); run(*git, "commit", "-qm", "x", cwd=p)
         ok, got = index(f"{tmp}/i")
         if not ok: return name, "failed", got + "\n"
@@ -591,7 +601,7 @@ def edit_one(name):
         if name not in SHORT:
             new_exts = (".yaml", ".yml", ".json")
             json_docs = sorted(d for d in docs if d.endswith(new_exts))
-            old_docs = [d for d in docs if not d.endswith(new_exts)]
+            old_docs = [d for d in docs if not d.endswith(new_exts) and not d.startswith(FILL + "/")]
             groups = {}
             for rel in json_docs:
                 with open(f"{p}/{rel}", encoding="utf-8", newline="") as f: text = f.read()

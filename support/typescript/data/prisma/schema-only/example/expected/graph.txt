@@ -1,0 +1,8 @@
+Post -MAPS_TO-> posts  :6
+Post -REFERENCES-> User  :9
+User -MAPS_TO-> User  :1
+file schema.prisma  -:0
+table User  -:1  [prisma-model]
+table posts  -:6  [prisma-model]
+type Post  prisma/schema.prisma:6
+type User  prisma/schema.prisma:1
