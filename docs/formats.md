@@ -133,7 +133,7 @@ One frame per source file, in `git ls-files` order: the path as a string, then r
 | `R` | returned value | start of the function | expression | |
 | `B` | loop (Go, Java, TypeScript, C#, Python); `l`..`el` are its first and last lines | | | |
 | `C` | call; `s` is where the called name starts | name | expression | |
-| `N` | object creation | type text | | Java: arguments, each an expression with its length before it |
+| `N` | object creation | type text | | Java: arguments, each an expression with its length before it; TypeScript: the new expression, type text and arguments |
 | `A` | annotation; `s`/`e` are those of the thing it is on; an annotation nested in another annotation's arguments is a row of the same declaration | short name | pairs: argument name, expression |
 | `J` | augmented assignment (Python); returned call (PHP), `s`/`e` its name span and end | target text | operator | expression |
 | `Q` | raw source text of a field's value (Python) | field name | source text of the value | |
@@ -189,7 +189,7 @@ One tag byte, then strings. `grafel.wire.op` writes them, `grafel.wire.parts` re
 | `f` | object, field | member access | all |
 | `c` | receiver or empty, name, arguments... | call | all |
 | `C` | receiver or empty, name, positional arguments..., keyword name, value..., number of positional arguments | call with keyword arguments (Python) | Python |
-| `k` | type text, (Java) value text, (C#) value | a value of this type (TypeScript keeps `true` and `false` as that text, read as `boolean`); a Java class literal has type `Class` and the class name as written; a C# cast keeps its type text and the value it casts | Java, TypeScript, Go, C# |
+| `k` | type text, (TypeScript) constructor arguments..., (Java) value text, (C#) value | a value of this type (TypeScript keeps `true` and `false` as that text, read as `boolean`); a Java class literal has type `Class` and the class name as written; a C# cast keeps its type text and the value it casts | Java, TypeScript, Go, C# |
 | `A` | value, type text | a cast: the written type, except that `any`, `unknown`, or the same library type with only `any`, `unknown` or `never` as arguments keeps the value and its type | TypeScript |
 | `&` | value | address of it (Go) | Go |
 | `*` | value | the value it points to (Go) | Go |

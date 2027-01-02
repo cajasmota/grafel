@@ -140,7 +140,11 @@ priv fn strip_expr(e: [u8]) -> Vec<u8> fails { grafel.wire.Corrupt } {
             out.push(strip_expr(ps[i + 1].view_of())?)
             i += 2
         }
-    } else if tag == 'k' || tag == 'S' || tag == 'v' || tag == 't' || tag == 's' || tag == 'T' {
+    } else if tag == 'k' {
+        // The type text first; TypeScript puts the arguments of the constructor after it.
+        out.push(ps[0].clone())
+        for i in 1..n { out.push(try { strip_expr(ps[i].view_of())? } catch { grafel.wire.Corrupt { .. } => ps[i].clone() }) }
+    } else if tag == 'S' || tag == 'v' || tag == 't' || tag == 's' || tag == 'T' {
         for i in 0..n { out.push(ps[i].clone()) }
     } else {
         for i in 0..n { out.push(strip_expr(ps[i].view_of())?) }

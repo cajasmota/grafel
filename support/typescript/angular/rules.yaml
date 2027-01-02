@@ -55,3 +55,10 @@
     - {fact: form-check-control, value: control}
     - {fact: form-check-list, value: compose}
     - {fact: form-check-package, value: "@angular/forms"}
+    - {fact: form-check-new-group, value: FormGroup}
+    - {fact: form-check-new-group, value: UntypedFormGroup}
+    - {fact: form-check-new-control, value: FormControl}
+    - {fact: form-check-new-control, value: UntypedFormControl}
+    - {fact: form-check-array, value: array}
+    - {fact: form-check-new-array, value: FormArray}
+    - {fact: form-check-new-array, value: UntypedFormArray}

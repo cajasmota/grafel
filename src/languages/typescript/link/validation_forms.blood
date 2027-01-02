@@ -2,7 +2,7 @@
 /// A validator counts only when it comes from the package the rules name, or from the project.
 namespace grafel.resolve.typescript
 
-struct FormCfg { groups: Vec<str>, controls: Vec<str>, lists: Vec<str>, pkgs: Vec<str> }
+struct FormCfg { groups: Vec<str>, controls: Vec<str>, lists: Vec<str>, pkgs: Vec<str>, new_groups: Vec<str>, new_controls: Vec<str>, arrays: Vec<str>, new_arrays: Vec<str> }
 
 fn form_cfg(rules: [grafel.rules.Rule]) -> FormCfg {
     FormCfg {
@@ -10,7 +10,39 @@ fn form_cfg(rules: [grafel.rules.Rule]) -> FormCfg {
         controls: val_fact_values(rules, "form-check-control"),
         lists: val_fact_values(rules, "form-check-list"),
         pkgs: val_fact_values(rules, "form-check-package"),
+        new_groups: val_fact_values(rules, "form-check-new-group"),
+        new_controls: val_fact_values(rules, "form-check-new-control"),
+        arrays: val_fact_values(rules, "form-check-array"),
+        new_arrays: val_fact_values(rules, "form-check-new-array"),
     }
+}
+
+/// The base type of a written type: `FormGroup<string>` gives `FormGroup`.
+fn form_type_base(s: str) -> str {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == '<' { return s[0..i].trim().clone() }
+        i += 1
+    }
+    s.trim().clone()
+}
+
+/// The type of a `new` expression, or "" when the expression is not one.
+fn form_new_name(x: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if x.len() == 0 || x[0] != 'k' { return "" }
+    let p = grafel.wire.split(x)?
+    if p.len() < 1 { return "" }
+    let s = p.at(0)
+    form_type_base(std.text.from_utf8_lossy(x[s.from..s.to]))
+}
+
+/// Argument `i` of a `new` expression (after its type); empty when there is none.
+fn form_new_arg(x: [u8], i: u64) -> Vec<u8> fails { grafel.wire.Corrupt } {
+    if x.len() == 0 || x[0] != 'k' { return [] }
+    let p = grafel.wire.split(x)?
+    if i + 1 >= p.len() { return [] }
+    let s = p.at(i + 1)
+    x[s.from..s.to].to_vec()
 }
 
 /// The name of a call expression (`group` of `fb.group(...)`), or "" for any other expression.
@@ -89,6 +121,20 @@ fn form_add_validators(r: R, file: u32, cfg: FormCfg, e: [u8], mut checks: Vec<s
         }
         return
     }
+    // An options object gives only its `validators`; settings such as `updateOn` are not rules.
+    if x[0] == 'o' {
+        let p = grafel.wire.split(x.view_of())?
+        if p.len() < 1 { return }
+        let pairs = (p.len() - 1) / 2
+        for i in 0..pairs {
+            let ks = p.at(2 * i)
+            let key = val_unquoted(std.text.from_utf8_lossy(x[ks.from..ks.to]))
+            if key != "validators" { continue }
+            let vs = p.at(2 * i + 1)
+            form_add_validators(r, file, cfg.clone(), x[vs.from..vs.to], mut checks, depth + 1)?
+        }
+        return
+    }
     if x[0] == 'c' && grafel.text.in_list(cfg.lists, form_call_name(x.view_of())?) {
         let p = grafel.wire.split(x.view_of())?
         let recv = p.at(0)
@@ -127,45 +173,96 @@ fn form_group_fields(r: R, file: u32, cfg: FormCfg, obj: [u8], prefix: str, line
         let vspan = p.at(2 * i + 1)
         let v = nest_strip(x[vspan.from..vspan.to])?
         let name = if prefix == "" { key } else { "$prefix.$key" }
-        if v.len() == 0 { continue }
-        let cname = form_call_name(v.view_of())?
-        if cname != "" && cfg.groups.contains(cname.clone()) {
-            let inner = form_call_arg(v.view_of(), 2)?
-            let nested = nest_strip(inner.view_of())?
-            form_group_fields(r, file, cfg.clone(), nested.view_of(), name, line, depth + 1, mut out)?
-            continue
-        }
-        let checks: Vec<str> = []
-        // `fb.control(value, validators)`: the validators are the fourth part of the call.
-        if cname != "" && cfg.controls.contains(cname.clone()) {
-            let whole = grafel.wire.split(v.view_of())?
-            for j in 3..whole.len() {
-                let s = whole.at(j)
-                form_add_validators(r, file, cfg.clone(), v[s.from..s.to], mut checks, 0)?
-            }
-        } else if v[0] == '[' {
-            form_add_list_validators(r, file, cfg.clone(), v.view_of(), 1, mut checks)?
-        }
-        if checks.len() > 0 { out.push(ValField { name, line, checks }) }
+        form_value(r, file, cfg.clone(), v.view_of(), name, line, depth, mut out)?
     }
+}
+
+/// One value of a form: a control, a group inside of the group, or a list of them. The values of a list have the name of the list.
+fn form_value(r: R, file: u32, cfg: FormCfg, v: [u8], name: str, line: u32, depth: u32, mut out: Vec<ValField>) fails { grafel.wire.Corrupt } {
+    if v.len() == 0 || depth > 6 { return }
+    let cname = form_call_name(v)?
+    let nname = form_new_name(v)?
+    let in_call = cname != "" && cfg.arrays.contains(cname.clone())
+    if in_call || (nname != "" && cfg.new_arrays.contains(nname.clone())) {
+        let inner = if in_call { form_call_arg(v, 2)? } else { form_new_arg(v, 0)? }
+        let list = nest_strip(inner.view_of())?
+        if list.len() == 0 || list[0] != '[' { return }
+        let p = grafel.wire.split(list.view_of())?
+        for i in 0..p.len() {
+            let s = p.at(i)
+            let one = nest_strip(list[s.from..s.to])?
+            form_value(r, file, cfg.clone(), one.view_of(), name.clone(), line, depth + 1, mut out)?
+        }
+        return
+    }
+    if cname != "" && cfg.groups.contains(cname.clone()) {
+        let inner = form_call_arg(v, 2)?
+        let nested = nest_strip(inner.view_of())?
+        form_group_fields(r, file, cfg.clone(), nested.view_of(), name, line, depth + 1, mut out)?
+        return
+    }
+    if nname != "" && cfg.new_groups.contains(nname.clone()) {
+        let inner = form_new_arg(v, 0)?
+        let nested = nest_strip(inner.view_of())?
+        form_group_fields(r, file, cfg.clone(), nested.view_of(), name.clone(), line, depth + 1, mut out)?
+        let whole = grafel.wire.split(v)?
+        let gchecks: Vec<str> = []
+        if whole.len() > 2 {
+            let s = whole.at(2)
+            form_add_validators(r, file, cfg.clone(), v[s.from..s.to], mut gchecks, 0)?
+        }
+        if gchecks.len() > 0 { out.push(ValField { name: name.clone(), line, checks: gchecks }) }
+        return
+    }
+    let checks: Vec<str> = []
+    // `fb.control(value, validators)`: the validators are the fourth part of the call.
+    if cname != "" && cfg.controls.contains(cname.clone()) {
+        let whole = grafel.wire.split(v)?
+        for j in 3..whole.len() {
+            let s = whole.at(j)
+            form_add_validators(r, file, cfg.clone(), v[s.from..s.to], mut checks, 0)?
+        }
+    } else if nname != "" && cfg.new_controls.contains(nname.clone()) {
+        let whole = grafel.wire.split(v)?
+        for j in 2..whole.len() {
+            let s = whole.at(j)
+            form_add_validators(r, file, cfg.clone(), v[s.from..s.to], mut checks, 0)?
+        }
+    } else if v[0] == '[' {
+        form_add_list_validators(r, file, cfg.clone(), v, 1, mut checks)?
+    }
+    if checks.len() == 0 { return }
+    // Two elements of a list with the same rules are said once.
+    let said = std.text.join(checks.clone(), ",")
+    for i in 0..out.len() {
+        if out[i].name == name && std.text.join(out[i].checks.clone(), ",") == said { return }
+    }
+    out.push(ValField { name: name.clone(), line, checks })
 }
 
 /// The form fields found in one file (rows sorted by start), with the class each belongs to.
 fn form_file_fields(r: R, file: u32, rows: [grafel.wire.Row], cfg: FormCfg) -> Vec<(u32, ValField)> fails { grafel.wire.Corrupt } {
     let out: Vec<(u32, ValField)> = []
-    if cfg.groups.len() == 0 { return out }
+    if cfg.groups.len() == 0 && cfg.new_groups.len() == 0 { return out }
     let last_end: u32 = 0
     for ri in 0..rows.len() {
         let row = rows[ri].clone()
-        if row.k != 'C' { continue }
-        let callee = std.text.from_utf8_lossy(row.a.clone())
-        if !cfg.groups.contains(callee) { continue }
+        if row.k != 'C' && row.k != 'N' { continue }
+        let is_new = row.k == 'N'
+        let callee = if is_new { form_type_base(std.text.from_utf8_lossy(row.a.clone())) } else { std.text.from_utf8_lossy(row.a.clone()) }
+        let wanted = if is_new { cfg.new_groups.contains(callee.clone()) } else { cfg.groups.contains(callee.clone()) }
+        if !wanted { continue }
         // A group inside a group is read by its outer group, which gives its fields the names of the path.
         if last_end != 0 && row.s < last_end { continue }
         last_end = row.e
         let fields: Vec<ValField> = []
-        let inner = form_call_arg(row.b.view_of(), 2)?
-        let obj = nest_strip(inner.view_of())?
+        let obj = if is_new {
+            let inner = form_new_arg(row.c.view_of(), 0)?
+            nest_strip(inner.view_of())?
+        } else {
+            let inner = form_call_arg(row.b.view_of(), 2)?
+            nest_strip(inner.view_of())?
+        }
         form_group_fields(r, file, cfg.clone(), obj.view_of(), "", row.l, 0, mut fields)?
         let t = grafel.extract.common.type_at(r.p, file, row.s)
         if t == grafel.types.NONE { continue }

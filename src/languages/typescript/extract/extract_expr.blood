@@ -390,7 +390,13 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
         } else if grafel.extract.common.bytes_eq(tn, b"Map") || grafel.extract.common.bytes_eq(tn, b"Set") {
             tn = grafel.extract.common.concat(tn, b"<?>")
         }
-        return grafel.wire.op('k', [tn])
+        // A value of this type carries the arguments of its constructor, after the type text.
+        let parts: Vec<Vec<u8>> = [tn]
+        let args = grafel.extract.common.field_child(t, n, ids.f_arguments)
+        if args != bloody.treesitter.NONE && t.kind(args) == ids.arguments {
+            for a in named_of(t, args) { parts.push(expr(ids, t, src, a, d + 1)) }
+        }
+        return grafel.wire.op('k', parts)
     }
     if k == ids.call { return call_expr(ids, t, src, n, d) }
     if k == ids.ternary {

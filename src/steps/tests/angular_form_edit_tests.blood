@@ -1,0 +1,28 @@
+/// An edit of a validator in a form made with new FormGroup links one file in a small world.
+namespace grafel.steps
+
+priv fn signup_form(max: str) -> str {
+    "import { Component } from \"@angular/core\";\nimport { FormControl, FormGroup, Validators } from \"@angular/forms\";\n\n@Component({ selector: \"app-form\", templateUrl: \"./form.html\" })\nexport class FormComponent {\n  form: FormGroup;\n\n  constructor() {\n    this.form = new FormGroup({\n      zip: new FormControl(\"\", [Validators.required, Validators.maxLength(${max})]),\n    });\n  }\n}\n"
+}
+
+test "an edit of a rule of a new FormGroup gives a fresh index in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("ngform")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("ngform", tmp)?
+        lab.write("form.ts", signup_form("5"))?
+        lab.write("other.ts", "export function use() {\n  return 1;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("fact FormComponent check = zip: required, maxLength(5)")
+        lab.write("form.ts", signup_form("9"))?
+        lab.save("rule edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of")
+        let after = lab.dump()?
+        assert after.contains("fact FormComponent check = zip: required, maxLength(9)")
+        assert !after.contains("maxLength(5)")
+    }
+}

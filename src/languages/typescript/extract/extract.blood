@@ -264,7 +264,10 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], p: bl
             }
         }
     } else if kk == caps.c_new {
-        out.push(add(ids, t, n, 'N', txt(t, src, nd(slot, caps.c_new_type)), nothing(), nothing()))
+        let args = grafel.extract.common.field_child(t, n, ids.f_arguments)
+        let c = nothing()
+        if args != bloody.treesitter.NONE && grafel.extract.common.named_all(t, args).len() > 0 { c = expr(ids, t, src, n, 0) }
+        out.push(add(ids, t, n, 'N', txt(t, src, nd(slot, caps.c_new_type)), nothing(), c))
     } else if kk == caps.c_annotation {
         emit_annotation(ids, t, src, n, mut out)
     } else if kk == caps.c_cjs_decl {
