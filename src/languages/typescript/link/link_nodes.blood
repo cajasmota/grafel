@@ -350,6 +350,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let extra = std.bytes.Bytes.new()
     if r.world {
         write_registration_signature(r, dir)?
+        write_world_open_calls(dir, outs, node_paths.view_of())?
     } else {
         for p in grafel.resolve.typescript.autoload_files(r) { extra.push_str("$p\n") }
         write_registration_index(r, dir)?
@@ -361,4 +362,19 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     for fi in r.schema_models.files.items_view() { extra.push_str("${r.p.files[fi.to_u64()].path}\n") }
     std.sys.Fs.write("$dir/world.extra", extra.into_vec())?
     st
+}
+
+priv fn write_world_open_calls(dir: str, outs: [grafel.linkout.LOut], paths: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.new()
+    for i in 0..outs.len() {
+        for link in outs[i].links {
+            if link.kind != 1 || link.text == grafel.linkout.NODE_NONE { continue }
+            let target = outs[i].texts[link.text.to_u64()]
+            if !target.starts_with("?") && !target.starts_with("ext:?") { continue }
+            grafel.wire.put_str(mut out, std.bytes.of_str(paths[i]))
+            grafel.wire.put_uvarint(mut out, link.from.to_u64())
+            grafel.wire.put_str(mut out, std.bytes.of_str(target))
+        }
+    }
+    std.sys.Fs.write("$dir/open.calls", out.into_vec())?
 }

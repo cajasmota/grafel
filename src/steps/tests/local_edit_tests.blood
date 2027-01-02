@@ -19,3 +19,93 @@ test "a new local in an exported class links one file in a small world" {
         assert log.contains("linked 1 files in a world of")
     }
 }
+
+test "unbound TypeScript calls in a body link one file in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("local-calls")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("local-calls", tmp)?
+        let first = "export function one(x: number) { return x; }\n"
+        lab.write("one.ts", first)?
+        lab.fillers(29)?
+        lab.write("schema.prisma", "model WorldModel {\n  id Int @id\n}\n")?
+        let _ = lab.index()?
+        let original = lab.dump()?
+        assert original.contains("type WorldModel  schema.prisma:")
+        for body in ["const text = String(x);", "const n = Number(x); const yes = Boolean(x); const today = Date();",
+            "const yes = Boolean(Number(x)); const model = String('WorldModel');", ""] {
+            let source = if body == "" { first.clone() } else { first.replace("return x;", "$body return x;") }
+            lab.write("one.ts", source)?
+            let log = lab.index()?
+            lab.fresh = "${lab.fresh}-next"
+            lab.same_as_fresh()?
+            assert log.contains("typescript: linked 1 files in a world of 1")
+        }
+        assert lab.dump()? == original
+    }
+}
+
+test "TypeScript String calls still resolve to local and imported functions" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("local-shadow")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("local-shadow", tmp)?
+        let body = "export function NAME(x: number) { return x; }\n"
+        let own = "function String(x: number) { return x; }\n"
+        let imported = "import { String } from './convert';\n"
+        lab.write("convert.ts", "export $own")?
+        lab.write("local.ts", "$own${body.replace("NAME", "localUse")}")?
+        lab.write("imported.ts", "$imported${body.replace("NAME", "importUse")}")?
+        let _ = lab.index()?
+        let edit = body.replace("return x;", "const text = String(x); return x;")
+        lab.write("local.ts", "$own${edit.replace("NAME", "localUse")}")?
+        lab.write("imported.ts", "$imported${edit.replace("NAME", "importUse")}")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let graph = lab.dump()?
+        assert graph.contains("localUse -CALLS-> String") && graph.contains("importUse -CALLS-> String")
+    }
+}
+
+test "TypeScript keeps its fallback for project names and qualified calls" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("local-open")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("local-open", tmp)?
+        let first = "export function one(x: number) { return x; }\n"
+        lab.write("one.ts", first)?
+        lab.write("globals.ts", "function String(x: number) { return x; }\n")?
+        let _ = lab.index()?
+        lab.write("one.ts", first.replace("return x;", "const text = String(x); return x;"))?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("a new call has no answer in the small world")
+        assert lab.dump()?.contains("one -CALLS-> outside ?String")
+        lab.write("one.ts", first.replace("return x;", "const yes = Boolean(x); const other = x.Boolean(); return x;"))?
+        let log = lab.index()?
+        lab.fresh = "${lab.fresh}-qualified"
+        lab.same_as_fresh()?
+        assert log.contains("linked whole")
+    }
+}
+
+test "TypeScript decorator composition keeps imported and same-file validator text" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("local-checks")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("local-checks", tmp)?
+        let checks = "import { applyDecorators } from '@nestjs/common';
+import { IsString, IsEmail, registerDecorator } from 'class-validator';
+function IsLocal() { return (target: object, key: string) => registerDecorator({ target, propertyName: key }); }
+export function IsName() { return applyDecorators(IsString(), IsLocal()); }
+"
+        lab.write("checks.ts", checks)?
+        lab.write("form.ts", "import { IsName } from './checks';\nexport class Form { @IsName() name!: string; }\n")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("name: IsString, IsLocal")
+        lab.write("checks.ts", checks.replace("IsString(),", "IsEmail(),"))?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        assert lab.dump()?.contains("name: IsEmail, IsLocal")
+    }
+}

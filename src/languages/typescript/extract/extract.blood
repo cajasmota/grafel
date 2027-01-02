@@ -43,6 +43,7 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
     let caps = caps_of(p)?
     let ncap = p.captures.len()
     let out: Vec<grafel.wire.Row> = []
+    let raw_calls: Vec<(u32, u32)> = []
     let all = t.captures()
     // A namespace is a type that holds the declarations inside it. The grammar has no capture for it.
     let ns_kind = p.kind_if_any("internal_module")
@@ -58,7 +59,7 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
         }
         for kk in 0..ncap {
             if slot[kk] != bloody.treesitter.NONE {
-                emit(ids, caps, t, src, p, slot, kk.to_u32(), slot[kk], ns_kind, mut out)
+                emit(ids, caps, t, src, p, slot, kk.to_u32(), slot[kk], ns_kind, mut out, mut raw_calls)
             }
         }
     }
@@ -77,12 +78,20 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
     let loops: Vec<u32> = [p.kind_or_none("for_statement")?, p.kind_or_none("for_in_statement")?,
         p.kind_or_none("while_statement")?, p.kind_or_none("do_statement")?]
     grafel.extract.common.add_loops(loops, t, mut out)
-    mark_param_calls(mut out)
+    let bindings: Set<str> = Set.new()
+    for r in out.view_of() {
+        if grafel.resolve.typescript.call_binding_name(r) is .Some(name) { let _ = bindings.insert(name) }
+    }
+    for (n, callee) in move raw_calls {
+        if t.kind(callee) != ids.member && !bindings.contains(std.text.from_utf8_lossy(txt(t, src, callee))) { continue }
+        out.push(grafel.wire.Row { k: 'K', s: t.start(n), e: t.end(n), l: line_of(t, n), el: 0, a: b"callraw".to_vec(), b: txt(t, src, n), c: nothing() })
+    }
+    mark_param_calls(bindings, mut out)
     out
 }
 
 /// Which calls of a function hand on which of its parameters, as a hash: others see a helper change, and not every edit of a body.
-priv fn mark_param_calls(mut out: Vec<grafel.wire.Row>) {
+priv fn mark_param_calls(bindings: Set<str>, mut out: Vec<grafel.wire.Row>) {
     let calls: Vec<u64> = []
     let params: Map<(u32, u32), Vec<Vec<u8>>> = []
     for i in 0..out.len() {
@@ -109,6 +118,8 @@ priv fn mark_param_calls(mut out: Vec<grafel.wire.Row>) {
         while lo < calls.len() && out[calls[lo]].s < m.e {
             let c = out[calls[lo]]
             lo += 1
+            // An unbound bare call cannot forward arguments to a project function.
+            if grafel.resolve.typescript.bare_callee(c.b) is .Some(name) && !bindings.contains(name) { continue }
             if c.e <= m.e { handed_on(c.a, c.b, names.view_of(), mut seen) }
         }
         if seen.len() == 0 { continue }
@@ -188,7 +199,8 @@ priv fn cap_id(p: bloody.treesitter.Parser, name: str) -> u32 fails { bloody.tre
     fail bloody.treesitter.NoSuchName { name: name.clone() }
 }
 
-priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], p: bloody.treesitter.Parser, slot: [u32], kk: u32, n: u32, ns: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], p: bloody.treesitter.Parser, slot: [u32], kk: u32, n: u32, ns: u32,
+    mut out: Vec<grafel.wire.Row>, mut raw_calls: Vec<(u32, u32)>) {
     if kk == caps.c_import {
         emit_import(ids, t, src, n, mut out)
     } else if kk == caps.c_export {
@@ -248,11 +260,11 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], p: bl
             let jx = jsx_element(ids, t, n)
             let b = if jx { jsx_call(ids, t, src, callee) } else { expr(ids, t, src, n, 0) }
             let c = if jx { jsx_row_expr(ids, t, src, n) } else { nothing() }
-            out.push(grafel.wire.Row { k: 'C', s: byte_start(t, f).to_u32(), e: byte_end(t, n).to_u32(), l: line_of(t, f), el: 0, a: key_text(t, src, f), b, c })
             let cn = key_text(t, src, f)
             if cn.len() > 0 && cn[0] >= 'A' && cn[0] <= 'Z' {
-                out.push(grafel.wire.Row { k: 'K', s: byte_start(t, n).to_u32(), e: byte_end(t, n).to_u32(), l: line_of(t, n), el: 0, a: b"callraw".to_vec(), b: txt(t, src, n), c: nothing() })
+                raw_calls.push((n, callee))
             }
+            out.push(grafel.wire.Row { k: 'C', s: byte_start(t, f).to_u32(), e: byte_end(t, n).to_u32(), l: line_of(t, f), el: 0, a: cn, b, c })
         }
     } else if kk == caps.c_new {
         let args = grafel.extract.common.field_child(t, n, ids.f_arguments)

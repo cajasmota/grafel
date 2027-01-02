@@ -3,7 +3,7 @@
 namespace grafel.world
 
 /// What `pick` gives: the files in the order of syntax.facts. `why` is not empty when it gives up, and then `files` is empty.
-pub struct Picked { files: Vec<str>, why: str, callers: Vec<str> }
+pub struct Picked { files: Vec<str>, why: str, callers: Vec<str>, unbound: Map<str, Set<str>> = [] }
 
 /// What the language gives to the walk: `by_package` takes a type only from its own package or an import that names it;
 /// `by_import` takes neighbours by import links, not by type names; `always` is the stem of the files always in the world.
@@ -96,8 +96,8 @@ pub fn pick(dir: str, lang: str, changed: Vec<Said>, ways: Ways) -> Picked needs
 
 fn pick_with_rules(dir: str, lang: str, changed: Vec<Said>, ways: Ways, rules: [grafel.rules.Rule]) -> Picked needs { std.sys.Fs, bloody.sqlite.DbFlat } {
     try {
-        let (files, callers) = world_of(dir, lang, changed, ways, route_world_args(rules))?
-        Picked { files, why: "", callers }
+        let (files, callers, unbound) = world_of(dir, lang, changed, ways, route_world_args(rules))?
+        Picked { files, why: "", callers, unbound }
     } catch {
         Stop { why } => Picked { files: [], why, callers: [] },
         bloody.sqlite.DbError { .. } => Picked { files: [], why: "graph.db does not read", callers: [] },
@@ -106,7 +106,7 @@ fn pick_with_rules(dir: str, lang: str, changed: Vec<Said>, ways: Ways, rules: [
     }
 }
 
-priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways, route_args: Map<str, Set<str>>) -> (Vec<str>, Vec<str>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
+priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways, route_args: Map<str, Set<str>>) -> (Vec<str>, Vec<str>, Map<str, Set<str>>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
     fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     let db = bloody.sqlite.Db.open_read("$dir/graph.db")?
     defer db.close_keep()?
@@ -176,6 +176,7 @@ priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways, route_args: M
     close_world(q, lang, ways.clone(), fd, at_of, mut used, changed, paths, mut routes, mut w, mut seen)?
     // The files that extend or implement a type of the world, and then their signatures.
     let called: Set<str> = Set.new()
+    let project_calls: Set<str> = Set.new()
     for i in 0..changed.len() {
         for c in changed[i].calls.items_view() { let _ = called.insert(c.clone()) }
     }
@@ -209,10 +210,11 @@ priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways, route_args: M
         }
     }
     // At last, the two smallest files with a function of a name that the changed files call.
-    for i in 0..changed.len() {
-        for c in changed[i].calls.items_view() {
-            let homes = funs_named(q, c.clone(), lang)?
-            for p in homes { add(mut w, p.clone())? }
+    for c in called.items_view() {
+        let homes = funs_named(q, c.clone(), lang)?
+        if homes.len() > 0 { let _ = project_calls.insert(c.clone()) }
+        for p in homes {
+            if !grafel.resolve.typescript.world_graph_has_frameless_files(lang) || at_of.contains(p.clone()) { add(mut w, p.clone())? }
         }
     }
     // And the files with routes, for the addresses that a call opens; what they import is not followed: often all pages.
@@ -232,7 +234,8 @@ priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways, route_args: M
         if w.files.contains(entries[i].path.clone()) { out.push(entries[i].path.clone()) }
     }
     if out.len() != w.files.len() { fail Stop { why: "a file of the world is not in syntax.index" } }
-    (out, caller_paths)
+    let unbound = if grafel.resolve.typescript.world_names_open_calls(lang) { unbound_call_names(changed, project_calls)? } else { [] }
+    (out, caller_paths, unbound)
 }
 
 /// Adds a file to the world, and to the files to read after the ones before it.
@@ -282,12 +285,12 @@ priv fn close_world(q: Queries, lang: str, ways: Ways, fd: std.os.Fd, at_of: Map
                 }
                 todo_of(s)
             }
-            if chg { expand(q, lang.clone(), false, mut w, mut seen, quoted_todo(changed, path.clone()))? }
+            if chg { expand(q, lang.clone(), false, at_of, mut w, mut seen, quoted_todo(changed, path.clone()))? }
             if ways.by_import {
                 import_step(q, lang.clone(), fd, at_of, path, chg, t, ways, frame.view_of(), paths, mut used, mut w)?
             } else if by_links {
                 if chg {
-                    expand(q, lang.clone(), ways.by_package, mut w, mut seen, t)?
+                    expand(q, lang.clone(), ways.by_package, at_of, mut w, mut seen, t)?
                     call_step(q, lang.clone(), fd, at_of, changed, path.clone(), mut w, mut chain)?
                 }
                 route_dependencies(q, lang, fd, at_of, changed, path, mut routes, mut w)?
@@ -301,7 +304,7 @@ priv fn close_world(q: Queries, lang: str, ways: Ways, fd: std.os.Fd, at_of: Map
                 // The old links of a changed file still need their targets. Other files bring parents and envelope senders.
                 for p in linked_files(q, path.clone(), lang.clone(), chg || w.again.contains(path.clone()))? { add(mut w, p.clone())? }
             } else {
-                expand(q, lang.clone(), ways.by_package, mut w, mut seen, t)?
+                expand(q, lang.clone(), ways.by_package, at_of, mut w, mut seen, t)?
             }
         }
         if used.len() == before { break }
@@ -326,6 +329,7 @@ priv fn import_step(q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>
     for w in t.words.view_of() { let _ = words.insert(w.clone()) }
     for i in 0..nbrs.len() {
         let n = nbrs[i].clone()
+        if grafel.resolve.typescript.world_graph_has_frameless_files(lang) && !at_of.contains(n.clone()) { continue }
         let keep = chg || w.registrations.contains(path) || w.again.contains(path.clone()) || declares_one_of(q, n.clone(), lang.clone(), words)?
             || passes_names(fd, at_of, n.clone(), lang.clone(), used, w.unknown.contains(n.clone()))?
         if keep { add(mut w, n)? }
@@ -529,7 +533,7 @@ priv fn is_changed(changed: [Said], path: str) -> bool {
 
 /// For each word, the types of that name the file may see. `seen` keeps the types of each word, since many files
 /// name the same word; `takes` is still asked for each file.
-priv fn expand(q: Queries, lang: str, by_package: bool, mut w: Walk, mut seen: Map<str, Vec<Found>>, t: Todo)
+priv fn expand(q: Queries, lang: str, by_package: bool, at_of: Map<str, Place>, mut w: Walk, mut seen: Map<str, Vec<Found>>, t: Todo)
     needs { bloody.sqlite.DbFlat } fails { Stop, bloody.sqlite.DbError } {
     for i in 0..t.words.len() {
         let word = t.words[i].clone()
@@ -539,6 +543,7 @@ priv fn expand(q: Queries, lang: str, by_package: bool, mut w: Walk, mut seen: M
         }
         let .Some(found) = seen.get_view(word.clone()) else { continue }
         for j in 0..found.len() {
+            if grafel.resolve.typescript.world_graph_has_frameless_files(lang) && !at_of.contains(found[j].path.clone()) { continue }
             if takes(by_package, found[j].pkg.clone(), t.pkgs.view_of(), t.imports.view_of(), word.clone()) {
                 add(mut w, found[j].path.clone())?
                 if !w.typed.contains(found[j].id) {

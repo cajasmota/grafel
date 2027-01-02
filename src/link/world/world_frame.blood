@@ -78,6 +78,37 @@ pub fn said_kept(frame: [u8]) -> Said fails { grafel.wire.Corrupt } {
     Said { path: s.path, package: s.package, names: s.names, texts: s.texts, signature: s.signature, calls: s.calls, types: s.types, funs: s.funs, imports: s.imports, wild: s.wild, frame: frame.to_vec() }
 }
 
+fn unbound_call_names(changed: [Said], project_calls: Set<str>) -> Map<str, Set<str>> fails { grafel.wire.Corrupt } {
+    let out: Map<str, Set<str>> = []
+    for s in changed {
+        let frame = s.frame.view_of()
+        if frame.len() == 0 { continue }
+        let at: u64 = 0
+        let _ = grafel.wire.get_str(frame, mut at)?
+        let candidates: Set<str> = Set.new()
+        let blocked: Set<str> = Set.new()
+        while at < frame.len() {
+            let r = grafel.wire.get_row(frame, mut at)?
+            if grafel.resolve.typescript.call_binding_name(r) is .Some(name) {
+                let _ = blocked.insert(name)
+            } else if r.k == 'C' {
+                let name = std.text.from_utf8_lossy(r.a)
+                if project_calls.contains(name.clone()) { continue }
+                if r.c.len() == 0 && grafel.resolve.typescript.bare_callee(r.b) is .Some(bare) && bare == name {
+                    let _ = candidates.insert(name)
+                } else {
+                    let _ = blocked.insert(name)
+                }
+            }
+        }
+        // The lean outside name does not distinguish `f()` from `x.f()`.
+        let names: Set<str> = Set.new()
+        for n in candidates.items_view() { if !blocked.contains(n.clone()) { let _ = names.insert(n.clone()) } }
+        out.insert(s.path.clone(), names)
+    }
+    out
+}
+
 /// The text of the first argument of a call expression; a part that is no literal is `?`.
 priv fn call_first_text(e: [u8]) -> Option<str> {
     if e.len() == 0 || (e[0] != 'c' && e[0] != 'g') { return .None }

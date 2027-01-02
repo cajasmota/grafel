@@ -1,5 +1,27 @@
 namespace grafel.resolve.typescript
 
+pub fn world_names_open_calls(lang: str) -> bool { lang == "typescript" }
+
+pub fn world_graph_has_frameless_files(lang: str) -> bool { lang == "typescript" }
+
+pub fn call_binding_name(row: grafel.wire.Row) -> Option<str> {
+    if row.k == 'I' || row.k == 'M' || row.k == 'F' || row.k == 'V' || row.k == 'T' { return .Some(std.text.from_utf8_lossy(row.a)) }
+    if row.k == 'K' && row.a == b"alias".to_vec() { return .Some(std.text.from_utf8_lossy(row.b)) }
+    .None
+}
+
+pub fn bare_callee(expr: [u8]) -> Option<str> {
+    try {
+        let call = call_expr_of(expr)?
+        if call.len() == 0 || call[0] != 'c' { return .None }
+        let parts = grafel.wire.split(call)?
+        let recv = part(parts, 0)?
+        let name = part(parts, 1)?
+        if recv.from != recv.to || name.from == name.to { return .None }
+        .Some(std.text.from_utf8_lossy(call[name.from..name.to]))
+    } catch { grafel.wire.Corrupt { .. } => .None }
+}
+
 /// Where the inside of a wrapper is: the call under `w` (awaited), then under `g` (explicit type argument).
 fn unwrapped(e: [u8]) -> grafel.wire.Span fails { grafel.wire.Corrupt } {
     let at = grafel.wire.Span { from: 0, to: e.len() }
