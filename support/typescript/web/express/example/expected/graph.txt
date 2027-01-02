@@ -1,23 +1,79 @@
-endpoint http:GET:/orders/{id}  server.js:9
-endpoint http:POST:/admin/orders  server.js:10
+checkStatus -IMPLEMENTS-> http:ANY:/status  :16
+endpoint http:ANY:/status  server.js:16
+endpoint http:DELETE:/api/users/{id}  users.ts:18
+endpoint http:GET:/api/users/books  users.ts:21
+endpoint http:GET:/api/users/{id}  users.ts:16
+endpoint http:GET:/orders/{id}  server.js:10
+endpoint http:GET:/status  server.js:16
+endpoint http:PATCH:/api/users/{id}  users.ts:17
+endpoint http:POST:/admin/orders  server.js:11
+fact checkStatus calls left out = 1
+fact getStatus calls left out = 1
 fact handler of GET /orders/{id} calls left out = 1
 fact listOrders calls left out = 1
-fact server.js calls left out = 2
+fact server.js calls left out = 4
+fact users.ts calls left out = 2
 field server.js.admin: -  :0
 field server.js.app: -  :0
 field server.js.cache: -  :0
 field server.js.express: -  :0
+field server.js.users: -  :0
+field users.ts.books: -  :0
+field users.ts.c: -  :0
+field users.ts.key: -  :0
+field users.ts.map: -  :0
+field users.ts.other: -  :0
+field users.ts.router: -  :0
 file server.js  -:0
-function cache.get  server.js:5
-function handler of GET /lookalike  server.js:12
-function handler of GET /orders/{id}  server.js:9
-function listOrders  server.js:7
-handler of GET /orders/{id} -IMPLEMENTS-> http:GET:/orders/{id}  :9
-listOrders -IMPLEMENTS-> http:POST:/admin/orders  :10
-server.js -CALLS-> cache.get  :12
-server.js -CALLS-> outside ?get  :9
-server.js -CALLS-> outside ext:express  :3
-server.js -CALLS-> outside ext:express.Router  :4
+file users.ts  -:0
+function auth  users.ts:7
+function cache.get  server.js:6
+function checkStatus  server.js:18
+function getOne  users.ts:6
+function getStatus  server.js:19
+function handler of GET /lookalike  server.js:13
+function handler of GET /orders/{id}  server.js:10
+function ignored  users.ts:12
+function list  users.ts:10
+function listOrders  server.js:8
+function other.route  users.ts:27
+function register  users.ts:23
+function remove  users.ts:9
+function update  users.ts:8
+function validate  users.ts:11
+getOne -IMPLEMENTS-> http:GET:/api/users/{id}  :16
+getStatus -IMPLEMENTS-> http:GET:/status  :16
+handler of GET /orders/{id} -IMPLEMENTS-> http:GET:/orders/{id}  :10
+list -IMPLEMENTS-> http:GET:/api/users/books  :21
+listOrders -IMPLEMENTS-> http:POST:/admin/orders  :11
+register -CALLS-> outside ?get  :24
+register -CALLS-> outside ?route  :24
+register -MAY_CALL-> ignored  :24
+remove -IMPLEMENTS-> http:DELETE:/api/users/{id}  :18
+server.js -CALLS-> cache.get  :13
+server.js -CALLS-> outside ?get  :10
+server.js -CALLS-> outside ?route  :16
+server.js -CALLS-> outside ext:express  :4
+server.js -CALLS-> outside ext:express.Router  :5
 server.js -IMPORTS-> outside ext:express  :1
-server.js -MAY_CALL-> listOrders  :10
-type cache  server.js:5
+server.js -IMPORTS-> users.ts  :1
+server.js -MAY_CALL-> checkStatus  :16
+server.js -MAY_CALL-> getStatus  :16
+server.js -MAY_CALL-> listOrders  :11
+type c  users.ts:13
+type cache  server.js:6
+type other  users.ts:27
+update -IMPLEMENTS-> http:PATCH:/api/users/{id}  :17
+users.ts -CALLS-> other.route  :28
+users.ts -CALLS-> outside ?get  :16
+users.ts -CALLS-> outside ?route  :15
+users.ts -CALLS-> outside ext:Map.get  :28
+users.ts -CALLS-> outside ext:express.Router.Router  :3
+users.ts -CALLS-> validate  :21
+users.ts -IMPORTS-> outside ext:express  :1
+users.ts -MAY_CALL-> auth  :13
+users.ts -MAY_CALL-> getOne  :13
+users.ts -MAY_CALL-> ignored  :28
+users.ts -MAY_CALL-> list  :13
+users.ts -MAY_CALL-> remove  :13
+users.ts -MAY_CALL-> update  :13

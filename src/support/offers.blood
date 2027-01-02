@@ -7,7 +7,7 @@ pub struct OfferEntry { rel: str, modules: Vec<Seen>, json: str }
 
 fn offer_keys() -> Vec<str> {
     let out: Vec<str> = []
-    for k in ["modules", "apps", "routers", "root", "on_module", "library", "methods", "handler_args", "route", "mount", "group", "groups", "params"] {
+    for k in ["modules", "apps", "routers", "root", "on_module", "library", "methods", "handler_args", "route", "chain", "mount", "group", "groups", "params"] {
         out.push(k.clone())
     }
     out
@@ -43,6 +43,8 @@ pub fn parse_offers(rel: str, language: str, bytes: [u8]) -> OfferEntry fails { 
     if handler_args != grafel.documents.NONE { parts.push(pair("handler_args", int_map_json(file.clone(), t, handler_args, "handler_args")?)) }
     let route = field(file.clone(), t, top, "route")?
     parts.push(pair("route", route_json(file.clone(), t, route)?))
+    let chain = grafel.documents.get(t, top, "chain")
+    if chain != grafel.documents.NONE { parts.push(pair("chain", chain_json(file.clone(), t, chain)?)) }
     let mount = grafel.documents.get(t, top, "mount")
     if mount != grafel.documents.NONE { parts.push(pair("mount", mount_json(file.clone(), t, mount)?)) }
     let group = grafel.documents.get(t, top, "group")
@@ -148,6 +150,21 @@ fn mount_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSup
     let r = field(file.clone(), t, n, "router")?
     parts.push(pair("router", int_json(file.clone(), t, r, "router")?))
     "{${std.text.join(parts, ", ")}}"
+}
+
+fn chain_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        fail BadSupport { why: "$file:${grafel.documents.line_at(t, n)}: chain must be a map of keys: method, path" }
+    }
+    known_keys(file.clone(), t, n, ["method", "path"])?
+    let m = field(file.clone(), t, n, "method")?
+    let method = jstr(text_at(file.clone(), t, m, "method")?)
+    let p = field(file.clone(), t, n, "path")?
+    let path = int_json(file.clone(), t, p, "path")?
+    if path.starts_with("-") {
+        fail BadSupport { why: "$file:${grafel.documents.line_at(t, p)}: chain path must be a zero-based argument position, found $path" }
+    }
+    "{${pair("method", method)}, ${pair("path", path)}}"
 }
 
 fn group_json(file: str, t: grafel.documents.Tree, n: u32, what: str) -> str fails { BadSupport } {

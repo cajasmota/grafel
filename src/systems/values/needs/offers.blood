@@ -170,6 +170,31 @@ pub fn offer_handler_arg_node(t: Tree, n: u32, handler: u32, last: bool) -> u32 
     }
     chosen
 }
+fn offer_chain_body(vs: Values, v: u32) -> Option<u32> {
+    if val_kind(vs, v) != K_INST { return .None }
+    let tag = val_child(vs, v, 0)
+    if val_kind(vs, tag) != K_EXT || text_at(vs, val_a(vs, tag)) != "route-chain" { return .None }
+    .Some(val_child(vs, v, 1))
+}
+
+fn offer_chain_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, si: u32, fi: u32, d: u32, recv: u32, method: str) -> Option<u32>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let chain = offer_chain_body(st.vs, recv)
+    let router = if chain is .Some(body) { member(mut st.vs, body, "router") } else { recv }
+    let .Some(owner) = offer_inst(st.vs, router) else { return .None }
+    let of = st.offers.rules[owner.3.to_u64()]
+    if chain is .Some(_) {
+        if offer_verb(of, method) is .Some(v) && v != "" { return .Some(recv) }
+        return .None
+    }
+    if method != of.chain_method { return .None }
+    let (pos, _) = args(mut st, ix, mut ld, tails, n, si, fi, d)
+    if of.chain_path_arg >= pos.len() { return .None }
+    let body = obj(mut st.vs, [key("router", recv), key("path", pos[of.chain_path_arg.to_u64()])])
+    .Some(inst(mut st.vs, ext(mut st.vs, "route-chain"), body))
+}
+
 fn offer_route(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     of: OfferRule, ri: u32, si: u32, fi: u32, n: u32, method: str, verb: str, mut state: OfferState)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
@@ -179,7 +204,10 @@ fn offer_route(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     if recv_node == NO_KID { return }
     let field_ok = offer_go_field_ok(ix, mut ld, si, fi, recv_node, of.clone())
     let rv = ev(mut e.st, ix, mut ld, tails, recv_node, si, fi, 0)
-    let refs = if field_ok { offer_refs_in(e.st.vs, ix, mut ld, of.clone(), ri, rv) } else { [] }
+    let chain = offer_chain_body(e.st.vs, rv)
+    let router = if chain is .Some(body) { member(mut e.st.vs, body, "router") } else { rv }
+    let refs = if field_ok { offer_refs_in(e.st.vs, ix, mut ld, of.clone(), ri, router) } else { [] }
+    if chain is .Some(_) && (of.chain_method == "" || refs.len() == 0 || verb == "") { return }
     if refs.len() == 0 && field_ok && grafel.languages.types_are_receivers(ix.files[si.to_u64()].lang.clone()) {
         let rty = offer_go_expr_type(ix, mut ld, si, fi, recv_node, 0)
         if rty != "" {
@@ -216,10 +244,17 @@ fn offer_route(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         }
         if verbs.len() == 0 { return }
     } else { verbs.push(verb.clone()) }
-    if path_arg.to_u64() >= pos.len() { return }
+    let path_value = if chain is .Some(body) {
+        handler_arg = 0
+        handler_last = true
+        member(mut e.st.vs, body, "path")
+    } else {
+        if path_arg.to_u64() >= pos.len() { return }
+        pos[path_arg.to_u64()]
+    }
     if pos.len() <= handler_arg.to_u64() { return }
     let method_prefix = of.verb_in_path && verb == "ANY"
-    let paths = offer_raw_route_paths(mut e.st.vs, pos[path_arg.to_u64()],
+    let paths = offer_raw_route_paths(mut e.st.vs, path_value,
         grafel.languages.package_level_names(of.language.clone()), method_prefix)
     if paths.len() == 0 { return }
     let hnode = offer_handler_arg_node(at(mut ld, ix, si).tree, n, handler_arg, handler_last)
@@ -227,7 +262,7 @@ fn offer_route(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         ev(mut e.st, ix, mut ld, tails, hnode, si, fi, 0)
     } else { undef(mut e.st.vs) }
     if offer_inst_any(e.st.vs, hval) is .Some(c) {
-        if c.3 == ri {
+        if c.3 == ri && chain is .None {
             for pi in 0..refs.len() { offer_note_kind(mut state, refs[pi].1.clone(), refs[pi].0.clone()) }
             offer_note_kind(mut state, c.1.clone(), c.0.clone())
             state.attempted.insert(c.1.clone(), true)

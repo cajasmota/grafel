@@ -525,6 +525,7 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         let recvval = val_a(st.vs, cv)
         let mname = text_at(st.vs, val_b(st.vs, cv))
         if mname != "" {
+            if offer_chain_call(mut st, ix, mut ld, tails, n, fsi, fi, d, recvval, mname.clone()) is .Some(v) { return v }
             match offer_inst(st.vs, recvval) {
                 .Some(inst) => {
                     if inst.3.to_u64() < st.offers.rules.len()

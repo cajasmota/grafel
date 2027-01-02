@@ -333,7 +333,7 @@ test "an offers.yaml reads as its JSON with the language from about.yaml" {
 
 test "an unknown key in offers.yaml is refused, with its line and the known keys" {
     let text = "modules: [m]\napps: []\nrouters: []\nmethods:\n  get: GET\nroute:\n  path: 0\n  handler: 1\nbogus: 1\n"
-    assert offers_error(text) == "support/web/a/offers.yaml:9: unknown key 'bogus'; the known keys are modules, apps, routers, root, on_module, library, methods, handler_args, route, mount, group, groups, params"
+    assert offers_error(text) == "support/web/a/offers.yaml:9: unknown key 'bogus'; the known keys are modules, apps, routers, root, on_module, library, methods, handler_args, route, chain, mount, group, groups, params"
     let nested = "modules: [m]\napps: []\nrouters: []\nmethods:\n  get: GET\nroute:\n  path: 0\n  handler: 1\n  bogus: 1\n"
     assert offers_error(nested) == "support/web/a/offers.yaml:9: unknown key 'bogus'; the known keys are path, handler, verb_in_path, verbs"
 }

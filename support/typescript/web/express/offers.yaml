@@ -9,4 +9,5 @@ methods:
   delete: DELETE
   all: ANY
 route: {path: 0, handler: -1}
+chain: {method: route, path: 0}
 mount: {method: use, prefix: 0, router: 1}

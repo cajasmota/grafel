@@ -28,6 +28,8 @@ pub struct OfferRule {
     pub verb_in_path: bool,
     pub has_verbs_arg: bool,
     pub verbs_arg: u32,
+    pub chain_method: str = "",
+    pub chain_path_arg: u32 = 0,
     pub mount_method: str,
     pub mount_prefix_arg: u32,
     pub mount_router_arg: u32,
@@ -214,6 +216,9 @@ fn offer_parse_one(c: std.json.Cursor) -> OfferRule needs { std.sys.Fs } fails {
                         r.verbs_arg = va.to_u32()
                         r.has_verbs_arg = true
                     }
+                } else if key == "chain" {
+                    r.chain_method = offer_str_field(f.value, "method")?
+                    r.chain_path_arg = offer_num_field(f.value, "path", 0)?
                 } else if key == "mount" {
                     r.mount_method = offer_str_field(f.value, "method")?
                     r.mount_prefix_arg = offer_num_field(f.value, "prefix", r.mount_prefix_arg)?
