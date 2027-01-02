@@ -7,7 +7,8 @@ pub struct ContractVocab {
     validator_arg: u64, rule_class: str, resource_static: str,
     middleware_method: str, without_method: str, middleware_option: str,
     only_method: str, except_method: str, middleware_attribute: str,
-    route_group_method: str, with_routing_method: str, kernel_groups: str,
+    route_group_method: str, route_controller_method: str, route_controller_option: str,
+    with_routing_method: str, kernel_groups: str,
     dir_magic: str, routes_dir: str, base_path_func: str, request_var: str, takes_rule: str, gives_rule: str,
 }
 
@@ -65,6 +66,8 @@ priv fn cv_set(mut v: ContractVocab, key: str, val: str) {
     else if key == "except_method" { v.except_method = val.clone() }
     else if key == "middleware_attribute" { v.middleware_attribute = val.clone() }
     else if key == "route_group_method" { v.route_group_method = val.clone() }
+    else if key == "route_controller_method" { v.route_controller_method = val.clone() }
+    else if key == "route_controller_option" { v.route_controller_option = val.clone() }
     else if key == "with_routing_method" { v.with_routing_method = val.clone() }
     else if key == "kernel_groups" { v.kernel_groups = val.clone() }
     else if key == "dir_magic" { v.dir_magic = val.clone() }
@@ -81,7 +84,8 @@ pub fn contract_vocab() -> ContractVocab
         validate_arg: 0, self_validate_arg: 0, validator_type: "", validator_method: "", validator_arg: 0,
         rule_class: "", resource_static: "", middleware_method: "", without_method: "",
         middleware_option: "", only_method: "", except_method: "", middleware_attribute: "",
-        route_group_method: "", with_routing_method: "", kernel_groups: "", dir_magic: "", routes_dir: "",
+        route_group_method: "", route_controller_method: "", route_controller_option: "",
+        with_routing_method: "", kernel_groups: "", dir_magic: "", routes_dir: "",
         base_path_func: "", request_var: "", takes_rule: "", gives_rule: "" }
     if !std.sys.Fs.exists("rules/php")? { return v }
     let names: Vec<str> = []

@@ -180,6 +180,50 @@ pub fn snake_name(s: str) -> str {
 
 pub fn is_vowel(c: u8) -> bool { c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' }
 
+pub fn uncountable(w: str) -> bool {
+    match w {
+        "equipment" | "information" | "rice" | "money" | "species" | "series" | "fish" | "sheep"
+        | "jeans" | "police" | "news" | "metadata" | "data" | "media" | "aircraft" | "deer"
+        | "moose" | "bison" | "swine" | "salmon" | "trout" | "software" | "staff" | "headquarters"
+        | "scissors" | "trousers" | "advice" | "chaos" | "chassis" | "debris" | "homework"
+        | "music" | "research" | "traffic" | "weather" => true,
+        _ => false,
+    }
+}
+
+pub fn singular(name: str) -> str {
+    if uncountable(grafel.syntax.ascii_lower(name.clone())) { return name.clone() }
+    match name {
+        "people" => return "person",
+        "children" => return "child",
+        "men" => return "man",
+        "women" => return "woman",
+        "teeth" => return "tooth",
+        "feet" => return "foot",
+        "mice" => return "mouse",
+        "geese" => return "goose",
+        "oxen" => return "ox",
+        "statuses" => return "status",
+        "buses" => return "bus",
+        "cactuses" => return "cactus",
+        "analyses" => return "analysis",
+        "crises" => return "crisis",
+        "indices" => return "index",
+        "matrices" => return "matrix",
+        "vertices" => return "vertex",
+        "phenomena" => return "phenomenon",
+        "criteria" => return "criterion",
+        _ => {}
+    }
+    let n = name.len()
+    if n > 3 && name.ends_with("ies") { return "${name[0..n - 3]}y" }
+    if n > 3 && (name.ends_with("sses") || name.ends_with("ches") || name.ends_with("shes") || name.ends_with("xes") || name.ends_with("zes")) {
+        return name[0..n - 2].clone()
+    }
+    if n > 1 && name.byte(n - 1) == 's' && name.byte(n - 2) != 's' { return name[0..n - 1].clone() }
+    name.clone()
+}
+
 /// The last word of a snake name.
 pub fn last_word(s: str) -> str {
     let cut: u64 = 0

@@ -48,17 +48,6 @@ priv fn irregular_of(w: str) -> Option<str> {
     }
 }
 
-priv fn uncountable(w: str) -> bool {
-    match w {
-        "equipment" | "information" | "rice" | "money" | "species" | "series" | "fish" | "sheep"
-        | "jeans" | "police" | "news" | "metadata" | "data" | "media" | "aircraft" | "deer"
-        | "moose" | "bison" | "swine" | "salmon" | "trout" | "software" | "staff" | "headquarters"
-        | "scissors" | "trousers" | "advice" | "chaos" | "chassis" | "debris" | "homework"
-        | "music" | "research" | "traffic" | "weather" => true,
-        _ => false,
-    }
-}
-
 /// Laravel's plural form of an English word, applied to the last word of a snake name.
 priv fn plural_word(w: str) -> str {
     if w == "" { return w.clone() }
@@ -66,7 +55,7 @@ priv fn plural_word(w: str) -> str {
         .Some(p) => return p,
         .None => {},
     }
-    if uncountable(w.clone()) { return w.clone() }
+    if grafel.extract.common.uncountable(w) { return w.clone() }
     if w.ends_with("quiz") { return "${w}zes" }
     if w.ends_with("matrix") || w.ends_with("vertex") || w.ends_with("index") {
         return "${w[0..w.len() - 2]}ices"

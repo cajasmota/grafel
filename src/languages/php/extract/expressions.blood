@@ -74,7 +74,7 @@ priv fn rooted_scope(ids: Ids, t: bloody.treesitter.Tree, n: u32) -> u32 {
     NONE
 }
 
-/// A small expression tree for call arguments: S string, T text with holes, v variable, . text concat, C name::class, A array, F function, G call, O new or rule chain, ? unknown.
+/// A small expression tree for call arguments: S string, T text with holes, D boolean constant, v variable, . text concat, C name::class, A array, F function, G call, O new or rule chain, ? unknown.
 priv fn put_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, arrays: bool, mut out: std.bytes.Bytes) {
     if n == NONE {
         out.push_byte('?')
@@ -83,6 +83,8 @@ priv fn put_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, arrays:
     let k = t.kind(n)
     if is_string_node(ids, k) {
         out.push_bytes(string_expr(ids, t, src, n))
+    } else if k == ids.boolean {
+        out.push_bytes(grafel.wire.op('D', [txt(t, src, n)]))
     } else if k == ids.binary_expression {
         let op = child_of_field(t, n, ids.f_operator)
         let left = child_of_field(t, n, ids.f_left)

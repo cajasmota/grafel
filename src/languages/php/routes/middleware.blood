@@ -1,7 +1,7 @@
-/// Laravel route middleware and route-file groups, read from route call chains.
+/// Route middleware and route-file groups, read from route call chains.
 namespace grafel.resolve.php
 
-priv struct RouteGroup { s: u32, e: u32, prefix: str, adds: Vec<str>, removes: Vec<str> }
+priv struct RouteGroup { s: u32, e: u32, prefix: str, adds: Vec<str>, removes: Vec<str>, controller: Option<u32> }
 
 pub fn mw_push(mut out: Vec<str>, s: str) {
     let v = s.trim().clone()
@@ -100,6 +100,39 @@ priv fn route_scope_ok(rules: [grafel.rules.Rule], raw: str, full: str, decl: De
     false
 }
 
+priv fn group_controller_value(a: WalkExpr, imports: Map<str, str>, ns: str, decl: Decl) -> u32 {
+    let cls: Option<u32> = match handler_parts(a, .None) {
+        .Some(.ClassOnly(raw)) => class_of(raw, imports, ns, decl),
+        _ => if a.tag == 'S' {
+            let name = if a.text.starts_with("\\") { a.text[1..a.text.len()].clone() } else { a.text.clone() }
+            decl.by_full.get_cloned(name)
+        } else { .None },
+    }
+    cls ?? grafel.lean.NONE_NODE
+}
+
+priv fn route_group_controller(chain: [ChainCall], cv: ContractVocab, imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> {
+    let controller: Option<u32> = .None
+    // An unknown inner controller still overrides the outer group.
+    for c in chain {
+        if c.name == cv.route_controller_method {
+            controller = .Some(match arg_of(c.args.view_of(), 0) {
+                .Some(a) => group_controller_value(a, imports, ns, decl),
+                .None => grafel.lean.NONE_NODE,
+            })
+        } else if c.name == cv.route_group_method && cv.route_controller_option != "" {
+            if c.args.len() == 0 || c.args[0].tag != 'A' { continue }
+            for entry in c.args[0].elems {
+                if entry.tag != 'K' || entry.elems.len() != 2 { continue }
+                if entry.elems[0].tag == 'S' && entry.elems[0].text == cv.route_controller_option {
+                    controller = .Some(group_controller_value(entry.elems[1], imports, ns, decl))
+                }
+            }
+        }
+    }
+    controller
+}
+
 pub fn file_groups(rows: [grafel.wire.Row], decl: Decl, imports: Map<str, str>, spans: [(u32, u32, str)],
     rules: [grafel.rules.Rule], cv: ContractVocab) -> Vec<RouteGroup> fails { grafel.wire.Corrupt } {
     let out: Vec<RouteGroup> = []
@@ -107,18 +140,19 @@ pub fn file_groups(rows: [grafel.wire.Row], decl: Decl, imports: Map<str, str>, 
         if x.k != 'G' { continue }
         let ns = namespace_at(spans, x.s)
         let raw_scope = text(x.a.clone())
-        let full = resolve_name(raw_scope.clone(), imports, ns)
+        let full = resolve_name(raw_scope.clone(), imports, ns.clone())
         if !route_scope_ok(rules, raw_scope.clone(), full, decl) { continue }
         let chain = read_chain(x.c.view_of())?
         if chain.len() == 0 { continue }
         if chain[chain.len() - 1].name != cv.route_group_method { continue }
         let ops = chain_mw(chain.view_of(), cv)
-        out.push(RouteGroup { s: x.s, e: x.e, prefix: chain_prefix(chain.view_of()), adds: ops.0, removes: ops.1 })
+        let controller = route_group_controller(chain.view_of(), cv, imports, ns, decl)
+        out.push(RouteGroup { s: x.s, e: x.e, prefix: chain_prefix(chain.view_of()), adds: ops.0, removes: ops.1, controller })
     }
     out
 }
 
-pub fn group_info(groups: [RouteGroup], pos: u32, end: u32) -> (str, Vec<str>, Vec<str>) {
+pub fn group_info(groups: [RouteGroup], pos: u32, end: u32) -> (str, Vec<str>, Vec<str>, Option<u32>) {
     let inside: Vec<RouteGroup> = []
     for i in 0..groups.len() {
         if groups[i].s <= pos && end <= groups[i].e { inside.push(groups[i].clone()) }
@@ -127,12 +161,14 @@ pub fn group_info(groups: [RouteGroup], pos: u32, end: u32) -> (str, Vec<str>, V
     let prefix = ""
     let adds: Vec<str> = []
     let removes: Vec<str> = []
+    let controller: Option<u32> = .None
     for g in inside {
         if g.prefix != "" { prefix = join_piece(prefix, g.prefix.clone()) }
         for n in g.adds { mw_push(mut adds, n) }
         for n in g.removes { mw_push(mut removes, n) }
+        if g.controller.is_some() { controller = g.controller }
     }
-    (prefix, adds, removes)
+    (prefix, adds, removes, controller)
 }
 
 /// The prefix and middleware of the route groups around one statement of a file.
@@ -140,5 +176,6 @@ pub fn groups_at(rows: [grafel.wire.Row], decl: Decl, imports: Map<str, str>, sp
     rules: [grafel.rules.Rule], cv: ContractVocab, pos: u32, end: u32) -> (str, Vec<str>, Vec<str>)
     fails { grafel.wire.Corrupt } {
     let groups = file_groups(rows, decl, imports, spans, rules, cv)?
-    group_info(groups.view_of(), pos, end)
+    let (prefix, adds, removes, _) = group_info(groups.view_of(), pos, end)
+    (prefix, adds, removes)
 }

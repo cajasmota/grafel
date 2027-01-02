@@ -186,6 +186,8 @@
     - {fact: contract-vocab, value: "except_method=except"}
     - {fact: contract-vocab, value: "middleware_attribute=Middleware"}
     - {fact: contract-vocab, value: "route_group_method=group"}
+    - {fact: contract-vocab, value: "route_controller_method=controller"}
+    - {fact: contract-vocab, value: "route_controller_option=controller"}
     - {fact: contract-vocab, value: "with_routing_method=withRouting"}
     - {fact: contract-vocab, value: "kernel_groups=web,api"}
     - {fact: contract-vocab, value: "dir_magic=__DIR__"}

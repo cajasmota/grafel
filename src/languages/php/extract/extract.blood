@@ -11,7 +11,7 @@ priv struct Ids {
     namespace_use_group: u32
     namespace_name: u32
     qualified_name: u32
-    name: u32
+    name: u32, boolean: u32
     variable_name: u32
     class_declaration: u32
     interface_declaration: u32
@@ -120,6 +120,7 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         namespace_name: p.kind_id("namespace_name")?,
         qualified_name: p.kind_id("qualified_name")?,
         name: p.kind_id("name")?,
+        boolean: p.kind_id("boolean")?,
         variable_name: p.kind_id("variable_name")?,
         class_declaration: p.kind_id("class_declaration")?,
         interface_declaration: p.kind_id("interface_declaration")?,

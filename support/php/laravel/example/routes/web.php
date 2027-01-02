@@ -10,7 +10,7 @@ use App\Http\Controllers\InheritedActionController;
 use App\Http\Controllers\NoInvokeController;
 use App\Http\Controllers\ContractController;
 use Illuminate\Support\Facades\Route;
-
+use App\Http\Controllers\AlbumSongController;
 Route::get("/users/{id}", [UserController::class, "show"]);
 Route::post("/users", "UserController@store");
 Route::put("/users/{id}", [UserController::class, "update"]);
@@ -104,3 +104,39 @@ Route::middleware('auth')->prefix('auth')->group(function () {
     require __DIR__.'/auth.php';
 });
 require __DIR__.'/things.php';
+
+Route::apiResource('albums.songs', AlbumSongController::class);
+Route::resource('artists.albums.songs', AlbumSongController::class)
+    ->parameters(['artists' => 'performer', 'songs' => 'track'])->scoped(['track' => 'slug']);
+Route::prefix('music')->group(function () {
+    Route::resource('playlist-folders.songs', AlbumSongController::class)->shallow();
+});
+Route::apiResource('albums.demos', AlbumSongController::class)->shallow(true)->only(['index', 'show']);
+Route::apiResource('albums.singles', AlbumSongController::class, ['shallow' => true, 'only' => ['show']]);
+Route::apiResource('albums.mixes', AlbumSongController::class)->shallow()->shallow(false)->only(['show']);
+Route::apiResource('albums.songs', AlbumSongController::class)->only(['create']);
+Route::apiResource('albums.tracks', AlbumSongController::class)->only(['show'])->except(['index']);
+Route::apiResource('labels.songs', AlbumSongController::class)
+    ->parameters(['labels' => 'old_label', 'songs' => 'old_song'])
+    ->parameters(['labels' => 'record_label'])->parameter('songs', 'track')->only(['show']);
+Route::apiResource('publishers.songs', AlbumSongController::class)
+    ->parameters(['publishers' => 'old_publisher'])->parameters(['songs' => 'track'])->only(['show']);
+Route::apiResource('news.series', AlbumSongController::class)->only(['show']);
+
+Route::get('/x', 'index');
+Route::controller(PostController::class)->group(function () {
+    Route::get('/list', 'index');
+    Route::get('/missing-action', 'missing');
+    Route::prefix('inner')->middleware('auth')->controller(TagController::class)->group(function () {
+        Route::get('/list', 'index');
+    });
+    Route::group(['controller' => TagController::class], function () {
+        Route::get('/tags-list', 'index');
+        Route::group(['controller' => $chosen], function () {
+            Route::get('/unknown-controller', 'index');
+        });
+    });
+});
+Route::controller(PostController::class)->prefix('posts')->middleware('auth')->group(function () {
+    Route::get('/list', 'index');
+});
