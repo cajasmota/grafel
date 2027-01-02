@@ -1,1 +1,1 @@
-{"name":"angular-app","dependencies":{"@angular/core":"17.0.0","@angular/router":"17.0.0"}}
+{"name":"angular-app","dependencies":{"@angular/core":"17.0.0","@angular/common":"17.0.0","@angular/router":"17.0.0"}}

@@ -1,5 +1,5 @@
 name: Angular
 language: typescript
 type: web
-packages: ["@angular/core", "@angular/router"]
+packages: ["@angular/core", "@angular/common", "@angular/router"]
 uses: []

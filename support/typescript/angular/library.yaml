@@ -1,0 +1,7 @@
+"@angular/core.inject":
+  methods:
+    "()": "InstanceType<$T>"
+"@angular/core.InjectionToken":
+  params: [T]
+  methods:
+    "@instance": "T"

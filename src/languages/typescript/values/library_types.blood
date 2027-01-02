@@ -58,6 +58,18 @@ fn put_var(mut b: Vec<(str, grafel.types.Typ)>, name: str, val: grafel.types.Typ
 
 fn lib_result(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32, h: grafel.types.LibHit, explicit: Option<grafel.types.Typ>) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let (ret, _, _) = cut(h.spec, '|')
+    if ret == "InstanceType<$$T>" {
+        if p.len() < 3 { return grafel.types.unknown() }
+        if explicit is .Some(t) { return t.clone() }
+        let arg = p.at(2)
+        let value = e[arg.from..arg.to]
+        if value.len() == 0 || (value[0] != 'v' && value[0] != 'f') { return grafel.types.unknown() }
+        let t = infer(mut r, value, pos)?
+        if r.p.lib_method(t, "@instance") is .Some(hit) {
+            return grafel.types.subst(grafel.types.lib_typ(hit.spec), hit.bind)
+        }
+        return t
+    }
     let b = h.bind.clone()
     put_var(mut b, "$$R", grafel.types.unknown())
     put_var(mut b, "$$T", grafel.types.unknown())

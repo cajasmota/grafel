@@ -1,4 +1,11 @@
 gates: ["@angular/common/http"]
+clients:
+  - kind: angular
+    factories: [inject]
+    packages: ["@angular/core"]
+    request: request
+    url: url
+    method: method
 kinds:
   angular: 4
 types:

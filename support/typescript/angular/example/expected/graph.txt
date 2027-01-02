@@ -7,13 +7,25 @@
 /login -ROUTES_TO-> LoginComponent  :9
 /loop/leaf -ROUTES_TO-> LeafComponent  :7
 /orphan -ROUTES_TO-> OrphanComponent  :5
+Base -CALLS-> outside ext:@angular/core.inject.inject  :23
+Child -EXTENDS-> Base  :26
+Child.load -CALLS-> Api.list  :28
 EncountersPage -EXTENDS-> BasePage  :5
 EncountersPage -IMPORTS-> encounters.page.html  :5
+GenericUser -CALLS-> outside ext:@angular/core.inject.inject  :53
+GenericUser.load -CALLS-> Api.list  :55
+Guard.check -CALLS-> Api.list  :39
+Guard.check -CALLS-> outside ext:@angular/core.inject.inject  :38
 HomePage.info -CALLS-> outside ?info  :16
 HomePage.info -CREATES-> VisitsPage  :16
 HomePage.open -CREATES-> CouriersSelectPage  :4
 HomePage.open -CREATES-> NearPage  :5
 HomePage.open -CREATES-> VisitsPage  :3
+Inj -CALLS-> outside ext:@angular/core.inject.inject  :7
+Inj.b -CALLS-> outside ext:@angular/common/http.HttpClient.get  :10
+Inj.b -REQUESTS-> http:GET:/api/b  :9
+ItemC -CALLS-> outside ext:@angular/core.inject.inject  :15
+ItemC.save -CALLS-> Inj.b  :18
 LoginComponent -CALLS-> /guests/:id  :2
 LoginComponent -CALLS-> /login  :1
 LoginComponent -IMPORTS-> login.component.html  :4
@@ -34,6 +46,9 @@ SignupFormComponent.constructor -CALLS-> outside ext:@angular/forms.FormBuilder.
 SignupFormComponent.constructor -CALLS-> outside ext:@angular/forms.FormBuilder.group  :18
 SignupFormComponent.constructor -CALLS-> outside ext:@angular/forms.Validators.maxLength  :11
 SignupFormComponent.constructor -CALLS-> outside ext:@angular/forms.Validators.minLength  :13
+TokenUser -CALLS-> outside ext:@angular/core.inject.inject  :46
+TokenUser.load -CALLS-> Api.list  :48
+Wrong -CALLS-> outside ext:other-package.inject.otherInject  :60
 a-box.ts -IMPORTS-> outside ext:@angular/core  :1
 app-routing.module.ts -IMPORTS-> error.component.ts  :1
 app-routing.module.ts -IMPORTS-> login.component.ts  :1
@@ -55,6 +70,7 @@ encounters.page.html -CREATES-> SaveDirective  :2
 encounters.page.html -CREATES-> ShortDatePipe  :1
 encounters.page.ts -IMPORTS-> base-page.ts  :1
 encounters.page.ts -IMPORTS-> outside ext:@angular/core  :1
+endpoint http:GET:/api/b  -:0
 fact ABox selector = tie-box
 fact BBox selector = tie-box
 fact CouriersSelectPage selector = couriers-select-page
@@ -101,8 +117,13 @@ fact SignupFormComponent.constructor calls left out = 1
 fact TiePage selector = tie-page-a
 fact TiePage selector = tie-page-b
 fact VisitsPage selector = visits-page
+fact Wrong.load calls left out = 1
 fact app-routing.module.ts calls left out = 8
 fact loop.module.ts calls left out = 1
+field Base.api: -  :22
+field GenericUser.api: -  :52
+field Inj.http: -  :6
+field ItemC.inj: -  :14
 field NavComponent.router: -  :5
 field ProfileFormComponent.fb: -  :7
 field ProfileFormComponent.form: -  :7
@@ -110,10 +131,13 @@ field ProfileFormComponent.zipPattern: -  :7
 field SignupFormComponent.fb: -  :5
 field SignupFormComponent.form: -  :5
 field SignupFormComponent.other: -  :5
+field TokenUser.api: -  :45
+field Wrong.value: -  :59
 field app-routing.module.ts.routes: -  :0
 field constants.ts.DATE_PICKER: -  :0
 field direct.module.ts.routes: -  :0
 field guest-routing.module.ts.routes: -  :0
+field inject-example.ts.API_TOKEN: -  :0
 field loop.module.ts.routes: -  :0
 field main-page.module.ts.routes: -  :0
 field orphan.module.ts.routes: -  :0
@@ -135,6 +159,7 @@ file guest-routing.module.ts  -:0
 file guest.component.ts  -:0
 file guest.module.ts  -:0
 file home.component.ts  -:0
+file inject-example.ts  -:0
 file lazy.component.ts  -:0
 file leaf.component.ts  -:0
 file login.component.html  -:0
@@ -153,14 +178,22 @@ file tie-page.ts  -:0
 file tie-page.ts  -:0
 file visits.page.ts  -:0
 file z-home.page.ts  -:0
+function Api.list  src/inject-example.ts:33
 function BasePage.close  src/parcels/base-page.ts:2
+function Child.load  src/inject-example.ts:27
 function EncountersPage.save  src/parcels/encounters.page.ts:6
+function GenericUser.load  src/inject-example.ts:54
+function Guard.check  src/inject-example.ts:37
 function HomePage.info  src/z/z-home.page.ts:15
 function HomePage.open  src/z/z-home.page.ts:2
+function Inj.b  src/inject-example.ts:9
+function ItemC.save  src/inject-example.ts:17
 function NavComponent.constructor  src/routing/nav.component.ts:6
 function NavComponent.open  src/routing/nav.component.ts:7
 function ProfileFormComponent.constructor  src/forms/profile-form.component.ts:11
 function SignupFormComponent.constructor  src/forms/signup-form.component.ts:9
+function TokenUser.load  src/inject-example.ts:47
+function Wrong.load  src/inject-example.ts:61
 function dateNotInFuture  src/forms/form-validators.ts:5
 function minAge  src/forms/form-validators.ts:1
 guest-routing.module.ts -IMPORTS-> chart.component.ts  :1
@@ -170,6 +203,9 @@ guest-routing.module.ts -IMPORTS-> outside ext:@angular/router  :1
 guest.module.ts -IMPORTS-> guest-routing.module.ts  :1
 guest.module.ts -IMPORTS-> guest.component.ts  :1
 guest.module.ts -IMPORTS-> outside ext:@angular/core  :1
+inject-example.ts -IMPORTS-> outside ext:@angular/common/http  :1
+inject-example.ts -IMPORTS-> outside ext:@angular/core  :1
+inject-example.ts -IMPORTS-> outside ext:other-package  :1
 login.component.html -CREATES-> LinkPartsComponent  :1
 login.component.ts -IMPORTS-> outside ext:@angular/core  :1
 loop.module.ts -IMPORTS-> leaf.component.ts  :1
@@ -206,10 +242,13 @@ signup-form.component.ts -IMPORTS-> outside ext:@angular/forms  :1
 tie-page.ts -IMPORTS-> outside ext:@angular/core  :1
 tie-page.ts -IMPORTS-> outside ext:@angular/core  :1
 type ABox  src/a/a-box.ts:4
+type Api  src/inject-example.ts:32
 type AppRoutingModule  src/routing/app-routing.module.ts:19
 type BBox  src/b/b-box.ts:4
+type Base  src/inject-example.ts:22
 type BasePage  src/parcels/base-page.ts:1
 type ChartComponent  src/routing/guests/chart.component.ts:1
+type Child  src/inject-example.ts:26
 type CouriersSelectPage  src/visits/couriers-select.page.ts:4
 type DatePickerComponent  src/parcels/parcels-filter-modal.page.ts:8
 type DirectComponent  src/routing/direct/direct.component.ts:1
@@ -219,11 +258,15 @@ type EncountersService  src/parcels/parcels-filter-modal.page.ts:20
 type ErrorComponent  src/routing/error.component.ts:1
 type FarBox  src/shared/dup-far.ts:4
 type FocusDirective  src/parcels/parcels-filter-modal.page.ts:14
+type GenericUser  src/inject-example.ts:52
+type Guard  src/inject-example.ts:36
 type GuestComponent  src/routing/guests/guest.component.ts:1
 type GuestModule  src/routing/guests/guest.module.ts:6
 type GuestRoutingModule  src/routing/guests/guest-routing.module.ts:13
 type HomeComponent  src/routing/main/home.component.ts:1
 type HomePage  src/z/z-home.page.ts:1
+type Inj  src/inject-example.ts:6
+type ItemC  src/inject-example.ts:14
 type LazyComponent  src/routing/lazy.component.ts:1
 type LeafComponent  src/routing/loop/leaf.component.ts:1
 type LinkPartsComponent  src/parcels/encounters.page.ts:13
@@ -244,5 +287,7 @@ type ShortDatePipe  src/parcels/parcels-filter-modal.page.ts:17
 type SignupFormComponent  src/forms/signup-form.component.ts:5
 type TiePage  src/a/tie-page.ts:4
 type TiePage  src/b/tie-page.ts:4
+type TokenUser  src/inject-example.ts:45
 type VisitsPage  src/visits/visits.page.ts:4
+type Wrong  src/inject-example.ts:59
 visits.page.ts -IMPORTS-> outside ext:@angular/core  :1
