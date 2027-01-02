@@ -44,13 +44,15 @@ pub fn write_cross(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Env, 
     let db = bloody.sqlite.Db.reopen_new("$dir/graph.db")?
     let kept = false
     let redo = false
+    let why = "the spelling of a table changed"
+    let editing = false
     let redo_langs: Vec<str> = []
     let ok = try {
         tune_cache(db)?
         if cross_kept(db, dir)? {
             kept = true
         } else {
-            let editing = std.text.from_utf8_lossy(meta_get(db, "ids")?.view_of()) == "kept"
+            editing = std.text.from_utf8_lossy(meta_get(db, "ids")?.view_of()) == "kept"
             let before = if editing { table_use_load(db)? } else { [] }
             let langs_now = langs_of(db)?
             redo_langs = langs_now.clone()
@@ -63,6 +65,7 @@ pub fn write_cross(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Env, 
                 let p = plan_lang(dir, l.clone())?
                 c.pkeys.push((grafel.lean.place_of(l), p.keys.clone()))
             }
+            if editing { c.pids = table_spelling_ids(db, before.view_of())? }
             let dummy: Map<str, u64> = []
             let dummy_d: Map<u64, u64> = []
             let c2 = write_part(db, move c, "$dir/cross/lean.facts", "cross", true, 255, mut dummy, mut dummy_d)?
@@ -90,7 +93,15 @@ pub fn write_cross(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Env, 
     } catch {
         bloody.sqlite.DbError { text, .. } => { say("grafel: graph.db: $text"); false }
         std.sys.IoError { .. } => { say("grafel: graph.db: a file could not be read or written"); false }
-        grafel.wire.Corrupt { at } => { say("grafel: graph.db: cross/lean.facts is damaged at $at"); false }
+        grafel.wire.Corrupt { at } => {
+            if editing {
+                redo = true
+                why = "the links between systems name a node that the edit does not have"
+            } else {
+                say("grafel: graph.db: cross/lean.facts is damaged at $at")
+            }
+            editing
+        }
         grafel.emit.BadEmit { why } => { say("grafel: graph.db: $why"); false }
     }
     if !ok {
@@ -101,7 +112,7 @@ pub fn write_cross(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Env, 
         db.close()?
         let cp = std.path.join(dir.clone(), "graph.changed")
         if std.sys.Fs.exists(cp.clone())? { std.sys.Fs.remove(cp)? }
-        say("grafel: graph.db: whole, not edited: the spelling of a table changed")
+        say("grafel: graph.db: whole, not edited: $why")
         write_base(dir, redo_langs)?
         return write_cross(dir)?
     }

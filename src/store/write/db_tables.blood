@@ -334,6 +334,26 @@ pub fn table_canon(rows: [UseRow]) -> Map<str, str> {
     table_canon_with(rows, mut metas)
 }
 
+/// The ids of the tables behind the keys of spellings that were merged away, so a part may still name them.
+fn table_spelling_ids(db: bloody.sqlite.Db, rows: [UseRow]) -> Map<u64, u64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let nodes: Map<str, u64> = []
+    for n in table_nodes(db)? { nodes.insert(n.name.clone(), n.id) }
+    let canon = table_canon(rows)
+    let out: Map<u64, u64> = []
+    let here = db.prepare("select 1 from node where key = ?1")?
+    defer here.finalize()?
+    for r in rows {
+        let target = canon.get_cloned(r.spelling.clone()) ?? ""
+        if target == r.spelling { continue }
+        let .Some(id) = nodes.get_cloned(target) else { continue }
+        let key = key_at(base_key(0, 0, 9, r.form, std.bytes.of_str(r.spelling.clone())), 0)
+        here.bind_i64(1, key.to_i64())?
+        if !here.step()? { out.insert(key, id) }
+        here.reset()?
+    }
+    out
+}
+
 /// Whether a spelling in `affected` belongs to another table node after the edit. A case group that only went or
 /// only came is a table that went or came, not a spelling of a table that is still there.
 pub fn table_canon_differs(old: [UseRow], now: [UseRow], affected: Set<str>) -> bool {

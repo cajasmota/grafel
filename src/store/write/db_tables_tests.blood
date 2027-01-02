@@ -1,0 +1,32 @@
+/// Tests for the keys of table spellings that were merged into another node.
+namespace grafel.dbgraph
+
+priv fn key_of(s: str) -> u64 { key_at(base_key(0, 0, 9, 0, std.bytes.of_str(s)), 0) }
+
+priv fn spelled(spelling: str, source: str, rank: u32) -> UseRow {
+    UseRow { spelling: spelling.clone(), source: source.clone(), rank, form: 0, line: 1, len: 0, has_extra: false, extra: [], created: false, mapped: spelling == "orders" }
+}
+
+test "a merged table spelling leads to its table, one that still has a node does not" {
+    provide { std.sys.Host, bloody.sqlite.DbFlat } {
+        let tmp = std.test.TempDir.with_prefix("tkey")?
+        let path = "${tmp.path()}/graph.db"
+        defer std.test.TempDir.close_quiet(move tmp)
+        let db = bloody.sqlite.Db.open_new(path)?
+        defer db.close_keep()?
+        make_schema(db)?
+        let ins = db.prepare("insert into node(id, kind, form, name, key) values (?1, 9, 0, ?2, ?3)")?
+        defer ins.finalize()?
+        for (id, name, key) in [(7i64, "orders", "orders"), (8i64, "users", "Users")] {
+            ins.bind_i64(1, id)?
+            ins.bind_text(2, name)?
+            ins.bind_i64(3, key_of(key).to_i64())?
+            let _ = ins.step()?
+            ins.reset()?
+        }
+        let rows = [spelled("ORDERS", "java", 0), spelled("orders", "java", 0), spelled("Users", "java", 0), spelled("users", "go", 3), spelled("users", "php", 4)]
+        let ids = table_spelling_ids(db, rows)?
+        assert (ids.get_cloned(key_of("ORDERS")) ?? 0u64) == 7
+        assert ids.len() == 1
+    }
+}
