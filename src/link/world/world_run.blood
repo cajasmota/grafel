@@ -309,7 +309,7 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
     let instead: Map<str, Vec<u8>> = Map.new()
     let importers = false
     let sql_methods: Vec<SqlMethod> = []
-    let sec_rules: Vec<grafel.rules.Rule> = if grafel.resolve.jlean.security_has_rules(lang.clone()) { grafel.resolve.jlean.security_rules()? } else { [] }
+    let java_rules: Vec<grafel.rules.Rule> = if grafel.resolve.jlean.security_has_rules(lang.clone()) { grafel.resolve.jlean.world_link_rules()? } else { [] }
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     for p in changed.view_of() {
@@ -320,7 +320,7 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
             (grafel.resolve.jlean.message_parameters(old.view_of())? || grafel.resolve.jlean.message_parameters(new.view_of())?) {
             fail Stop { why: "$p has generic parameters that can change callers' message types" }
         }
-        if grafel.resolve.jlean.security_imports_whole(sec_rules, old.view_of(), new.view_of())? {
+        if grafel.resolve.jlean.security_imports_whole(java_rules, old.view_of(), new.view_of())? {
             fail Stop { why: "$p has rules for other files" }
         }
         if outside(old.view_of(), lang.clone()) != outside(new.view_of(), lang.clone()) { fail Stop { why: "what other files see of $p changed" } }
@@ -348,7 +348,7 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
     } else {
         ways
     }
-    let picked = pick(index.clone(), lang.clone(), saids, ways_use)
+    let picked = pick_with_rules(index.clone(), lang.clone(), saids, ways_use, java_rules.view_of())
     if picked.why != "" { fail Stop { why: picked.why.clone() } }
     for p in picked.callers.view_of() { let _ = paths.insert(p.clone()) }
     let m = picked.files.len()

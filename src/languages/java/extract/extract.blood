@@ -339,8 +339,11 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         out.push(grafel.extract.common.mk('M', t, n, tx(t, src, slot, caps.c_method_name), ret_ty.clone(), grafel.extract.common.join_semi(types)))
         if body_mark_needed(ids, t, src, n) {
             out.push(grafel.extract.common.mk('A', t, n, b"$body", b"", b""))
+            if t.kind(t.parent(t.parent(n))) == ids.interface_decl && method_modifier(ids, t, src, n, b"static") {
+                out.push(grafel.extract.common.mk('A', t, n, b"$static", b"", b""))
+            }
         }
-        if access_hidden(ids, t, src, n) {
+        if method_modifier(ids, t, src, n, b"private") || method_modifier(ids, t, src, n, b"protected") {
             out.push(grafel.extract.common.mk('A', t, n, b"$hidden", b"", b""))
         }
         let ev = sql_events(ids, t, src, n, ret_ty)
@@ -546,17 +549,6 @@ priv fn body_mark_needed(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u3
         if k == ids.class_decl { return type_abstract(ids, t, src, p) }
         if k == ids.enum_decl || k == ids.record_decl || k == ids.annotation_type_decl { return false }
         p = t.parent(p)
-    }
-    false
-}
-
-/// A private or protected method: a class that helps a mapper only counts its public or default methods.
-priv fn access_hidden(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
-    for c in named_all(t, n) {
-        if t.kind(c) != ids.modifiers { continue }
-        for f in grafel.extract.common.fields(t.text(c, src)) {
-            if grafel.extract.common.bytes_eq(f, b"private") || grafel.extract.common.bytes_eq(f, b"protected") { return true }
-        }
     }
     false
 }

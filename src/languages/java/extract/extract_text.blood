@@ -42,6 +42,16 @@ priv fn cut_extends(s: [u8]) -> (Vec<u8>, Vec<u8>) {
     (trim_ws(s), [])
 }
 
+priv fn method_modifier(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, word: [u8]) -> bool {
+    for c in named_all(t, n) {
+        if t.kind(c) != ids.modifiers { continue }
+        for token in t.children(c) {
+            if grafel.extract.common.bytes_eq(t.text(token, src), word) { return true }
+        }
+    }
+    false
+}
+
 priv fn fields(s: [u8]) -> Vec<Vec<u8>> {
     let out: Vec<Vec<u8>> = []
     let i: u64 = 0

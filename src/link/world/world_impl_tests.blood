@@ -1,6 +1,48 @@
 /// Edit tests for implementations that only inherit a method in a small world.
 namespace grafel.world
 
+test "editing a Java route interface refreshes its controller endpoint" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("wroute")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("wroute", tmp)?
+        let api = "package api;\nimport org.springframework.web.bind.annotation.*;\n@RequestMapping(\"/api\")\npublic interface Api { String UNUSED = Unused0.VALUE; @GetMapping(\"/iface\") String get(); }\n"
+        let impl = "package app;\nimport api.Api;\nimport org.springframework.web.bind.annotation.RestController;\n@RestController public class Impl implements Api { public String get() { return \"old\"; } }\n"
+        lab.write("api/Api.java", api)?
+        lab.write("app/Impl.java", impl)?
+        for i in 0..30 {
+            let value = if i == 29 { "\"unused\"" } else { "Unused${i + 1}.VALUE" }
+            lab.write("api/Unused$i.java", "package api; class Unused$i { static final String VALUE = $value; }\n")?
+        }
+        lab.save("first")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("Impl.get -IMPLEMENTS-> http:GET:/api/iface ")
+        lab.write("app/Impl.java", impl.replace("old", "new"))?
+        lab.save("body")?
+        let log = lab.index()?
+        assert log.contains("linked 1 files in a world of 2 ")
+        lab.same_as_fresh()?
+        lab.write("api/Api.java", api.replace("/iface", "/changed"))?
+        lab.save("edit")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let graph = lab.dump()?
+        assert graph.contains("Impl.get -IMPLEMENTS-> http:GET:/api/changed ")
+        assert !graph.contains("http:GET:/api/iface")
+        lab.write("api/Routes.java", "package api; class Routes { static final String PREFIX = Path.VALUE; }\n")?
+        lab.write("api/Path.java", "package api; class Path { static final String VALUE = \"/api\"; }\n")?
+        lab.write("api/Api.java", api.replace("\"/api\"", "Routes.PREFIX + \"/v2\""))?
+        lab.save("constant")?
+        let _ = lab.index()?
+        assert lab.dump()?.contains("Impl.get -IMPLEMENTS-> http:GET:/api/v2/iface ")
+        lab.write("app/Impl.java", impl)?
+        lab.save("constant body")?
+        let log = lab.index()?
+        assert log.contains("linked 1 files in a world of 4 ")
+        lab.same_as_fresh()?
+    }
+}
+
 test "a Java implementation that only inherits the method keeps the implementation count" {
     provide { std.sys.Host } {
         let tmp = std.test.TempDir.with_prefix("wimpl1")?

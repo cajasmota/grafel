@@ -1,19 +1,56 @@
+Api.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+Api.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestMapping  :1
 BaseExport.java -IMPORTS-> outside ext:jakarta.persistence.EntityManager  :1
 BaseExport.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
 BaseExport.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestParam  :1
 BaseExport.rows -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :15
 BaseExport.rows -IMPLEMENTS-> http:GET:/export/rows  :11
 BaseExport.rows -READS-> export_rows  :15
+ChildDefault -EXTENDS-> ParentDefault  :50
+ChildDefault.message -IMPLEMENTS-> http:GET:/default  :51
+CustomExportController -EXTENDS-> BaseExport  :18
+CustomExportController.rows -IMPLEMENTS-> http:GET:/custom-export/rows  :21
+DefaultController -IMPLEMENTS-> ChildDefault  :54
+DefaultController -IMPLEMENTS-> ParentDefault  :54
 DemoApplication.java -IMPORTS-> outside ext:org.springframework.boot.SpringApplication  :1
 DemoApplication.java -IMPORTS-> outside ext:org.springframework.boot.autoconfigure.SpringBootApplication  :1
 DemoApplication.main -CALLS-> outside ext:org.springframework.boot.SpringApplication.run  :9
 ExportController -EXTENDS-> BaseExport  :6
 ExportController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestMapping  :1
 ExportController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+GenericController -IMPLEMENTS-> GenericApi  :63
+GenericController.echo -IMPLEMENTS-> http:GET:/generic  :65
 HealthController.health -IMPLEMENTS-> http:GET:/health  :8
 HealthController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
 HealthController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+Impl -IMPLEMENTS-> Api  :6
+Impl.iface -IMPLEMENTS-> http:GET:/api/iface  :8
+Impl.java -IMPORTS-> Api  :1
+Impl.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+Impl.lookup -IMPLEMENTS-> http:GET:/api/lookup  :9
+LocalController -IMPLEMENTS-> Api  :11
+LocalController.iface -IMPLEMENTS-> http:GET:/local/iface  :14
+LocalController.lookup -IMPLEMENTS-> http:POST:/local/own  :15
+OneApi.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+OneController -IMPLEMENTS-> OneApi  :7
+OneController.get -IMPLEMENTS-> http:GET:/one  :9
 Page.java -IMPORTS-> outside ext:java.util.List  :1
+PlainImplementation -IMPLEMENTS-> Api  :24
+RemoteApi.remote -REQUESTS-> http:GET:/client/remote-only  :31
+RemoteImplementation -IMPLEMENTS-> RemoteApi  :34
+RouteVariants.java -IMPORTS-> Api  :1
+RouteVariants.java -IMPORTS-> BaseExport  :1
+RouteVariants.java -IMPORTS-> outside ext:org.springframework.cloud.openfeign.FeignClient  :1
+RouteVariants.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+RouteVariants.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PostMapping  :1
+RouteVariants.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestMapping  :1
+RouteVariants.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+ScopedController.java -IMPORTS-> OneApi  :1
+ScopedController.java -IMPORTS-> TwoApi  :1
+ScopedController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+TwoApi.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+TwoController -IMPLEMENTS-> TwoApi  :12
+TwoController.get -IMPLEMENTS-> http:GET:/two  :14
 User -MAPS_TO-> user  :7
 User.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
 User.java -IMPORTS-> outside ext:javax.persistence.GeneratedValue  :1
@@ -58,33 +95,79 @@ UserService.java -IMPORTS-> outside ext:java.util.Optional  :1
 UserService.java -IMPORTS-> outside ext:org.springframework.stereotype.Service  :1
 UserService.listAll -CALLS-> outside ext:org.springframework.data.jpa.repository.JpaRepository.findAll  :19
 UserService.listAll -READS-> user  :19
+endpoint http:GET:/api/iface  com/example/demo/controller/Impl.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/api/lookup  com/example/demo/controller/Impl.java:9  [spring-mvc-endpoint]
+endpoint http:GET:/client/remote-only  -:0
+endpoint http:GET:/custom-export/rows  com/example/demo/controller/RouteVariants.java:21  [spring-mvc-endpoint]
+endpoint http:GET:/default  com/example/demo/controller/RouteVariants.java:54  [spring-mvc-endpoint]
 endpoint http:GET:/export/rows  com/example/demo/ExportController.java:6  [spring-mvc-endpoint]
+endpoint http:GET:/generic  com/example/demo/controller/RouteVariants.java:65  [spring-mvc-endpoint]
 endpoint http:GET:/health  com/example/demo/controller/HealthController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/local/iface  com/example/demo/controller/RouteVariants.java:14  [spring-mvc-endpoint]
+endpoint http:GET:/one  com/example/demo/controller/ScopedController.java:9  [spring-mvc-endpoint]
+endpoint http:GET:/two  com/example/demo/controller/ScopedController.java:14  [spring-mvc-endpoint]
 endpoint http:GET:/users  com/example/demo/controller/UserController.java:25  [spring-mvc-endpoint]
 endpoint http:GET:/users/page  com/example/demo/controller/UserController.java:40  [spring-mvc-endpoint]
 endpoint http:GET:/users/{email}  com/example/demo/controller/UserController.java:30  [spring-mvc-endpoint]
+endpoint http:POST:/local/own  com/example/demo/controller/RouteVariants.java:15  [spring-mvc-endpoint]
 endpoint http:POST:/users  com/example/demo/controller/UserController.java:35  [spring-mvc-endpoint]
 fact BaseExport.rows calls left out = 1
+fact RemoteApi.remote http = GET /client/remote-only
+field Api.LOOKUP: String  :6
+field Api.PREFIX: String  :6
 field BaseExport.em: EntityManager  :8
 field Page.items: List<T>  :5
 field Page.total: int  :5
+field Routes.PATH: String  :9
+field Routes.PATH: String  :9
 field User.email: String  :7
 field User.id: Long  :7
 field User.name: String  :7
 field UserController.service: UserService  :16
 field UserService.repo: UserRepository  :10
+file Api.java  -:0  [com.example.demo]
 file BaseExport.java  -:0  [com.example.demo]
 file DemoApplication.java  -:0  [com.example.demo]
 file ExportController.java  -:0  [com.example.demo]
 file HealthController.java  -:0  [com.example.demo.controller]
+file Impl.java  -:0  [com.example.demo.controller]
+file OneApi.java  -:0  [com.example.demo.one]
 file Page.java  -:0  [com.example.demo.model]
+file RouteVariants.java  -:0  [com.example.demo.controller]
+file ScopedController.java  -:0  [com.example.demo.controller]
+file TwoApi.java  -:0  [com.example.demo.two]
 file User.java  -:0  [com.example.demo.model]
 file UserController.java  -:0  [com.example.demo.controller]
 file UserRepository.java  -:0  [com.example.demo.repository]
 file UserService.java  -:0  [com.example.demo.service]
+function Api.iface  com/example/demo/Api.java:11
+function Api.lookup  com/example/demo/Api.java:14  [T]
 function BaseExport.rows  com/example/demo/BaseExport.java:11  [String]
+function ChildDefault.message  com/example/demo/controller/RouteVariants.java:51
+function CustomExportController.rows  com/example/demo/controller/RouteVariants.java:21  [String]
+function DefaultController.privateRoute  com/example/demo/controller/RouteVariants.java:56
 function DemoApplication.main  com/example/demo/DemoApplication.java:8  [String[]]
+function GenericApi.echo  com/example/demo/controller/RouteVariants.java:60  [T]
+function GenericController.echo  com/example/demo/controller/RouteVariants.java:65  [U]
+function GenericController.echo  com/example/demo/controller/RouteVariants.java:66  [String]
 function HealthController.health  com/example/demo/controller/HealthController.java:8
+function Impl.iface  com/example/demo/controller/Impl.java:8
+function Impl.lookup  com/example/demo/controller/Impl.java:10  [int]
+function Impl.lookup  com/example/demo/controller/Impl.java:9  [String]
+function LocalController.iface  com/example/demo/controller/RouteVariants.java:14
+function LocalController.lookup  com/example/demo/controller/RouteVariants.java:15  [String]
+function OneApi.get  com/example/demo/one/OneApi.java:6
+function OneController.get  com/example/demo/controller/ScopedController.java:9
+function ParentDefault.message  com/example/demo/controller/RouteVariants.java:45
+function ParentDefault.privateRoute  com/example/demo/controller/RouteVariants.java:47
+function ParentDefault.staticRoute  com/example/demo/controller/RouteVariants.java:46
+function PlainImplementation.iface  com/example/demo/controller/RouteVariants.java:25
+function PlainImplementation.lookup  com/example/demo/controller/RouteVariants.java:26  [String]
+function RemoteApi.remote  com/example/demo/controller/RouteVariants.java:31
+function RemoteImplementation.remote  com/example/demo/controller/RouteVariants.java:36
+function TwoApi.get  com/example/demo/two/TwoApi.java:6
+function TwoController.get  com/example/demo/controller/ScopedController.java:14
+function UnusedApi.unused  com/example/demo/controller/RouteVariants.java:41
 function User.getEmail  com/example/demo/model/User.java:16
 function User.getId  com/example/demo/model/User.java:15
 function User.getName  com/example/demo/model/User.java:17
@@ -108,11 +191,30 @@ http:POST:/users -GIVES-> User  :35
 http:POST:/users -TAKES-> User  :36
 table export_rows  -:15  [jpa-native-query-reads]
 table user  -:7  [spring-entity-table]
+type Api  com/example/demo/Api.java:6
 type BaseExport  com/example/demo/BaseExport.java:8
+type ChildDefault  com/example/demo/controller/RouteVariants.java:50
+type CustomExportController  com/example/demo/controller/RouteVariants.java:18
+type DefaultController  com/example/demo/controller/RouteVariants.java:54
 type DemoApplication  com/example/demo/DemoApplication.java:6
 type ExportController  com/example/demo/ExportController.java:6
+type GenericApi  com/example/demo/controller/RouteVariants.java:59
+type GenericController  com/example/demo/controller/RouteVariants.java:63
 type HealthController  com/example/demo/controller/HealthController.java:6
+type Impl  com/example/demo/controller/Impl.java:6
+type LocalController  com/example/demo/controller/RouteVariants.java:11
+type OneApi  com/example/demo/one/OneApi.java:5
+type OneController  com/example/demo/controller/ScopedController.java:7
 type Page  com/example/demo/model/Page.java:5
+type ParentDefault  com/example/demo/controller/RouteVariants.java:44
+type PlainImplementation  com/example/demo/controller/RouteVariants.java:24
+type RemoteApi  com/example/demo/controller/RouteVariants.java:29
+type RemoteImplementation  com/example/demo/controller/RouteVariants.java:34
+type Routes  com/example/demo/one/OneApi.java:9
+type Routes  com/example/demo/two/TwoApi.java:9
+type TwoApi  com/example/demo/two/TwoApi.java:5
+type TwoController  com/example/demo/controller/ScopedController.java:12
+type UnusedApi  com/example/demo/controller/RouteVariants.java:39
 type User  com/example/demo/model/User.java:7
 type UserController  com/example/demo/controller/UserController.java:16
 type UserRepository  com/example/demo/repository/UserRepository.java:9

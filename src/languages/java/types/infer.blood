@@ -14,7 +14,11 @@ fn infer(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.w
         w.depth -= 1
         return t
     }
-    let key = grafel.extract.common.memo_key(e, pos)
+    let scope = std.bytes.Bytes.with_capacity(e.len() + 8)
+    scope.push_u32_le(w.fi)
+    scope.push_u32_le(pos)
+    scope.push_bytes(e)
+    let key = scope.into_vec()
     if w.memo.get_cloned(key) is .Some(t) { return t }
     remember(r, mut w, key, grafel.types.unknown())
     w.depth += 1

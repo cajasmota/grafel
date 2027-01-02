@@ -1,5 +1,6 @@
 - id: spring-mvc-endpoint
   on: method
+  inherit: methods
   class_any: [RestController, Controller]
   class_none: [RegisterRestClient, FeignClient]
   annotations: {GetMapping: {verb: GET}, PostMapping: {verb: POST}, PutMapping: {verb: PUT}, DeleteMapping: {verb: DELETE}, PatchMapping: {verb: PATCH}, RequestMapping: {}}

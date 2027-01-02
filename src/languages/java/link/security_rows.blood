@@ -29,8 +29,8 @@ pub fn sec_has_security_import(r: R, fi: u32, vocab: SecVocab) -> bool {
 /// True when this language's linker reads security rules.
 pub fn security_has_rules(lang: str) -> bool { lang == "java" }
 
-/// Reads the Java rules a small world needs to recognize its security configuration files.
-pub fn security_rules() -> Vec<grafel.rules.Rule> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+/// Reads the Java rules a small world needs for security configuration and inherited mappings.
+pub fn world_link_rules() -> Vec<grafel.rules.Rule> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
     let rules: Vec<grafel.rules.Rule> = []
     for e in std.sys.Fs.list("rules/java")? {
         if e.name != "library.json" && e.name.ends_with(".json") {

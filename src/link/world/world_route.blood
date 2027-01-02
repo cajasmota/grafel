@@ -1,0 +1,194 @@
+namespace grafel.world
+
+fn route_world_args(rules: [grafel.rules.Rule]) -> Map<str, Set<str>> {
+    let args: Map<str, Set<str>> = []
+    for rule in rules {
+        if !grafel.resolve.jlean.inherits_endpoint_mapping(rule) { continue }
+        for v in rule.vars {
+            if v.enum_value { continue }
+            for part in v.parts {
+                if part.on_class {
+                    add_route_args(mut args, part.annotation, part.args)
+                } else {
+                    for trigger in rule.triggers {
+                        let name = if part.annotation == "" { trigger.annotation.clone() } else { part.annotation.clone() }
+                        add_route_args(mut args, name, part.args)
+                    }
+                }
+            }
+        }
+    }
+    args
+}
+
+priv fn add_route_args(mut args: Map<str, Set<str>>, name: str, keys: [str]) {
+    if name == "" || keys.len() == 0 { return }
+    if !args.contains(name.clone()) { args.insert(name.clone(), Set.new()) }
+    let _ = args.modify(name, { set => for key in keys { let _ = set.insert(key.clone()) } })
+}
+
+priv struct RouteRef { owner: str, member: str }
+priv struct RouteType { name: str, s: u32, e: u32, line: u32 }
+priv struct RouteFile { pkg: str, imports: Vec<str>, static_imports: Vec<str>, roots: Vec<(str, RouteRef)>, fields: Map<(u32, str), Vec<u8>> }
+struct RouteWalk { args: Map<str, Set<str>>, files: Map<str, RouteFile>, used: Map<(i64, str), u64> }
+
+fn route_walk(args: Map<str, Set<str>>) -> RouteWalk { RouteWalk { args: args.clone(), files: [], used: [] } }
+
+priv fn route_file_data(frame: [u8], route_args: Map<str, Set<str>>) -> RouteFile fails { grafel.wire.Corrupt } {
+    let pkg = ""
+    let imports: Vec<str> = []
+    let static_imports: Vec<str> = []
+    let roots: Vec<(str, RouteRef)> = []
+    let fields: Map<(u32, str), Vec<u8>> = []
+    let types: Vec<RouteType> = []
+    let inits: Map<(u32, str), Vec<u8>> = []
+    let finals: Vec<(u32, str)> = []
+    let notes: Vec<(u32, RouteRef)> = []
+    let at: u64 = 0
+    let _ = grafel.wire.get_str(frame, mut at)?
+    while at < frame.len() {
+        let r = grafel.wire.get_row(frame, mut at)?
+        if r.k == 'P' { pkg = std.text.from_utf8_lossy(r.a) }
+        if r.k == 'I' {
+            let path = std.text.from_utf8_lossy(r.a)
+            if std.text.from_utf8_lossy(r.b) == "static" { static_imports.push(path) }
+            else { imports.push(path) }
+        }
+        if r.k == 'T' && r.a.len() > 0 { types.push(RouteType { name: std.text.from_utf8_lossy(r.a), s: r.s, e: r.e, line: r.l }) }
+        if r.k == 'F' && r.c.len() > 0 { inits.insert((r.s, std.text.from_utf8_lossy(r.a)), r.c) }
+        if r.k == 'D' { finals.push((r.s, std.text.from_utf8_lossy(r.a))) }
+        if r.k == 'A' {
+            let .Some(keys) = route_args.get_view(std.text.from_utf8_lossy(r.a)) else { continue }
+            let refs: Vec<RouteRef> = []
+            for (key, e) in grafel.extract.common.parse_note_args(r.b)? {
+                if keys.contains(key.clone()) { route_refs(e, mut refs, 0)? }
+            }
+            for ref in move refs { notes.push((r.s, ref)) }
+        }
+    }
+    for (pos, ref) in move notes {
+        if route_owner(types, pos) is .Some(t) { roots.push((t.name, ref)) }
+    }
+    for (pos, name) in move finals {
+        let .Some(e) = inits.remove((pos, name.clone())) else { continue }
+        if route_owner(types, pos) is .Some(t) {
+            fields.insert((t.line, name), e)
+        }
+    }
+    RouteFile { pkg, imports, static_imports, roots, fields }
+}
+
+priv fn route_owner(types: [RouteType], pos: u32) -> Option<RouteType> {
+    let best: Option<RouteType> = .None
+    let width: u32 = 4294967295
+    for t in types {
+        if t.s <= pos && pos <= t.e && t.e - t.s < width {
+            width = t.e - t.s
+            best = .Some(t.clone())
+        }
+    }
+    best
+}
+
+priv fn route_refs(e: [u8], mut refs: Vec<RouteRef>, depth: u64) fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || depth > 12 { return }
+    if e[0] == 'v' {
+        refs.push(RouteRef { owner: "", member: grafel.resolve.java.dotted(e)? })
+    } else if e[0] == 'f' {
+        let p = grafel.wire.split(e)?
+        let recv = p.at(0)
+        let owner = grafel.resolve.java.dotted(e[recv.from..recv.to])?
+        if owner == "" { return }
+        let member = p.at(1)
+        refs.push(RouteRef { owner, member: std.text.from_utf8_lossy(e[member.from..member.to]) })
+    } else if e[0] == '[' || e[0] == '+' || e[0] == '|' {
+        let p = grafel.wire.split(e)?
+        for i in 0..p.len() {
+            let part = p.at(i)
+            route_refs(e[part.from..part.to], mut refs, depth + 1)?
+        }
+    }
+}
+
+priv fn route_load(path: str, fd: std.os.Fd, at_of: Map<str, Place>, changed: [Said], mut routes: RouteWalk) needs { std.sys.Fs }
+    fails { Stop, std.sys.IoError, grafel.wire.Corrupt } {
+    if routes.files.contains(path.clone()) { return }
+    for s in changed {
+        // The graph's declaration lines refer to the old frame. A change to a mapping or constant already relinks the whole language.
+        if s.path != path || s.frame.len() == 0 { continue }
+        routes.files.insert(path.clone(), route_file_data(s.frame.view_of(), routes.args)?)
+        return
+    }
+    let .Some(p) = at_of.get_cloned(path.clone()) else { fail Stop { why: "the frame of $path is not in syntax.index" } }
+    let frame = read_frame(fd, p, path.clone())?
+    routes.files.insert(path.clone(), route_file_data(frame.view_of(), routes.args)?)
+}
+
+fn route_dependencies(q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>, changed: [Said], path: str, mut routes: RouteWalk, mut w: Walk)
+    needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    if routes.args.len() == 0 { return }
+    route_load(path, fd, at_of, changed, mut routes)?
+    let .Some(f) = routes.files.get_view(path.clone()) else { return }
+    let roots = f.roots.clone()
+    for (owner, ref) in move roots { route_follow(q, lang, fd, at_of, changed, path, owner, ref, 0, mut routes, mut w)? }
+}
+
+priv fn route_follow(q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>, changed: [Said], path: str, local: str, ref: RouteRef, depth: u64,
+    mut routes: RouteWalk, mut w: Walk) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    if depth > 12 { return }
+    let .Some(f) = routes.files.get_view(path.clone()) else { return }
+    let owners: Vec<str> = []
+    if ref.owner == "" {
+        if local != "" { owners.push(local.clone()) }
+        for imp in f.static_imports {
+            let parts = imp.clone().split(".")
+            if parts.len() < 2 { continue }
+            let member = parts[parts.len() - 1]
+            if member == "*" || member == ref.member { owners.push(imp[0..imp.len() - member.len() - 1].clone()) }
+        }
+    } else { owners.push(ref.owner.clone()) }
+    let ids: Vec<i64> = []
+    for owner in move owners {
+        let parts = owner.split(".")
+        let name = parts[parts.len() - 1]
+        for t in types_named(q, name.clone(), lang)? {
+            if (parts.len() > 1 && owner == "${t.pkg}.$name") || takes(true, t.pkg.clone(), [f.pkg.clone()], f.imports.view_of(), name.clone()) {
+                add(mut w, t.path.clone())?
+                ids.push(t.id)
+            }
+        }
+    }
+    for id in move ids { route_follow_field(q, lang, fd, at_of, changed, id, ref.member, depth, mut routes, mut w)? }
+}
+
+priv fn route_follow_field(q: Queries, lang: str, fd: std.os.Fd, at_of: Map<str, Place>, changed: [Said], start: i64, member: str, depth: u64,
+    mut routes: RouteWalk, mut w: Walk) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    if depth > 12 { return }
+    let ids: Vec<i64> = [start]
+    let at: u64 = 0
+    while at < ids.len() {
+        let id = ids[at]
+        at += 1
+        let key = (id, member.clone())
+        if (routes.used.get_cloned(key) ?? 13) <= depth { continue }
+        routes.used.insert(key, depth)
+        let hits = fields_of(q, id, member.clone(), lang)?
+        if hits.len() == 0 {
+            for parent in super_ids(q, id)? { ids.push(parent) }
+            continue
+        }
+        for hit in move hits {
+            add(mut w, hit.path.clone())?
+            route_load(hit.path, fd, at_of, changed, mut routes)?
+            let .Some(f) = routes.files.get_view(hit.path.clone()) else { continue }
+            let .Some(found) = f.fields.get_view((hit.line, member.clone())) else { continue }
+            let refs: Vec<RouteRef> = []
+            route_refs(found.view_of(), mut refs, 0)?
+            // An unqualified name in an initializer is looked up on the declaring type first.
+            for ref in move refs {
+                if ref.owner == "" { route_follow_field(q, lang, fd, at_of, changed, id, ref.member, depth + 1, mut routes, mut w)? }
+                route_follow(q, lang, fd, at_of, changed, hit.path, "", ref, depth + 1, mut routes, mut w)?
+            }
+        }
+    }
+}

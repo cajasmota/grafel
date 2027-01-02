@@ -1,0 +1,228 @@
+namespace grafel.resolve.jlean
+
+pub fn inherits_endpoint_mapping(rule: grafel.rules.Rule) -> bool {
+    rule.on == "method" && rule.inherit == "methods" && rule_makes_endpoint(rule)
+}
+
+@derive(Copy)
+priv struct RouteMethod { at: u64, index: u32 }
+
+priv fn route_param_bind(r: R, row: MRow, level: grafel.types.Level) -> Vec<(str, grafel.types.Typ)> {
+    let bind = level.bind.clone()
+    let params = m_tparams(r, row)
+    for i in 0..params.len() {
+        grafel.types.put_bind(mut bind, params[i], grafel.types.Typ { v: "#$i" })
+    }
+    bind
+}
+
+priv fn route_methods_match(r: R, mut w: W, levels: [grafel.types.Level], a: RouteMethod, b: RouteMethod) -> bool {
+    let ta = levels[a.at].t
+    let tb = levels[b.at].t
+    let x = m_row(r, ta.to_u64(), a.index.to_u64())
+    let y = m_row(r, tb.to_u64(), b.index.to_u64())
+    if x.npar != y.npar || y.ret == 0 { return false }
+    let ax = route_param_bind(r, x, levels[a.at])
+    let by = route_param_bind(r, y, levels[b.at])
+    for j in 0..x.npar.to_u64() {
+        let pa = grafel.types.subst(param_type(r, mut w, ta, a.index, j), ax)
+        let pb = grafel.types.subst(param_type(r, mut w, tb, b.index, j), by)
+        if (!pa.known() && pa.v == "") || pa.p != pb.p || pa.l != pb.l || pa.v != pb.v || pa.dim != pb.dim { return false }
+    }
+    true
+}
+
+priv fn mapped_handler(r: R, mut w: W, levels: [grafel.types.Level], classes: u64, blocked: Set<u32>, source: RouteMethod) -> Option<RouteMethod> {
+    let owner = levels[source.at].t
+    let x = m_row(r, owner.to_u64(), source.index.to_u64())
+    let want = self_typ(r, owner)
+    for at in 0..source.at + 1 {
+        let t = levels[at].t
+        if blocked.contains(t) { continue }
+        let (lo, hi) = m_name_range(r, t.to_u64(), x.name)
+        for k in lo..hi {
+            let (mi, row) = m_sorted(r, t.to_u64(), k)
+            if at >= classes && route_method_blocked(r, t, row) { continue }
+            let candidate = RouteMethod { at, index: mi.to_u32() }
+            if at == source.at && candidate.index == source.index { return .Some(candidate) }
+            if !route_methods_match(r, mut w, levels, source, candidate) { continue }
+            if at < classes || fits_super(r, mut w, self_typ(r, t), want) { return .Some(candidate) }
+        }
+    }
+    .None
+}
+
+priv fn route_method_blocked(r: R, t: u32, x: MRow) -> bool {
+    let fi = r.types[t.to_u64()].file.to_u64()
+    let key = grafel.resolve.java.range_key(x.s, x.e)
+    let .Some(rows) = r.note_span[fi].get_view(key) else { return false }
+    for i in rows {
+        let name = r.notes[fi][i.to_u64()].name
+        if is_str(r.texts, name, "$$hidden") || is_str(r.texts, name, "$$static") { return true }
+    }
+    false
+}
+
+priv fn route_has_body(r: R, t: u32, x: MRow) -> bool {
+    if !t_kind_is(r, t, "abstract") && !t_kind_is(r, t, "interface") { return true }
+    let fi = r.types[t.to_u64()].file
+    let key = grafel.resolve.java.range_key(x.s, x.e)
+    let .Some(rows) = r.note_span[fi.to_u64()].get_view(key) else { return false }
+    for i in 0..rows.len() {
+        if is_str(r.texts, r.notes[fi.to_u64()][rows[i].to_u64()].name, "$$body") { return true }
+    }
+    false
+}
+
+priv fn route_class_args(r: R, mut w: W, rule: grafel.rules.Rule, fi: u32, note: grafel.emit.Note) -> grafel.emit.Note
+    fails { grafel.wire.Corrupt }
+{
+    let fixed = grafel.emit.Note { name: note.name.clone(), args: [], s: note.s, e: note.e, line: note.line }
+    w.fi = fi
+    for v in rule.vars {
+        for p in v.parts {
+            if !p.on_class || p.annotation != note.name { continue }
+            for key in p.args {
+                let .Some(expr) = grafel.linkrules.arg_of_note(note, key.clone()) else { continue }
+                let value: Vec<u8> = b"?".to_vec()
+                if consts(r, mut w, expr, note.s, v.enum_value, 0)? is .Some(vals) {
+                    let parts: Vec<Vec<u8>> = []
+                    for s in vals { parts.push(grafel.wire.op(83, [std.bytes.of_str(s)])) }
+                    value = grafel.wire.op(91, parts)
+                }
+                fixed.args.push((key.clone(), move value))
+            }
+        }
+    }
+    fixed
+}
+
+priv fn emit_endpoint_mapping(r: R, mut w: W, plan: LPlan, rule: grafel.rules.Rule, shape: grafel.resolve.java.ShapeCfg,
+    meta: Meta, t: u32, owner: u32, source: MRow, ht: u32, hm: u32, mine: [grafel.emit.Note], cn: [grafel.emit.Note],
+    class_names: [str], mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    w.fi = r.types[owner.to_u64()].file
+    let handler = m_row(r, ht.to_u64(), hm.to_u64())
+    let me = plan.method[ht.to_u64()][hm.to_u64()]
+    let name = get(r.texts, handler.name)
+    let class_name = get(r.texts, t_at(r, t).simple)
+    for n in mine {
+        if !is_trigger(rule, n.name.clone()) { continue }
+        let ready = n.clone()
+        ready.line = handler.l
+        ready.args.push(("$$self", grafel.wire.op(83, [std.bytes.of_str(name.clone())])))
+        ready.args.push(("$$self_snake", grafel.wire.op(83, [std.bytes.of_str(grafel.extract.common.snake_name(name.clone()))])))
+        let bad: Option<u64> = .None
+        let applied = grafel.linkrules.apply_annotation([rule.clone()], ready, mine, cn, "method", me, class_names, class_name,
+            { e, en, _ => try { consts(r, mut w, e, source.s, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
+            { j => param_type_name(r, ht, hm, j) }, grafel.linkrules.no_asks(), mut counts)?
+        if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+        let shaped = grafel.resolve.java.shape_result(shape, ready, move applied,
+            { e, en, _ => try { consts(r, mut w, e, source.s, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } }, mut counts)
+        if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+        fix_applied(meta.ctx, mut shaped)
+        let before = o.ents.len().to_u32()
+        let _ = grafel.linkout.apply_applied(mut o, shaped)
+        for k in before..o.ents.len().to_u32() {
+            if o.ents[k.to_u64()].kind != 7 { continue }
+            if ht != t { o.ents[k.to_u64()].line = t_at(r, t).l }
+            o.ent_ctrl.insert(k, t)
+        }
+    }
+}
+
+priv fn controller_route_rule(r: R, mut w: W, plan: LPlan, rule: grafel.rules.Rule, shape: grafel.resolve.java.ShapeCfg, meta: Meta,
+    t: u32, levels: [grafel.types.Level], classes: u64, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let names = super_names(r, t)
+    let declared: Vec<Vec<grafel.emit.Note>> = []
+    let cn: Vec<grafel.emit.Note> = []
+    for at in 0..classes {
+        let row = t_at(r, levels[at].t)
+        let own = notes_at_exact(r, row.file, row.s, row.e)?
+        for n in own { cn.push(n.clone()) }
+        declared.push(move own)
+    }
+    if !grafel.linkrules.class_ok(rule, cn.view_of(), names.view_of(), get(r.texts, t_at(r, t).simple)) { return }
+    let class_notes: Vec<grafel.emit.Note> = []
+    let blocked: Set<u32> = Set.new()
+    for at in 0..levels.len() {
+        let row = t_at(r, levels[at].t)
+        if at >= classes { declared.push(notes_at_exact(r, row.file, row.s, row.e)?) }
+        let own = declared[at]
+        if at >= classes && rule.class_none.any({ name => grafel.linkrules.has_note(own, name.clone()) }) {
+            let _ = blocked.insert(levels[at].t)
+            continue
+        }
+        for n in own {
+            // A mapping's arguments are read where it was written, even when the handler is in another file.
+            if at >= classes && !rule.vars.any({ v => v.parts.any({ p => p.on_class && p.annotation == n.name }) }) { continue }
+            if grafel.linkrules.has_note(class_notes.view_of(), n.name.clone()) { continue }
+            class_notes.push(route_class_args(r, mut w, rule, row.file, n)?)
+        }
+    }
+    let done: Set<u32> = Set.new()
+    for at in 0..levels.len() {
+        let owner = levels[at].t
+        if blocked.contains(owner) { continue }
+        let fi = r.types[owner.to_u64()].file
+        for mi in 0..m_count(r, owner.to_u64()) {
+            let x = m_row(r, owner.to_u64(), mi)
+            let key = grafel.resolve.java.range_key(x.s, x.e)
+            if x.ret == 0 || !r.note_span[fi.to_u64()].contains(key) { continue }
+            let mine = notes_at_exact(r, fi, x.s, x.e)?
+            if !mine.any({ n => is_trigger(rule, n.name.clone()) }) { continue }
+            if at >= classes && route_method_blocked(r, owner, x) { continue }
+            let source = RouteMethod { at, index: mi.to_u32() }
+            let .Some(handler) = mapped_handler(r, mut w, levels, classes, blocked, source) else { continue }
+            let ht = levels[handler.at].t
+            let node = plan.method[ht.to_u64()][handler.index.to_u64()]
+            if done.contains(node) || !route_has_body(r, ht, m_row(r, ht.to_u64(), handler.index.to_u64())) { continue }
+            let _ = done.insert(node)
+            emit_endpoint_mapping(r, mut w, plan, rule, shape, meta, t, owner, x, ht, handler.index,
+                mine.view_of(), class_notes.view_of(), names.view_of(), mut o, mut counts)?
+        }
+    }
+}
+
+fn controller_endpoints(r: R, plan: LPlan, rules: [grafel.rules.Rule], shape: grafel.resolve.java.ShapeCfg, meta: Meta, fi: u32,
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    if !rules.any({ rule => inherits_endpoint_mapping(rule) }) { return }
+    let f = r.files[fi.to_u64()]
+    let w = empty_w()
+    for i in f.ty.to_u64()..f.ty.to_u64() + f.nty.to_u64() {
+        let t = i.to_u32()
+        if r.types[i].simple == 0 || t_kind_is(r, t, "abstract") || t_kind_is(r, t, "interface") || t_kind_is(r, t, "annotation") { continue }
+        let chain = chain_levels(r, mut w, self_typ(r, t))
+        let levels: Vec<grafel.types.Level> = []
+        let interfaces: Vec<grafel.types.Level> = []
+        for level in move chain.levels {
+            if t_kind_is(r, level.t, "interface") { interfaces.push(level) } else { levels.push(level) }
+        }
+        let classes = levels.len()
+        // A parent can also be listed directly on the class. Visit every overriding interface first.
+        while interfaces.len() > 0 {
+            let at: u64 = 0
+            while at + 1 < interfaces.len() {
+                let parent = self_typ(r, interfaces[at].t)
+                let child = false
+                for i in 0..interfaces.len() {
+                    if i == at { continue }
+                    if fits_super(r, mut w, self_typ(r, interfaces[i].t), parent) { child = true; break }
+                }
+                if !child { break }
+                at += 1
+            }
+            // Move the chosen interface ahead of all of its ancestors, retaining their order.
+            let pick = try { interfaces.remove(at)? } catch { std.NotFound { .. } => break }
+            levels.push(move pick)
+        }
+        for rule in rules {
+            if inherits_endpoint_mapping(rule) {
+                controller_route_rule(r, mut w, plan, rule, shape, meta, t, levels.view_of(), classes, mut o, mut counts)?
+            }
+        }
+    }
+}

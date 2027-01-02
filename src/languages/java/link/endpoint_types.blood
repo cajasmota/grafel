@@ -237,7 +237,7 @@ fn endpoint_rules_only(rules: [grafel.rules.Rule]) -> Vec<grafel.rules.Rule> {
     let out: Vec<grafel.rules.Rule> = []
     for ri in 0..rules.len() {
         let ru = rules[ri].clone()
-        if rule_makes_endpoint(ru.clone()) { out.push(ru) }
+        if !inherits_endpoint_mapping(ru) && rule_makes_endpoint(ru.clone()) { out.push(ru) }
     }
     out
 }

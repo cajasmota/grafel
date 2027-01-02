@@ -35,7 +35,7 @@ pub struct Found { pub id: i64, pub path: str, pub pkg: str }
 pub struct MethodHit { pub path: str, pub line: u64 }
 
 /// A field found by its owner type and name: its file and its type text.
-pub struct FieldHit { pub path: str, pub typ: str }
+pub struct FieldHit { pub path: str, pub typ: str, pub line: u32 }
 
 /// What a file of the world says, for the walk: the names to find types by, its packages and its import paths.
 priv struct Todo { words: Vec<str>, pkgs: Vec<str>, imports: Vec<str> }
@@ -74,7 +74,7 @@ const SQL_LINKED: str = "select distinct pf.path from file f
     ))) order by pf.path"
 const SQL_METHODS: str = "select f.path, n.line from node n join file f on f.node = coalesce(n.file, n.id) where n.owner = ?1 and n.name = ?2 and n.kind = 4 and f.lang = ?3 and +n.id < 1000000000"
 const SQL_SUPERS: str = "select l.dst from link l where l.src = ?1 and l.kind in (3, 4) and l.seq < 1000000 and l.dst > 0"
-const SQL_FIELDS: str = "select f.path, fd.type from field fd join node n on n.id = fd.owner join file f on f.node = coalesce(n.file, n.id) where fd.owner = ?1 and fd.name = ?2 and f.lang = ?3"
+const SQL_FIELDS: str = "select f.path, fd.type, fd.line from field fd join node n on n.id = fd.owner join file f on f.node = coalesce(n.file, n.id) where fd.owner = ?1 and fd.name = ?2 and f.lang = ?3"
 
 /// The statements of one walk, each prepared once; each is reset before its use. `finish_queries` ends them all.
 pub linear struct Queries { count: bloody.sqlite.Stmt, global: bloody.sqlite.Stmt, routes: bloody.sqlite.Stmt, registrations: bloody.sqlite.Stmt,
@@ -88,8 +88,15 @@ priv struct Decl { id: i64, name: str, kind: i64 }
 /// The files of the small world for the changed files (their `Said`s, old and new), in the order of syntax.facts.
 /// Gives up with `why` for a new file, for a world over 500 files, and for a frame or file that does not read.
 pub fn pick(dir: str, lang: str, changed: Vec<Said>, ways: Ways) -> Picked needs { std.sys.Fs, bloody.sqlite.DbFlat } {
+    let rules: Vec<grafel.rules.Rule> = if grafel.resolve.jlean.security_has_rules(lang.clone()) {
+        try { grafel.resolve.jlean.world_link_rules()? } catch { _ => return Picked { files: [], why: "the rules of the linker do not read", callers: [] } }
+    } else { [] }
+    pick_with_rules(dir, lang, changed, ways, rules.view_of())
+}
+
+fn pick_with_rules(dir: str, lang: str, changed: Vec<Said>, ways: Ways, rules: [grafel.rules.Rule]) -> Picked needs { std.sys.Fs, bloody.sqlite.DbFlat } {
     try {
-        let (files, callers) = world_of(dir, lang, changed, ways)?
+        let (files, callers) = world_of(dir, lang, changed, ways, route_world_args(rules))?
         Picked { files, why: "", callers }
     } catch {
         Stop { why } => Picked { files: [], why, callers: [] },
@@ -99,7 +106,7 @@ pub fn pick(dir: str, lang: str, changed: Vec<Said>, ways: Ways) -> Picked needs
     }
 }
 
-priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> (Vec<str>, Vec<str>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
+priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways, route_args: Map<str, Set<str>>) -> (Vec<str>, Vec<str>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
     fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     let db = bloody.sqlite.Db.open_read("$dir/graph.db")?
     defer db.close_keep()?
@@ -165,7 +172,8 @@ priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> (Vec<str>,
     for p in grafel.languages.world_extra(lang.clone(), dir.clone()) {
         if at_of.contains(p.clone()) { add(mut w, p.clone())? }
     }
-    close_world(q, lang, ways.clone(), fd, at_of, mut used, changed, paths, mut w, mut seen)?
+    let routes = route_walk(route_args)
+    close_world(q, lang, ways.clone(), fd, at_of, mut used, changed, paths, mut routes, mut w, mut seen)?
     // The files that extend or implement a type of the world, and then their signatures.
     let called: Set<str> = Set.new()
     for i in 0..changed.len() {
@@ -187,7 +195,7 @@ priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> (Vec<str>,
             }
         }
     }
-    close_world(q, lang, ways.clone(), fd, at_of, mut used, changed, paths, mut w, mut seen)?
+    close_world(q, lang, ways.clone(), fd, at_of, mut used, changed, paths, mut routes, mut w, mut seen)?
     // For each name a changed file imports, the smallest file that declares this namespace: else it looks like one from outside.
     // Not with `by_import`: the imports are the links, and a local name is no namespace there.
     let asked: Set<str> = Set.new()
@@ -239,7 +247,7 @@ pub fn add(mut w: Walk, move path: str) fails { Stop } {
 /// Reads every file of the world that is not read yet: the changed ones by their names, the others by their signatures.
 /// With `by_package` and not `by_import` a file that is not changed is followed by its links in graph.db instead.
 priv fn close_world(q: Queries, lang: str, ways: Ways, fd: std.os.Fd, at_of: Map<str, Place>, mut used: Set<str>,
-    changed: [Said], paths: grafel.languages.WorldPaths, mut w: Walk, mut seen: Map<str, Vec<Found>>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    changed: [Said], paths: grafel.languages.WorldPaths, mut routes: RouteWalk, mut w: Walk, mut seen: Map<str, Vec<Found>>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
     fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     let by_links = ways.by_package && !ways.by_import
     let chain = chain_new()
@@ -282,6 +290,7 @@ priv fn close_world(q: Queries, lang: str, ways: Ways, fd: std.os.Fd, at_of: Map
                     expand(q, lang.clone(), ways.by_package, mut w, mut seen, t)?
                     call_step(q, lang.clone(), fd, at_of, changed, path.clone(), mut w, mut chain)?
                 }
+                route_dependencies(q, lang, fd, at_of, changed, path, mut routes, mut w)?
                 // The types a file of the world declares are its types, so the subclasses of the extending step see them.
                 for d in declared(q, path.clone(), lang.clone())? {
                     if d.kind == 3 && !w.typed.contains(d.id) {
@@ -678,7 +687,7 @@ pub fn fields_of(q: Queries, owner: i64, name: str, lang: str) -> Vec<FieldHit> 
     q.fields.bind_text(2, name)?
     q.fields.bind_text(3, lang)?
     while q.fields.step()? {
-        out.push(FieldHit { path: q.fields.column_text(0)?.clone(), typ: q.fields.column_text(1)?.clone() })
+        out.push(FieldHit { path: q.fields.column_text(0)?.clone(), typ: q.fields.column_text(1)?.clone(), line: q.fields.column_i64(2).to_u32() })
     }
     out
 }
