@@ -55,17 +55,7 @@ priv fn pat(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, 
         }
         "array_pattern" => {
             let ks: Vec<u32> = []
-            // Holes are commas with nothing between them.
-            let filled = false
-            for c in t.children(n) {
-                if kind_of(g, t, c) == "," {
-                    if !filled { ks.push(ghost(mut ir, g, 70, line, "", [])) }
-                    filled = false
-                } else if t.is_named(c) && !t.is_extra(c) {
-                    ks.push(pat(mut ir, g, t, src, c))
-                    filled = true
-                }
-            }
+            for c in array_slots(g, t, n) { ks.push(if c == NIL { ghost(mut ir, g, 70, line, "", []) } else { pat(mut ir, g, t, src, c) }) }
             other(mut ir, g, 62, line, "", ks)
         }
         "assignment_pattern" => {

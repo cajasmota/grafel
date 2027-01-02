@@ -51,6 +51,7 @@ pub const K_PROF: u8 = 23
 
 pub const K_LIST: u8 = 24
 pub const K_QUEUE_PATH: u8 = 25
+pub const K_LIST_SPREAD: u8 = 26
 
 pub const MAX_ALT: u64 = 8
 
@@ -162,7 +163,7 @@ pub fn kind_name(k: u8) -> str {
         K_INST => "inst", K_FN => "fn", K_BOUND => "bound", K_METH => "meth",
         K_CLS => "cls", K_MOD => "mod", K_EXT => "ext", K_LIB => "lib",
         K_SET => "set", K_SELF => "self", K_PRE => "pre", K_GORECV => "gorecv",
-        K_OBJ_OF => "obj_of", K_PROF => "prof", K_LIST => "list", K_QUEUE_PATH => "queue path", _ => "?",
+        K_OBJ_OF => "obj_of", K_PROF => "prof", K_LIST => "list", K_QUEUE_PATH => "queue path", K_LIST_SPREAD => "list spread", _ => "?",
     }
 }
 

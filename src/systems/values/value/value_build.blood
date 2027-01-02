@@ -243,6 +243,32 @@ fn list_value(mut vs: Values, parts: [u32], keep_lists: bool) -> u32 {
     if keep_lists { make(mut vs, K_LIST, 0, 0, parts) } else { list_alt(mut vs, parts) }
 }
 
+fn append_list_spread(mut vs: Values, mut parts: Vec<u32>, v: u32) {
+    if val_kind(vs, v) == K_LIST {
+        for i in 0..val_len(vs, v) { parts.push(val_child(vs, v, i)) }
+    } else {
+        parts.push(make(mut vs, K_LIST_SPREAD, 0, 0, [v]))
+    }
+}
+
+fn list_index(mut vs: Values, v: u32, idx: i64, d: u32) -> u32 {
+    if d > MAX_DEPTH || idx < 0 { return u(mut vs, "index") }
+    let k = val_kind(vs, v)
+    if k == K_LIST && idx.to_u64() < val_len(vs, v).to_u64() {
+        for i in 0..idx.to_u32() + 1 {
+            let item = val_child(vs, v, i)
+            if val_kind(vs, item) == K_LIST_SPREAD { return u(mut vs, "unknown list spread") }
+            if i == idx.to_u32() { return item }
+        }
+    }
+    if k == K_ALT || k == K_CH || k == K_CO {
+        let parts: Vec<u32> = []
+        for i in 0..val_len(vs, v) { parts.push(list_index(mut vs, val_child(vs, v, i), idx, d + 1)) }
+        return alt(mut vs, parts.view_of())
+    }
+    u(mut vs, "index")
+}
+
 pub fn co(mut vs: Values, a: u32, b: u32) -> u32 {
     if a == undef(mut vs) { return b }
     let ka = vs.vals[a.to_u64()].kind

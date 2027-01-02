@@ -196,13 +196,11 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     if k == KIND_LIST {
         let vals: Vec<u32> = []
         for c in tree_kids(at(mut ld, ix, fsi).tree, n) {
-            if c == NO_KID { continue }
+            if c == NO_KID && !st.keep_lists { continue }
             if st.keep_lists && tree_kind(at(mut ld, ix, fsi).tree, c) == KIND_SPREAD {
                 let kids = tree_kids(at(mut ld, ix, fsi).tree, c)
                 let v = if kids.len() == 0 { undef(mut st.vs) } else { ev(mut st, ix, mut ld, tails, kids[0], fsi, fi, d + 1) }
-                if val_kind(st.vs, v) == K_LIST {
-                    for j in 0..val_len(st.vs, v) { vals.push(val_child(st.vs, v, j)) }
-                } else { vals.push(u(mut st.vs, "unknown list spread")) }
+                append_list_spread(mut st.vs, mut vals, v)
             } else { vals.push(ev(mut st, ix, mut ld, tails, c, fsi, fi, d + 1)) }
         }
         return list_value(mut st.vs, vals.view_of(), st.keep_lists)
@@ -259,8 +257,8 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
         let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
         if kids.len() == 2 {
             let i = kids[1]
-            let numeric = i != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, i) == KIND_OTHER
-                && at(mut ld, ix, fsi).tree.nodes[i.to_u64()].x == 30
+            let numeric = i != NO_KID && (tree_kind(at(mut ld, ix, fsi).tree, i) == KIND_NUMBER
+                || (tree_kind(at(mut ld, ix, fsi).tree, i) == KIND_OTHER && at(mut ld, ix, fsi).tree.nodes[i.to_u64()].x == 30))
             let keep_lists = st.keep_lists
             st.keep_lists = keep_lists || numeric
             let o = ev(mut st, ix, mut ld, tails, kids[0], fsi, fi, d + 1)
@@ -274,17 +272,17 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
                 }
                 return member(mut st.vs, o, tree_name(at(mut ld, ix, fsi).tree, i))
             }
+            if numeric && val_kind(st.vs, o) != K_O {
+                let idx = try { std.text.parse_i64(tree_name(at(mut ld, ix, fsi).tree, i).replace("_", ""))? } catch { _ => -1 }
+                return list_index(mut st.vs, o, idx, 0)
+            }
             if val_kind(st.vs, o) == K_LIST {
                 let vals: Vec<u32> = []
-                let idx = if numeric { (try { std.text.parse_i64(tree_name(at(mut ld, ix, fsi).tree, i))? } catch { _ => -1 }) } else { -1 }
-                let unknown = u(mut st.vs, "unknown list spread")
                 for j in 0..val_len(st.vs, o) {
                     let v = val_child(st.vs, o, j)
-                    if numeric && v == unknown { break }
-                    if numeric && j.to_i64() == idx { return v }
-                    if !numeric { vals.push(v) }
+                    vals.push(if val_kind(st.vs, v) == K_LIST_SPREAD { u(mut st.vs, "unknown list spread") } else { v })
                 }
-                if !numeric { return list_alt(mut st.vs, vals.view_of()) }
+                return list_alt(mut st.vs, vals.view_of())
             }
             if val_kind(st.vs, o) == K_ALT { return o }
             // R1: a key nobody knows into a constant object is one of its values.

@@ -278,11 +278,11 @@ The value follower needs statements, conditions, assignments, literals with thei
 **A node** is one byte `h`, then what `h` says:
 - `h & 31`: the kind (below); 32: a name follows (uvarint, 1-based into `a`); 64: an aux follows (same); 128: a child count follows.
 - After the name and aux (each only if flagged): uvarint zigzag(line - line of the previous node written; before the first node, 0), so 0 is the same line, 1 is -1, 2 is +1. Then the child count, if flagged; the children follow at once.
-- A byte `0` as a child is "no receiver" of a bare call: nothing follows it.
+- A byte `0` as a child marks a bare call's missing receiver or a hole in a plain list: nothing follows it.
 
 The first node is the file itself (kind 1, no name, line 1; its children are the tree below).
 
-**Kinds:** 1 file, 2 import, 3 class, 4 field, 5 function, 6 parameter, 7 variable, 8 assignment, 9 call, 10 keyword argument, 11 `new`, 12 object literal, 13 pair, 14 text, 15 name, 16 member, 17 index, 18 concatenation, 19 either-of, 20 list, 21 return, 22 annotation, 23 other.
+**Kinds:** 1 file, 2 import, 3 class, 4 field, 5 function, 6 parameter, 7 variable, 8 assignment, 9 call, 10 keyword argument, 11 `new`, 12 object literal, 13 pair, 14 text, 15 name, 16 member, 17 index, 18 concatenation, 19 either-of, 20 list, 21 return, 22 annotation, 23 other, 25 number used as an index (name: literal text).
 
 **Lowering.** From the tree-sitter tree, by node kind of the grammar; the *line* is that node's line unless said; `lower(x)` is this function applied to a child, and a child that lowers to nothing is left out. *Named children* are the named nodes, comments left out. *text(x)* is the source bytes of x as UTF-8 (lossy). *unquote* drops everything before the first quote (`"`, `'`, `` ` ``) and that quote from both ends (three of them for a triple quote). *bare* drops leading `*&[]`, then cuts at the first `<`, `[`, space, `{` or `|`. *tail* is what follows the last `.`.
 
@@ -301,12 +301,12 @@ The first node is the file itself (kind 1, no name, line 1; its children are the
 | `expression_case`, `type_case`, `communication_case`, `default_case` | other(aux `case`), children: the named children (name `default` for `default_case`) |
 | `keyed_element` | nothing if under two named children; else pair(unquote(text of the first)), children: lower(second), then lower(first) |
 | `object`, `dictionary` | object(""), one child per named child: a `pair` whose key is a `computed_property_name`, or a dictionary key that is not a `string`: pair("", aux `computed`) with lower(value) and lower(the key, or the inside of the computed name); else pair(unquote(text(key)), line of the pair) with lower(value); `shorthand_property_identifier`: pair(text) with a name(text); anything else lowered |
-| `array`, `list`, `tuple` | list of the named children |
+| `array`, `list`, `tuple` | list of the named children; in an `array` keep empty slots before commas, with no extra slot after a trailing comma |
 | `spread_element` | other(aux `spread`), child lower(the expression) |
 | `literal_value`, `literal_element`, `parenthesized_expression`, `non_null_expression`, `as_expression`, `await_expression`, `await`, `expression_list`, `unary_expression`, `expression_statement`, `satisfies_expression`, `cast_expression` | nothing if no named child; a cast: lower(last); `literal_value` or `expression_list` with more than one: list of them; else lower(first) |
 | `binary_expression`, `binary_operator`, `boolean_operator` | children lower(`left`), lower(`right`); concatenation for `+`, either-of for `\|\|`, `??`, `or`, else other |
 | `ternary_expression`, `conditional_expression` | nothing if under three named children; either-of (conditional: first and third; ternary: second and third); the ternary's either-of has as name the text of its `condition` with each run of spaces, tabs and line breaks made one space (none at the ends) |
-| `subscript_expression`, `index_expression`, `subscript` | index, children lower(`object`/`operand`/`value`), lower(`index`/`subscript`) |
+| `subscript_expression`, `index_expression`, `subscript` | index, children lower(`object`/`operand`/`value`), lower(`index`/`subscript`); a `number` in the index field keeps its text as kind 25 |
 | functions (`arrow_function`, `func_literal`, `lambda_expression`, `lambda`, `function_expression`, `function_declaration`, `method_declaration`, `method_definition`, `constructor_declaration`, `function_definition`, `generator_function_declaration`) | function(name, "" for the anonymous ones; aux: the Go receiver type, bare). Children, in order: the receiver as a parameter (name, aux its type); the parameters; the body; the annotations. A parameter: an identifier is parameter(text); an `assignment_pattern` (`method = "POST"`) is parameter(text of `left`), child lower(`right`); an `object_pattern` or `array_pattern` (`{ url, data = {} }`) is parameter(text of the pattern); else parameter(each `name` field, else `pattern`, else the first named child; aux bare(`type`, a leading `:` dropped)), children: lower(`value`), annotations, and other(aux `stored`) if it has an `accessibility_modifier` or starts with `readonly `. The body: a `block`/`statement_block`/`constructor_body` is other(aux `body`) with its named children; anything else is other(`body`) holding return(lower(body)) |
 | classes (`class_declaration`, `class_definition`, `enum_declaration`, `interface_declaration`, `record_declaration`) | class(name, aux `record` for a record). Children: for a record the parameters as field(name, bare type; children: annotations); then the body's named children; then the annotations |
 | `type_spec` | only a `struct_type`: class(name), one field per `name` (aux bare type), whose child is text(unquote(tag), aux `tag`) when there is a tag; an embedded field has no name and gets one as `^` and its tail; else nothing |
@@ -325,6 +325,8 @@ The first node is the file itself (kind 1, no name, line 1; its children are the
 **Left out** (nothing reads them): a child of an *other* node with empty aux that is a name, text or other node with no aux and no children; this is applied from the leaves up, so an *other* that loses all its children goes too.
 
 **The full syntax.** The tree above is what the value follower needs, the *plain view*. It leaves out what the CDK reader needs: statements and their order, blocks, conditions, loops, operators, patterns, flags, imports and exports. The full form is the **same tree in the same stream**: a node may have a **prefix** that says how it looks in full, and nodes that the plain view does not have are written among the others and marked. A language writes the parts it can; today TypeScript writes prefixes, in repositories where CDK can run (a tracked `*.ts` file names `aws-cdk`). Java, Python and Go write none, and their rows are what they were.
+
+A full list writes each hole as an `undefined` name so the syntax reader keeps its position. A kind 25 node has syntax kind 30 and uses the plain name for its number text.
 
 **The prefix** is the byte `0x1F` (kind 31 is never a node), then a byte `m`, then what `m` says, then the node as above (`h`, name, aux, line, count, children):
 - `m & 3`: the plain view. 0: the node is in it. 1: **hidden**, it and all below it are not. 2: **spliced**, the node is not, its children take its place (in the parent, which is also their parent).
@@ -706,6 +708,8 @@ Reads AWS CDK apps (v1 `@aws-cdk/*` and v2 `aws-cdk-lib`) written in TypeScript.
 
 ## Value follower (`grafel.values`, run by `cross` after CDK)
 The value follower follows HTTP needs in Go, Java, TypeScript, Python and Blood, AWS SDK calls in Go, Java, TypeScript and Python, and queue sends and receives in TypeScript, Python and Go. Which calls exist are the tables `rules/needs/http.json`, `rules/needs/queues.json` and `rules/calls/aws.json`; following an address or a queue name is one piece of code in `src/systems/values/`.
+
+A literal integer index into a TypeScript list selects its zero-based slot. A hole has no value but still takes a slot. An unknown index can give every value. A spread of a known list contributes its elements in order, including when a queue wrapper gets the list from its caller. At or after a spread of unknown length, the value at a fixed index is unknown.
 
 **SDK call tables** (`support/cloud/<provider>/<service>/calls.yaml`, shared parts in `support/cloud/<provider>/common/calls.yaml`): `gates` (the package prefixes of an SDK), `operations` (each with `op`, `service`, `access`, `key`, and optional `other`, `form` and `default`), `aliases`, `document_client`, `handles`, `handle_ops`, `client_files`, `templates` and `listeners`. The general words `side_folders` and `wrappers` stand in `support/common/values.yaml`. Each folder is checked against its known keys and required fields; a key that two folders give stops the build with both places (not `gates`: the same prefix in two folders counts once). All folders of a provider make `rules/calls/<provider>.json`, with the sections in the order above.
 

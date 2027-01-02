@@ -3,6 +3,35 @@ namespace grafel.extract.calls
 
 const OPAQUE_SYN: u8 = 53
 
+priv fn index_number(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
+    mk(mut ir, g, NUMBER, text_of(t, src, n), "", t.line(n), [])
+}
+
+priv fn array_slots(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
+    let slots: Vec<u32> = []
+    let filled = false
+    for c in t.children(n) {
+        if t.is_extra(c) { continue }
+        if t.is_named(c) {
+            slots.push(c)
+            filled = true
+        } else if kind_of(g, t, c) == "," {
+            if !filled { slots.push(NIL) }
+            filled = false
+        }
+    }
+    slots
+}
+
+priv fn array_literal(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32, full: bool) -> u32 {
+    let ks: Vec<u32> = []
+    for c in array_slots(g, t, n) {
+        if full { ks.push(if c == NIL { mk(mut ir, g, NAME, "undefined", "", t.line(n), []) } else { ex(mut ir, g, t, src, c) }) }
+        else { ks.push(if c == NIL { NO_RECEIVER } else { lower(mut ir, g, t, src, c) }) }
+    }
+    mk(mut ir, g, LIST, "", "", t.line(n), ks)
+}
+
 /// An expression that is not followed.
 priv fn opaque(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let id = lower(mut ir, g, t, src, n)
@@ -178,7 +207,8 @@ priv fn ex(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, s
         }
         "subscript_expression" => {
             let o = ex(mut ir, g, t, src, by_field(g, t, n, ["object"]))
-            let i = ex(mut ir, g, t, src, by_field(g, t, n, ["index"]))
+            let sub = by_field(g, t, n, ["index"])
+            let i = if kind_of(g, t, sub) == "number" { mark(mut ir, index_number(mut ir, g, t, src, sub), 30) } else { ex(mut ir, g, t, src, sub) }
             mk(mut ir, g, INDEX, "", "", line, [o, i])
         }
         "call_expression" => call(mut ir, g, t, src, n),
@@ -190,11 +220,7 @@ priv fn ex(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, s
             for a in named_all(t, by_field(g, t, n, ["arguments"])) { ks.push(ex(mut ir, g, t, src, a)) }
             mk(mut ir, g, NEW, ty, "", line, ks)
         }
-        "array" => {
-            let ks: Vec<u32> = []
-            for c in named_all(t, n) { ks.push(ex(mut ir, g, t, src, c)) }
-            mk(mut ir, g, LIST, "", "", line, ks)
-        }
+        "array" => array_literal(mut ir, g, t, src, n, true),
         "object" => object(mut ir, g, t, src, n),
         "spread_element" => {
             let v = firstx(mut ir, g, t, src, n)

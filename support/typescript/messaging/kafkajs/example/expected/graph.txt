@@ -5,17 +5,27 @@ batch.ts -IMPORTS-> outside ext:kafkajs  :1
 batch.ts -IMPORTS-> topics.ts  :1
 dynamicIndex -SENDS_TO-> dynamic-first  :32
 dynamicIndex -SENDS_TO-> dynamic-second  :32
+endpoint http:GET:/indexed-http-first  -:0
 fact audit qname = cdk:name:queue:audit
 fact batch calls left out = 1
 fact dynamic-first qname = cdk:name:queue:dynamic-first
 fact dynamic-second qname = cdk:name:queue:dynamic-second
 fact dynamicIndex calls left out = 1
+fact forward-extra qname = cdk:name:queue:forward-extra
+fact forward-first qname = cdk:name:queue:forward-first
+fact forward-last qname = cdk:name:queue:forward-last
 fact forwardBatch calls left out = 1
+fact forwardSpread calls left out = 1
 fact helper-first qname = cdk:name:queue:helper-first
 fact helper-last qname = cdk:name:queue:helper-last
+fact hole-second qname = cdk:name:queue:hole-second
+fact holeBatch calls left out = 1
 fact indexed-first qname = cdk:name:queue:indexed-first
-fact indexed-second qname = cdk:name:queue:indexed-second
+fact indexed-queue-first origin = named
+fact indexed-queue-first qname = cdk:name:queue:indexed-queue-first
+fact indexedAddress calls left out = 1
 fact indexedBatch calls left out = 1
+fact indexedQueue file = indexed-needs.ts
 fact invoices qname = cdk:name:queue:invoices
 fact orders qname = cdk:name:queue:orders
 fact singleBatch calls left out = 1
@@ -25,33 +35,54 @@ fact spreadBatch calls left out = 1
 fact transactional calls left out = 4
 fact txn-batch qname = cdk:name:queue:txn-batch
 fact txn-single qname = cdk:name:queue:txn-single
+fact unknownSpreadIndex calls left out = 1
 field batch.ts.producer: -  :0
+field indexed-needs.ts.sqs: -  :0
 field topics.ts.auditTopic: -  :0
 file batch.ts  -:0
+file indexed-needs.ts  -:0
 file topics.ts  -:0
+forwardSpread -SENDS_TO-> forward-extra  :49
 function batch  batch.ts:6
 function dynamicIndex  batch.ts:32
 function forwardBatch  batch.ts:21
+function forwardSpread  batch.ts:49
+function holeBatch  batch.ts:44
+function indexedAddress  indexed-needs.ts:5
 function indexedBatch  batch.ts:27
+function indexedQueue  indexed-needs.ts:10
 function sendThroughHelper  batch.ts:23
+function sendThroughSpread  batch.ts:52
 function singleBatch  batch.ts:12
 function spreadBatch  batch.ts:16
 function transactional  batch.ts:37
+function unknownSpreadIndex  batch.ts:56
+holeBatch -SENDS_TO-> hole-second  :44
+indexed-needs.ts -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1
+indexedAddress -REQUESTS-> http:GET:/indexed-http-first  :5
 indexedBatch -SENDS_TO-> indexed-first  :27
-indexedBatch -SENDS_TO-> indexed-second  :27
+indexedQueue -CALLS-> outside ext:@aws-sdk/client-sqs.SQSClient.send  :15
+indexedQueue -SENDS_TO-> indexed-queue-first  :15
 sendThroughHelper -CALLS-> forwardBatch  :24
 sendThroughHelper -SENDS_TO-> helper-first  :23
 sendThroughHelper -SENDS_TO-> helper-last  :23
+sendThroughSpread -CALLS-> forwardSpread  :53
+sendThroughSpread -SENDS_TO-> forward-first  :52
+sendThroughSpread -SENDS_TO-> forward-last  :52
 singleBatch -SENDS_TO-> invoices  :12
 spreadBatch -SENDS_TO-> spread-first  :16
 spreadBatch -SENDS_TO-> spread-last  :16
 topic audit  -:0
 topic dynamic-first  -:0
 topic dynamic-second  -:0
+topic forward-extra  -:0
+topic forward-first  -:0
+topic forward-last  -:0
 topic helper-first  -:0
 topic helper-last  -:0
+topic hole-second  -:0
 topic indexed-first  -:0
-topic indexed-second  -:0
+topic indexed-queue-first  -:0
 topic invoices  -:0
 topic orders  -:0
 topic spread-first  -:0

@@ -481,9 +481,17 @@ fn q_walk(mut vs: Values, v: u32, segs: [str], at: u64, each: bool,
     let state = (v, at, each)
     if seen.contains(state) { return }
     seen.insert(state, true)
+    if each && k == K_LIST_SPREAD {
+        let base = val_child(vs, v, 0)
+        let bk = val_kind(vs, base)
+        if bk == K_U || bk == K_UNDEF { found.insert(u(mut vs, "unknown list spread"), true) }
+        else { q_walk(mut vs, base, segs, at, true, mut seen, mut found) }
+        return
+    }
     if (each && k == K_LIST) || ((each || at < segs.len()) && (k == K_ALT || k == K_CH)) {
         for i in 0..val_len(vs, v) {
-            q_walk(mut vs, val_child(vs, v, i), segs, at, each && k != K_LIST, mut seen, mut found)
+            let item = val_child(vs, v, i)
+            q_walk(mut vs, item, segs, at, each && (k != K_LIST || val_kind(vs, item) == K_LIST_SPREAD), mut seen, mut found)
         }
         return
     }

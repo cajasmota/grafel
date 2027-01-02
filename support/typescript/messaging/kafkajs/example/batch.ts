@@ -40,3 +40,19 @@ export async function transactional() {
     await transaction.sendBatch({ topicMessages: [{ topic: "txn-batch", messages: [] }] });
     await transaction.commit();
 }
+
+export function holeBatch() {
+    const names = [, "hole-second", "hole-third",];
+    return producer.sendBatch({ topicMessages: [{ topic: names[1] }] });
+}
+
+const forwardSpread = (m: { topic: string }[]) =>
+    producer.sendBatch({ topicMessages: [...m, { topic: "forward-extra" }] });
+
+export function sendThroughSpread() {
+    return forwardSpread([{ topic: "forward-first" }, { topic: "forward-last" }]);
+}
+
+export function unknownSpreadIndex(x: string[]) {
+    return producer.sendBatch({ topicMessages: [{ topic: [...x, "after-unknown-spread"][0] }] });
+}

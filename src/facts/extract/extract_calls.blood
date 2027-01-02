@@ -28,6 +28,7 @@ const LIST: u8 = 20
 const RET: u8 = 21
 const ANNO: u8 = 22
 const OTHER: u8 = 23
+const NUMBER: u8 = 25
 
 /// How the plain view sees a node, and the marks of the full syntax (docs/formats.md, the full syntax).
 const HIDDEN: u8 = 1
@@ -396,7 +397,8 @@ priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree
             }
             mk(mut ir, g, OBJ, "", "", line, ks)
         }
-        "array" | "list" | "tuple" => {
+        "array" => array_literal(mut ir, g, t, src, n, false),
+        "list" | "tuple" => {
             let ks = each(mut ir, g, t, src, named_of(g, t, n))
             mk(mut ir, g, LIST, "", "", line, ks)
         }
@@ -432,7 +434,8 @@ priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree
         }
         "subscript_expression" | "index_expression" | "subscript" => {
             let o = lower(mut ir, g, t, src, by_field(g, t, n, ["object", "operand", "value"]))
-            let i = lower(mut ir, g, t, src, by_field(g, t, n, ["index", "subscript"]))
+            let sub = by_field(g, t, n, ["index", "subscript"])
+            let i = if kind_of(g, t, sub) == "number" { index_number(mut ir, g, t, src, sub) } else { lower(mut ir, g, t, src, sub) }
             mk(mut ir, g, INDEX, "", "", line, [o, i])
         }
         "arrow_function" | "func_literal" | "lambda_expression" | "lambda" | "function_expression" | "function_declaration"
