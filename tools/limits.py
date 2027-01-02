@@ -1,5 +1,5 @@
 """limits.py [--accept]   Keeps the program small and in order. What is over a limit today stands in tools/limits.json and may not grow; new things keep the limits.
-lines of a source file 800, of a rules file 200; comment lines in a row 2 (3 at the top of a file); no names of tasks in comments; no language named in shared code; no function twice; at most 25 source files directly in one folder; no names of one project in src/."""
+lines of a source file 800, of a rules file 200, each at most 200 characters; comment lines in a row 2 (3 at the top of a file); no names of tasks in comments; no language named in shared code; no function twice; at most 25 source files directly in one folder; no names of one project in src/."""
 import contextlib, io, json, os, re, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(ROOT); KEPT = "tools/limits.json"
 LANG = re.compile(r'"(java|python|typescript|csharp|go|javascript|tsx)"|(?<!Flow)\.(Java|Python|TypeScript|CSharp|Go)\b')
@@ -13,6 +13,8 @@ def measure():
         if not f.endswith((".blood", ".json", ".yaml")) or "/vendor/" in f or "/fixtures/" in f or "/example" in f or not os.path.exists(f): continue
         L = open(f, encoding="utf-8").read().split("\n"); found = {}; code = f.endswith(".blood")
         if len(L) > (800 if code else 200): found["lines"] = len(L)
+        wide = 0 if code else sum(len(l) > 200 for l in L)
+        if wide: found["wide lines"] = wide
         if code:
             d = os.path.dirname(f)
             folders[d] = folders.get(d, 0) + 1
@@ -182,7 +184,7 @@ def main(args=None, root="src", kept_path=KEPT, now=None, grammar=None, words=No
     bad = name_bad(actual, held, kept_names)
     bad += [f"{f}: {k} {v}, allowed {kept.get(f, {}).get(k, 'none over the limit')}" for f, d in now.items() for k, v in d.items() if v > kept.get(f, {}).get(k, 0)]
     total = lambda d, k: sum(x.get(k, 0) for x in d.values())
-    print("limits: " + ", ".join(f"{k} {total(now, k)}" for k in ("long comments", "tasks named", "languages named", "repeated functions", "files in folder")) + f", files too long {sum('lines' in x for x in now.values())}, names of one project {len(actual)}")
+    print("limits: " + ", ".join(f"{k} {total(now, k)}" for k in ("long comments", "tasks named", "languages named", "repeated functions", "files in folder", "wide lines")) + f", files too long {sum('lines' in x for x in now.values())}, names of one project {len(actual)}")
     if bad:
         print("\n".join(bad[:20]))
         if any("repeated" in b for b in bad): print("repeated: " + "; ".join(" = ".join(f"{f}:{n}" for f, n in x) for x in repeated()))

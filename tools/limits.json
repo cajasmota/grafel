@@ -603,5 +603,38 @@
  },
  "src/systems/values/run/run.blood": {
   "languages named": 4
+ },
+ "support/common/values.yaml": {
+  "wide lines": 1
+ },
+ "support/csharp/data/dapper/rules.yaml": {
+  "wide lines": 2
+ },
+ "support/go/data/gorm/rules.yaml": {
+  "wide lines": 1
+ },
+ "support/go/data/pgx/rules.yaml": {
+  "wide lines": 2
+ },
+ "support/jvm/android/retrofit/rules.yaml": {
+  "wide lines": 1
+ },
+ "support/jvm/quarkus/panache/rules.yaml": {
+  "wide lines": 2
+ },
+ "support/jvm/spring/data/rules.yaml": {
+  "wide lines": 1
+ },
+ "support/jvm/spring/openfeign/rules.yaml": {
+  "wide lines": 1
+ },
+ "support/php/codeigniter/rules.yaml": {
+  "wide lines": 1
+ },
+ "support/php/drupal/rules.yaml": {
+  "wide lines": 1
+ },
+ "support/php/laravel/rules.yaml": {
+  "wide lines": 1
  }
 }

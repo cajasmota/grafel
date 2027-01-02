@@ -21,7 +21,7 @@ You build one task. The task text is complete: do what it says and nothing else.
 - What is not known is said, never guessed: "not known" is a right answer of this program.
 - Results are the same for the same input: sort what has no order.
 - Comments say why, never what the code shows. At most two lines in a row, three at the top of a file. No history, no task names; longer explanations go into docs/, once. Simple English.
-- A source file has at most 800 lines, a rules file 200. No language is named in shared code: it asks what the language gives. `python3 tools/limits.py` checks this; never run it with `--accept`.
+- A source file has at most 800 lines, a rules file 200, its lines 200 characters. A file at its limit is split by subject, never squeezed. No language is named in shared code: it asks what the language gives. `python3 tools/limits.py` checks this; never run it with `--accept`.
 
 ## Where things go
 - A framework, library, ORM, tool or service is a folder in `support/`, found by what the code imports: `about.yaml`, `rules.yaml` or `library.yaml`, `example/`. Its name never stands in `src/`. docs/plan/support-folders.md says which folder.
